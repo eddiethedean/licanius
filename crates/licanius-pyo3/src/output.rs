@@ -335,12 +335,61 @@ impl<'py> Copier {
     }
 }
 
+/// Copy a private template while consecutive source rows contain the same
+/// single key and value. The caller has already charged the output bound.
+#[allow(unsafe_code)]
+fn copy_prefix(rows: &Bound<'_, PyList>, output: &Bound<'_, PyList>, direct: bool) -> PyResult<usize> {
+    use pyo3::sync::critical_section::with_critical_section;
+    let mut iter = rows.iter();
+    let Some(first) = iter.next() else {
+        return Ok(0);
+    };
+    let template = first.cast_exact::<PyDict>()?.copy()?;
+    if template.len() != 1 {
+        return Ok(0);
+    }
+    let Some((key, value)) = template.iter().next() else {
+        return Ok(0);
+    };
+    // Only copy the template for identical single-field records. Return
+    // the first differing index so the ordinary copier includes that row.
+    let mut count = 1;
+    for row in iter {
+        let row = row?.cast_into_exact::<PyDict>()?;
+        let same = with_critical_section(&row, || {
+            let mut pos = 0;
+            let mut k = std::ptr::null_mut();
+            let mut v = std::ptr::null_mut();
+            // SAFETY: the exact dict is live and locked. We use the borrowed
+            // pointers only for identity comparisons with live references.
+            row.len() == 1
+                && unsafe { ffi::PyDict_Next(row.as_ptr(), &mut pos, &mut k, &mut v) } != 0
+                && k == key.as_ptr()
+                && v == value.as_ptr()
+        });
+        if !same {
+            break;
+        }
+        count += 1;
+    }
+    for index in 0..count {
+        if direct {
+            let item = PyDict::new(rows.py());
+            item.set_item(&key, &value)?;
+            output.set_item(index, item)?;
+        } else {
+            output.set_item(index, template.copy()?)?;
+        }
+    }
+    Ok(count)
+}
+
 /// Build a short prefix using independent instance dictionaries. CPython
 /// can share the key layout and size the values array for that layout.
 /// All of these dictionaries become part of the result. Correctness does
 /// not depend on whether the interpreter actually shares keys.
 #[allow(unsafe_code)]
-fn copy_prefix<'py>(
+fn copy_split_prefix<'py>(
     rows: &Bound<'py, PyList>,
     output: &Bound<'py, PyList>,
     row_type: &Bound<'py, PyType>,
@@ -427,8 +476,14 @@ fn detach_records<'py>(
             Bound::from_owned_ptr_or_err(rows.py(), ffi::PyList_New(length as ffi::Py_ssize_t))?
         }
         .cast_into::<PyList>()?;
-        let copied = if let Some(row_type) = row_type {
-            copy_prefix(rows, &output, row_type)?
+        let copied = if let Some(ty) = row_type {
+            if ty.is(&rows.py().get_type::<PyList>()) {
+                copy_prefix(rows, &output, false)?
+            } else if ty.is(&rows.py().get_type::<PyDict>()) {
+                copy_prefix(rows, &output, true)?
+            } else {
+                copy_split_prefix(rows, &output, ty)?
+            }
         } else {
             0
         };

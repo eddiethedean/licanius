@@ -32,7 +32,12 @@ jobs:
           python -m pip install --no-deps --target "$d/pre" "$d/prior/candidate-wheels"/*.whl
           python -m pip install --no-deps --target "$d/old" licanius==0.12.2 licanius-records==0.12.2
           mkdir -p "$d/evidence"
-          for site in old pre pre old; do
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt
+          python scripts/build_adapter_wheels.py --out "$d/trial-wheels"
+          python -m pip install --no-deps --target "$d/trial" "$d/trial-wheels"/*.whl
+
+          for site in old pre trial trial pre old; do
             python -I -S .github/pr150-bench/profile_records.py "$PWD" "$d/$site" > "$d/evidence/$site-${RANDOM}.json"
           done
       - uses: actions/upload-artifact@v4

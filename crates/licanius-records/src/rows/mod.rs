@@ -255,7 +255,6 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     workspace: &mut RowWorkspace,
 ) -> PyResult<RowScanResult<'py>> {
     let py = row.py();
-    workspace.clear_row(OUTPUT && build_output);
     let Ok(dictionary) = row.cast_exact::<PyDict>() else {
         workspace
             .record(
@@ -281,6 +280,35 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             changed_row: None,
         });
     };
+    if COERCE
+        && OUTPUT
+        && build_output
+        && config.exact_rows.is_empty()
+        && let ([key], [rule]) = (config.field_keys, config.row_rules)
+        && !matches!(rule, RowRule::Variable)
+        && dictionary.len() == 1
+        && let Some((name, value)) = dictionary.iter().next()
+        && name.is(key)
+        && value.is_exact_instance_of::<PyString>()
+    {
+        let field = config.schema.field(0).expect("one compiled row field");
+        let (code, replacement) =
+            rule.validate_fallback::<true>(&value, field.spec().primitive, || field);
+        if code.is_none()
+            && let Some(replacement) = replacement
+        {
+            let changed = PyDict::new(py);
+            changed.set_item(
+                name,
+                output::box_scalar(py, HostConverted::Scalar(replacement))?,
+            )?;
+            return Ok(RowScanResult {
+                valid: true,
+                changed_row: Some(changed),
+            });
+        }
+    }
+    workspace.clear_row(OUTPUT && build_output);
     let mut extra_count = 0u64;
     let mut missing = config.schema.fields().len();
     let mut invalid = 0usize;

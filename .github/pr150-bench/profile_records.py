@@ -42,7 +42,14 @@ for case,n in (("normalize_unchanged",4096),("normalize_unchanged",65536),("norm
     runs={'public':lambda:lc.records(src).normalize(s,coerce=True),'kernel':lambda:fn(src),
           'detach':lambda:build(output,plan,2**62,0,decimal.Decimal,False,False,src,147)}
     if output is src:
-        runs['split']=lambda:build(src,plan,2**62,0,decimal.Decimal,False,False,src,147,Row)
+        runs.update(
+            split=lambda:build(src,plan,2**62,0,decimal.Decimal,False,False,src,147,Row),
+            combined=lambda:build(src,plan,2**62,0,decimal.Decimal,False,False,src,147,list),
+            new_dict=lambda:build(src,plan,2**62,0,decimal.Decimal,False,False,src,147,dict),
+        )
+ if site.name!='trial':
+    runs.pop('combined',None)
+    runs.pop('new_dict',None)
  runs['copy'] = lambda:[x.copy() for x in src]
  runs['map'] = lambda:list(map(dict.copy,src))
  times={key:[] for key in runs}

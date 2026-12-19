@@ -63,7 +63,7 @@ pub(super) fn changed_dictionary<'py>(
     }
 }
 
-fn box_scalar(py: Python<'_>, value: HostConverted) -> PyResult<Bound<'_, PyAny>> {
+pub(super) fn box_scalar(py: Python<'_>, value: HostConverted) -> PyResult<Bound<'_, PyAny>> {
     let value = match value {
         HostConverted::Rich(value) => return crate::rich_text::box_rich(py, value),
         HostConverted::Scalar(value) => value,
