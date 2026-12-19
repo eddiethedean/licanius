@@ -620,6 +620,45 @@ enum SingleField<'py> {
     Other,
 }
 
+/// Consume a run with the same single field and the same checked value.
+/// Leave the first nonmatching row to the ordinary single-field scan.
+#[cfg(not(Py_GIL_DISABLED))]
+fn matching_end(
+    source: &Bound<'_, PyList>,
+    start: usize,
+    limit: usize,
+    key: *mut ffi::PyObject,
+    checked: &Bound<'_, PyAny>,
+) -> PyResult<usize> {
+    let py = source.py();
+    for index in start..limit {
+        if index.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        let mut position = 0;
+        let mut name = std::ptr::null_mut();
+        let mut value = std::ptr::null_mut();
+        // SAFETY: This exact list and the checked scalar stay alive under
+        // the GIL. Nothing allocates or runs Python between the borrowed
+        // lookup and the identity checks on an exact dictionary.
+        unsafe {
+            let row = ffi::PyList_GetItem(source.as_ptr(), index as isize);
+            if row.is_null() {
+                return Err(PyErr::fetch(py));
+            }
+            if ffi::PyDict_CheckExact(row) == 0
+                || ffi::PyDict_Size(row) != 1
+                || ffi::PyDict_Next(row, &mut position, &mut name, &mut value) == 0
+                || name != key
+                || value != checked.as_ptr()
+            {
+                return Ok(index);
+            }
+        }
+    }
+    Ok(limit)
+}
+
 /// Scan an exact list by index. The cursor always points at the first
 /// unconsumed row, including when a conversion or a diagnostic ends the run.
 fn valid_run<'py>(
@@ -640,7 +679,10 @@ fn valid_run<'py>(
     // Keep at most two checked immutable values alive for identity comparisons.
     let mut first: Option<Bound<'_, PyAny>> = None;
     let mut second: Option<Bound<'_, PyAny>> = None;
-    for index in start..limit {
+    let mut cursor = start;
+    while cursor < limit {
+        let index = cursor;
+        cursor += 1;
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
@@ -727,6 +769,10 @@ fn valid_run<'py>(
                     return Ok((index, Some(row)));
                 }
                 if first.is_none() {
+                    #[cfg(not(Py_GIL_DISABLED))]
+                    if start == 0 && staging.is_none() && limit >= 1024 {
+                        cursor = matching_end(source, cursor, limit, key, &value)?;
+                    }
                     first = Some(value);
                 } else if second.is_none() {
                     second = Some(value);
