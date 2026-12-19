@@ -50,7 +50,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 50547538351
-          name: pr150-linux-x86-64-1
+          name: pr150-linux-x86-64-2
           path: ${{ runner.temp }}/measured
       - name: Verify the wheels from the full Linux suite
         run: |
@@ -86,26 +86,17 @@ jobs:
           run-id: 50541667481
           name: release-distributions
           path: ${{ runner.temp }}/previous-artifact
-      - name: Repeat unchanged-record measurements and late Arrow normalization
+      - name: Repeat unchanged-record measurements and nested Arrow validation
         run: |
           d="$RUNNER_TEMP"
           python -m pip install --no-index --target "$d/previous" --find-links "$d/previous-artifact" licanius==0.13.0 licanius-records==0.13.0 licanius-json==0.13.0 licanius-arrow==0.13.0
           python -m pip install --no-deps --target "$d/previous" pyarrow==23.0.1 numpy==2.3.5
           cp "$d/previous-artifact/manifest.json" "$d/evidence/previous-manifest.json"
-          python .github/pr150-bench/late.py "$d/evidence/late.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/late.txt"
-      - name: Compare the cost of building fresh output with checking exact entries
-        run: |
-          d="$RUNNER_TEMP"
-          for source in record_probe order; do
-            gcc -O3 -fPIC -shared $(python3-config --includes) ".github/pr150-bench/$source.c" -o "$d/$source.abi3.so"
-          done
-          for variant in baseline candidate; do
-            python -I -S .github/pr150-bench/components.py "$d/$variant" "$d" "$d/evidence/$variant-profile.json" | tee "$d/evidence/$variant-profile.txt"
-          done
+          python .github/pr150-bench/nested.py "$d/evidence/nested.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/nested.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cross-host-${{ matrix.replicate }}
+          name: repeat-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
           retention-days: 30
