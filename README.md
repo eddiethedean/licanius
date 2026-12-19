@@ -13,7 +13,7 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.13.0/) · [API reference](https://licanius.readthedocs.io/en/v0.13.0/docs/API/)
 
-The 0.12 series splits the Python interface from the format adapters. Records install by default. Use the JSON and Arrow extras for those formats. The [model inheritance](#reuse-fields-with-model-inheritance), [ordered dataset rules](#check-a-sequence-across-arrow-batches) and [typed predicates](#compare-fields-in-an-order) examples show how to reuse schemas and check values within and across batches. [Release notes](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/)
+Version 0.13 reads every input through a reader: `lc.record`, `lc.records`, `lc.json` and `lc.arrow` wrap a source, and each reader runs `validate`, `normalize`, `check_support` and `estimate_workspace` against a model. Records install by default. Use the JSON and Arrow extras for those formats. The [model inheritance](#reuse-fields-with-model-inheritance), [ordered dataset rules](#check-a-sequence-across-arrow-batches) and [typed predicates](#compare-fields-in-an-order) examples show how to reuse schemas and check values within and across batches. [Release notes](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/)
 
 ## Install
 
@@ -30,6 +30,55 @@ python -m pip install --only-binary=:all: "licanius[arrow,json]==0.13.0" "pyarro
 ```
 
 [Python records quickstart](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#python-records) · [Install from a verified wheelhouse](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/INSTALL/#install-from-a-verified-wheelhouse)
+
+## Read a source
+
+Wrap the input in a reader and pass the model to an operation. A reader holds the source and its settings; the model is compiled once and cached. `validate` returns a report, and `normalize` returns `(report, output)`, with output keyed by Python field names unless you pass `names="alias"`. An aliased field accepts only its alias, so the Python name below reports `forbidden_name`.
+
+Subclass `RecordsReader`, `JsonReader` or `ArrowReader` to read your own source. `open_source` returns a context manager for the source, and a `with` block keeps one session open across several calls. A reader makes one pass per session unless it sets `reusable = True`.
+
+```python
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Annotated
+
+import licanius as lc
+import licanius_records as records
+
+
+class Order(lc.ValidationModel):
+    order_id: Annotated[int, lc.Alias("orderId")]
+    quantity: Annotated[int, lc.Ge(1)]
+
+
+rows = [{"orderId": 1, "quantity": 2}, {"orderId": 2, "quantity": "3"}]
+reader = lc.records(rows)
+assert reader.check_support(Order).supported
+print(reader.validate(Order).error_count, reader.validate(Order, coerce=True).valid)
+report, normalized = reader.normalize(Order, coerce=True)
+assert normalized == [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 3}]
+_, aliased = reader.normalize(Order, coerce=True, names="alias")
+assert aliased[1] == {"orderId": 2, "quantity": 3}
+issue, = lc.record({"order_id": 3, "quantity": 1}).validate(Order).errors
+print(issue.code, issue.field)
+
+
+@dataclass(frozen=True, slots=True)
+class Lines(records.RecordsReader):
+    lines: tuple[str, ...]
+
+    @contextmanager
+    def open_source(self):
+        yield ({"orderId": int(a), "quantity": int(b)} for a, b in (line.split(",") for line in self.lines))
+
+
+with Lines(("1,2", "2,0")) as session:
+    estimate = session.estimate_workspace(Order)
+    report = session.validate(Order, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes))
+    print(report.error_count, report.errors[0].code)
+```
+
+[Readers and sessions](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#readers) · [Migrating from 0.12](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/MIGRATIONS/)
 
 ## Reuse fields with model inheritance
 
