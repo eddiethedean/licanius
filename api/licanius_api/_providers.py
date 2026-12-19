@@ -99,6 +99,10 @@ def _invoke_with_description(
     )
 
 
+class _IncompatibleAdapter(ImportError):
+    """An adapter package from another release is installed."""
+
+
 def _provider_module(name: AdapterName) -> ModuleType:
     module_name = f"licanius_{name}._provider"
     try:
@@ -106,6 +110,21 @@ def _provider_module(name: AdapterName) -> ModuleType:
     except ModuleNotFoundError as error:
         if error.name not in (module_name, f"licanius_{name}"):
             raise
+        if error.name == module_name:
+            # The package imports but predates the provider protocol.
+            from importlib.metadata import PackageNotFoundError, version
+
+            def installed(distribution: str) -> str:
+                try:
+                    return f" {version(distribution)}"
+                except PackageNotFoundError:
+                    return ""
+
+            raise _IncompatibleAdapter(
+                f"licanius-{name}{installed(f'licanius-{name}')} is not compatible with "
+                f"licanius-api{installed('licanius-api')}; "
+                "install matching versions of licanius-api and the adapters"
+            ) from error
         help_text = "reinstall licanius with its required dependencies" if name == "records" else (
             f"install licanius[{name}]"
         )
@@ -189,15 +208,33 @@ def _schema_description_checker() -> Callable[..., object]:
     installation compiles models without the records adapter.
     """
     missing: ImportError | None = None
+    incompatible: ImportError | None = None
     for name in ("records", "json", "arrow"):
         try:
             module = _provider_module(name)
+        except _IncompatibleAdapter as error:
+            incompatible = incompatible or error
+            continue
         except ImportError as error:
             missing = missing or error
             continue
         checker = getattr(module, "check_schema_description", None)
         if checker is not None:
             return cast(Callable[..., object], checker)
+        # An installed adapter without the checker is from another release: name it.
+        try:
+            _checked_adapter(getattr(module, "ADAPTER", None), name)
+        except ImportError as error:
+            incompatible = incompatible or _IncompatibleAdapter(
+                f"{error}; install matching versions of licanius-api and the adapters"
+            )
+        else:
+            incompatible = incompatible or _IncompatibleAdapter(
+                f"Licanius {name} adapter does not provide the schema checker; "
+                "install matching versions of licanius-api and the adapters"
+            )
+    if incompatible is not None:
+        raise incompatible
     raise ImportError("no Licanius adapter is installed; install licanius") from missing
 
 

@@ -794,3 +794,17 @@ def test_model_formats_are_checked_when_the_model_compiles() -> None:
     with pytest.raises(lc.SchemaError, match="struct or list target"):
         lc.records([{"count": "1"}]).validate(Scalar)
     assert lc.records([{"items": "[1, 2]"}]).validate(Listed).valid
+
+
+def test_adapter_from_another_release_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    from licanius_api import _providers
+
+    def before_the_provider_protocol(name: str) -> Any:
+        # A 0.12 adapter package imports, but has no provider module.
+        error = ModuleNotFoundError(f"No module named {name!r}")
+        error.name = name
+        raise error
+
+    monkeypatch.setattr(_providers, "import_module", before_the_provider_protocol)
+    with pytest.raises(ImportError, match=r"licanius-records .*is not compatible with licanius-api .*matching versions"):
+        _providers._schema_description_checker()
