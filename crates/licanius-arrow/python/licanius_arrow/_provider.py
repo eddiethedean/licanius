@@ -5,6 +5,7 @@ from functools import cache
 from . import _arrow_native as _native
 
 check_schema_description = _native.check_schema_description
+build_output = getattr(_native, "build_output", None)
 
 
 def _plan(schema):

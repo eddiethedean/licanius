@@ -609,6 +609,8 @@ def prepare_records(
             if limited:
                 raise limited[0]
             values = cast(list[object], output)
+            # The kernel returns a record it did not change as the caller's own object.
+            sources = cast(list[object], rows) if type(rows) is list and type(values) is list else None
         else:
             # A direct scan lets the native kernel reserve workspace before the
             # first pull and apply the one-extra-pull row ceiling itself.
@@ -635,7 +637,8 @@ def prepare_records(
                     raise TypeError("the output builder rejected a record the kernel accepted")
                 return report, built
             values = cast(list[object], rows)
-        builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
+            sources = None
+        builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), sources=sources)
         if single:
             return report, builder.struct(values[0], root)
         return report, builder.records(values, root)
@@ -737,23 +740,41 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         cap = req.cap
         execute = _native(schema, mode, adapter, "validate", {**validate_options, "max_errors": cap})
         assert not isinstance(execute, _Rejected)
-        raw = check_data(_call(execute, data), cap, 1)
-        report = _merged_report(op, raw, translator, req, 1, findings)
+
+        def validated() -> ValidationReport:
+            return _merged_report(op, check_data(_call(execute, data), cap, 1), translator, req, 1, findings)
+
         if not normalize:
-            return report
-        if not report.valid:
-            return report, None
+            return validated()
+        if not req.coerce:
+            # Strict normalization: the conversion pass alone would accept text for numbers.
+            report = validated()
+            if not report.valid:
+                return report, None
         produce = _native(schema, mode, adapter, "coerce", coerce_options)
         assert not isinstance(produce, _Rejected)
-        result = _call(produce, data)
-        if type(result) is not tuple or len(result) != 2 or result[1] is None:
+        try:
+            result = _call(produce, data)
+        except LimitExceededError as error:
+            # Findings take precedence over the output ceiling.
+            if error.limit_name == "max_output_bytes" and req.coerce:
+                report = validated()
+                if not report.valid:
+                    return report, None
+            raise
+        if type(result) is not tuple or len(result) != 2:
             raise TypeError("invalid normalization result")
         # The output pass reserves the normalization workspace; report that pass.
-        produced = check_data(result[0], req.cap, 1)
-        if produced.count:
+        produced = check_data(result[0], cap, 1)
+        report = _merged_report(op, produced, translator, req, 1, findings)
+        if not report.valid:
+            if not req.coerce:
+                raise TypeError("invalid normalization result")
+            return report, None
+        if result[1] is None or produced.count:
             raise TypeError("invalid normalization result")
-        report = _merged_report(op, produced, translator, req, 1, None)
-        builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
+        # The parser built these records for this call; they need no copy.
+        builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), fresh=True)
         return report, builder.records(cast(list[object], result[1]), root)
 
     return Prepared(run, estimate)
