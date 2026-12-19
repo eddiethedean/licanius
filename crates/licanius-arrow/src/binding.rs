@@ -62,7 +62,7 @@ impl ArrowPlan {
         })
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false))]
+    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false))]
     fn validate_many(
         &self,
         source: &Bound<'_, PyAny>,

@@ -177,7 +177,7 @@ fn unsupported(message: &'static str) -> PyErr {
 struct Scan<'a, 'py> {
     schema: &'a CompiledSchema,
     selected: &'a Selection,
-    import_schema: ImportSchema,
+    import_schema: std::cell::OnceCell<ImportSchema>,
     execution: ArrowExecution<'a>,
     reservation: Option<SchemaReservation>,
     output: Option<output::Table<'py>>,
@@ -185,6 +185,11 @@ struct Scan<'a, 'py> {
 }
 
 impl<'a, 'py> Scan<'a, 'py> {
+    fn import_schema(&self) -> &ImportSchema {
+        self.import_schema
+            .get_or_init(|| self.selected.import_schema(self.schema))
+    }
+
     fn check_schema(&mut self, py: Python<'_>, ffi: &FFI_ArrowSchema) -> PyResult<()> {
         let budget = self.request.metadata.memory_budget;
         let actual = RecordSchema::new(ffi).map_err(|error| map_core_error(py, error, budget))?;
@@ -239,9 +244,10 @@ impl<'a, 'py> Scan<'a, 'py> {
                     }
                     break;
                 }
-                let Some(batch) = stream.next_batch(&self.import_schema)? else {
+                let Some(array) = stream.next_array()? else {
                     break;
                 };
+                let batch = array::import_batch(array, self.import_schema())?;
                 self.batch(py, &batch)?;
                 batches = batches
                     .checked_add(1)
@@ -254,7 +260,7 @@ impl<'a, 'py> Scan<'a, 'py> {
             if self.request.max_batches == Some(0) {
                 return Err(InputLimit::Batches.exceeded(py, 0));
             }
-            let batch = array::import_batch(take_array_capsule(py, &array)?, &self.import_schema)?;
+            let batch = array::import_batch(take_array_capsule(py, &array)?, self.import_schema())?;
             self.batch(py, &batch)?;
         } else {
             return Err(unsupported(
@@ -297,11 +303,10 @@ pub(crate) fn run(
     let output = max_output_bytes
         .map(|limit| output::Table::new(py, limit))
         .transpose()?;
-    let import_schema = selected.import_schema(schema);
     let mut call = Scan {
         schema,
         selected: &selected,
-        import_schema,
+        import_schema: std::cell::OnceCell::new(),
         execution,
         output,
         request,
@@ -339,14 +344,7 @@ pub(crate) fn run(
         None
     };
     Ok((
-        render_validation_report(
-            py,
-            report,
-            schema.fields(),
-            names,
-            schema.predicates(),
-            None,
-        )?,
+        render_validation_report(py, report, schema, names, None, None)?,
         typed,
     ))
 }

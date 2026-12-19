@@ -179,7 +179,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-The source-built 0.11.0 candidate checked **1 million ordered Arrow events in 43.258 ms** on macOS ARM64 and reserved **61,368 managed bytes** at 100K, 1M and 5M rows. The 0.13 reader API has not been re-benchmarked yet. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Workload and measurements](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.11.0/#benchmark-evidence) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-011-ordered-arrow-datasets)
+The 0.13.0 candidate stayed within the 15% investigation threshold on all 29 standard cases on two Linux x86-64 runners. The separate unchanged-record normalization control was slower than the 0.12.2 call that reused input dictionaries. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Workloads and measurements](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#linux-x86_64-benchmarks)
 
 ## Compatibility
 

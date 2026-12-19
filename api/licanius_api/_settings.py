@@ -13,6 +13,7 @@ from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_a
 from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
 from ._field import Alias, Field, _Exclude, _Extend
+from ._types import LargeUtf8, Utf8
 
 _F = TypeVar("_F", bound=Callable[..., None])
 _CHECK_MARK = "__licanius_settings_check__"
@@ -310,19 +311,19 @@ def check_formats(name: str, value: object) -> object:
 
 
 def check_text_sources(name: str, value: object) -> object:
-    from ._types import LargeUtf8, Utf8
-
-    if not isinstance(value, Mapping) or not value:
+    if (type(value) is not dict and not isinstance(value, Mapping)) or not value:
         raise InvalidOptionError("text_sources must be a nonempty mapping of Python field names")
     # Snapshot the descriptor classes, which the constructor accepts again, so
     # dataclasses.replace() can pass a configured snapshot back through it.
-    snapshot: dict[str, type] = {}
-    for key, descriptor in dict(value).items():
+    snapshot = dict(value)
+    for key, descriptor in snapshot.items():
         if type(key) is not str or not key:
             raise InvalidOptionError("text_sources keys must be Python field names")
-        if descriptor is Utf8 or type(descriptor) is Utf8:
+        if descriptor is Utf8 or descriptor is LargeUtf8:
+            continue
+        if type(descriptor) is Utf8:
             snapshot[key] = Utf8
-        elif descriptor is LargeUtf8 or type(descriptor) is LargeUtf8:
+        elif type(descriptor) is LargeUtf8:
             snapshot[key] = LargeUtf8
         else:
             raise InvalidOptionError("text_sources values must be lc.String or arrow.LargeUtf8")

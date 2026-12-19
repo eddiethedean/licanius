@@ -1,20 +1,22 @@
-use licanius_core::{BoundedText, ErrorCode, FailureCounts, FieldSpec};
+use licanius_core::{BoundedText, CompiledSchema, ErrorCode, FailureCounts};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
-use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
+use licanius_pyo3::wire::{CapacityCache, ReportCapacities, ValidationWire};
 
 pub(crate) fn render_validation_report(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
-    fields: &[FieldSpec],
+    schema: &CompiledSchema,
     report_names: &[Py<PyString>],
-    predicates: Option<&licanius_core::predicate::Plan>,
     dataset: Option<crate::arrow::dataset::DatasetScan<'_>>,
+    capacities: Option<&CapacityCache>,
 ) -> PyResult<Py<PyTuple>> {
     use crate::arrow::dataset::DatasetScan;
+    let fields = schema.fields();
+    let predicates = schema.predicates();
     let plan = report.plan;
     let mut wire = ValidationWire {
         rows: report.rows_examined,
@@ -55,11 +57,30 @@ pub(crate) fn render_validation_report(
             )
         })
         .transpose()?;
-    let mut details = dataset.as_ref().map(DatasetScan::details);
+
     let field_name = |index: usize| fields.get(index).map(|field| field.name.as_str());
-    let errors = PyList::empty(py);
     // Only the engine's fixed diagnostic labels enter this call-local cache.
     let mut code_names = [const { None }; ErrorCode::COUNT];
+    // Without exact components, predicate IDs or dataset merges, the
+    // final length and four-slot shape are known before packing any item.
+    if dataset.is_none() && predicates.is_none() && !schema.has_exact_rules() {
+        let errors = PyTuple::new(
+            py,
+            report.samples.iter().map(|sample| {
+                let label = code_names[sample.code as usize - 1]
+                    .get_or_insert_with(|| PyString::new(py, sample.code.as_str()));
+                (
+                    sample.row,
+                    sample.field_index,
+                    report_names[sample.field_index as usize].bind(py),
+                    label.clone(),
+                )
+            }),
+        )?;
+        return wire.pack_tuple(errors, backends, summary, capacities);
+    }
+    let mut details = dataset.as_ref().map(DatasetScan::details);
+    let errors = PyList::empty(py);
     for sample in report.samples {
         if let Some(details) = &mut details
             && !details.emit_before(&errors, Some(sample.row), field_name)?
@@ -100,7 +121,7 @@ pub(crate) fn render_validation_report(
     if let Some(details) = &mut details {
         details.emit_before(&errors, None, field_name)?;
     }
-    wire.pack(errors, backends, summary)
+    wire.pack(errors, backends, summary, capacities)
 }
 
 pub(crate) fn render_combined_summary<'py, 'name>(

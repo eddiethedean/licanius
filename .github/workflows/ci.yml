@@ -342,6 +342,20 @@ jobs:
         env:
           CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/adapter_release.py check dist --expected-commit "$CANDIDATE_COMMIT" --out dist/manifest.json
+      - name: Record the distribution checksums
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          dist = Path("dist")
+          manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
+          (dist / "digests.sha256").write_text(
+              "".join(f"{item['sha256']}  {name}\n" for name, item in sorted(manifest["files"].items())),
+              encoding="utf-8",
+          )
+          PY
       - name: Simulate an interrupted publication and resume the verified files
         shell: bash
         run: |

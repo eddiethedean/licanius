@@ -19,6 +19,10 @@ pub(super) enum FlatOutput<'a> {
     Discard,
 }
 
+// On ARM64 the hot reader fields can straddle a page at some caller
+// stack offsets. Keep the reader aligned and the scalar parser's
+// temporaries separate from the scan loop's per-record state.
+#[cfg_attr(target_arch = "aarch64", repr(align(128)))]
 pub(super) struct JsonScanner<'a, F> {
     reader: JsonReader<'a>,
     key_byte: Option<usize>,
@@ -149,11 +153,15 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                     self.remember_key(position, index);
                 }
                 self.reader.require_colon()?;
-                let code = self.parse_declared_value(index, 2)?;
-                self.workspace.field_codes[index] = code;
-                if code.is_some() {
-                    valid = false;
-                    self.discard_output()?;
+                if !valid && self.workspace.field_codes[index] == Some(ErrorCode::ForbiddenName) {
+                    self.reader.skip_value(&mut self.workspace.reader, 2)?;
+                } else {
+                    let code = self.parse_declared_value(index, 2)?;
+                    self.workspace.field_codes[index] = code;
+                    if code.is_some() {
+                        valid = false;
+                        self.discard_output()?;
+                    }
                 }
             } else {
                 self.reader
@@ -165,9 +173,12 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                             offset,
                         }
                     })?;
-                let name = BoundedText::<256>::new(key);
+                if let Some(index) = self.schema.rejected_index(key) {
+                    self.workspace.field_codes[index] = Some(ErrorCode::ForbiddenName);
+                } else {
+                    self.workspace.push_extra(BoundedText::<256>::new(key))?;
+                }
                 self.reader.require_colon()?;
-                self.workspace.push_extra(name)?;
                 valid = false;
                 self.discard_output()?;
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
@@ -234,6 +245,7 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
         Ok(None)
     }
 
+    #[cfg_attr(target_arch = "aarch64", inline(never))]
     fn parse_declared_value(
         &mut self,
         index: usize,
@@ -354,6 +366,19 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                 ) && let Some(value) = self.reader.try_unsigned_integer()
                 {
                     return self.store_scalar(index, field, ScalarValue::Unsigned(value));
+                }
+                // As in the nested scanner, consume only a signed integer
+                // with a proven token boundary. The reader leaves longer
+                // numbers, exponents and ambiguous delimiters untouched.
+                if matches!(
+                    primitive,
+                    PrimitiveType::Int8
+                        | PrimitiveType::Int16
+                        | PrimitiveType::Int32
+                        | PrimitiveType::Int64
+                ) && let Some(value) = self.reader.try_single_digit_integer()
+                {
+                    return self.store_scalar(index, field, ScalarValue::Signed(value));
                 }
                 let (token, kind) = self.reader.read_number()?;
                 let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
@@ -599,9 +624,12 @@ impl JsonWorkspace {
                 Some(mask) => mask & (1 << index) != 0,
                 None => self.seen_fields[index],
             };
-            // Every seen field has written its code for this row.
-            let code = if seen {
-                self.field_codes[index]
+            // A rejected spelling does not set the alias duplicate-key bit.
+            // Take its code here so a later missing field cannot inherit it.
+            // Valid complete rows only ever leave None in these slots.
+            let finding = self.field_codes[index].take();
+            let code = if seen || finding == Some(ErrorCode::ForbiddenName) {
+                finding
             } else {
                 Some(ErrorCode::MissingField)
             };

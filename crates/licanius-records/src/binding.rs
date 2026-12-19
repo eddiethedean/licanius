@@ -34,8 +34,11 @@ struct RowRequest {
 
 #[pymethods]
 impl RecordPlan {
+    #[classattr]
+    const SUPPORTS_REPEAT_OUTPUT: bool = true;
+
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None, rejected_names=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -46,8 +49,9 @@ impl RecordPlan {
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
         interval_types: Option<&Bound<'_, PyTuple>>,
+        rejected_names: Option<Vec<(String, usize)>>,
     ) -> PyResult<Self> {
-        let (schema, keys) = prepare_host_schema(
+        let (mut schema, keys) = prepare_host_schema(
             py,
             fields,
             storage,
@@ -57,6 +61,11 @@ impl RecordPlan {
             predicates,
             None,
         )?;
+        if let Some(names) = rejected_names {
+            schema
+                .set_rejected_names(names)
+                .map_err(PyValueError::new_err)?;
+        }
         let row_schema = rows::PreparedSchema::new(py, &schema, &keys, interval_types)?;
         let flat_predicate_tree = schema
             .flat_predicate_tree()
@@ -99,7 +108,7 @@ impl RecordPlan {
         })
     }
 
-    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false, summarize=false))]
+    #[pyo3(signature = (rows, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false, summarize=false))]
     fn validate_rows(
         &self,
         rows: &Bound<'_, PyAny>,
@@ -142,7 +151,7 @@ impl RecordPlan {
         )
     }
 
-    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, summarize=false))]
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, summarize=false, repeat_limit=None))]
     fn coerce_rows(
         &self,
         rows: &Bound<'_, PyAny>,
@@ -150,7 +159,8 @@ impl RecordPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         summarize: bool,
-    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
+        repeat_limit: Option<u64>,
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
         let request = RowRequest {
             max_errors,
             memory_budget,
@@ -167,10 +177,10 @@ impl RecordPlan {
         })?;
         let config = self.config(request);
         match self.tree() {
-            Some(tree) => {
-                rows::nested::NestedRows(tree).normalize(source, request.max_rows, config)
-            }
-            None => rows::normalize(source, request.max_rows, config),
+            Some(tree) => rows::nested::NestedRows(tree)
+                .normalize(source, request.max_rows, config)
+                .map(|(report, output)| (report, output.map(Py::into_any))),
+            None => rows::normalize(source, request.max_rows, config, repeat_limit),
         }
     }
 

@@ -66,7 +66,7 @@ python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
 
 The legacy tag workflow fails its first check for 0.12 and 0.13 tags, so it builds and publishes nothing. It only knows the earlier single-package layout. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
 
-## Planned 0.13 reader distribution gates
+## 0.13 reader distribution gates
 
 Start with the [0.12.2 coordinated procedure](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/RELEASING.md) and apply the [0.13 package graph](READERS.md#distribution-and-migration). Use this inventory for 0.13 in place of the historical single-package counts above.
 
@@ -83,6 +83,21 @@ Require one approved commit and matching internal versions. Verify name ownershi
 Verify mismatched adapters fail before source access. Rehearse an interrupted upload by reconciling each existing artifact with the approved manifest before resuming only missing files. Require a fresh version for changed published files. Keep a clean 0.12.2 environment for rollback and independently test an upgrade from its pinned artifacts. No registry access or publisher configuration is authorized by this plan.
 
 Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 with the [phase evidence](phases/0.13.md). Publish a breaking-change guide covering removals and replacements. No compatibility delegates are required. Planning grants no permission to tag or publish.
+
+### Prepare the reviewed bundle
+
+1. Use the successful `CI` run for the exact candidate revision and download its `release-distributions` artifact. The workflow builds all eight native targets, rebuilds the source archives, runs installed-wheel tests and rehearses failure and resumption without publishing credentials.
+2. Run the checks below in the candidate checkout. Compare the approved commit with the revision in `manifest.json` before handing off the bundle.
+
+   ```sh
+   python scripts/adapter_release.py check "$bundle" --expected-commit "$candidate_commit"
+   (cd "$bundle" && sha256sum -c digests.sha256)
+   ```
+
+3. Resolve the [open gates](releases/0.13.0.md#candidate-evidence) before authorizing the reviewed bundle. Approval must identify the exact release commit and manifest digest. The protected tag identifies the approved commit. If the merge creates a new commit, build and verify the bundle from that revision before publication.
+4. Follow the coordinated procedure for the approved bundle. Publish and verify the shared crates in dependency order. Publish the `licanius-api` source archive and wheel before the native adapters, and the facade after its dependencies. Compare public file hashes with the manifest before completing the release record. Run the public installation and documentation smoke workflow on the published ref.
+
+The legacy tag workflow rejects 0.13 tags. Publication uses the separately authorized coordinated path.
 
 ## Planned npm release gates
 

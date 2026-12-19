@@ -76,10 +76,11 @@ pub enum ErrorCode {
     GroupSumBounds = 36,
     NotMonotonic = 37,
     SequenceStep = 38,
+    ForbiddenName = 39,
 }
 
 impl ErrorCode {
-    pub const COUNT: usize = Self::SequenceStep as usize;
+    pub const COUNT: usize = Self::ForbiddenName as usize;
 
     /// Resolve a stored internal diagnostic discriminant.
     pub fn from_tag(tag: u8) -> Option<Self> {
@@ -103,6 +104,7 @@ impl ErrorCode {
             Self::LowerBound => "lower_bound",
             Self::UpperBound => "upper_bound",
             Self::NotEqual => "not_equal",
+            Self::ForbiddenName => "forbidden_name",
             Self::ForbiddenValue => "forbidden_value",
             Self::NotMultipleOf => "not_multiple_of",
             Self::TypeMismatch => "type_mismatch",
@@ -145,6 +147,7 @@ pub const ORDERED_CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::Blank,
     ErrorCode::DatasetNull,
     ErrorCode::ExtraField,
+    ErrorCode::ForbiddenName,
     ErrorCode::ForbiddenValue,
     ErrorCode::GroupCountBounds,
     ErrorCode::GroupKeyOrder,

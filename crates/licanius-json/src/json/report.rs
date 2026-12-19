@@ -72,7 +72,7 @@ pub(super) fn render(
             ..Default::default()
         },
     }
-    .pack(errors, &[], None)
+    .pack(errors, &[], None, Some(&schema.report_capacities))
 }
 
 pub(super) fn render_nested(
@@ -111,5 +111,5 @@ pub(super) fn render_nested(
             ..Default::default()
         },
     }
-    .pack(errors, &[], None)
+    .pack(errors, &[], None, None)
 }

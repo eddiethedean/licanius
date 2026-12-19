@@ -183,6 +183,14 @@ def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     return hook
 
 
+def _arrow_wire_checker() -> Callable[..., tuple[str | None, bool]] | None:
+    return getattr(modules.get("licanius_arrow._provider"), "check_arrow_wire", None)
+
+
+def _records_repeat_output() -> bool:
+    return getattr(modules.get("licanius_records._provider"), "supports_repeat_output", False) is True
+
+
 def _render_issue_path(path: Path, truncated: bool) -> str:
     native = getattr(modules.get("licanius_records._provider"), "render_issue_path", None)
     if callable(native):

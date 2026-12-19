@@ -2,6 +2,12 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
+## 0.13.0 reader candidate
+
+All 29 standard cases finished within the 15% investigation threshold on both Linux x86-64 runners. Empty Arrow, dense Arrow and wide Arrow text improved in both runs. The separate unchanged-record normalization control still exceeded the threshold against 0.12.2, which reused the input dictionaries. [Qualification results and raw measurements](releases/0.13.0.md#linux-x86_64-benchmarks)
+
+![Two Linux comparisons with the 15% investigation line. Unchanged-record normalization remains above the line.](benchmark-graphics/phase-0.13.0-linux-review.svg)
+
 ## 0.12.1 adapter comparison
 
 The published Apple Silicon wheels were compared with 0.11.0 on the same host. The release record covers warm call measurements, managed workspace, separately sampled process RSS, and the follow-up on empty, wide Arrow text schemas. [0.12.1 timings and raw measurements](releases/0.12.1.md#macos-arm64-benchmarks) · [Earlier 0.12.0 candidates](releases/0.12.0.md)

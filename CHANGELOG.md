@@ -11,6 +11,7 @@ Breaking release: the 0.12 validation methods are replaced by readers. [Release 
 - Add frozen reader settings (`RecordsSettings`, `JsonSettings`, `ArrowSettings`, `BaseSettings` and `@settings_check`), including `formats` for embedded JSON.
 - Make `Alias` match only its exact key by default; `accept=` adds alternatives and `allow_name=True` also accepts the Python name. A rejected Python name reports `forbidden_name`. Paths, `FieldRef`, `formats` and `text_sources` use Python names, and `normalize()` emits them unless `names="alias"` is given.
 - Bound normalized output with `DEFAULT_MAX_OUTPUT_BYTES` and check the workspace budget before materializing output.
+- Optimize prepared reader calls, flat alias lookup and repeated diagnostics. Record the remaining unchanged-record normalization cost in the release evidence.
 - Split the pure Python interface into `licanius-api`; `licanius`, `licanius-records`, `licanius-json` and `licanius-arrow` pin it exactly. Ordered dataset rules on records and JSON and summaries on JSON return unsupported reports and move to follow-up phases. See the [migration guide](docs/guide/MIGRATIONS.md#upgrade-to-013).
 
 ## 0.12.2

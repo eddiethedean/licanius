@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from sys import maxsize
-from typing import TYPE_CHECKING, NoReturn, TypeGuard, cast
+from typing import TYPE_CHECKING, NamedTuple, NoReturn, TypeGuard, cast
 
 from . import _diagnostics, _providers
 from ._errors import (
     AdapterProtocolError, CountOverflowError, InvalidOptionError, JsonDocumentError,
     LimitExceededError, MemoryBudgetError, ProducerError, SchemaError, UnsupportedInputError,
 )
-from ._generated import DIAGNOSTIC_USES, DiagnosticCode, DiagnosticScope, ValidationOperation
-from ._reports import _new_issue
+from ._generated import (
+    DIAGNOSTIC_USES, SCOPE_STAGES, DiagnosticCode, DiagnosticScope, ValidationOperation, ValidationStage,
+    ValidationStatus,
+)
+from ._reports import _ROW, _SHARED, _ReportHeader, _check_outcome, _new_issue
+from ._reports import _check_summary as _check_public_summary
 from ._reports import (
     ExecutionStats, FailureCount, UnsupportedReason, ValidationIssue, ValidationReport, WorkspaceUsage,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from ._compiled import StructBinding, WireMode
     from ._messages import RuleDescription
@@ -83,12 +88,11 @@ def capacities_ok(value: object) -> TypeGuard[tuple[tuple[str, int], ...]]:
     return True
 
 
-@dataclass(frozen=True, slots=True)
-class RawData:
+class RawData(NamedTuple):
     """A checked data result before name translation."""
 
     rows: int
-    count: int
+    error_count: int
     issues: tuple[tuple[object, ...], ...]
     managed: int
     capacities: tuple[tuple[str, int], ...]
@@ -271,7 +275,7 @@ class Translator:
         self.describe = describe
         self.source_names = source_names or {}
         # Everything but the row, per distinct wire finding: issues of one rule share it.
-        self._templates: dict[tuple[object, ...], tuple[tuple[object, ...], object]] = {}
+        self._templates: dict[tuple[object, ...], tuple[object, ...]] = {}
 
     def path(self, path: tuple[object, ...]) -> tuple[str | int, ...]:
         struct: StructBinding | None = self.root
@@ -311,24 +315,51 @@ class Translator:
         if template is None:
             built = self._issue(item, row_offset)
             if len(self._templates) < _TEMPLATE_LIMIT:
-                self._templates[key] = built._shared, built._description
+                self._templates[key] = built._shared
             return built
-        return _new_issue(template[0], item[0] + row_offset, template[1])  # type: ignore[operator]
+        return _new_issue(template, item[0] + row_offset)  # type: ignore[operator]
+
+    def repeated_issues(self, items: tuple[tuple[object, ...], ...]) -> list[ValidationIssue]:
+        """Expand a nonempty prefix whose non-row coordinates all matched in the wire check."""
+        iterator = iter(items)
+        first = self.issue(next(iterator))
+        output = [first]
+        shared = first._shared
+        new, set_shared, set_row = object.__new__, _SHARED, _ROW
+        for item in iterator:
+            issue = new(ValidationIssue)
+            set_shared(issue, shared)
+            set_row(issue, item[0])
+            output.append(issue)
+        return output
 
     def issues(self, items: Iterable[tuple[object, ...]]) -> list[ValidationIssue]:
         """Translate a whole diagnostic prefix; the same as ``issue`` per item."""
         templates = self._templates
         output: list[ValidationIssue] = []
-        append = output.append
+        # Dense failures tend to repeat one rule. Keep the last checked
+        # template for this prefix only. The key includes every wire field
+        # except the row, including paths, components and rule identifiers.
+        previous: tuple[object, ...] | None = None
+        template = None
+        new, set_shared, set_row = object.__new__, _SHARED, _ROW
         for item in items:
-            try:
-                template = templates.get(item[1:])
-            except TypeError:
-                template = None
+            key = item[1:]
+            if key != previous:
+                try:
+                    template = templates.get(key)
+                except TypeError:
+                    output.append(self._issue(item, 0))
+                    continue
+                previous = key
             if template is None:
-                append(self.issue(item))
+                issue = self.issue(item)
+                template = issue._shared
             else:
-                append(_new_issue(template[0], item[0], template[1]))  # type: ignore[arg-type]
+                issue = new(ValidationIssue)
+                set_shared(issue, template)
+                set_row(issue, item[0])
+            output.append(issue)
         return output
 
     def _issue(self, item: tuple[object, ...], row_offset: int) -> ValidationIssue:
@@ -366,7 +397,8 @@ class Translator:
             _invalid("field finding without a field binding")
         path = self.path(wire_path) if wire_path else (python_name,)
         return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
-                          rule_id=rule_id, component=component)
+                          rule_id=rule_id, component=component,
+                          source_name=python_name if code is DiagnosticCode.FORBIDDEN_NAME else None)
 
     def _make(
         self, scope: DiagnosticScope, code: DiagnosticCode, row: int | None, field: str | None,
@@ -375,6 +407,9 @@ class Translator:
         owner = "field" if index is not None else "unbound"
         if (code, scope, owner) not in DIAGNOSTIC_USES:
             _invalid(f"unregistered diagnostic use {code.value}/{scope.value}/{owner}")
+        stage = ValidationStage.METADATA if row is None else ValidationStage.DATA
+        if SCOPE_STAGES[scope] is not stage:
+            _invalid("diagnostic scope does not match the report stage")
         if path and not _diagnostics.path_fits(path, truncated):
             truncated = True
         description: RuleDescription | None = None
@@ -437,6 +472,19 @@ def merge_summaries(*groups: tuple[FailureCount, ...] | None) -> tuple[FailureCo
     return tuple(FailureCount(index, name, code, count) for (index, name, code), count in ordered)
 
 
+# Each adapter checks the full metadata on every pass. Share only the
+# operation and checked metadata, never the source, row count or findings.
+@lru_cache(maxsize=32)
+def data_header(
+    operation: ValidationOperation, workers: int, effective: int, backends: tuple[str, ...],
+    managed: int, capacities: tuple[tuple[str, int], ...], limit: int,
+) -> _ReportHeader:
+    return _ReportHeader(
+        operation, ValidationStage.DATA,
+        ExecutionStats(workers, effective, backends), workspace_usage(managed, capacities, limit),
+    )
+
+
 def workspace_usage(managed: int, capacities: tuple[tuple[str, int], ...], limit: int) -> WorkspaceUsage:
     total = sum(size for _, size in capacities)
     if total != managed:
@@ -448,20 +496,61 @@ def workspace_usage(managed: int, capacities: tuple[tuple[str, int], ...], limit
     return WorkspaceUsage(managed, limit, capacities)
 
 
-def data_report(
-    operation: ValidationOperation, raw: RawData, translator: Translator, *, cap: int,
-    summarize: bool, workers: int, limit: int,
-) -> ValidationReport:
-    issues = tuple(translator.issues(raw.issues))
-    summary = translator.summary(raw.summary) if raw.summary is not None else None
-    if summarize and summary is None:
-        _invalid("summary missing")
-    return ValidationReport._data(
-        operation, raw.rows, raw.count, issues, summary if summarize else None,
-        max_errors=cap, summarize=summarize,
-        execution=ExecutionStats(workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else ()),
-        workspace=workspace_usage(raw.managed, raw.capacities, limit),
-    )
+def prepare_validation_report(
+    translator: Translator, cap: int, workers: int, limit: int, *, summarize: bool = False, arrow: bool = False,
+) -> Callable[[object], ValidationReport]:
+    """Bind a direct validation without canonical name findings.
+
+    The native protocol checker validates every tuple including its tag,
+    counters, runtime metadata and the ordered prefix. Consume those slots
+    directly, without staging a second copy of the header in RawData.
+    """
+    checker = _providers._native_diagnostic("check_validation_wire")
+    arrow_checker = _providers._arrow_wire_checker() if arrow else None
+    operation = ValidationOperation.VALIDATE
+    stage = ValidationStage.DATA
+    # Both possible outcomes of this fixed operation and stage can be
+    # checked against the immutable matrix once, during preparation.
+    _check_outcome(operation, ValidationStatus.VALID, stage)
+    _check_outcome(operation, ValidationStatus.INVALID, stage)
+    build = ValidationReport._build
+
+    def report(value: object) -> ValidationReport:
+        repeated = False
+        if checker is not None and type(value) is tuple:
+            if arrow_checker is not None:
+                reason, repeated = arrow_checker(value, cap, workers)
+            else:
+                reason = checker(value, cap, workers)
+            if reason is not None:
+                _invalid(str(reason))
+            _, rows, count, items, managed, capacities, effective, backends, summary = value
+            if summarize:
+                _check_summary(summary, count)
+        else:
+            rows, count, items, managed, capacities, effective, backends, summary = check_data(value, cap, workers)
+        groups = None
+        if summarize:
+            if summary is not None:
+                groups = translator.summary(summary)
+            _check_public_summary(count, groups, True)
+        elif summary is not None:
+            _invalid("unexpected validation summary")
+        # Both checkers enforce exact counts, ordered rows and the retained
+        # length. Translation validates scope per template and must preserve
+        # that entire checked prefix.
+        errors: tuple[ValidationIssue, ...] = ()
+        if items:
+            errors = tuple(translator.repeated_issues(items) if repeated else translator.issues(items))
+            if len(errors) != len(items):
+                _invalid("translated diagnostic prefix")
+        header = data_header(
+            operation, workers, effective if rows else 0, backends if rows else (), managed, capacities, limit,
+        )
+        # The zero-row header above always has zero workers and no backends.
+        return build(header, count, rows, errors, groups)
+
+    return report
 
 
 def unsupported_report(

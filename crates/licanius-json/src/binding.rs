@@ -27,7 +27,7 @@ pub struct JsonPlan {
 #[pymethods]
 impl JsonPlan {
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, rejected_names=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -37,6 +37,7 @@ impl JsonPlan {
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
+        rejected_names: Option<Vec<(String, usize)>>,
     ) -> PyResult<Self> {
         let (mut schema, keys) = prepare_host_schema(
             py,
@@ -48,6 +49,11 @@ impl JsonPlan {
             predicates,
             None,
         )?;
+        if let Some(names) = rejected_names {
+            schema
+                .set_rejected_names(names)
+                .map_err(PyValueError::new_err)?;
+        }
         let has_nested_schema = schema.nested().is_some();
         let flat = schema
             .flat_predicate_tree()
@@ -105,7 +111,7 @@ impl JsonPlan {
             .map_or(0, |tree| tree.json.heap_bytes())
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false))]
+    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false))]
     fn validate_json(
         &self,
         source: &Bound<'_, PyAny>,

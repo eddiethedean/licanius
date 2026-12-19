@@ -38,6 +38,7 @@ use stream::RecordStream;
 #[derive(Default)]
 pub(super) struct ArrowSchemaState {
     import_schema: OnceLock<ImportSchema>,
+    report_capacities: licanius_pyo3::wire::CapacityCache,
 }
 
 impl ArrowSchemaState {
@@ -390,10 +391,10 @@ fn validate_array(
     render_validation_report(
         py,
         report,
-        schema.fields(),
+        schema,
         report_names,
-        schema.predicates(),
         dataset,
+        Some(&arrow_schema.report_capacities),
     )
 }
 
@@ -455,10 +456,10 @@ fn validate_stream(
     render_validation_report(
         py,
         report,
-        schema.fields(),
+        schema,
         report_names,
-        schema.predicates(),
         dataset,
+        Some(&arrow_schema.report_capacities),
     )
 }
 

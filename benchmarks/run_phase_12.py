@@ -2,7 +2,8 @@
 """Compare an installed candidate with a published baseline on matched workloads.
 
 The baseline may be a 0.11 or 0.12 wheel with schema-first methods. A 0.13 or later
-installation runs the same calls through its readers and is timed on the reader call alone.
+installation runs through the compatibility wrapper. Timings include dispatch and
+fresh reader construction. Conversion to the historical report shape happens afterwards.
 """
 
 
@@ -56,8 +57,8 @@ def prepare(lc, pa, route, case, count, columns):
 
     fixtures = {"empty": 0, "single": 1}
     count = fixtures.get(case, count)
-    converted = case in ("conversion", "normalize", "late")
-    output = case in ("normalize", "late")
+    output = case in ("normalize", "late", "normalize_mixed", "normalize_unchanged")
+    converted = output or case == "conversion"
     values = [
         0 if case == "dense" or (case == "sparse" and i % 4096 == 4095)
         or (case == "late" and i == count - 1) or (case == "ordered" and i % 127 == 126)
@@ -77,6 +78,13 @@ def prepare(lc, pa, route, case, count, columns):
     estimate_options: dict = {}
     declarations: dict = {}
     model = Order
+    if case == "alias":
+        alias = lc.Alias if hasattr(lc, "Alias") else lc.Column
+
+        class Aliased(lc.ValidationModel):
+            quantity: Annotated[lc.Int64, alias("qty"), lc.Ge(1)]
+
+        model = Aliased
     if case == "nested":
         class Detail(lc.ValidationModel):
             left: int
@@ -117,7 +125,13 @@ def prepare(lc, pa, route, case, count, columns):
             if output:
                 options.update(max_output_bytes=count * 8 + (count + 7) // 8, max_batches=1)
     elif route == "records":
-        source = [{"qty": str(value) if converted else value} for value in values]
+        if case == "normalize_mixed":
+            source = [{"qty": str(value)} for value in values]
+            source[-1]["qty"] = values[-1]
+        elif case == "normalize_unchanged":
+            source = [{"qty": value} for value in values]
+        else:
+            source = [{"qty": str(value) if converted else value} for value in values]
         if converted:
             estimate = "rows_output" if output else "rows_coerce"
             if not output:
@@ -187,7 +201,8 @@ def worker(args):
         call = getattr(schema, method)
         convert = lambda result: result
     else:
-        # Readers: time the public reader call and convert its report outside the timing.
+        # The legacy wrapper dispatches the public reader call. Convert the
+        # returned report only after stopping the timer.
         api = legacy(schema)
         call = getattr(legacy(schema, raw=True), method)
         convert = (lambda result: pair_for(schema, result)) if output else (lambda result: report_for(schema, result))
@@ -368,6 +383,10 @@ def main():
         parser.error("--columns must be positive")
     if args.case == "wide_arrow_text" and args.route != "arrow":
         parser.error("--case wide_arrow_text requires --route arrow")
+    if args.case in ("normalize_mixed", "normalize_unchanged") and args.route != "records":
+        parser.error("mixed and unchanged normalization require --route records")
+    if args.case == "normalize_mixed" and args.rows < 2:
+        parser.error("mixed normalization requires at least two rows")
     if args.worker:
         worker(args)
         return
@@ -388,6 +407,7 @@ def main():
             "cap": CAP, "workers": 1, "stride": 4096, "primary_rows": args.rows,
             "prewarm_calls": PREWARM_CALLS, "wide_arrow_columns": args.columns,
         },
+        "reader_dispatch": "legacy wrapper with module resolved once and matching reader defaults",
         "baseline_wheels": wheel_inventory(args.baseline_wheels, args.baseline),
         "candidate_wheels": wheel_inventory(args.candidate_wheels, args.candidate),
         "cases": [], "unmatched": ["ordered records and JSON are outside both adapters' capabilities"],

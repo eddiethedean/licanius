@@ -19,16 +19,11 @@ if TYPE_CHECKING:
     from ._messages import RuleDescription
 
 COUNT_MAX = (1 << 64) - 1
+_MAX_ERRORS = (1 << 32) - 1
 DEFAULT_MAX_ERRORS = 100
 DEFAULT_MAX_WORKSPACE_BYTES = 64 * 1024**2
 DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024**2
 """Default accounted output ceiling for one normalization call."""
-
-
-def _exact_size(name: str, value: object, maximum: int = sys.maxsize) -> int:
-    if type(value) is not int or not 0 <= value <= maximum:
-        raise InvalidOptionError(f"{name} must be an exact int between 0 and {maximum}")
-    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,8 +35,10 @@ class ValidationOptions:
     summarize: bool = False
 
     def __post_init__(self) -> None:
-        _exact_size("max_workspace_bytes", self.max_workspace_bytes)
-        _exact_size("max_errors", self.max_errors, (1 << 32) - 1)
+        if type(self.max_workspace_bytes) is not int or not 0 <= self.max_workspace_bytes <= sys.maxsize:
+            raise InvalidOptionError(f"max_workspace_bytes must be an exact int between 0 and {sys.maxsize}")
+        if type(self.max_errors) is not int or not 0 <= self.max_errors <= _MAX_ERRORS:
+            raise InvalidOptionError(f"max_errors must be an exact int between 0 and {_MAX_ERRORS}")
         if type(self.summarize) is not bool:
             raise InvalidOptionError("summarize must be an exact bool")
 
@@ -122,12 +119,11 @@ class ValidationIssue:
     """One retained finding. Every reader returns the same immutable attributes."""
 
     # Issues of one rule share everything but the row, so the rest is one tuple
-    # in _ISSUE_SLOTS order with the row left as ``None``.
-    __slots__ = ("_shared", "_row", "_description")
+    # in _ISSUE_SLOTS order with the description in place of the row.
+    __slots__ = ("_shared", "_row")
 
     _shared: tuple[object, ...]
     _row: int | None
-    _description: object
 
     def __init__(self, *_: object, **__: object) -> None:
         raise TypeError("ValidationIssue instances are created by readers")
@@ -153,14 +149,14 @@ class ValidationIssue:
         description: RuleDescription | None = None,
     ) -> ValidationIssue:
         shared = (
-            scope, code, None, field, field_index, path, path_truncated, rule_id, component,
+            scope, code, description, field, field_index, path, path_truncated, rule_id, component,
             expected_type, actual_type, source_name, source_index, annotation_alias,
         )
-        return cls._from_shared(shared, row, description)
+        return _new_issue(shared, row)
 
-    @classmethod
-    def _from_shared(cls, shared: tuple[object, ...], row: int | None, description: object) -> ValidationIssue:
-        return _new_issue(shared, row, description)
+    @property
+    def _description(self) -> object:
+        return self._shared[2]
 
     @property
     def scope(self) -> DiagnosticScope:
@@ -267,18 +263,16 @@ class ValidationIssue:
 _SLOTS = vars(ValidationIssue)
 _SHARED = _SLOTS["_shared"].__set__
 _ROW = _SLOTS["_row"].__set__
-_DESCRIPTION = _SLOTS["_description"].__set__
 del _SLOTS
 
 
 def _new_issue(
-    shared: tuple[object, ...], row: int | None, description: object, _new: object = object.__new__,
+    shared: tuple[object, ...], row: int | None, _new: object = object.__new__,
 ) -> ValidationIssue:
     """Build one issue from a shared template; issue lists build many."""
     issue: ValidationIssue = _new(ValidationIssue)  # type: ignore[operator]
     _SHARED(issue, shared)
     _ROW(issue, row)
-    _DESCRIPTION(issue, description)
     return issue
 
 
@@ -309,27 +303,39 @@ def _check_issue(scope: DiagnosticScope, code: DiagnosticCode, data: dict[str, o
         raise AdapterProtocolError("data findings require a row")
 
 
-_REPORT_SLOTS = (
-    "operation", "stage", "rows_examined", "errors", "failure_summary", "execution", "workspace",
-)
+_DATA_STAGE = ValidationStage.DATA
+_VALID = ValidationStatus.VALID
+_INVALID = ValidationStatus.INVALID
 
 
 def _protocol(message: str) -> NoReturn:
     raise AdapterProtocolError(message)
 
 
-class ValidationReport:
-    """The immutable result of ``validate``, ``normalize`` or ``check_schema``."""
-
-    __slots__ = (*_REPORT_SLOTS, "_result")
+@dataclass(frozen=True, slots=True)
+class _ReportHeader:
+    """Immutable metadata independent of rows, errors and source lifetime."""
 
     operation: ValidationOperation
     stage: ValidationStage | None
+    execution: ExecutionStats
+    workspace: WorkspaceUsage
+
+    def __post_init__(self) -> None:
+        _check_workspace(self.workspace)
+        if self.execution.effective_workers > self.execution.requested_workers:
+            _protocol("effective workers exceed the requested ceiling")
+
+
+class ValidationReport:
+    """The immutable result of ``validate``, ``normalize`` or ``check_schema``."""
+
+    __slots__ = ("_header", "rows_examined", "errors", "failure_summary", "_result")
+
+    _header: _ReportHeader
     rows_examined: int
     errors: tuple[ValidationIssue, ...]
     failure_summary: tuple[FailureCount, ...] | None
-    execution: ExecutionStats
-    workspace: WorkspaceUsage
     _result: int | UnsupportedReason
 
     def __init__(self, *_: object, **__: object) -> None:
@@ -346,25 +352,18 @@ class ValidationReport:
     @classmethod
     def _build(
         cls,
-        operation: ValidationOperation,
-        stage: ValidationStage | None,
+        header: _ReportHeader,
         result: int | UnsupportedReason,
         rows: int,
         errors: tuple[ValidationIssue, ...],
         summary: tuple[FailureCount, ...] | None,
-        execution: ExecutionStats,
-        workspace: WorkspaceUsage,
     ) -> ValidationReport:
         report = object.__new__(cls)
-        setter = object.__setattr__
-        setter(report, "operation", operation)
-        setter(report, "stage", stage)
-        setter(report, "rows_examined", rows)
-        setter(report, "errors", errors)
-        setter(report, "failure_summary", summary)
-        setter(report, "execution", execution)
-        setter(report, "workspace", workspace)
-        setter(report, "_result", result)
+        _HEADER(report, header)
+        _ROWS(report, rows)
+        _ERRORS(report, errors)
+        _SUMMARY(report, summary)
+        _RESULT(report, result)
         return report
 
     @classmethod
@@ -375,10 +374,11 @@ class ValidationReport:
         if type(reason) is not UnsupportedReason or reason.operation is not operation:
             _protocol("unsupported reason does not match the requested operation")
         _check_outcome(operation, ValidationStatus.UNSUPPORTED, None)
-        return cls._build(
-            operation, None, reason, 0, (), None,
+        header = _ReportHeader(
+            operation, None,
             ExecutionStats(requested_workers, 0, ()), WorkspaceUsage(0, limit_bytes, ()),
         )
+        return cls._build(header, reason, 0, (), None)
 
     @classmethod
     def _metadata(
@@ -391,34 +391,49 @@ class ValidationReport:
         _check_outcome(operation, status, ValidationStage.METADATA)
         _check_sample(count, errors, max_errors, ValidationStage.METADATA)
         _check_summary(count, summary, summarize)
-        _check_workspace(workspace)
-        return cls._build(
-            operation, ValidationStage.METADATA, count, 0, errors, summary,
-            ExecutionStats(requested_workers, 0, ()), workspace,
+        header = _ReportHeader(
+            operation, ValidationStage.METADATA, ExecutionStats(requested_workers, 0, ()), workspace,
         )
+        return cls._build(header, count, 0, errors, summary)
 
     @classmethod
     def _data(
-        cls, operation: ValidationOperation, rows: int, error_count: int,
+        cls, rows: int, error_count: int,
         errors: tuple[ValidationIssue, ...], summary: tuple[FailureCount, ...] | None,
-        *, max_errors: int, summarize: bool, execution: ExecutionStats, workspace: WorkspaceUsage,
+        *, max_errors: int, summarize: bool, header: _ReportHeader,
     ) -> ValidationReport:
+        # Merged and restored data do not have a checked wire prefix.
         count = _checked_count(error_count)
         rows = _checked_count(rows)
-        status = ValidationStatus.VALID if count == 0 else ValidationStatus.INVALID
-        _check_outcome(operation, status, ValidationStage.DATA)
-        _check_sample(count, errors, max_errors, ValidationStage.DATA)
-        _check_summary(count, summary, summarize)
-        _check_workspace(workspace)
-        if rows == 0 and (execution.effective_workers or execution.simd_backends):
+        if errors or type(errors) is not tuple or (count and max_errors):
+            _check_sample(count, errors, max_errors, _DATA_STAGE)
+        if summarize or summary is not None:
+            _check_summary(count, summary, summarize)
+        status = _VALID if count == 0 else _INVALID
+        if header.stage is not _DATA_STAGE:
+            _protocol("a data report requires the data stage")
+        _check_outcome(header.operation, status, _DATA_STAGE)
+        if rows == 0 and (header.execution.effective_workers or header.execution.simd_backends):
             _protocol("an empty scan reports no workers or backends")
-        if execution.effective_workers > execution.requested_workers:
-            _protocol("effective workers exceed the requested ceiling")
-        return cls._build(
-            operation, ValidationStage.DATA, count, rows, errors, summary, execution, workspace,
-        )
+        return cls._build(header, count, rows, errors, summary)
 
     # -- derived public properties -----------------------------------------
+
+    @property
+    def operation(self) -> ValidationOperation:
+        return self._header.operation
+
+    @property
+    def stage(self) -> ValidationStage | None:
+        return self._header.stage
+
+    @property
+    def execution(self) -> ExecutionStats:
+        return self._header.execution
+
+    @property
+    def workspace(self) -> WorkspaceUsage:
+        return self._header.workspace
 
     @property
     def error_count(self) -> int | None:
@@ -457,7 +472,12 @@ class ValidationReport:
             raise ValidationError(self)
 
     def _values(self) -> tuple[object, ...]:
-        return (*(getattr(self, name) for name in _REPORT_SLOTS), self._result)
+        # Preserve the flat pickle layout independently of header sharing.
+        header = self._header
+        return (
+            header.operation, header.stage, self.rows_examined, self.errors, self.failure_summary,
+            header.execution, header.workspace, self._result,
+        )
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not ValidationReport:
@@ -481,8 +501,14 @@ class ValidationReport:
         return _restore_report, (self._values(),)
 
 
+# Resolve the immutable report's slot setters once, just as for issues.
+_HEADER, _ROWS, _ERRORS, _SUMMARY, _RESULT = (
+    vars(ValidationReport)[name].__set__ for name in ValidationReport.__slots__
+)
+
+
 def _restore_report(values: tuple[object, ...]) -> ValidationReport:
-    if type(values) is not tuple or len(values) != len(_REPORT_SLOTS) + 1:
+    if type(values) is not tuple or len(values) != 8:
         raise ValueError("invalid serialized ValidationReport")
     operation, stage, rows, errors, summary, execution, workspace, result = values
     operation = ValidationOperation(cast(str, operation))
@@ -501,7 +527,7 @@ def _restore_report(values: tuple[object, ...]) -> ValidationReport:
     if type(result) is not int or type(rows) is not int:
         raise ValueError("invalid serialized ValidationReport")
     cap = len(errors) if result > len(errors) else max(len(errors), 1 << 32)
-    cap = min(cap, (1 << 32) - 1)
+    cap = min(cap, _MAX_ERRORS)
     if stage is ValidationStage.METADATA:
         if rows != 0:
             raise ValueError("invalid serialized ValidationReport")
@@ -511,8 +537,8 @@ def _restore_report(values: tuple[object, ...]) -> ValidationReport:
             requested_workers=execution.requested_workers, workspace=workspace,
         )
     return ValidationReport._data(
-        operation, rows, result, errors, summary,  # type: ignore[arg-type]
-        max_errors=cap, summarize=summary is not None, execution=execution, workspace=workspace,
+        rows, result, errors, summary,  # type: ignore[arg-type]
+        max_errors=cap, summarize=summary is not None, header=_ReportHeader(operation, stage, execution, workspace),
     )
 
 
@@ -534,9 +560,14 @@ def _check_sample(
 ) -> None:
     if type(errors) is not tuple or len(errors) != min(count, cap):
         _protocol("retained issues must equal min(error_count, max_errors)")
+    previous: tuple[object, ...] = ()
     for issue in errors:
-        if type(issue) is not ValidationIssue or SCOPE_STAGES[issue._shared[0]] is not stage:  # type: ignore[index]
+        if type(issue) is not ValidationIssue:
             _protocol("retained issue scope does not match the report stage")
+        if issue._shared is not previous:
+            previous = issue._shared
+            if SCOPE_STAGES[previous[0]] is not stage:  # type: ignore[index]
+                _protocol("retained issue scope does not match the report stage")
 
 
 def _check_summary(

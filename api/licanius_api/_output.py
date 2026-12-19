@@ -59,7 +59,8 @@ def scalar_cost(value: object) -> int:
 
 _NativePlan = tuple[object, ...] | None
 _NativeBuild = Callable[
-    [object, object, int, int, type, bool, bool, "list[object] | None", "int | None"], "tuple[object, int] | None",
+    [object, object, int, int, type, bool, bool, "list[object] | None", "int | None", "type | None"],
+    "tuple[object, int] | None",
 ]
 
 # Declared scalar types whose validated values are numbers, booleans, decimals
@@ -220,9 +221,23 @@ class Builder:
                 copy = False
             elif self.sources is not None and not single and self._flat_plan(root) is not None:
                 copy, sources = False, self.sources
+        bound = None if copy else self._bound(root)
+        row_type: type | None = None
+        if (
+            sources is value and type(sources) is list and len(sources) >= 8192
+            and bound is not None and len(root.active) == 1
+            and budget.used + LIST_BASE + len(sources) * (LIST_ITEM + bound) <= budget.limit
+        ):
+            # Amortize a private key layout over a large unchanged batch.
+            # CPython can share keys between instance dictionaries. Each
+            # row owns its values and the class stays local to this call.
+            class _Row:
+                pass
+
+            row_type = _Row
         result = build(
             value, self._native_plan(root), budget.limit, budget.used, _decimal.Decimal, single, copy, sources,
-            None if copy else self._bound(root),
+            bound, row_type,
         )
         if result is None:
             raise LimitExceededError("max_output_bytes", budget.limit)

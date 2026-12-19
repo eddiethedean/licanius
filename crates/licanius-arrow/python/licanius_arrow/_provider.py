@@ -1,12 +1,13 @@
 """Private protocol 2 provider for Arrow C Data and C Stream producers."""
 
-from functools import cache
+from functools import cache, partial
 
 from . import _arrow_native as _native
 
 check_schema_description = _native.check_schema_description
 build_output = getattr(_native, "build_output", None)
 check_validation_wire = getattr(_native, "check_validation_wire", None)
+check_arrow_wire = getattr(_native, "check_arrow_wire", None)
 
 
 def _plan(schema):
@@ -63,9 +64,32 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
     method = getattr(plan, operation)
     output = "max_output_bytes" in kwargs
 
+    # Bind the validation arguments once. The general keyword call
+    # remains available for other operations and option sets.
+    if operation == "validate_many" and kwargs.keys() == {
+        "max_errors", "memory_budget", "max_batches", "workers", "summarize",
+    }:
+        max_errors = kwargs["max_errors"]
+        memory_budget = kwargs["memory_budget"]
+        max_batches = kwargs["max_batches"]
+        workers = kwargs["workers"]
+        summarize = kwargs["summarize"]
+
+        def validate(source):
+            try:
+                return method(source, max_errors, memory_budget, max_batches, workers, summarize)
+            except MemoryError:
+                raise
+            except Exception as error:
+                return _failure(error)
+
+        return validate
+
+    invoke = partial(method, **kwargs)
+
     def run(*source):
         try:
-            result = method(*source, **kwargs)
+            result = invoke(*source)
         except MemoryError:
             raise
         except ImportError as error:

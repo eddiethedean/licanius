@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from sys import modules
+from types import MethodType, ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, cast
 
 from . import _routes
@@ -15,10 +17,11 @@ from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, SupportResult, UnsupportedReason, ValidationOptions, ValidationReport,
     WorkspaceEstimate,
 )
+from ._schema import CompiledSchema
 from ._settings import ArrowSettings, BaseSettings, JsonSettings, RecordsSettings, require_validated
 
 if TYPE_CHECKING:
-    from ._schema import CompiledSchema, ValidationModel
+    from ._schema import ValidationModel
 
     ModelArg = type[ValidationModel] | CompiledSchema
 
@@ -38,7 +41,7 @@ class _State:
         "settings", "bound",
     )
 
-    def __init__(self) -> None:
+    def __init__(self, settings: object = None) -> None:
         self.lock = threading.Lock()
         self.phase: Phase = "closed"
         self.manager: AbstractContextManager[Any] | None = None
@@ -47,7 +50,7 @@ class _State:
         self.poisoned = False
         self.opened = False
         self.managed = False
-        self.settings: object = None
+        self.settings = settings
         self.bound = False
 
 
@@ -71,6 +74,7 @@ class BaseReader(Generic[SourceT, OutputT]):
     """
 
     __slots__ = (_STATE,)
+    _licanius_reader_state: _State
 
     reusable: ClassVar[bool] = False
     reopenable: ClassVar[bool] = False
@@ -90,6 +94,11 @@ class BaseReader(Generic[SourceT, OutputT]):
             if state.bound:
                 if current is not state.settings:
                     raise ReaderStateError("reader settings changed after first use; construct a new reader")
+                return current
+            if current is not None and current is state.settings:
+                # The factory supplied a validated instance. A replacement
+                # before first use still takes the ordinary validation path.
+                state.bound = True
                 return current
         require_validated(current, self._settings_type)
         with state.lock:
@@ -202,16 +211,37 @@ class BaseReader(Generic[SourceT, OutputT]):
 
     # -- one pass ---------------------------------------------------------
 
-    def _pass(self, run: Any) -> object:
-        state = _state(self)
-        automatic = False
-        with state.lock:
-            phase = state.phase
-        if phase == "closed":
-            self._acquire(state, False, start_pass=True)
-            automatic = True
+    def _pass(self, run: Any, defaults: BaseSettings | None = None) -> object:
+        # Only an exact factory reader with its original source hook has
+        # no context manager work to perform on automatic acquisition.
+        builtin = defaults is not None or (isinstance(self, _Builtin) and type(self) in _BUILTINS)
+        if builtin:
+            state = self._licanius_reader_state
+            hook = self.open_source
+            builtin = isinstance(hook, MethodType) and hook.__func__ is _BUILTIN_OPEN and hook.__self__ is self
         else:
-            with state.lock:
+            state = _state(self)
+        with state.lock:
+            automatic = state.phase == "closed"
+            direct = automatic and builtin
+            if defaults is not None:
+                # A cached strict operation has already been prepared for
+                # these exact immutable settings. Bind them as we claim
+                # the pass, including when the source hook was overridden.
+                if getattr(self, "settings", None) is not defaults or (state.bound and state.settings is not defaults):
+                    raise ReaderStateError("reader settings changed after first use; construct a new reader")
+                state.settings = defaults
+                state.bound = True
+            elif direct and getattr(self, "settings", None) is not state.settings:
+                raise ReaderStateError("reader settings changed after first use; construct a new reader")
+            if direct:
+                if state.opened and not self.reopenable:
+                    raise ReaderExhaustedError("the reader cannot be reopened")
+                state.opened = True
+                state.passes = 1
+                state.poisoned = False
+                state.phase = "busy"
+            elif not automatic:
                 if state.phase == "busy":
                     raise ReaderStateError("overlapping operations on one reader")
                 if state.phase != "open":
@@ -222,6 +252,15 @@ class BaseReader(Generic[SourceT, OutputT]):
                     raise ReaderExhaustedError("the reader's single pass is spent")
                 state.passes += 1
                 state.phase = "busy"
+        if direct:
+            try:
+                reader: Any = self
+                return run(self._pass_source(reader._source))
+            finally:
+                with state.lock:
+                    state.phase = "closed"
+        if automatic:
+            self._acquire(state, False, start_pass=True)
         source = state.source
         try:
             return run(self._pass_source(source))
@@ -269,7 +308,16 @@ class BaseReader(Generic[SourceT, OutputT]):
     def validate(
         self, model: ModelArg, *, coerce: bool = False, options: ValidationOptions | None = None,
     ) -> ValidationReport:
-        req = _routes.request("validate", coerce, options)
+        req = (
+            _routes._STRICT_VALIDATE if coerce is False and options is None
+            else _routes.validation_request(coerce, options)
+        )
+        if req is _routes._STRICT_VALIDATE and type(model) is CompiledSchema and isinstance(self, _Builtin):
+            spec = _BUILTINS.get(type(self))
+            if spec is not None and getattr(self, "settings", None) is spec[1]:
+                cached = model._prepared.get(spec[0])
+                if type(cached) is _routes.Prepared:
+                    return cast(ValidationReport, self._pass(cached.run, spec[1]))
         prepared = self._prepare(model, req)
         if isinstance(prepared, UnsupportedReason):
             return cast(ValidationReport, _routes.unsupported_result(req, prepared, self._workers()))
@@ -324,18 +372,10 @@ class RecordsReader(BaseReader[Iterable[dict[str, object]], list[dict[str, objec
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
-        single = self._single
-        return _routes.cached_prepare(
-            schema, "records", settings, req, single,
-            lambda: _routes.prepare_records(schema, settings, req, single=single),
-        )
+        return _routes.cached_prepare(schema, "records", settings, req, self._single, _DEFAULT_RECORDS)
 
     def _pass_source(self, source: object) -> object:
-        if self._single:
-            return source
-        if self.reusable and type(source) not in (list, tuple):
-            return source
-        if type(source) is tuple:
+        if not self._single and type(source) is tuple:
             return list(source)
         return source
 
@@ -350,9 +390,7 @@ class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT])
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
-        return _routes.cached_prepare(
-            schema, "json", settings, req, False, lambda: _routes.prepare_json(schema, settings, req),
-        )
+        return _routes.cached_prepare(schema, "json", settings, req, False, _DEFAULT_JSON)
 
 
 class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
@@ -365,9 +403,7 @@ class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
-        return _routes.cached_prepare(
-            schema, "arrow", settings, req, False, lambda: _routes.prepare_arrow(schema, settings, req),
-        )
+        return _routes.cached_prepare(schema, "arrow", settings, req, False, _DEFAULT_ARROW)
 
     def check_schema(
         self, model: ModelArg, schema: object, *, coerce: bool = False,
@@ -390,10 +426,13 @@ class _Builtin:
     __slots__ = ()
 
     def _init(self, source: object, settings: object, replay: bool) -> None:
-        object.__setattr__(self, "_source", source)
-        object.__setattr__(self, "settings", settings)
-        object.__setattr__(self, "reusable", replay)
-        object.__setattr__(self, "reopenable", replay)
+        # Built-ins are fully constructed before exposure. Only custom readers
+        # need lazy state installation under the shared installation lock.
+        reader: Any = self
+        reader._source = source
+        reader.settings = settings
+        reader.reusable = reader.reopenable = replay
+        reader._licanius_reader_state = _State(settings)
 
     def open_source(self) -> AbstractContextManager[Any]:
         return nullcontext(self._source)  # type: ignore[attr-defined]
@@ -418,10 +457,26 @@ class _Arrow(_Builtin, ArrowReader[ArrowSettings]):
     pass
 
 
+_BUILTIN_OPEN = _Builtin.open_source
+
+# These built-in settings are frozen and contain only immutable defaults.
+_DEFAULT_RECORDS = RecordsSettings()
+_DEFAULT_JSON = JsonSettings()
+_DEFAULT_ARROW = ArrowSettings()
+
+# Keys in CompiledSchema._prepared for default strict validation.
+_BUILTINS: dict[type, tuple[str, BaseSettings]] = {
+    _Record: ("record", _DEFAULT_RECORDS),
+    _Records: ("records", _DEFAULT_RECORDS),
+    _Json: ("json", _DEFAULT_JSON),
+    _Arrow: ("arrow", _DEFAULT_ARROW),
+}
+
+
 def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> RecordsReader[RecordsSettings]:
     """Read one exact Python dict."""
     reader = _Record()
-    reader._init(row, RecordsSettings(formats=formats), True)
+    reader._init(row, _DEFAULT_RECORDS if formats is None else RecordsSettings(formats=formats), True)
     return reader
 
 
@@ -432,7 +487,10 @@ def records(
     """Read a list or iterable of dicts. Iterators and generators allow one pass."""
     reader = _Records()
     replay = type(rows) in (list, tuple)
-    reader._init(rows, RecordsSettings(max_rows=max_rows, formats=formats), replay)
+    settings = _DEFAULT_RECORDS if max_rows is None and formats is None else RecordsSettings(
+        max_rows=max_rows, formats=formats,
+    )
+    reader._init(rows, settings, replay)
     return reader
 
 
@@ -444,7 +502,10 @@ def json(
     if type(data) is not bytes:
         raise UnsupportedInputError("JSON source must be exact bytes")
     reader = _Json()
-    reader._init(data, JsonSettings(max_rows=max_rows, large_string_cache=large_string_cache, formats=formats), True)
+    settings = _DEFAULT_JSON if max_rows is None and large_string_cache is False and formats is None else JsonSettings(
+        max_rows=max_rows, large_string_cache=large_string_cache, formats=formats,
+    )
+    reader._init(data, settings, True)
     return reader
 
 
@@ -454,20 +515,28 @@ def arrow(
 ) -> ArrowReader[ArrowSettings]:
     """Read a CPU Arrow batch, table or stream."""
     reader = _Arrow()
-    replay = _replayable_arrow(source)
-    reader._init(
-        source,
-        ArrowSettings(max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats),
-        replay,
-    )
+    # Recognize PyArrow's in-memory types without importing PyArrow or
+    # inspecting a producer. Keep the name check for other module layouts.
+    lib = modules.get("pyarrow.lib")
+    kind = type(source)
+    replay = (
+        type(lib) is ModuleType
+        and (kind is lib.__dict__.get("RecordBatch") or kind is lib.__dict__.get("Table"))
+    ) or _replayable_arrow(source)
+    if max_batches is None and type(workers) is int and workers == 1 and text_sources is None and formats is None:
+        settings = _DEFAULT_ARROW
+    else:
+        settings = ArrowSettings(max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats)
+    reader._init(source, settings, replay)
     return reader
 
 
 def _replayable_arrow(source: object) -> bool:
-    module = type(source).__module__
+    kind = type(source)
+    module = kind.__module__
     if not module.startswith("pyarrow"):
         return False
-    return type(source).__name__ in ("Table", "RecordBatch")
+    return kind.__name__ in ("Table", "RecordBatch")
 
 
 _ = Iterator

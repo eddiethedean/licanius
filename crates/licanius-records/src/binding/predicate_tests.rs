@@ -79,6 +79,7 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<RecordPl
         None,
         Some(predicates),
         None,
+        None,
     )
 }
 
