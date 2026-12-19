@@ -189,9 +189,9 @@ impl NestedRows<'_> {
         }
         let mut workspace = Workspace::new(py, self.0, config, plan)?;
         let mut staged: Option<Bound<'py, PyList>> = None;
-        let mut next = input.open(exact_list)?;
+        let mut next = input.open(exact_list.is_some())?;
         let mut row_number = 0usize;
-        while let Some(row) = input.next(&mut next, row_number, false)? {
+        while let Some(row) = input.next(&mut next, row_number)? {
             let mut active = [0usize; MAX_SCHEMA_DEPTH];
             let mut normalized = None;
             let build_output = output && workspace.error_count == 0;

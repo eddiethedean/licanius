@@ -519,9 +519,9 @@ impl<'a, 'py> RowInput<'a, 'py> {
         }
     }
 
-    fn preflight(self) -> PyResult<bool> {
+    fn preflight(self) -> PyResult<Option<(&'a Bound<'py, PyList>, usize)>> {
         let Self::Many { rows, max_rows } = self else {
-            return Ok(false);
+            return Ok(None);
         };
         if rows.is_instance_of::<PyDict>()
             || rows.is_instance_of::<PyString>()
@@ -532,14 +532,15 @@ impl<'a, 'py> RowInput<'a, 'py> {
             ));
         }
         if let Ok(list) = rows.cast_exact::<PyList>() {
+            let length = list.len();
             if let Some(limit) = max_rows
-                && list.len() > limit
+                && length > limit
             {
                 return Err(InputLimit::Rows.exceeded(rows.py(), limit));
             }
-            return Ok(true);
+            return Ok(Some((list, length)));
         }
-        Ok(false)
+        Ok(None)
     }
 
     fn open(self, exact_list: bool) -> PyResult<Option<Bound<'py, pyo3::types::PyIterator>>> {
@@ -554,7 +555,6 @@ impl<'a, 'py> RowInput<'a, 'py> {
         self,
         iterator: &mut Option<Bound<'py, pyo3::types::PyIterator>>,
         row_number: usize,
-        stop_at_list_limit: bool,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = self.source().py();
         if row_number.is_multiple_of(1024) {
@@ -564,9 +564,6 @@ impl<'a, 'py> RowInput<'a, 'py> {
             Self::Single(row) => Ok((row_number == 0).then(|| row.clone())),
             Self::Many { max_rows, .. } => {
                 let limit = max_rows.filter(|&limit| row_number >= limit);
-                if limit.is_some() && stop_at_list_limit {
-                    return Ok(None);
-                }
                 let next = iterator
                     .as_mut()
                     .ok_or_else(|| internal_error("row iterator was not opened"))?
@@ -601,17 +598,26 @@ pub(super) fn normalize<'py>(
     rows: &Bound<'py, PyList>,
     max_rows: Option<usize>,
     config: RowValidationConfig<'_>,
+    coerce: bool,
     repeat_limit: Option<u64>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let input = RowInput::Many {
         rows: rows.as_any(),
         max_rows,
     };
-    if config.summarize {
-        run::<true, true, true>(input, config, Some(rows), repeat_limit)
-    } else {
-        run::<true, true, false>(input, config, Some(rows), repeat_limit)
+    // Strict normalization uses report workspace. It never stages conversions.
+    match (coerce, config.summarize) {
+        (false, false) => run::<false, false, false>(input, config, Some(rows), repeat_limit),
+        (false, true) => run::<false, false, true>(input, config, Some(rows), repeat_limit),
+        (true, false) => run::<true, true, false>(input, config, Some(rows), repeat_limit),
+        (true, true) => run::<true, true, true>(input, config, Some(rows), repeat_limit),
     }
+}
+
+enum SingleField<'py> {
+    Cached,
+    Check(Bound<'py, PyAny>),
+    Other,
 }
 
 /// Scan an exact list by index. The cursor always points at the first
@@ -637,66 +643,82 @@ fn valid_run<'py>(
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
+        let Some((key, rule, nullable)) = single else {
+            let row = source.get_item(index)?;
+            if ordered_fields::<false>(config, &row, workspace) != Some(0) {
+                return Ok((index, Some(row)));
+            }
+            if let Some(list) = staging {
+                list.append(row)?;
+            }
+            continue;
+        };
         #[cfg(Py_GIL_DISABLED)]
         let owned = source.get_item(index)?;
         #[cfg(Py_GIL_DISABLED)]
         let row = owned.as_borrowed();
         #[cfg(not(Py_GIL_DISABLED))]
-        // SAFETY: The GIL protects this exact list. No borrowed row crosses
-        // a signal check, a Python callback, or an iteration boundary. Take
-        // ownership on every exit to general processing or staging.
+        // SAFETY: The GIL protects this exact list. Until the borrow ends
+        // we only inspect exact types, compare pointers and take strong
+        // references. No extraction, signal check or callback may intervene.
         let row = unsafe {
-            pyo3::Borrowed::from_ptr_or_err(py, ffi::PyList_GetItem(source.as_ptr(), index as isize))?
+            pyo3::Borrowed::from_ptr_or_err(
+                py,
+                ffi::PyList_GetItem(source.as_ptr(), index as isize),
+            )?
         };
-        let valid = if let Some((key, rule, nullable)) = single {
-            let Ok(dict) = row.cast_exact::<PyDict>() else {
-                return Ok((index, Some(row.to_owned())));
-            };
-            with_critical_section(&dict, || {
-                if dict.len() != 1 {
-                    return false;
+        let Ok(dict) = row.cast_exact::<PyDict>() else {
+            return Ok((index, Some(row.to_owned())));
+        };
+        let field = with_critical_section(&dict, || {
+            if dict.len() != 1 {
+                return SingleField::Other;
+            }
+            let mut position = 0;
+            let mut name = std::ptr::null_mut();
+            let mut value = std::ptr::null_mut();
+            // SAFETY: Python is attached, and the exact dict is live and
+            // locked. Compare the key and cached values by identity only.
+            if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) } == 0
+                || name != key
+            {
+                return SingleField::Other;
+            }
+            if first.as_ref().is_some_and(|v| v.as_ptr() == value)
+                || second.as_ref().is_some_and(|v| v.as_ptr() == value)
+            {
+                return SingleField::Cached;
+            }
+            // SAFETY: The dictionary still owns this entry. Acquire a
+            // strong reference before the lock is released.
+            SingleField::Check(unsafe { Bound::from_borrowed_ptr(py, value) })
+        });
+        match field {
+            SingleField::Cached => {
+                if let Some(list) = staging {
+                    list.append(row.to_owned())?;
                 }
-                let mut position = 0;
-                let mut name = std::ptr::null_mut();
-                let mut value = std::ptr::null_mut();
-                // SAFETY: Python is attached. This dictionary is live and
-                // locked. Compare the key and cached values by identity only.
-                if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) }
-                    == 0
-                    || name != key
-                {
-                    return false;
-                }
-                if first.as_ref().is_some_and(|v| v.as_ptr() == value)
-                    || second.as_ref().is_some_and(|v| v.as_ptr() == value)
-                {
-                    return true;
-                }
-                // SAFETY: the dictionary owns the value throughout this
-                // check of exact immutable primitives, without user callbacks.
-                let value = unsafe { pyo3::Borrowed::from_ptr(py, value) };
+            }
+            SingleField::Other => return Ok((index, Some(row.to_owned()))),
+            SingleField::Check(value) => {
+                let row = row.to_owned();
                 let valid = if value.is_none() {
                     nullable
                 } else {
                     rule.check_prepared::<false>(&value) == Some(None)
                 };
-                if valid && second.is_none() {
-                    if first.is_none() {
-                        first = Some(value.to_owned());
-                    } else {
-                        second = Some(value.to_owned());
-                    }
+                if !valid {
+                    return Ok((index, Some(row)));
                 }
-                valid
-            })
-        } else {
-            ordered_fields::<false>(config, &row, workspace) == Some(0)
-        };
-        if !valid {
-            return Ok((index, Some(row.to_owned())));
-        }
-        if let Some(list) = staging {
-            list.append(row.to_owned())?;
+                if first.is_none() {
+                    first = Some(value);
+                } else if second.is_none() {
+                    second = Some(value);
+                }
+                if let Some(list) = staging {
+                    list.append(row)?;
+                }
+            }
         }
     }
     if start == 0 && second.is_none() {
@@ -716,7 +738,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     let schema = config.schema;
     let max_errors = config.max_errors;
     let memory_budget = config.memory_budget;
-    let exact_list = input.preflight()?;
+    let list = input.preflight()?;
     let mode = if OUTPUT {
         RowWorkspaceMode::Normalize
     } else {
@@ -742,23 +764,24 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     }
 
     let mut output = output_source.map(NormalizedRows::new);
-    let list = exact_list.then(|| source.cast_exact::<PyList>()).transpose()?;
-    let mut next = if exact_list { None } else { input.open(false)? };
+    let mut next = if list.is_some() {
+        None
+    } else {
+        input.open(false)?
+    };
     // Avoid probing every row of a stream that needs the general path.
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
-    let mut probe_list = ordered && exact_list;
+    let mut probe_list = ordered && list.is_some();
     let mut uniform = None;
     loop {
-        let row = if probe_list
-            && let Some(rows) = list
-        {
+        let row = if probe_list && let Some((rows, length)) = list {
             let (index, row) = valid_run(
                 &config,
                 rows,
                 &mut workspace,
                 row_number,
-                rows.len(),
+                length,
                 output.as_ref().and_then(NormalizedRows::staging),
                 &mut uniform,
             )?;
@@ -770,15 +793,15 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 break;
             };
             row
-        } else if let Some(rows) = list {
-            if row_number >= rows.len() {
+        } else if let Some((rows, length)) = list {
+            if row_number >= length {
                 break;
             }
             if row_number.is_multiple_of(1024) {
                 py.check_signals()?;
             }
             rows.get_item(row_number)?
-        } else if let Some(row) = input.next(&mut next, row_number, false)? {
+        } else if let Some(row) = input.next(&mut next, row_number)? {
             row
         } else {
             break;

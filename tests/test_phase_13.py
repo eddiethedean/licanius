@@ -1978,7 +1978,8 @@ def test_large_unchanged_records_obey_budgets_and_late_failures(coerce: bool) ->
     ]
 
 
-def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkeypatch) -> None:
+@pytest.mark.parametrize("coerce", [False, True])
+def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkeypatch, coerce: bool) -> None:
     from licanius_api import _output
 
     class Line(lc.ValidationModel):
@@ -1994,18 +1995,20 @@ def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkey
             pytest.fail("the provider already materialized the output")
 
         scope.setattr(_output.Builder, "records", other_builder)
-        report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
+        report, output = reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact)
     assert report.valid and report.rows_examined == len(source)
+    assert report.operation is lc.ValidationOperation.NORMALIZE
     assert output == source and len(set(map(id, output))) == len(source)
     output[0]["qty"] = 5
     assert output[1]["qty"] == row["qty"] == 3
     with pytest.raises(lc.LimitExceededError):
-        reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
-    report, renamed = reader.normalize(schema, names="python", coerce=True)
+        reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact - 1)
+    report, renamed = reader.normalize(schema, names="python", coerce=coerce)
     assert report.valid and renamed == [{"quantity": 3}] * len(source)
     source[-1] = {"qty": "0"}
-    report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
-    assert output is None and findings(report) == [(4095, "quantity", "lower_bound")]
+    report, output = reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact - 1)
+    code = "lower_bound" if coerce else "type_mismatch"
+    assert output is None and findings(report) == [(4095, "quantity", code)]
 
 
 def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:

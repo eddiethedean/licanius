@@ -11,6 +11,7 @@ capability_path_fits = _native.capability_path_fits
 check_issue_prefix = _native.check_issue_prefix
 check_validation_wire = getattr(_native, "check_validation_wire", None)
 supports_repeat_output = getattr(_native.RecordPlan, "SUPPORTS_REPEAT_OUTPUT", False)
+supports_strict_output = getattr(_native.RecordPlan, "SUPPORTS_STRICT_OUTPUT", False)
 
 
 def _rejection(feature, path=None, rule_id=None):

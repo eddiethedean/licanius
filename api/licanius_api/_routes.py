@@ -621,15 +621,22 @@ def prepare_records(
     coerce_options: dict[str, object] = {
         "max_errors": req.cap, "memory_budget": req.budget, "max_rows": None, "summarize": req.summarize,
     }
-    if normalize and req.coerce:
-        if not single and mode == "direct" and len(root.active) == 1 and _providers._records_repeat_output():
-            binding = root.active[0]
-            name = binding.alias if req.names == "alias" and binding.alias is not None else binding.name
-            if binding.node.kind == "scalar" and binding.key(mode) == name:
-                coerce_options["repeat_limit"] = req.max_output_bytes
-        coerce = _native(schema, mode, adapter, "coerce", coerce_options)
-        if isinstance(coerce, _Rejected):
-            return _reason(adapter, op, coerce.feature, coerce.path, coerce.rule_id)
+    if (
+        normalize and not single and mode == "direct" and len(root.active) == 1
+        and not schema._predicates and _providers._records_repeat_output(strict=not req.coerce)
+    ):
+        binding = root.active[0]
+        name = binding.alias if req.names == "alias" and binding.alias is not None else binding.name
+        if binding.node.kind == "scalar" and binding.key(mode) == name:
+            coerce_options["repeat_limit"] = req.max_output_bytes
+            if not req.coerce:
+                coerce_options["strict"] = True
+    normalizer: Callable[..., object] | None = None
+    if normalize and (req.coerce or "strict" in coerce_options):
+        prepared = _native(schema, mode, adapter, "coerce", coerce_options)
+        if isinstance(prepared, _Rejected):
+            return _reason(adapter, op, prepared.feature, prepared.path, prepared.rule_id)
+        normalizer = prepared
     estimate_mode = "rows_output" if normalize and req.coerce else ("rows_coerce" if req.coerce else "rows")
     estimate = _estimate(
         schema, mode, adapter,
@@ -647,7 +654,6 @@ def prepare_records(
     # the next pull; an exact list needs no pull, and its output is charged
     # exactly once the kernel has found it valid.
     pulling = normalize and req.coerce and not single
-    coerce_now = _native_later(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": req.cap})
     ceiling = row_limit if growing else max_rows
     validate_now = _native_later(schema, mode, adapter, "validate", {
         **validate_options, "max_errors": req.cap, "max_rows": ceiling if streaming else None,
@@ -663,6 +669,16 @@ def prepare_records(
             return direct_report(_call(scan_rows, source))
 
         return Prepared(scan, estimate)
+
+    direct = (
+        prepare_validation_report(translator, req.cap, 1, req.budget, summarize=req.summarize, operation=op)
+        if normalize and mode != "canonical" else None
+    )
+
+    def finish(data: object, findings: _Findings | None) -> ValidationReport:
+        if direct is not None:
+            return direct(data)
+        return _merged_report(op, check_data(data, req.cap, 1), translator, req, 1, findings)
 
     def run(source: object) -> object:
         charging = pulling and type(source) is not list
@@ -702,7 +718,6 @@ def prepare_records(
                     yield value
 
             rows = rewrite(rows) if streaming or charging else list(rewrite(rows))
-        cap = req.cap
         built: list[dict[str, object]] = []
         # A direct exact list needs no provisional Python generator. Retain
         # the streaming path for early limits so error precedence is unchanged.
@@ -764,13 +779,12 @@ def prepare_records(
                 if limited:
                     break
             rows = taken
-        if normalize and req.coerce:
-            result = _call(coerce_now(), rows)
+        if normalizer is not None and (req.coerce or batch):
+            result = _call(normalizer, rows)
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError("invalid normalization result")
             data, output = result
-            raw = check_data(data, cap, 1)
-            report = _merged_report(op, raw, translator, req, 1, findings)
+            report = finish(data, findings)
             if not report.valid:
                 return report, None
             if limited:
@@ -780,7 +794,7 @@ def prepare_records(
                 # charged list with the requested keys and independent rows.
                 if (
                     "repeat_limit" not in coerce_options or len(output) != 1
-                    or type(output[0]) is not list or len(output[0]) != raw.rows
+                    or type(output[0]) is not list or len(output[0]) != report.rows_examined
                 ):
                     raise AdapterProtocolError("invalid materialized records")
                 return report, output[0]
@@ -801,8 +815,7 @@ def prepare_records(
                 if failure:
                     raise failure[0] from None
                 raise
-            raw = check_data(result, cap, 1)
-            report = _merged_report(op, raw, translator, req, 1, findings)
+            report = finish(result, findings)
             if not normalize:
                 return report
             if not report.valid:
