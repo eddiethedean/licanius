@@ -154,3 +154,33 @@ def check_rules_and_reports() -> None:
 def check_error(error: lc.SchemaMismatchError) -> None:
     assert_type(error.report, lc.ValidationReport)
     assert_type(error.args, tuple[object, ...])
+
+
+class ProjectionSource(lc.ValidationModel):
+    quantity: Annotated[int, lc.Alias("qty")]
+    note: str
+    label: lc.Field = lc.String()
+
+
+class ProjectedSource(ProjectionSource, project={
+    "quantity": lc.extend(lc.Ge(10)),
+    "note": lc.exclude(if_present="ignore"),
+    "label": lc.extend(lc.MinLength(2)),
+}):
+    pass
+
+
+class RestoredSource(ProjectedSource, project={"note": lc.extend(from_=ProjectionSource)}):
+    pass
+
+
+class InferredProjectionSource(arrow.Model):
+    x = lc.Int64()
+    y = arrow.LargeUtf8()
+
+
+class InferredProjection(InferredProjectionSource, project={
+    "x": lc.extend(lc.Ge(1), lc.Le(10), from_=InferredProjectionSource),
+    "y": lc.exclude(),
+}):
+    pass

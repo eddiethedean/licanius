@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, Literal, Never
 
 from ._errors import SchemaError
+from ._field import _Exclude, _Extend
 from . import _schema_cache
 
 if TYPE_CHECKING:
@@ -136,6 +138,9 @@ class ValidationModel:
 
     Pass ``extra="ignore"`` in the class statement to drop undeclared keys and
     columns. The default ``extra="forbid"`` reports them.
+
+    Pass ``project={...}`` in the class statement to extend or exclude inherited
+    fields by Python name using ``extend()`` and ``exclude()``.
     """
 
     if TYPE_CHECKING:
@@ -143,11 +148,25 @@ class ValidationModel:
     else:
         __licanius_family__ = None
 
-    def __init_subclass__(cls, *, extra: Literal["forbid", "ignore"] | None = None, **kwargs: object) -> None:
+    def __init_subclass__(
+        cls, *, extra: Literal["forbid", "ignore"] | None = None,
+        project: Mapping[str, _Extend | _Exclude] | None = None,
+        **kwargs: object,
+    ) -> None:
         super().__init_subclass__(**kwargs)
         if extra is not None and (type(extra) is not str or extra not in ("forbid", "ignore")):
             raise SchemaError("extra must be 'forbid' or 'ignore'")
         type.__setattr__(cls, "__licanius_extra__", extra)
+        if project is not None:
+            if not isinstance(project, Mapping):
+                raise SchemaError("project requires a mapping of Python field names")
+            projections = tuple(project.items())
+            for name, projection in projections:
+                if type(name) is not str or not name or name.startswith("__"):
+                    raise SchemaError("project keys must be nonempty Python field names")
+                if not isinstance(projection, (_Extend, _Exclude)):
+                    raise SchemaError("project values must come from extend() or exclude()")
+            type.__setattr__(cls, "__licanius_project__", projections)
         if "." in cls.__qualname__:
             from ._annotations import _record_declaration_scope
 

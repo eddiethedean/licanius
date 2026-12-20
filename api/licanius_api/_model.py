@@ -132,6 +132,12 @@ class _Entry:
     if_present: ExtraPolicy | None = None
 
 
+def _project_entry(value: _Extend | _Exclude) -> _Entry:
+    if isinstance(value, _Extend):
+        return _Entry("extend", rules=value.rules, from_=value.from_)
+    return _Entry("exclude", if_present=value.if_present)
+
+
 class ModelResolver:
     """Resolve one model hierarchy at a time, caching per-class declarations."""
 
@@ -169,10 +175,8 @@ class ModelResolver:
             if annotation is Field:
                 if isinstance(value, Field):
                     entries[name] = _Entry("fresh", _from_declaration(name, value))
-                elif isinstance(value, _Extend):
-                    entries[name] = _Entry("extend", rules=value.rules, from_=value.from_)
-                elif isinstance(value, _Exclude):
-                    entries[name] = _Entry("exclude", if_present=value.if_present)
+                elif isinstance(value, (_Extend, _Exclude)):
+                    entries[name] = _project_entry(value)
                 else:
                     raise SchemaError(f"field {name!r} is annotated with lc.Field but has no declaration")
                 annotated.append(name)
@@ -191,14 +195,16 @@ class ModelResolver:
             if isinstance(value, Field):
                 entries[name] = _Entry("fresh", _from_declaration(name, value))
                 assigned.append(name)
-            elif isinstance(value, _Extend):
-                entries[name] = _Entry("extend", rules=value.rules, from_=value.from_)
-                assigned.append(name)
-            elif isinstance(value, _Exclude):
-                entries[name] = _Entry("exclude", if_present=value.if_present)
+            elif isinstance(value, (_Extend, _Exclude)):
+                entries[name] = _project_entry(value)
                 assigned.append(name)
             elif isinstance(value, type) and issubclass(value, Field):
                 raise SchemaError(f"call the declaration for {name!r}, for example {value.__name__}()")
+        for name, projection in namespace.get("__licanius_project__", ()):
+            if name in entries or name in namespace:
+                raise SchemaError(f"duplicate declaration for projected field {_shown(name)}")
+            entries[name] = _project_entry(projection)
+            assigned.append(name)
         order = annotated + assigned
         self._annotated[id(owner)] = frozenset(annotated)
         self._own[id(owner)] = entries, order
@@ -287,13 +293,11 @@ class ModelResolver:
         known: set[str] = set()
         for cls in reversed(self._model_bases(model.__mro__)):
             entries, own_order = self.own(cls)
-            new_annotated = [name for name in own_order if name not in known and entries[name].kind == "fresh"]
             new_names = [name for name in own_order if name not in known and entries[name].kind != "classvar"]
+            new_fields = [name for name in new_names if entries[name].kind == "fresh"]
             # Interleaving new annotated fields and bare assignments is ambiguous.
             annotations = self._annotated[id(cls)]
-            from_annotations = [name for name in new_annotated if name in annotations]
-            from_assignments = [name for name in new_names if name not in annotations]
-            if from_annotations and from_assignments:
+            if any(name in annotations for name in new_fields) and any(name not in annotations for name in new_fields):
                 raise SchemaError(
                     f"{cls.__name__} mixes annotated fields with unannotated declarations; "
                     "annotate each new declaration with lc.Field"

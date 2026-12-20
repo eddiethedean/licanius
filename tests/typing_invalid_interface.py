@@ -64,3 +64,18 @@ def check_invalid(report: lc.ValidationReport, issue: lc.ValidationIssue) -> Non
     report.failure_summary = ()  # error
     issue.code = lc.DiagnosticCode.MISSING_FIELD  # error
     lc.ValidationStatus.TYPO  # error
+
+
+class InvalidProjection(Entry, project={"x": lc.Int64()}):  # error
+    pass
+
+
+class InvalidProjectionName(Entry, project={1: lc.exclude()}):  # error
+    pass
+
+
+def check_invalid_projection() -> None:
+    lc.extend()  # error
+    lc.extend(from_=None)  # error
+    lc.extend(from_=int)  # error
+    lc.exclude(if_present="bad")  # error

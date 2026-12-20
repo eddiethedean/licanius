@@ -1530,27 +1530,29 @@ Each wheel ships inline annotations and a `py.typed` marker. The installed-wheel
 
 Fluent methods such as `.where()`, `.nullable()` and `.alias()` preserve the concrete declaration type. For example, `String().where(MinLength(1))` is accepted and `Int64().where(MinLength(1))` is diagnosed. Operand annotations also distinguish temporal ticks, decimal coefficients and primitive numbers. Use `JsonFormat()` with a list or struct field. Report objects expose read-only attributes and come from a reader.
 
-Static checks cover declared types and fixed choices such as temporal units and null policies. The compiler still verifies exact runtime types, numeric bounds, enum membership values, field references, adapter support and rules inside `Annotated` metadata. A field annotated only as `lc.Field` loses its specific rule domain. Python type checkers also treat `extend()` and `exclude()` in a subclass as ordinary assignments. A projection on an inherited field may require an assignment suppression on that line. Compilation still checks which field the projection targets.
+Static checks cover declared types and fixed choices such as temporal units and null policies. The compiler still verifies exact runtime types, numeric bounds, enum membership values, field references, adapter support and rules inside `Annotated` metadata. A field annotated only as `lc.Field` loses its specific rule domain. Use the `project=` class keyword to extend or exclude inherited fields in typed code. Both checkers validate the projection arguments. Compilation checks field names, ancestor relationships and compatibility with the inherited field. Class-body assignments using `extend()` and `exclude()` remain supported and can produce attribute override errors in type checkers.
 
 `ArrowReader.normalize()` exposes successful output through the `ArrowTable` protocol. Arrow sources retain a broad input type because the reader also accepts C Data and C Stream producers and allows schema checks without acquiring a source.
 
 ### Inheritance and projection
 
+Use Python field names as keys in the `project=` mapping. Licanius takes a snapshot of the mapping at class creation. A class can project inherited fields and declare new fields. A name may have only one declaration in the same class.
+
 ```python
-class Small(Order):
-    quantity = lc.extend(lc.Le(10))
+class Small(Order, project={"quantity": lc.extend(lc.Le(10))}):
+    pass
 
-class Bulk(Order):
-    quantity = lc.extend(lc.Ge(100))
+class Bulk(Order, project={"quantity": lc.extend(lc.Ge(100))}):
+    pass
 
-class Combined(Small, Bulk):
-    quantity = lc.extend(lc.Le(500), from_=Bulk)
+class Combined(Small, Bulk, project={"quantity": lc.extend(lc.Le(500), from_=Bulk)}):
+    pass
 
-class Public(Combined, extra="ignore"):
-    quantity = lc.exclude(if_present="forbid")
+class Public(Combined, extra="ignore", project={"quantity": lc.exclude(if_present="forbid")}):
+    pass
 
-class Restored(Public):
-    quantity = lc.extend(from_=Combined)
+class Restored(Public, project={"quantity": lc.extend(from_=Combined)}):
+    pass
 ```
 
 1. Reserve slots by walking declarations in reverse Python MRO, visiting each class once. Replacing, excluding or restoring a field keeps its slot. Append new fields in class order. Resolve the winning explicit declaration by normal Python MRO, including exclusions and `ClassVar` masks. Never union sibling constraints implicitly.

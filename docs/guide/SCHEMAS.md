@@ -247,7 +247,7 @@ assert report.errors[0].code == "not_in_set"
 
 Pass `extra="ignore"` in the class header to skip undeclared keys instead of reporting `extra_field`. `normalize` drops them, and keys its output by Python name unless you pass `names="alias"`.
 
-A field can also be declared as `name: lc.Field = descriptor`. `lc.Int64().where(rule, ...)` adds rules to a descriptor. In a subclass, `lc.extend(rule, ...)` keeps the inherited declaration and adds rules, and `lc.exclude()` removes an inherited field.
+A field can also be declared as `name: lc.Field = descriptor`. `lc.Int64().where(rule, ...)` adds rules to a descriptor. In a subclass, use `project=` with Python field names. `lc.extend(rule, ...)` keeps an inherited declaration and adds rules. `lc.exclude()` removes an inherited field from the compiled schema.
 
 ```python
 from typing import Annotated
@@ -275,9 +275,11 @@ issue, = lc.record({"order_id": 3, "quantity": 1, "note": "c"}).validate(Order).
 assert (issue.code, issue.field) == ("forbidden_name", "order_id")
 
 
-class BulkOrder(Order):
-    quantity: lc.Field = lc.extend(lc.Ge(10))
-    note: lc.Field = lc.exclude()
+class BulkOrder(Order, project={
+    "quantity": lc.extend(lc.Ge(10)),
+    "note": lc.exclude(),
+}):
+    pass
 
 
 assert BulkOrder.compile().fields == ("order_id", "quantity")

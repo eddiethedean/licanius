@@ -54,8 +54,10 @@ A `ValidationModel` can inherit from one or more models. The same [field resolut
 | Multiple bases | Reserve positions by first occurrence in reverse Python method resolution order (MRO), including class variables. The winning declaration is the one normal Python MRO finds first, so a later base's override beats an inherited field from an earlier base. |
 | `ClassVar` | Omit the field if its nearest explicit annotation in normal MRO order is a class variable. A later field annotation restores the position. Remaining fields receive consecutive indices. |
 | Nested model | The annotated class determines the exact fields, even when it has subclasses. |
-| `name: lc.Field = lc.extend(*rules, from_=None)` | Keeps the inherited field and appends rules. `from_` copies the field from an explicit ancestor. |
-| `name: lc.Field = lc.exclude()` | Masks an inherited field while reserving all of its spellings. |
+| `project={"name": lc.extend(*rules, from_=None)}` | Keeps the inherited field and appends rules. `from_` copies the field from an explicit ancestor. |
+| `project={"name": lc.exclude()}` | Masks an inherited field while reserving all of its spellings. |
+
+Pass `project=` in the subclass header, keyed by Python field name. Licanius snapshots the mapping at class creation. A projection and a class-body declaration for the same name raise `SchemaError`. The equivalent class-body syntax, such as `name = lc.exclude()`, is also supported.
 
 Each class's annotations must resolve in its declaring scope, including overridden annotations. For deferred references to function-local names, [compile while the declaring function is active](guide/SCHEMAS.md#nested-models-and-lists). Field defaults, unannotated shadowing, unrelated mixins and generic models raise `SchemaError` anywhere in the hierarchy. Licanius checks field types and external name uniqueness within each struct on the final layout. An empty base is allowed. The compiled schema must contain at least one field.
 

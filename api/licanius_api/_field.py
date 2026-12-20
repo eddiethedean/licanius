@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Generic, Literal, NamedTuple, Never, Self, cast
+from typing import TYPE_CHECKING, Annotated, Generic, Literal, NamedTuple, Never, Self, cast, overload
 
 from ._canonical import JsonFormat
 
@@ -16,6 +16,7 @@ else:
     from typing_extensions import TypeVar
 
 if TYPE_CHECKING:
+    from ._schema import ValidationModel
     from ._types import _FieldRule
 
 # Bare Field is the class-body marker. A concrete declaration supplies the
@@ -91,7 +92,17 @@ class _Exclude:
     if_present: Literal["forbid", "ignore"] | None
 
 
-def extend(*rules: _FieldRule, from_: type | None = None) -> _Extend:
+@overload
+def extend(
+    first: _FieldRule, /, *rules: _FieldRule, from_: type[ValidationModel] | None = None,
+) -> _Extend: ...
+
+
+@overload
+def extend(*, from_: type[ValidationModel]) -> _Extend: ...
+
+
+def extend(*rules: _FieldRule, from_: type[ValidationModel] | None = None) -> _Extend:
     """Append rules to an inherited field or copy it from an explicit ancestor."""
     if not rules and from_ is None:
         raise SchemaError("extend() requires rules, from_= or both")
