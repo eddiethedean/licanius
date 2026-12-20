@@ -519,17 +519,40 @@ fn check_prefix(
         }
         if width == 9 {
             let location = item.get_borrowed_item(8)?;
+            let Ok(code) = code.cast_exact::<pyo3::types::PyString>() else {
+                return Ok(Some("issue coordinates"));
+            };
+            let Ok(code) = code.to_str() else {
+                return Ok(Some("issue coordinates"));
+            };
+            let Ok(location) = location.cast_exact::<PyTuple>() else {
+                return Ok(Some("issue coordinates"));
+            };
+            let root = if location.is_empty() {
+                None
+            } else {
+                let first = location.get_borrowed_item(0)?;
+                let Some(position) = unsigned::<isize>(&first)
+                    .filter(|&part| part < 0)
+                    .and_then(|part| u32::try_from(-1 - part).ok())
+                else {
+                    return Ok(Some("issue coordinates"));
+                };
+                Some(position)
+            };
             if !truncated.is_true()
+                || path.is_none()
                 || !item.get_borrowed_item(7)?.is_none()
-                || !code
-                    .cast_exact::<pyo3::types::PyString>()
-                    .is_ok_and(|code| matches!(code.to_str(), Ok("missing_field" | "extra_field")))
-                || !location.cast_exact::<PyTuple>().is_ok_and(|path| {
-                    path.len() <= licanius_engine::nested::MAX_SCHEMA_DEPTH
-                        && path
-                            .iter_borrowed()
-                            .all(|part| unsigned::<isize>(&part).is_some())
-                })
+                || !matches!(code, "missing_field" | "extra_field")
+                || root != index
+                || location.len() > licanius_engine::nested::MAX_SCHEMA_DEPTH
+                || !location
+                    .iter_borrowed()
+                    .all(|part| unsigned::<isize>(&part).is_some())
+                || (code == "missing_field"
+                    && (location.is_empty()
+                        || unsigned::<isize>(&*location.get_borrowed_item(location.len() - 1)?)
+                            .is_none_or(|part| part >= 0)))
             {
                 return Ok(Some("issue coordinates"));
             }

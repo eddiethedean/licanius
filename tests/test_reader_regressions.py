@@ -16,6 +16,86 @@ class Outer(lc.ValidationModel):
     items: list[Item]
 
 
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+def test_invalid_keys_neither_replace_aliased_values_nor_run_key_methods(operation):
+    class Key(str):
+        armed = False
+
+        def __hash__(self):
+            if self.armed:
+                pytest.fail("reader hashed an invalid key")
+            return str.__hash__(self)
+
+        def __eq__(self, other):
+            if self.armed:
+                pytest.fail("reader compared an invalid key")
+            return str.__eq__(self, other)
+
+    key = Key("x")
+    row = {"items": [{key: 99, "X": "bad", "extra": 0}]}
+    key.armed = True
+    reader = lc.record(row)
+    result = getattr(reader, operation)(
+        Outer, options=lc.ValidationOptions(summarize=True)
+    )
+    if operation == "normalize":
+        report, output = result
+        assert output is None
+    else:
+        report = result
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("type_mismatch", ("items", 0, "x")),
+        ("invalid_key", ("items", 0)),
+        ("extra_field", ("items", 0)),
+    ]
+    assert report.errors[1].source_name is None
+    assert {(group.code, group.count) for group in report.failure_summary} == {
+        ("type_mismatch", 1),
+        ("invalid_key", 1),
+        ("extra_field", 1),
+    }
+    assert next(iter(row["items"][0])) is key
+
+
+@pytest.mark.parametrize("use_native", [False, True])
+def test_clipped_diagnostic_checks_location_before_publishing(monkeypatch, use_native):
+    from licanius_api import _execution, _providers
+
+    schema = Outer.compile()
+    lc.records([]).validate(schema)
+    if use_native:
+        assert _providers._native_diagnostic("check_validation_wire") is not None
+    else:
+        monkeypatch.setattr(_providers, "_native_diagnostic", lambda name: None)
+    publish = _execution.prepare_validation_report(
+        _execution.Translator(schema._binding, "canonical"), 1, 1, 1024
+    )
+
+    def report(code, display, location):
+        issue = (0, 0, "items", code, display, True, None, None, location)
+        return publish(("data", 1, 1, (issue,), 8, (("report", 8),), 1, (), None))
+
+    assert report("missing_field", ("items", 0), (-1, 0, -1)).errors[0].path == (
+        "items",
+        0,
+    )
+    extra = report("extra_field", ("items", 0, "alien"), (-1, 0)).errors[0]
+    assert (extra.path, extra.source_name) == (("items", 0), "alien")
+
+    for code, display, location in (
+        ("missing_field", ("items", 0), ()),
+        ("missing_field", ("items", 0), (0, -1)),
+        ("missing_field", ("items", 0), (-1, 0)),
+        ("missing_field", ("items", 0), (-1, 0, -2)),
+        ("missing_field", ("items", 0), (-1, 1, -1)),
+        ("missing_field", None, (-1, 0, -1)),
+        ("extra_field", ("items", 0, "alien"), (-1, 0, -1)),
+        ("extra_field", ("items", 0, "alien"), (-1, 1)),
+    ):
+        with pytest.raises(lc.AdapterProtocolError):
+            report(code, display, location)
+
+
 @pytest.mark.parametrize("adapter", ["record", "records", "json"])
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
 def test_nested_alias_conflict_precedes_extra_field(adapter, operation):

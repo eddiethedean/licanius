@@ -106,7 +106,9 @@ class Canonicalizer:
         lookup = struct.lookup
         for key, item in value.items():
             if type(key) is not str:
-                output[key] = item
+                # Preserve its position among unexpected keys for the native
+                # scan without hashing or comparing the caller's key again.
+                output[object()] = None
                 continue
             entry = lookup.get(key)
             if entry is None:

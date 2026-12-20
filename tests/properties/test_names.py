@@ -38,6 +38,40 @@ class RejectingBasket(lc.ValidationModel):
     items: list[RejectingItem]
 
 
+@given(
+    value=st.one_of(st.integers(-5, 5), st.just("bad")),
+    bad_keys=st.lists(st.sampled_from(("qty", "Q", "other")), min_size=1, unique=True),
+    cap=st.integers(0, 5),
+    coerce=st.booleans(),
+)
+def test_string_subclass_keys_cannot_shadow_aliases(value, bad_keys, cap, coerce):
+    class Key(str):
+        armed = False
+
+        def __hash__(self):
+            if self.armed:
+                pytest.fail("reader hashed a string subclass")
+            return str.__hash__(self)
+
+    item = {"qty.main": value, "price": 0, **{Key(key): 0 for key in bad_keys}}
+    for key in item:
+        if type(key) is Key:
+            key.armed = True
+
+    path = ("items", 0)
+    expected = []
+    if value == "bad":
+        expected.append(
+            (0, (*path, "qty"), "invalid_token" if coerce else "type_mismatch", None)
+        )
+    expected.extend((0, path, "invalid_key", None) for _ in bad_keys)
+    options = lc.ValidationOptions(max_errors=cap)
+    report = lc.record({"items": [item]}).validate(
+        RejectingBasket, coerce=coerce, options=options
+    )
+    check_paths(report, expected, 1, cap)
+
+
 @pytest.mark.parametrize(
     ("key", "key_code"),
     [

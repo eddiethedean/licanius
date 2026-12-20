@@ -101,11 +101,14 @@ class Unsupported:
 
 # Most findings carry only row, field index, name and code. Nested details
 # extend that prefix with a path, its truncation flag, component and rule ID.
+# Truncated missing fields and extras can carry their full ordinal location.
 IssueData: TypeAlias = (
     tuple[int, int | None, str | None, str]
     | tuple[int, int | None, str | None, str, Path | None, bool]
     | tuple[int, int | None, str | None, str, Path | None, bool, str | None]
     | tuple[int, int | None, str | None, str, Path | None, bool, str | None, str]
+    | tuple[int, int | None, str | None, Literal["missing_field", "extra_field"],
+            Path, Literal[True], None, None, tuple[int, ...]]
 )
 
 

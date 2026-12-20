@@ -161,10 +161,14 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
         if len(item) == 9:
             location = item[8]
             if (
-                item[5] is not True or item[6] is not None or item[7] is not None
+                item[4] is None or item[5] is not True or item[6] is not None or item[7] is not None
                 or item[3] not in ("missing_field", "extra_field")
                 or type(location) is not tuple or len(location) > 16
                 or any(type(part) is not int or not -maxsize - 1 <= part <= maxsize for part in location)
+                or (location and (location[0] >= 0 or not _integer(item[1], FIELD_MAX)
+                                  or item[1] != -1 - location[0]))
+                or (not location and item[1] is not None)
+                or (item[3] == "missing_field" and (not location or location[-1] >= 0))
             ):
                 _invalid("issue location")
     _check_summary(summary, count)
@@ -328,26 +332,44 @@ class Translator:
         """Recover the exact canonical coordinates of a clipped missing finding."""
         if len(item) != 9:
             return issue.path
-        location = cast(tuple[int, ...], item[8])
+        return self.path(self._located_path(item))
+
+    def _located_path(self, item: tuple[object, ...]) -> tuple[str | int, ...]:
+        """Resolve and check a truncated finding's location against the binding."""
         struct: StructBinding | None = self.root
         node = None
         path: list[str | int] = []
-        for part in location:
+        for part in cast(tuple[int, ...], item[8]):
             if part < 0:
                 position = -1 - part
                 if struct is None or position >= len(struct.active):
-                    _invalid("missing field location")
+                    _invalid("issue field location")
                 binding = struct.active[position]
-                path.append(binding.name)
+                path.append(binding.key(self.mode))
                 node = binding.node
             else:
                 if node is None or node.kind != "list" or node.item is None:
-                    _invalid("missing field location")
+                    _invalid("issue list location")
                 path.append(part)
                 node = node.item
             struct = node.struct if node.kind == "struct" else None
-        if not path or type(path[-1]) is not str:
-            _invalid("missing field location")
+        display = cast(tuple[str | int, ...], item[4])
+        if item[3] == "extra_field":
+            if struct is None:
+                _invalid("extra field container location")
+            if len(display) == len(path) + 1 and type(display[-1]) is str:
+                if display[:-1] != tuple(path):
+                    _invalid("issue path disagrees with its location")
+                return tuple(path)
+        if len(display) > len(path):
+            _invalid("issue path disagrees with its location")
+        for index, (shown, actual) in enumerate(zip(display, path)):
+            if shown == actual:
+                continue
+            if (index == len(display) - 1 and type(shown) is str
+                    and type(actual) is str and actual.startswith(shown)):
+                break
+            _invalid("issue path disagrees with its location")
         return tuple(path)
 
     def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
@@ -415,13 +437,14 @@ class Translator:
         code = _CODES.get(code_text) if type(code_text) is str else None
         if code is None:
             _invalid(f"unknown diagnostic code {code_text!r}")
+        location = self._located_path(item) if len(item) == 9 else None
         global_row = row + row_offset  # type: ignore[operator]
         if code in _UNBOUND_ROW:
             if wire_path is None:
                 container: tuple[str | int, ...] = ()
                 source = name if code is DiagnosticCode.EXTRA_FIELD else None
             elif code is not DiagnosticCode.EXTRA_FIELD or (
-                len(item) == 9 and len(wire_path) <= len(cast(tuple[int, ...], item[8]))
+                location is not None and len(wire_path) <= len(location)
             ):
                 container, source = self.path(wire_path), None
             else:
