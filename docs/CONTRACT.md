@@ -13,7 +13,7 @@ Stable 1.0 consideration requires shipped, verified strict native validation for
 
 The [0.12 compatibility review](ADAPTERS.md#compatibility-decisions) weighs design and portability gains against migration costs. In 0.12, validation and normalization report `status="unsupported"` by default when an installed adapter cannot execute a valid request. This outcome has `valid=False`, no error count and no normalized output. Missing packages, malformed inputs and execution failures remain exceptions. See the [migration table](ADAPTERS.md#migrating-from-011).
 
-The [0.12 adapter design](ADAPTERS.md) records the schema-first interface. The planned [0.13 reader contract](#reader-first-python-api-013) replaces its public execution methods. Earlier examples below describe the API of their respective phases.
+The [0.12 adapter design](ADAPTERS.md) records the schema-first interface. The [0.13 reader contract](#reader-first-python-api-013) replaces its public execution methods. Earlier examples below describe the API of their respective phases.
 
 ## API shape
 

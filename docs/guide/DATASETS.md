@@ -2,7 +2,7 @@
 
 Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp moving backward, or `GroupCount` and `GroupSum` to reconcile a run of rows with the same key. Licanius reads the rows in the order your producer supplies them. It never sorts the input.
 
-**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow` and call `validate`. Empty batches preserve state. A new call starts with no preceding value and no active group.
+**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow` and call `validate`. Strict `normalize` runs the same ordered checks and returns a PyArrow table on success. Empty batches preserve state. A new call starts with no preceding value and no active group.
 
 ## Reconcile account events
 
@@ -94,6 +94,6 @@ Within a row, predicates and ordinary validation keep their existing order. Next
 
 ## Integrate with a pipeline
 
-Use strict CPU Arrow input. For a schema with dataset rules, Python records, JSON and Arrow text conversion return a report with `status="unsupported"` before reading the source. Normalization returns `(report, None)`. Call `report.raise_for_errors()` to raise `UnsupportedOperationError` for this result. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
+Use strict CPU Arrow input. For a schema with dataset rules, Python records, JSON and Arrow text conversion return a report with `status="unsupported"` before reading the source. For those unsupported requests, normalization returns `(report, None)`. Call `report.raise_for_errors()` to raise `UnsupportedOperationError` for this result. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
 
 Ordered scans use one effective worker on nonempty input and zero on empty input. Use the reader's `estimate_workspace` with the validation options. The active state and capped details stay bounded as the number of groups grows. A batch limit or producer failure raises an exception and returns no partial report. [Memory and limits](RESOURCES.md) · [Arrow ownership](ARROW.md#input-and-ownership) · [API reference](../API.md#ordered-dataset-rules)

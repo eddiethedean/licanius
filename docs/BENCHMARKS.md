@@ -2,9 +2,9 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
-## 0.13.0 reader candidate
+## 0.13.0 reader benchmarks
 
-All 29 standard cases finished within the 15% investigation threshold on both Linux x86-64 runners. Empty Arrow, dense Arrow and wide Arrow text improved in both runs. The separate unchanged-record normalization control still exceeded the threshold against 0.12.2, which reused the input dictionaries. [Qualification results and raw measurements](releases/0.13.0.md#linux-x86_64-benchmarks)
+All 29 standard cases finished within the 15% investigation threshold in two Linux x86-64 runs of an earlier 0.13.0 build. Empty Arrow, dense Arrow and wide Arrow text improved in those runs. Later testing found workload-specific slowdowns in unchanged-record normalization on some AMD EPYC hosts and nested-record validation on macOS ARM64 with CPython 3.11. The dense Arrow review continues. [Linux runs](releases/0.13.0.md#linux-x86_64-benchmarks) · [Known performance differences](releases/0.13.0.md#known-performance-differences)
 
 ![Two Linux comparisons with the 15% investigation line. Unchanged-record normalization remains above the line.](benchmark-graphics/phase-0.13.0-linux-review.svg)
 

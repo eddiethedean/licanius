@@ -137,7 +137,7 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
 
-Names prefixed `licanius_arrow.` need the Arrow extra and a model derived from `licanius_arrow.Model`. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
+Names prefixed `licanius_arrow.` need the Arrow adapter and a model derived from `licanius_arrow.Model`. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 
 ## Nested models and lists
 

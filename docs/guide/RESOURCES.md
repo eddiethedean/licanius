@@ -30,7 +30,7 @@ Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
 - `max_workspace_bytes=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
-- `summarize=False`: set it to `True` for exact grouped counts in `failure_summary`.
+- Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and records calls without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
@@ -54,7 +54,7 @@ the same setting. The cache is part of `conversion_values` and the workspace
 budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
 
 !!! warning "Managed bytes are not process RAM"
-    The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
+    The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, temporary Python data created during source preparation, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 
 ## Stream and row limits
 
@@ -89,13 +89,13 @@ Ordinary invalid records or values return `ValidationReport`. Check `valid`, `ro
 
 For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
 
-Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postalCode")` means `postalCode` is absent. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
+Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing. Its source name might be an alias such as `postalCode`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
 An Arrow schema mismatch returns an invalid report at the `metadata` stage, and a capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
 
 ## Exact failure summaries
 
-`summarize=True` counts each primary code by declared field for Arrow and Python record calls, including Python coercibility checks and normalized output. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
+`summarize=True` counts each primary code by declared field for Arrow and Python record calls, including Python coercibility checks and normalized output. JSON and records calls with embedded decoders return an unsupported report when summaries are requested. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
 
 ```python
 import licanius as lc
@@ -143,7 +143,7 @@ assert invalid == [1]
 
 For [ordered datasets](DATASETS.md), keep all batches in a single call. Splitting the scan can hide a sequence gap or close a group early. A bounds finding identifies the final row of a group. It cannot tell you which member caused a discrepancy. Use a separate schema without dataset rules if you also need to isolate individual field failures.
 
-For flat Arrow schemas without dataset rules, you can validate bounded batches with room for every cell and row predicate finding. A cell contributes at most one primary finding and each row predicate contributes at most one finding per row. Reserve for `batch.num_rows * (len(schema.fields) + len(row_predicates))` details, using the tuple passed at compilation. With no predicates, use an empty tuple. Check `truncated` and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
+For flat Arrow schemas without dataset rules, you can validate bounded batches with room for every cell and row predicate finding. A cell contributes at most one primary finding and each row predicate contributes at most one finding per row. Reserve for `batch.num_rows * (len(schema.fields) + len(row_predicates))` details, using the tuple passed at compilation. With no predicates, use an empty tuple. Confirm the report reached the data stage, check `truncated`, and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
 
 ```python
 import licanius as lc
@@ -170,6 +170,8 @@ invalid = []
 for batch in batches:
     cap = batch.num_rows * (len(schema.fields) + len(row_predicates))
     report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+    if report.stage != "data":
+        report.raise_for_errors()
     if report.truncated:
         raise RuntimeError("Need complete diagnostic details for this batch")
     invalid.extend(offset + row for row in sorted({issue.row for issue in report.errors}))

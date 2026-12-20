@@ -2,7 +2,7 @@
 
 Use standard GIL-enabled CPython. The base installation includes the pure Python interface and native records adapter. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
-These commands install 0.13.0: the shared `licanius-api` package, the `licanius` facade and matching adapters. Keep all Licanius distributions on the same version. [Publication record](../releases/0.13.0.md#publication) If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+These commands install 0.13.0. The base install contains `licanius`, `licanius-api` and `licanius-records`. Add the extras for the formats you use and keep the installed Licanius packages on the same version. Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.13.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)
 
 ## Install in a virtual environment
 
@@ -103,7 +103,7 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. Add the optional adapter and producer wheels for your route. Find the digest for each exact Licanius filename through the [publication record](../releases/0.13.0.md#publication). Verify third-party wheels against the checksums for their respective releases. To install the three base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
+Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. Add the optional adapter and producer wheels for your route. Match each exact Licanius filename against `digests.sha256` for 0.13.0. Verify third-party wheels against the checksums for their respective releases. To install the three base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest. [Release checksums](../releases/0.13.0.md#publication)
 
 ~~~text
 licanius-api==0.13.0 --hash=sha256:<verified-api-digest>

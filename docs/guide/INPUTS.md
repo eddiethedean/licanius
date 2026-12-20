@@ -4,7 +4,7 @@ Licanius checks flat and nested batches against a compiled schema. Reports give 
 
 | What you have | What to call | What you get |
 |---|---|---|
-| A CPU Arrow table, record batch, or finite stream | `lc.arrow(source).validate` | A report across batches. Physical types, names, and column order must match. |
+| A CPU Arrow table, record batch, or finite stream | `lc.arrow(source).validate` | A report across batches. Match physical types and declared column order. The model controls accepted names and whether to ignore extra columns. |
 | Ordered CPU Arrow rows in one or more batches | Compile [dataset rules](DATASETS.md) and call `lc.arrow(source).validate` once | Adjacent comparisons and exact counts or sums for contiguous groups. |
 | Flat CPU Arrow data with selected UTF-8 or Large UTF-8 columns to convert | `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` or `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` | A coercibility report or a report and a bounded typed PyArrow table. Key the source layout by Python field name. |
 | Python dictionaries | `lc.record(row).validate` or `lc.records(rows).validate` | A report from one dictionary or a finite iterable. Key order is immaterial. |
@@ -29,10 +29,10 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | Dictionary and run-end storage of integers, floats, and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
 | Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
-| Schema with nonempty `dataset_rules` | Strict `lc.arrow(source).validate` only. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
+| Schema with nonempty `dataset_rules` | Strict Arrow `validate` and `normalize`. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
 | Arrow views, fixed-size binary, encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
-Names prefixed `licanius_arrow.` need the Arrow extra and a model derived from `licanius_arrow.Model`. Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
+Names prefixed `licanius_arrow.` need the Arrow adapter and a model derived from `licanius_arrow.Model`. [Direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) works without PyArrow for compatible validation sources. Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
 
 ## Decide whether it fits
 

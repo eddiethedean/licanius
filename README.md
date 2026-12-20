@@ -82,7 +82,7 @@ print(report.error_count, report.errors[0].row, report.errors[0].field)  # 1 1 q
 
 ## <a name="reports"></a>Read a report
 
-Every call returns an immutable `ValidationReport`. It holds counts, a bounded sample of issues with their paths, optional grouped counts and the native memory used, but never the cell values themselves.
+`validate` and Arrow's `check_schema` return an immutable `ValidationReport`. The report is the first item in the pair returned by `normalize`. It holds counts, a bounded sample of issues with their paths, optional grouped counts and the managed native workspace used. Reports omit cell values.
 
 ```python
 from typing import Annotated
@@ -122,12 +122,12 @@ except lc.ValidationError as exc:
     print(exc.report is report)  # True
 ```
 
-- **Status.** `status` is `valid`, `invalid` or `unsupported`, and `valid` is its boolean shortcut. `stage` says whether the call stopped at schema checks (`metadata`) or scanned the rows (`data`).
-- **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked.
+- **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for an Arrow schema result, `data` for a completed scan and `None` for an unsupported request.
+- **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked. An unsupported request examines zero rows and has `error_count=None`.
 - **Samples.** `errors` keeps the first `max_errors` issues in a fixed order, and `truncated` tells you more were found. Each issue has a `row`, `field`, `path`, `code` and `message`, and `render_path()` prints nested paths such as `products[1].quantity`.
-- **Summaries.** With `summarize=True`, `failure_summary` counts every issue by field and code, including those not kept in `errors`.
+- **Summaries.** With `summarize=True`, Arrow and records calls without an embedded decoder count every issue by field and code in `failure_summary`. JSON and records calls with an embedded decoder return an unsupported report for that option.
 - **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
-- **Errors.** `raise_for_errors()` raises `ValidationError` or `UnsupportedOperationError`, each carrying the report.
+- **Errors.** `raise_for_errors()` raises `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for a capability gap. Each exception carries the report.
 
 [Reports and issues](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#reports-and-issues) · [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/RESOURCES/)
 
@@ -179,7 +179,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-The 0.13.0 candidate stayed within the 15% investigation threshold on all 29 standard cases on two Linux x86-64 runners. The separate unchanged-record normalization control was slower than the 0.12.2 call that reused input dictionaries. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Workloads and measurements](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#linux-x86_64-benchmarks) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
+Two Linux x86-64 runs of an earlier 0.13.0 build stayed within the 15% investigation threshold on all 29 standard cases. Follow-up testing found slower unchanged-record normalization on some AMD EPYC hosts and slower million-row nested records validation on macOS ARM64 with CPython 3.11. Dense Arrow remains under review. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
 
 ## Compatibility
 

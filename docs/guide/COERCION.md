@@ -75,6 +75,6 @@ The last line needs the JSON extra. `lc.Decimal` works with the base install. Us
 
 ## Output and memory
 
-Use `lc.record(row).validate(Model, coerce=True)` or `lc.records(rows).validate(Model, coerce=True)` when only the report is needed. `lc.records(rows).normalize` returns `(report, normalized)`; the normalized list is `None` for invalid input. The output is always a fresh list of fresh dictionaries and lists keyed by Python field names, even when every value was already canonical. Nested containers must already have the declared shape.
+Use `lc.record(row).validate(Model, coerce=True)` or `lc.records(rows).validate(Model, coerce=True)` when only the report is needed. `lc.records(rows).normalize` returns `(report, normalized)`; the normalized list is `None` for invalid input. The output is a fresh list with fresh dictionaries and nested lists, even when every value was already canonical. The default uses Python field names. Pass `names="alias"` to use declared aliases. Nested containers must already have the declared shape.
 
 Normalized output allocates Python objects and can grow with record count. It is not part of the managed native workspace limit. Estimate with the reader and the same `operation` and `coerce` as the call, for example `reader.estimate_workspace(Model, operation="normalize", coerce=True)`. The output itself is bounded by `max_output_bytes`. JSON normalization returns new Python rows only after a successful call. [Memory and diagnostics](RESOURCES.md) · [Nested JSON example](JSON.md#validate-nested-order-items)

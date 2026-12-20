@@ -110,11 +110,11 @@ output_estimate = lc.json(b'[]').estimate_workspace(schema, operation="normalize
 report, rows = lc.json(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=output_estimate.required_bytes))
 ~~~
 
-The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Keys in schema order let the nested reader validate fields as it encounters them. When the order differs, the reader may revisit bounded ranges of the input to preserve diagnostic and normalized key order. Report-only scans run in Rust without building Python rows or scalar values. Explicit normalization allocates Python output separately and returns it after the entire document passes.
+The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Keys in schema order let the nested reader validate fields as it encounters them. When the order differs, the reader may revisit bounded ranges of the input to preserve diagnostic and normalized key order. Direct report-only scans run in Rust without building Python rows or scalar values. Complex naming and projection can require decoding the document into temporary Python objects, rewriting records and encoding them before native validation. The temporary objects and rewritten bytes are outside the managed native workspace budget. Bound the input document size in your application and measure the cost with the naming policy you use. [Bounded file example](PRODUCTION.md#validate-a-bounded-json-file)
 
 ## Validate before materializing rows
 
-This recipe also reuses `schema` and `payload` from the [order example](#validate-and-normalize-an-order-array). For batches that frequently fail near the end, call `lc.json(payload).validate(Model, coerce=True)` first. This checks conversions and returns the complete report without constructing Python row dictionaries. Call `lc.json(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
+This recipe also reuses `schema` and `payload` from the [order example](#validate-and-normalize-an-order-array). For batches that frequently fail near the end, call `lc.json(payload).validate(Model, coerce=True)` first. This checks conversions without constructing normalized output. Call `lc.json(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
 
 ~~~python
 import licanius as lc
@@ -124,4 +124,4 @@ if report.valid:
     report, rows = lc.json(payload).normalize(schema, coerce=True)
 ~~~
 
-Use the same schema, immutable payload, and validation options on both calls. The two calls have separate workspace estimates. Successful batches pay for two scans, so benchmark this recipe against a single `lc.json(data).normalize` call with your expected mix of valid and invalid batches.
+Use the same schema, immutable payload, and validation options on both calls. The two calls have separate workspace estimates. Successful batches pay for an extra validation call. Strict JSON normalization on its own first validates and then produces Python output on success. Benchmark with your expected mix of valid and invalid batches.

@@ -41,7 +41,7 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-The `licanius_arrow` names need the Arrow extra and a model derived from `licanius_arrow.Model`. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+The `licanius_arrow` names require the Arrow adapter and a model derived from `licanius_arrow.Model`. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Model inheritance
 
@@ -161,7 +161,7 @@ A false predicate reports `predicate_failed`. A final unknown with the fail poli
 
 Pass `dataset_rules` as an exact tuple of up to 128 declarations, independently of the 128-predicate limit. Each rule ID must match `[A-Za-z_][A-Za-z0-9_]{0,63}` and be unique across dataset, row and item rules. Invalid declarations raise `SchemaError`.
 
-Use an Arrow reader's `validate` over a CPU Arrow batch, table or stream. Rules apply to the
+Use strict Arrow `validate` or `normalize` over a CPU Arrow batch, table or stream. Normalization requires PyArrow. Rules apply to the
 producer's logical order across batch boundaries. Use one-segment `FieldRef`
 references with Python field names. Group declarations take an
 ordered tuple of one to eight distinct nonnullable keys. See the [type matrix and worked example](guide/DATASETS.md).
@@ -301,7 +301,7 @@ arrow_reader.check_schema(model, schema, *, coerce=False, options=None) -> Valid
 
 **Inputs** An Arrow schema exported through the Arrow C data interface, such as `pyarrow.Schema`. Only Arrow readers have this method.
 
-**Returns** A `ValidationReport` at the `metadata` stage. A mismatch is reported as schema issues with `scope="schema"`. No batch is read.
+**Returns** A `ValidationReport`. A completed check is at the `metadata` stage. Mismatches produce issues with `scope="schema"`. An unsupported request has `stage=None`. No batch is read.
 
 **Example**
 
@@ -319,7 +319,25 @@ A reader is a session over its source. `reusable` is true for a source that can 
 
 ### Aliases
 
-`Alias("orderId")` declares the external key or column for a field. By default only that exact key matches. `Alias("orderId", accept=("order_id",))` adds accepted alternative keys and `allow_name=True` also accepts the Python name. A Python name supplied where it is not accepted is reported as `forbidden_name`. Report paths, `FieldRef`, `formats` and `text_sources` all use Python names, so renaming an alias leaves rules and diagnostics unchanged.
+`Alias("orderId")` declares the external key or column for a field. By default only that exact key matches. For a field named `order_id`, `Alias("orderId", accept=("orderID",), allow_name=True)` accepts both aliases and the Python name. Use `allow_name=True` for the Python name because putting it in `accept` raises `SchemaError`. A Python name supplied where it is not accepted is reported as `forbidden_name`. Report paths, `FieldRef`, `formats` and `text_sources` all use Python names, so renaming an alias leaves rules and diagnostics unchanged.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    order_id: Annotated[int, lc.Alias("orderId", accept=("orderID",), allow_name=True)]
+
+
+for spelling in ("orderId", "orderID", "order_id"):
+    assert lc.record({spelling: 1}).validate(Order).valid
+
+report = lc.record({"orderId": 1, "orderID": 2}).validate(Order)
+issue, = report.errors
+assert (issue.code, issue.path, issue.source_name) == ("duplicate_field", ("order_id",), "orderID")
+```
 
 ### Options and limits
 
@@ -327,17 +345,17 @@ All error caps, byte budgets and finite limits require exact nonnegative Python 
 
 ## Reports and issues
 
-Reports, issues and estimates are immutable. Tuples are immutable; no report retains the source data or includes cell values.
+Reports, issues and estimates are immutable. Reports omit source data and cell values.
 
 | `ValidationReport` field | Meaning |
 |---|---|
 | `operation: ValidationOperation` | `validate`, `normalize`, or `check_schema` |
-| `stage: ValidationStage` | `metadata` when the call stopped at schema or capability checks, `data` after a scan |
+| `stage: ValidationStage \| None` | `metadata` for an Arrow schema result, `data` after a scan, `None` for an unsupported request |
 | `status: ValidationStatus` | `valid`, `invalid`, or `unsupported` |
 | `rows_examined: int` | Number of rows examined. Zero for an unsupported operation. |
 | `error_count: int \| None` | Exact total issues for a completed check. An unsupported outcome has no count. |
 | `errors: tuple[ValidationIssue, ...]` | Deterministic prefix of retained details |
-| `failure_summary: tuple[FailureCount, ...] \| None` | Grouped counts, enabled with `summarize=True` |
+| `failure_summary: tuple[FailureCount, ...] \| None` | Grouped counts for completed checks when `summarize=True` is supported and enabled |
 | `execution: ExecutionStats` | Requested and effective workers and selected SIMD backends |
 | `workspace: WorkspaceUsage` | Managed native bytes, the limit and itemized categories |
 | `valid: bool` | True after a completed check with no findings |
@@ -350,7 +368,7 @@ Reports, issues and estimates are immutable. Tuples are immutable; no report ret
 
 **Returns** `None` when the report is valid.
 
-**Raises** `ValidationError` for an invalid report or `UnsupportedOperationError` for an unsupported report. Both exceptions carry the original report.
+**Raises** `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for an unsupported request. Each exception carries the original report.
 
 **Example**
 
@@ -377,7 +395,7 @@ else:
 | `component: str \| None` | Failing interval component: `months`, `days`, `milliseconds`, or `nanoseconds` |
 | `expected_type: str \| None` | Declared Arrow type for a schema finding |
 | `actual_type: str \| None` | Supplied Arrow type for a schema finding |
-| `source_name: str \| None` | Supplied column name for a schema finding |
+| `source_name: str \| None` | Supplied column name for a schema finding, or the input spelling involved in a data issue such as `extra_field`, `duplicate_field` or `forbidden_name` |
 | `source_index: int \| None` | Supplied column position for a schema finding |
 | `annotation_alias: str \| None` | Built-in Python annotation, such as `float`, on a type mismatch |
 
@@ -434,6 +452,9 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 |---|---|
 | `invalid_row` | Record is not an exact dictionary (no field checks) |
 | `missing_field` | Declared key absent, including a nullable key |
+| `forbidden_name` | An aliased field was supplied under its Python name without `allow_name=True` |
+| `duplicate_field` | Multiple accepted keys resolve to the same declared field |
+| `invalid_json` | A selected embedded JSON payload is malformed |
 | `null_not_allowed` | Present null in non-nullable field |
 | `type_mismatch` | Wrong exact type or unsupported conversion route |
 | `out_of_range` | Value outside the target physical domain |
@@ -462,11 +483,14 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `pattern_mismatch` | The regex search or full match fails |
 | `invalid_email`, `invalid_url`, `invalid_uuid` | The value falls outside the selected offline format syntax |
 
+Malformed top-level JSON raises `JsonDocumentError`. A repeated decoded key in a JSON document also raises `JsonDocumentError`, while two distinct accepted spellings for one field can produce `duplicate_field`. See [JSON diagnostics](guide/JSON_DIAGNOSTICS.md).
+
 Coercion validates token grammar before interpreting numeric value, then finite/range/precision rules before declared constraints. For overlapping declared constraints, lower and upper bounds precede equality, inequality, then divisibility. A physical Arrow type mismatch produces a schema issue. Malformed text buffers raise `UnsupportedInputError`. See the [primary-code order](phases/0.5.md#5-diagnostics-execution-and-workspace) for combined text and binary rules.
 
 | Schema code | Condition |
 |---|---|
-| `duplicate_field` | Repeated source name |
+| `duplicate_field` | Repeated or conflicting source column names for a field |
+| `forbidden_name` | An aliased column was supplied under its Python name without `allow_name=True` |
 | `missing_field` | Declared source name absent |
 | `extra_field` | Unexpected source name |
 | `field_order` | Relative ordering of unique common fields differs |

@@ -58,7 +58,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert f"[Workloads and measurements](docs/releases/{version}.md#linux-x86_64-benchmarks)" in home
+    assert f"[Known performance differences](docs/releases/{version}.md#known-performance-differences)" in home
     assert "[Run the benchmark](benchmarks/README.md#phase-013-reader-comparison)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
@@ -403,6 +403,9 @@ def test_reference_documents_all_public_names_and_report_fields():
     reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
     for name in licanius_api.__all__:
         assert name in reference, f"Public name missing from API reference: {name}"
+    diagnostic_reference = reference.split("## Diagnostic codes\n", 1)[1].split("\n## ", 1)[0]
+    for code in licanius.DiagnosticCode:
+        assert f"`{code.value}`" in diagnostic_reference, f"Undocumented diagnostic code: {code.value}"
     for cls in (licanius.WorkspaceEstimate, licanius.FailureCount, licanius.ExecutionStats,
                 licanius.WorkspaceUsage):
         for field in fields(cls):

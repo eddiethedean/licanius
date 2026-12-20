@@ -60,11 +60,11 @@ assert normalized == [{"order_id": 1, "items": [{"sku": "bolt", "quantity": 2}]}
 
 ## Shape and ordering
 
-Only exact built-in dictionaries with exact built-in `str` keys are accepted as records. Every declared key is required, including nullable keys. Extra keys are errors; key ordering for declared fields is immaterial. Non-dictionaries in an iterable are reported as malformed rows. Top-level dictionaries, strings, bytes (including their subclasses) and non-iterables are rejected as row collections. Use an iterable of records rather than a mapping or text object.
+Only exact built-in dictionaries with exact built-in `str` keys are accepted as records. Every declared key is required, including nullable keys. Extra keys are errors by default. Set `extra="ignore"` on the model to skip them. Declared keys can arrive in any order. Non-dictionaries in an iterable are reported as malformed rows. Top-level dictionaries, strings, bytes (including their subclasses) and non-iterables are rejected as row collections. Use an iterable of records rather than a mapping or text object.
 
 Within each object, declared fields are checked in schema order and unexpected keys follow in dictionary insertion order. A malformed row gets one `invalid_row` issue. A missing key, an invalid key, or an extra key has its own issue. A failing scalar gets at most one primary code. [See the complete diagnostic reference](../API.md#diagnostic-codes).
 
-A finite iterator is consumed one item at a time; Licanius does not close the caller's iterator, retain rows, or reconstruct records. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
+A finite iterator is consumed one item at a time; Licanius leaves the caller's iterator open. Normalization builds fresh output containers, and naming or projection can require temporary dictionaries during validation. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
 
 On the main thread of the main interpreter, Licanius checks for Python signals between groups of records. Flat scans also check before building the final report. Nested scans can build the report before Python handles a signal pending at the end of the scan. A producer pull or the current record must finish before the next check. `KeyboardInterrupt` exits without returning a partial report or normalized output. A scan on a worker thread can finish before the main thread handles a pending signal.
 
@@ -72,4 +72,4 @@ Text and binary fields require exact `str` and `bytes` values. Python strings co
 
 Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows. For a raw UTF-8 array, see [flat JSON](JSON.md).
 
-Use `summarize=True` for strict validation, coercibility checks, and normalized output. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries).
+Use `summarize=True` for strict validation, coercibility checks, and normalization on calls without an embedded decoder. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries).

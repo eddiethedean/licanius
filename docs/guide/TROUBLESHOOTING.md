@@ -12,7 +12,7 @@ Install PyArrow using the same Python executable that runs the example. Confirm 
 
 ## A subclass fails to compile or expects a different key
 
-- **Missing alias or constraint.** Overriding `account: Annotated[int, Alias("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. With the alias, use `FieldRef("account.id")` as a single segment.
+- **Missing alias or constraint.** Overriding `account: Annotated[int, Alias("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. Use `FieldRef("account")` with or without the alias.
 - **Duplicate source name.** If two inherited fields map to the same key, give one a distinct `Alias` in the child or exclude it with `ClassVar`.
 - **Shadowed field.** Check every base for a value, method or property with an inherited field's name. Rename the conflicting member or declare a field override with an annotation and no default.
 
@@ -32,7 +32,7 @@ Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a su
 
 For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records(rows).validate` raises `UnsupportedInputError`. Use `lc.record(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
-A schema with `dataset_rules` requires strict Arrow `lc.arrow(source).validate`. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
+A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report or `normalize` for a report and PyArrow output. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
 
 ## A sequence gap went undetected
 
@@ -66,7 +66,7 @@ A producer callback failed during export or iteration. Inspect the message and a
 
 ## The error list is empty or shorter than error_count
 
-`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Python record and Arrow calls for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
+`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Arrow calls and records calls without an embedded decoder for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
 ## Can I validate my current data?
 

@@ -1,10 +1,10 @@
 # Use Licanius in production
 
-Use a compiled schema for repeated calls over matching data. Decide what your pipeline does on a completed invalid report and on a failed validation call. A report with `valid=False` can drive a quarantine or rejection decision. Structural incompatibility, producer failures, and exceeded limits raise exceptions and yield no partial success report. [Exceptions](../API.md#exceptions)
+Use a compiled schema for repeated calls over matching data. Check `report.status` before classifying a batch. An invalid data report can drive a quarantine decision. An invalid metadata report identifies an Arrow schema mismatch, and an unsupported report identifies a request the adapter could not run. Malformed sources, producer failures, and exceeded limits raise exceptions and yield no partial report. [Reports and issues](../API.md#reports-and-issues) · [Exceptions](../API.md#exceptions)
 
 ## Choose a workspace budget
 
-1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Python record and Arrow calls when you need counts by field and code.
+1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Arrow calls and records calls without an embedded decoder when you need counts by field and code.
 2. Estimate the matching workspace with those options. Pass a per-call `max_workspace_bytes` in bytes. Check `report.workspace.managed_bytes` and `report.workspace.categories` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
 4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow, ordered dataset and JSON scans are serial.
@@ -102,6 +102,7 @@ with TemporaryDirectory() as directory:
 |---|---|
 | Complete valid report | Accept the batch. Request normalization only when downstream needs it. |
 | Complete invalid report | Reject or quarantine. A truncated report is suitable for sampling. Use the [complete classification recipe](RESOURCES.md#identify-every-invalid-row) before making row-level decisions. |
+| Unsupported report | Review `report.unsupported` and adjust the reader, model or options before retrying. |
 | Document or schema mismatch | Correct the source framing, input layout, or declaration before retrying. Preserve bounded diagnostic metadata. |
 | Producer or file read failure | Apply your I/O retry policy. Reopen or recreate the reader for a complete retry. |
 | Row, batch, token, or input-size limit | Split or correct the source and verify the new batches. Change a caller limit only within the application's policy. |

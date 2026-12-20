@@ -11,41 +11,28 @@ For Phase 0.8 exact fixed-width leaves, the Python compiler supplies canonical r
 ## Layer boundaries
 
 ```text
-Python API
-  declarations, compiled-schema cache, public reports and exceptions
-       |                                  |
-       v                                  v
-Python annotation compiler          PyO3 dispatch and report boundary
-       |                                  |
-       +--------------------> native schema translation
-                                          |
-                    +---------------------+--------------------+
-                    |                     |                    |
-                    v                     v                    v
-              Arrow adapter          Python rows          Native JSON
-          C Data/Stream import      exact dict walk      byte reader
-          metadata preflight        strict/coerce        flat and nested scans
-          call-owned scans          copy-on-write output optional output
-                    |                     |                    |
-                    +----------+----------+--------------------+
-                               v
-                  typed scalar rules and reports
-                    Rust core      Python adapter
-                               |
-                               v
-                  checked counts and bounded prefixes
-                               |
-                               v
-                  Python report / requested output
+licanius
+  Public Python facade
+      |
+licanius-api
+  Models, settings, reader lifecycle, schema preparation and public reports
+      |
+      +-- licanius-records  Exact dict traversal and fresh output containers
+      +-- licanius-json     Native byte parser and optional Python output
+      +-- licanius-arrow    CPU C Data and C Stream import, optional Arrow output
+                |
+                +-- licanius-core       Rust Arrow layouts and execution
+  All adapters share licanius-pyo3      Native schema translation and result protocol
+  All scan paths use licanius-engine    Shared rules, checked counts and workspace
 ```
 
-The core crate is Python-independent. It owns the logical nested schema, scalar rules and conversions, native Arrow scans and checked diagnostics. The flat Arrow executor separates partition sizing and worker lifecycle, ordered merging, borrowed layouts, dictionary caches and large-cap prefix filling. All workers join before the imported batch can be released. The nested Arrow scanner borrows each imported batch and accepts an interrupt check from the caller.
+The engine and core crates are Python-independent. The engine defines shared schemas, scalar rules and conversions. The core connects those rules to Arrow layouts and owns native Arrow scans. The flat Arrow executor separates partition sizing and worker lifecycle, ordered merging, borrowed layouts, dictionary caches and large-cap prefix filling. All workers join before the imported batch can be released. The nested Arrow scanner borrows each imported batch and accepts an interrupt check from the caller.
 
-The PyO3 crate owns producer discovery, Arrow capsule and stream lifetimes, GIL transitions, Python declaration decoding, and Python error and report construction. Flat and nested row validation share source checks, iteration and limit probing while traversing exact Python dictionaries inside the binding. JSON uses a Python-independent byte reader and validation drivers. The reader matches bytes without consulting schema types. JSON-specific schema preparation precomputes key and scalar fast paths. The output adapter boxes validated values and discards staged output on failure. Report-only scans keep no Python output objects.
+The PyO3 crate shares declaration translation, boundary checks and native result encoding across adapters. The Arrow adapter owns producer discovery, capsule and stream lifetimes, and GIL transitions for native scans. The records adapter traverses exact dictionaries and handles iteration and limit probing. The JSON adapter uses a native byte reader and prepares key and scalar lookups. Direct report-only scans avoid output allocation. The Python preparation path can stage temporary data for naming, projection or embedded formats.
 
-The Python package resolves declaration scopes in `_annotations.py`, lowers ordered declarations in `_compiler.py`, and caches immutable schemas in `_schema_cache.py`. The facade and typed bridge preserve public class and exception identities, structured results and historical pickle paths. Runtime use does not require PyArrow or Polars. Arrow Rust array, buffer and schema dependencies are pinned in `Cargo.lock`.
+`licanius-api` resolves declaration scopes in `_annotations.py`, lowers ordered declarations in `_compiler.py`, and caches immutable schemas in `_schema_cache.py`. The facade and direct adapters expose the same shared reader and report classes. Direct CPU Arrow validation can use a compatible producer without PyArrow. Returning a normalized Arrow table requires PyArrow. Arrow Rust array, buffer and schema dependencies are pinned in `Cargo.lock`.
 
-The compiler builds immutable struct and list descriptors from reusable models and supported TypedDict declarations. It shares acyclic child definitions, resolves supported forward annotations, and retains alias, nullability, and constraint metadata at each reference. Arrow, Python records, and JSON use these descriptors with bounded traversal state, typed paths, and checked counters. Nested Arrow scans are serial. Inaccessible descendants are skipped when a parent is null or has the wrong shape. An accessible list still validates its items when the length rule fails. Python traversal checks active ancestors for cycles and validates shared acyclic containers at each occurrence. Explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Returned Python objects are accounted for separately from managed native workspace.
+The compiler builds immutable struct and list descriptors from reusable models and supported TypedDict declarations. It shares acyclic child definitions, resolves supported forward annotations, and retains alias, nullability, and constraint metadata at each reference. Arrow, Python records, and JSON use these descriptors with bounded traversal state, typed paths, and checked counters. Nested Arrow scans are serial. Inaccessible descendants are skipped when a parent is null or has the wrong shape. An accessible list still validates its items when the length rule fails. Python traversal checks active ancestors for cycles and validates shared acyclic containers at each occurrence. Explicit Python normalization returns fresh dictionaries and lists, including containers whose values already match the schema. Returned Python objects are accounted for separately from managed native workspace.
 
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
@@ -55,8 +42,8 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 | Location | Responsibility |
 |---|---|
-| `crates/licanius-core/src/schema.rs`, `numeric.rs`, `scalar_rules.rs`, `pattern.rs`, `formats.rs` | Immutable schema and prepared numeric, membership, text, binary and format predicates |
-| `crates/licanius-core/src/nested.rs`, `nested_arrow.rs` | Shared immutable nested descriptors and serial scans over borrowed Arrow batches |
+| `crates/licanius-engine/src/` | Immutable schema, shared scalar and nested rules, diagnostic codes, workspace accounting and scalar conversion |
+| `crates/licanius-core/src/nested.rs`, `nested_arrow.rs` | Nested execution and serial scans over borrowed Arrow batches |
 | `crates/licanius-core/src/arrow_kernels.rs`, `encoded.rs` | Typed flat, dictionary and run-end Arrow scans |
 | `crates/licanius-core/src/arrow_layout.rs` | Borrowed typed, dictionary and run-end physical views and encoded work estimates |
 | `crates/licanius-core/src/execution.rs` | Public core execution entry points, workspace reservation and report assembly |
@@ -64,20 +51,18 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | `crates/licanius-core/src/execution/reduction.rs` | Serial/parallel report merge and large-cap detail quotas |
 | `crates/licanius-core/src/dictionary_cache.rs` | Reserved dense and keyed dictionary outcomes behind lookup methods |
 | `crates/licanius-core/src/report_prefix.rs` | Bounded ordered prefix reconstruction and per-partition failure tracking |
-| `crates/licanius-core/src/report.rs`, `summary.rs`, `diagnostics.rs` | Checked counts, bounded issue buffers, optional summaries and diagnostic text |
+| `crates/licanius-core/src/report.rs`, `summary.rs` | Checked counts, bounded Arrow issue buffers and optional summaries |
 | `crates/licanius-core/src/error.rs`, `workspace.rs`, `schema_match.rs` | Typed core failures, checked workspace estimates and bounded Arrow metadata comparison |
 | `crates/licanius-core/src/simd.rs` | Runtime feature detection and contiguous UInt64 reducers |
-| `crates/licanius-python/src/lib.rs`, `dispatch.rs`, `native_schema.rs`, `nested_schema.rs`, `scalar_declarations.rs` | PyO3 module, route dispatch, native schema translation and checked Python rule declarations |
-| `crates/licanius-python/src/arrow/` | Arrow metadata preflight, C Data/C Stream ownership and one-batch-at-a-time execution |
-| `crates/licanius-python/src/rows/` | Exact dictionary traversal, strict validation, explicit conversion, bounded findings and copy-on-write output |
-| `crates/licanius-python/src/json/` | Flat and nested JSON reading, schema validation, bounded reporting, and optional normalized output |
-| `crates/licanius-core/src/scalar_conversion.rs` | Shared native scalar conversion semantics for row and JSON adapters |
-| `crates/licanius-python/src/protocol.rs`, `errors.rs`, `reports.rs` | Producer discovery and translation of typed failures and native reports |
-| `python/licanius/` | Public API and stable class/exception identities, strict declaration compiler, weak schema cache, bridge and pickle restoration |
+| `crates/licanius-pyo3/src/` | Shared native schema translation, protocol and Python boundary helpers |
+| `crates/licanius-arrow/src/` | Arrow metadata preflight, C Data and C Stream ownership and batch acquisition |
+| `crates/licanius-records/src/` | Exact dictionary traversal, strict validation, explicit conversion and independent output containers |
+| `crates/licanius-json/src/` | Flat and nested JSON reading, bounded reporting and optional normalized output |
+| `api/licanius_api/` | Declarations, compilation, settings, reader lifecycle, route preparation, reporting and output accounting |
+| `python/licanius/` | Public facade and optional adapter discovery |
 | `tests/` | Installed-wheel integration, Rust unit tests, independent scalar, JSON and Arrow oracles, ownership and compatibility checks |
 | `benchmarks/`, `docs/refactor-baseline/` | Reproducible workloads, installed artifact checks and retained raw refactor evidence |
 
-0.2.0 supports all eleven fixed-width numeric/Boolean descriptors, strict CPU Arrow and exact Python dictionary validation, explicit Python scalar coercion, capped deterministic diagnostics and mode-specific matching-input workspace estimates. Only the explicit normalized output operation can reconstruct changed dictionaries. Phase 0.3 adds parallel Arrow partitions and optional failure summaries on both validation paths.
 
 ## Ownership and FFI
 
@@ -99,7 +84,7 @@ Each native Arrow run borrows one compiled schema and reports its own checked wo
  
 The 0.4 execution path uses bounded partition-local samples at small caps. The large-cap path counts failures per contiguous partition and records the earliest potentially failing span per field. Per-field cursors skip clean spans and fill one call-wide sample buffer in row-major order. Dictionary outcome caches are bounded per worker and reused across fields. A run-end scan counts one scalar outcome per clipped run and emits only retained detail indices. Count-only calls keep the same exact totals. [Phase 0.4 plan](phases/0.4.md)
 
-Coercion uses target-native temporary scalars and the same bounded report/workspace machinery for report-only calls. Explicit normalization is allowed to allocate requested output; reuse unchanged Python rows where possible and keep input immutable. Track cache capacities, text/record parser scratch and worker-local buffers in the managed reservation when controlled by Licanius, disclose third-party parser allocations and normalized/serialized output separately, and enforce documented output and record limits. An unsuccessful materializing call never returns a partial normalized dataset.
+Coercion uses target-native temporary scalars and the same bounded report/workspace machinery for report-only calls. Explicit normalization allocates its requested output and keeps the source immutable. Records output owns its dictionaries and lists, and the output budget accounts for these allocations separately. Track cache capacities, text/record parser scratch and worker-local buffers in the managed reservation when controlled by Licanius, disclose third-party parser allocations and normalized/serialized output separately, and enforce documented output and record limits. An unsuccessful materializing call never returns a partial normalized dataset.
 
 ## Dispatch and data paths
 
@@ -107,6 +92,6 @@ The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portabl
 
 Row model validates existing exact dicts in one traversal, with schema-width reusable presence/code scratch, verified positional lookup and compiled small/wide fallback. Specialize strict and report-only paths to avoid conversion or boxing work. Bound retained compiled schemas and key metadata; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
 
-Since 0.2, exact Python strings use target-specific scalar parsers in explicit coercion mode. The row path already checks schema keys, parses native scalar values and builds changed rows by copy-on-write. Phase 0.6 uses the same scalar semantics with bounded flat JSON token buffers, and 0.7 adds nested traversal to that reader. Phase 0.9 checks coercibility directly from borrowed Arrow UTF-8 buffers and constructs typed output on explicit request. Parallel execution requires stable backing data for the full native scan. See the [coercion contract](CONTRACT.md#optional-coercion).
+Since 0.2, exact Python strings use target-specific scalar parsers in explicit coercion mode. The row path checks schema keys and parses native scalar values. In 0.13.0 normalization produces independent rows. Phase 0.6 uses the same scalar semantics with bounded flat JSON token buffers, and 0.7 adds nested traversal to that reader. Phase 0.9 checks coercibility directly from borrowed Arrow UTF-8 buffers and constructs typed output on explicit request. Parallel execution requires stable backing data for the full native scan. See the [coercion contract](CONTRACT.md#optional-coercion).
 
 Upstream: [Arrow Columnar Format](https://arrow.apache.org/docs/format/Columnar.html), [PyO3](https://pyo3.rs/v0.29.0/), [maturin](https://www.maturin.rs/distribution.html).

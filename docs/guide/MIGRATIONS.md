@@ -20,7 +20,7 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade to 0.13
 
-0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. Each call returns one `ValidationReport`. The old methods are removed without a compatibility period. [Reader design](../READERS.md) · [0.13.0 release notes](../releases/0.13.0.md)
+0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. `validate` and Arrow's `check_schema` return a `ValidationReport`. `normalize` returns a report and its output. `check_support` returns a `SupportResult`, and `estimate_workspace` returns a `WorkspaceEstimate` or an `UnsupportedReason`. The old methods are removed without a compatibility period. [Reader design](../READERS.md) · [0.13.0 release notes](../releases/0.13.0.md)
 
 Upgrade every Licanius distribution together. 0.13 adds the pure `licanius-api` package, which the facade and every adapter pin exactly. Regenerate your lockfile after installing.
 

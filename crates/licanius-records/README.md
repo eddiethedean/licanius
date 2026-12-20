@@ -3,7 +3,7 @@
 Native validation for Python dictionaries and nested records in Licanius. Installing `licanius` brings in the matching records adapter. Use `licanius_records.record` or `licanius_records.records` to read one dict or an iterable of dicts, or subclass `RecordsReader` to read your own source.
 
 ```sh
-python -m pip install licanius
+python -m pip install --only-binary=:all: "licanius==0.13.0"
 ```
 
 ```python
@@ -22,9 +22,9 @@ assert report.valid and rows == [{"value": 2}]
 
 Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ROWS/) for supported inputs and explicit conversion.
 
-## Benchmarks
+## Historical benchmarks from 0.12.2
 
-![Bar charts of the median time to count failed cells in 100,000 Python dictionaries. Licanius took 9.8 ms with all rows valid and 9.6 ms with 1% invalid, msgspec 16.3 and 16.9 ms, Pydantic 110.0 and 103.5 ms, fastjsonschema 117.8 and 110.7 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/adapter-competitors-records.png)
+![Bar charts of the median time to count failed cells in 100,000 Python dictionaries. Licanius took 9.8 ms with all rows valid and 9.6 ms with 1% invalid, msgspec 16.3 and 16.9 ms, Pydantic 110.0 and 103.5 ms, fastjsonschema 117.8 and 110.7 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/a07ac240884e11a46efb095ad0583f07618e5b4d/docs/benchmark-graphics/adapter-competitors-records.png)
 
 Each engine counts every failed cell in the same 100,000 prepared dictionaries with five fields: two bounded integers, a bounded float, a non-empty string and a boolean. Pydantic runs one strict `TypeAdapter(list[Model])` call and collects every error. msgspec and fastjsonschema stop at the first failure in a record, so they check one record at a time; each invalid row breaks exactly one field, so all four report the same count. Licanius also retains the first 100 ordered diagnostics. Pydantic and msgspec build model instances for valid records, which Licanius does not.
 

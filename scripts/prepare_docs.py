@@ -113,7 +113,7 @@ def reader_comparison_benchmark(release_version: str, selection: dict, evidence:
         "title": f"{release_version} reader benchmarks",
         "cards": cards,
         "context": (
-            f"Installed candidate wheels on {selection['host']}. Each scan counted 244 findings "
+            f"An earlier 0.13.0 build on {selection['host']}. Each scan counted 244 findings "
             "and retained the first 100. Latency ranges show the two warm medians."
         ),
         "evidence": selection["release_section"],
