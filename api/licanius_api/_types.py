@@ -311,53 +311,53 @@ class _NumericConstraint:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Gt(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Ge(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Lt(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Le(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Range(_NumericConstraint, Generic[_OrderedT]):
-    lower: _OrderedT
-    upper: _OrderedT
+    lower: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
+    upper: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Min(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Max(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Eq(_NumericConstraint, Generic[_EqualityT]):
-    value: _EqualityT
+    value: _EqualityT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Ne(_NumericConstraint, Generic[_EqualityT]):
-    value: _EqualityT
+    value: _EqualityT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MultipleOf(_NumericConstraint, Generic[_OrderedT]):
-    value: _OrderedT
+    value: _OrderedT  # type: ignore[misc, unused-ignore]  # frozen field: covariance is safe
 
 
 @dataclass(frozen=True, slots=True, eq=False)
