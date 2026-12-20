@@ -61,6 +61,7 @@ impl ArrowSchemaState {
 pub(super) struct SchemaRequest {
     pub(super) max_errors: usize,
     pub(super) memory_budget: usize,
+    pub(super) summarize: bool,
 }
 
 pub(super) struct ArrowRequest {
@@ -76,6 +77,7 @@ pub(super) use nested::estimate_workspace as estimate_nested_workspace;
 struct SchemaReservation {
     max_errors: usize,
     issues: Vec<SchemaIssue>,
+    summarize: bool,
 }
 
 impl SchemaReservation {
@@ -85,6 +87,7 @@ impl SchemaReservation {
         Ok(Self {
             max_errors: request.max_errors,
             issues,
+            summarize: request.summarize,
         })
     }
 
@@ -134,6 +137,7 @@ impl SchemaReservation {
         text: &[Option<licanius_core::PrimitiveType>],
     ) -> PyResult<()> {
         let max_errors = self.max_errors;
+        let summary_cap = self.summarize.then_some(max_errors);
         let budget = SchemaBudget {
             other_bytes: plan.required_bytes - plan.schema_bytes,
             limit: memory_budget,
@@ -142,46 +146,60 @@ impl SchemaReservation {
         let report = Self {
             max_errors: cap,
             issues: self.issues,
+            summarize: self.summarize,
         }
         .compare(py, expected, actual, budget, text)?;
         if report.issue_count == 0 {
             return Ok(());
         }
-        let needed = max_errors.min(usize::try_from(report.issue_count).unwrap_or(usize::MAX));
-        if needed <= cap {
-            return Err(schema_mismatch(py, report));
-        }
-
-        // Validation with a large cell cap budgets structural details only once
-        // metadata reveals an incompatibility. Retain the exact original prefix.
-        let required = SchemaPlan::for_cap(needed)
-            .map_err(invalid_option)?
-            .sample_bytes
-            .checked_add(report.managed_bytes)
-            .and_then(|bytes| bytes.checked_add(budget.other_bytes))
-            .ok_or_else(|| {
-                map_core_error(
-                    py,
-                    licanius_core::CoreError::WorkspaceOverflow,
-                    budget.limit,
-                )
-            })?;
-        if required > budget.limit {
-            return Err(memory_budget_error(py, required, budget.limit));
-        }
-        let reservation = SchemaReservation::reserve(
+        let report = complete_schema_details(
             py,
-            SchemaRequest {
-                max_errors: needed,
-                memory_budget: budget.limit,
+            report,
+            max_errors,
+            summary_cap.is_some(),
+            budget,
+            |max_errors, issues| {
+                Self {
+                    max_errors,
+                    issues,
+                    summarize: false,
+                }
+                .compare(py, expected, actual, budget, text)
             },
-            required,
         )?;
-        Err(schema_mismatch(
-            py,
-            reservation.compare(py, expected, actual, budget, text)?,
-        ))
+        Err(schema_mismatch(py, report, summary_cap))
     }
+}
+
+/// Reuse the borrowed schema when the first comparison's bounded sample is
+/// too small. Release that sample before reserving the exact new capacity.
+fn complete_schema_details(
+    py: Python<'_>,
+    report: SchemaReport,
+    cap: usize,
+    summarize: bool,
+    budget: SchemaBudget,
+    compare: impl FnOnce(usize, Vec<SchemaIssue>) -> PyResult<SchemaReport>,
+) -> PyResult<SchemaReport> {
+    let count = usize::try_from(report.issue_count)
+        .map_err(|_| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+    let needed = if summarize { count } else { count.min(cap) };
+    if needed <= report.issues.len() {
+        return Ok(report);
+    }
+    let required = SchemaPlan::for_cap(needed)
+        .map_err(invalid_option)?
+        .sample_bytes
+        .checked_add(report.managed_bytes - report.sample_bytes)
+        .and_then(|bytes| bytes.checked_add(budget.other_bytes))
+        .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+    if required > budget.limit {
+        return Err(memory_budget_error(py, required, budget.limit));
+    }
+    drop(report);
+    let issues = reserve_schema_issues(needed)
+        .map_err(|_| memory_budget_error(py, required, budget.limit))?;
+    compare(needed, issues)
 }
 
 struct ArrowCall<'a> {
@@ -210,6 +228,7 @@ pub(super) fn validate_many(
     let SchemaRequest {
         max_errors,
         memory_budget,
+        summarize,
     } = request.metadata;
     validate_count(max_errors)?;
     if !(1..=64).contains(&request.workers) {
@@ -261,7 +280,11 @@ pub(super) fn validate_many(
         schema,
         arrow_schema,
         report_names,
-        reservation: SchemaReservation { max_errors, issues },
+        reservation: SchemaReservation {
+            max_errors,
+            issues,
+            summarize,
+        },
         max_batches: request.max_batches,
         memory_budget,
         dataset,
@@ -309,6 +332,7 @@ pub(super) fn check_schema(
     let SchemaRequest {
         max_errors,
         memory_budget,
+        summarize,
     } = request;
     validate_count(max_errors)?;
     let required_for = |cap| {
@@ -334,17 +358,27 @@ pub(super) fn check_schema(
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let arrow_schema =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
-    let report = reservation.compare(
+    let budget = SchemaBudget {
+        other_bytes: 0,
+        limit: memory_budget,
+    };
+    let report = reservation.compare(py, schema, &arrow_schema, budget, &[])?;
+    let report = complete_schema_details(
         py,
-        schema,
-        &arrow_schema,
-        SchemaBudget {
-            other_bytes: 0,
-            limit: memory_budget,
+        report,
+        max_errors,
+        summarize,
+        budget,
+        |max_errors, issues| {
+            SchemaReservation {
+                max_errors,
+                issues,
+                summarize,
+            }
+            .compare(py, schema, &arrow_schema, budget, &[])
         },
-        &[],
     )?;
-    schema_report_to_dict(py, report)
+    schema_report_to_dict(py, report, summarize.then_some(max_errors))
 }
 
 fn validate_array(

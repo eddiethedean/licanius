@@ -107,6 +107,7 @@ class RawMetadata:
     issues: tuple[dict[str, object], ...]
     managed: int
     capacities: tuple[tuple[str, int], ...]
+    summary: tuple[tuple[int | None, str | None, str, int], ...] | None
 
 
 def check_data(value: object, cap: int, workers: int) -> RawData:
@@ -198,7 +199,13 @@ def check_metadata(value: object, cap: int) -> RawMetadata:
         for key in ("expected_type", "actual_type"):
             if item[key] is not None and not _text(item[key], 1024):
                 _invalid("schema issue labels")
-    return RawMetadata(count, issues, value["managed_bytes"], value["capacities"])
+    summary = value["failure_summary"]
+    _check_summary(summary, count)
+    if summary is not None:
+        for index, _, code, _ in summary:
+            if not _code(code) or (index is not None and not _integer(index, FIELD_MAX)):
+                _invalid("metadata summary coordinates")
+    return RawMetadata(count, issues, value["managed_bytes"], value["capacities"], summary)
 
 
 def check_unsupported(value: object) -> tuple[str, tuple[str | int, ...] | None, str | None] | None:

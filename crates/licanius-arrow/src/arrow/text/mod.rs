@@ -309,11 +309,12 @@ pub(crate) fn run(
         import_schema: std::cell::OnceCell::new(),
         execution,
         output,
-        request,
         reservation: Some(SchemaReservation {
             max_errors: cap,
             issues,
+            summarize: request.summarize,
         }),
+        request,
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call.stream(source))) {
         Ok(Err(error)) if error.is_instance_of::<PyImportError>(py) => {

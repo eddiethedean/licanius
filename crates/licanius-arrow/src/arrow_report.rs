@@ -164,12 +164,14 @@ pub(crate) fn render_combined_summary<'py, 'name>(
 
 pub(crate) fn schema_report_to_dict(
     py: Python<'_>,
-    report: licanius_core::SchemaReport,
+    mut report: licanius_core::SchemaReport,
+    summary_cap: Option<usize>,
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
     output.set_item("issue_count", report.issue_count)?;
     output.set_item("valid", report.issue_count == 0)?;
-    output.set_item("truncated", report.issue_count > report.issues.len() as u64)?;
+    let detail_cap = summary_cap.unwrap_or(report.issues.len());
+    output.set_item("truncated", report.issue_count > detail_cap as u64)?;
     output.set_item("managed_bytes", report.managed_bytes)?;
     output.set_item("report_bytes", report.report_bytes)?;
     output.set_item("sample_bytes", report.sample_bytes)?;
@@ -178,7 +180,7 @@ pub(crate) fn schema_report_to_dict(
         output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
     }
     let issues = PyList::empty(py);
-    for issue in report.issues {
+    for issue in report.issues.iter().take(detail_cap) {
         let item = PyDict::new(py);
         item.set_item("code", issue.code.as_str())?;
         item.set_item("name", issue.name.as_str())?;
@@ -195,15 +197,33 @@ pub(crate) fn schema_report_to_dict(
         issues.append(item)?;
     }
     output.set_item("issues", issues)?;
+    if summary_cap.is_some() {
+        let key =
+            |issue: &licanius_core::SchemaIssue| (issue.declaration_index, issue.code.as_str());
+        report.issues.sort_unstable_by_key(key);
+        let groups = report
+            .issues
+            .chunk_by(|left, right| key(left) == key(right));
+        let buckets = PyList::empty(py);
+        for group in groups {
+            let (index, code) = key(&group[0]);
+            buckets.append((index, py.None(), code, group.len()))?;
+        }
+        output.set_item("failure_summary", PyTuple::new(py, buckets.iter())?)?;
+    }
     Ok(output.into())
 }
 
-pub(crate) fn schema_mismatch(py: Python<'_>, report: licanius_core::SchemaReport) -> PyErr {
+pub(crate) fn schema_mismatch(
+    py: Python<'_>,
+    report: licanius_core::SchemaReport,
+    summary_cap: Option<usize>,
+) -> PyErr {
     let error = NativeSchemaMismatchError::new_err(format!(
         "Arrow schema has {} compatibility issue(s)",
         report.issue_count
     ));
-    if let Ok(details) = schema_report_to_dict(py, report) {
+    if let Ok(details) = schema_report_to_dict(py, report, summary_cap) {
         let _ = error.value(py).setattr("report", details);
     }
     error

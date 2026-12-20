@@ -32,7 +32,7 @@ def _metadata(data):
     return {
         "kind": "metadata", "error_count": data["issue_count"], "errors": tuple(data["issues"]),
         "managed_bytes": data["managed_bytes"], "capacities": data["capacities"],
-        "failure_summary": None,
+        "failure_summary": data.get("failure_summary"),
     }
 
 

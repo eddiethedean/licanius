@@ -256,6 +256,9 @@ pub fn schema_data<'py>(raw: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyDict>
     report.set_item("managed_bytes", required(raw, "managed_bytes")?)?;
     let issues = required(raw, "issues")?;
     report.set_item("issues", PyTuple::new(py, issues.cast::<PyList>()?.iter())?)?;
+    if let Some(summary) = raw.get_item("failure_summary")? {
+        report.set_item("failure_summary", summary)?;
+    }
     let mut values = vec![
         ("schema_report", capacity(raw, "report_bytes")?),
         ("schema_issue_samples", capacity(raw, "sample_bytes")?),

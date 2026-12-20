@@ -386,17 +386,25 @@ def _arrow_field_name_cost(field: object) -> int:
     kind = field.type  # type: ignore[attr-defined]
     for index in range(getattr(kind, "num_fields", 0)):
         size += _arrow_field_name_cost(kind.field(index))
-    value_field = getattr(kind, "value_field", None)
-    if value_field is not None:
-        size += _arrow_field_name_cost(value_field)
     return size
 
 
 def _arrow_array_cost(value: object) -> int:
+    kind = value.type  # type: ignore[attr-defined]
     size = 64
-    for buffer in value.buffers():  # type: ignore[attr-defined]
+    # PyArrow flattens descendant buffers into buffers(). Charge this
+    # node's prefix and visit its children to account for their nodes too.
+    for buffer in value.buffers()[:kind.num_buffers]:  # type: ignore[attr-defined]
         if buffer is not None:
             size += buffer.size
+    if kind.num_fields:
+        if hasattr(value, "field"):
+            children = [value.field(index) for index in range(kind.num_fields)]
+        elif hasattr(value, "run_ends"):
+            children = [value.run_ends, value.values]  # type: ignore[attr-defined]
+        else:
+            children = [value.values]  # type: ignore[attr-defined]
+        size += sum(_arrow_array_cost(child) for child in children)
     dictionary = getattr(value, "dictionary", None)
     if dictionary is not None:
         size += _arrow_array_cost(dictionary)

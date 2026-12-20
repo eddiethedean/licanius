@@ -1087,17 +1087,8 @@ def _arrow_schema(pa: object, source: object) -> object:
     raise InvalidOptionError("Arrow metadata must be a pyarrow.Schema or expose __arrow_c_schema__")
 
 
-class _ArrowArraySource:
-    """Forward a bound C Data export to native validation."""
-
-    __slots__ = ("__arrow_c_array__",)
-
-    def __init__(self, export: object) -> None:
-        self.__arrow_c_array__ = export
-
-
-def _arrow_reader(pa: object, source: object, *, keep_array: bool = False) -> object:
-    """Open a batch reader, or leave a C Data export for the native scan."""
+def _arrow_reader(pa: object, source: object) -> object:
+    """Open a batch reader for a route that requires PyArrow."""
     if isinstance(source, pa.RecordBatchReader):  # type: ignore[attr-defined]
         return source
     if isinstance(source, pa.Table):  # type: ignore[attr-defined]
@@ -1113,8 +1104,6 @@ def _arrow_reader(pa: object, source: object, *, keep_array: bool = False) -> ob
             return pa.RecordBatchReader._import_from_c_capsule(export_stream[0]())  # type: ignore[attr-defined]
         export_array = bind(source, "__arrow_c_array__")
         if export_array is not None:
-            if keep_array:
-                return _ArrowArraySource(export_array[0])
             schema_capsule, array_capsule = export_array[0]()
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
             return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
@@ -1319,13 +1308,6 @@ def prepare_arrow(
         direct_report = prepare_validation_report(
             shared_translator, req.cap, workers, req.budget, summarize=req.summarize, arrow=True,
         )
-    # The schema bound may raise the cap for a particular source. Only the
-    # common case with the requested cap has fixed pre-check options.
-    precheck_budget = 1 << 30
-    precheck = _native_later(schema, mode, adapter, "check_schema", {
-        "max_errors": req.cap, "memory_budget": precheck_budget,
-    }) if req.summarize else None
-
     def translator(source_names: dict[str, str] | None = None) -> Translator:
         # The plain translator keeps its issue templates across calls.
         if not source_names:
@@ -1372,7 +1354,7 @@ def prepare_arrow(
 
     def metadata_report(
         arrow_schema: object, extra: Sequence[ValidationIssue] = (), replaced: frozenset[int] = frozenset(),
-        source_names: dict[str, str] | None = None, budget: int | None = None,
+        source_names: dict[str, str] | None = None,
         text: tuple[tuple[str, str], ...] | None = None,
     ) -> ValidationReport | None:
         """Check metadata with a cap derived from the schema size.
@@ -1421,8 +1403,6 @@ def prepare_arrow(
                 checked.field(index) for index, name in enumerate(names) if name not in text_keys  # type: ignore[attr-defined]
             ])
         if not measured:
-            # An opaque schema is not measured; retain the requested prefix and
-            # require completeness for a summary below.
             native_cap = min(req.cap + len(replaced_all), _U32 - 1)
         else:
             bound = _schema_finding_bound(arrow_schema, root)
@@ -1430,15 +1410,13 @@ def prepare_arrow(
             # also needs every finding, which the schema size bounds.
             wanted = req.cap + len(replaced_all)
             native_cap = min(max(wanted, bound) if req.summarize else wanted, _U32 - 1)
-        check: Callable[..., object] | _Rejected
-        if precheck is not None and native_cap == req.cap and budget == precheck_budget:
-            check = precheck()
-        else:
-            check = _native(schema, mode, adapter, "check_schema",
-                            {"max_errors": native_cap, "memory_budget": req.budget if budget is None else budget})
-            assert not isinstance(check, _Rejected)
+        options = {"max_errors": native_cap, "memory_budget": req.budget}
+        if req.summarize and not measured:
+            options["summarize"] = True
+        check = _native(schema, mode, adapter, "check_schema", options)
+        assert not isinstance(check, _Rejected)
         raw = check_metadata(_call(check, checked), native_cap)
-        if req.summarize and raw.count != len(raw.issues):
+        if req.summarize and raw.summary is None and raw.count != len(raw.issues):
             raise TypeError("metadata findings exceeded the schema bound")
         count = raw.count - len(replaced_all) + len(extra) + len(text_issues)
         if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
@@ -1461,8 +1439,11 @@ def prepare_arrow(
                 merged.extend(replacements[issue.field_index])
             else:
                 merged.append(issue)
+        summary = None
+        if req.summarize:
+            summary = tr.summary(raw.summary) if raw.summary is not None else summarize_issues(tr, merged)
         return ValidationReport._metadata(
-            op, count, tuple(merged[:req.cap]), summarize_issues(tr, merged) if req.summarize else None,
+            op, count, tuple(merged[:req.cap]), summary,
             max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
             workspace=workspace_usage(raw.managed, raw.capacities, req.budget),
         )
@@ -1490,11 +1471,12 @@ def prepare_arrow(
     def data_from(result: object, tr: Translator) -> ValidationReport:
         if type(result) is dict and result.get("kind") == "metadata":
             raw_meta = check_metadata(result, req.cap)
-            if req.summarize and raw_meta.count != len(raw_meta.issues):
-                raise TypeError("summary for truncated metadata requires a schema pre-check")
+            if req.summarize and raw_meta.summary is None:
+                raise AdapterProtocolError("missing Arrow metadata summary")
             issues = tuple(tr.schema_issue(item, aliases) for item in raw_meta.issues)
+            summary = tr.summary(raw_meta.summary) if req.summarize and raw_meta.summary is not None else None
             return ValidationReport._metadata(
-                op, raw_meta.count, issues[:req.cap], summarize_issues(tr, issues) if req.summarize else None,
+                op, raw_meta.count, issues, summary,
                 max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
                 workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
             )
@@ -1503,7 +1485,7 @@ def prepare_arrow(
         raw = check_data(result, req.cap, workers)
         return _merged_report(op, raw, tr, req, workers, None)
 
-    if direct_report is not None and not req.summarize:
+    if direct_report is not None:
         # The native adapter alone owns acquisition on a direct scan.
         def scan(source: object) -> ValidationReport:
             result = _call(execute, source)
@@ -1514,36 +1496,6 @@ def prepare_arrow(
             return direct_report(result)
 
         return Prepared(scan, estimate, _preflight(req, estimate))
-
-    def schema_first(
-        source: object, source_names: dict[str, str] | None, opened: list[object],
-    ) -> tuple[ValidationReport | None, object]:
-        """With summaries, check metadata first so schema findings can be grouped exactly."""
-        if not req.summarize:
-            return None, source
-        try:
-            pa = _pyarrow()
-        except ImportError:
-            return None, source
-        arrow_schema = getattr(source, "schema", None)
-        if not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
-            source = _arrow_reader(pa, source, keep_array=True)
-            # Raw C Data can describe buffers whose full extent PyArrow
-            # cannot import. Keep native validation and ownership for arrays.
-            if type(source) is _ArrowArraySource:
-                return None, source
-            opened.append(source)
-            arrow_schema = source.schema  # type: ignore[attr-defined]
-        # Run the pre-check unbounded, then charge its name lookup on top of the
-        # data-pass reservation, as a scan that meets the mismatch would.
-        report = metadata_report(arrow_schema, source_names=source_names, budget=precheck_budget, text=text_layouts)
-        if report is None or report.valid:
-            return None, source
-        lookup = dict(report.workspace.categories).get("schema_name_lookup", 0)
-        required = estimate().required_bytes
-        if required is not None and required + lookup > req.budget:
-            raise MemoryBudgetError(required + lookup, req.budget)
-        return report, source
 
     def run_pass(source: object, opened: list[object]) -> object:
         if metadata:
@@ -1602,7 +1554,7 @@ def prepare_arrow(
                         batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
                             [batch.column(index) for index in names.indices], schema=arrow_schema,
                         )
-                    if retained is not None and output_budget is not None and not limited:
+                    if retained is not None and output_budget is not None and not limited and batch.num_rows:
                         # Charge the columns the projected output keeps before retaining them.
                         try:
                             output_budget.charge(arrow_batch_cost(pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
@@ -1620,9 +1572,6 @@ def prepare_arrow(
 
             if names is not None or retained is not None:
                 source = pa.RecordBatchReader.from_batches(arrow_schema, batches())  # type: ignore[attr-defined]
-        early, source = schema_first(source, source_names, opened)
-        if early is not None:
-            return (early, None) if normalize else early
         try:
             result = _call(execute, source)
         except Exception:

@@ -32,7 +32,7 @@ use super::capsule::{
 use super::dataset::DatasetScan;
 use super::metadata::{NESTED_SCHEMA_DEPTH, RecordSchema, SchemaView, describe_expected};
 use super::stream::RecordStream;
-use super::{ArrowRequest, ArrowSchemaState, SchemaRequest};
+use super::{ArrowRequest, ArrowSchemaState, SchemaRequest, complete_schema_details};
 
 pub(super) use licanius_core::nested_arrow::WorkspaceEstimate;
 use licanius_core::nested_arrow::{self, ScanError, Workspace};
@@ -77,6 +77,10 @@ pub(super) fn check_schema(
     let ffi_schema = take_schema_capsule(py, &capsule)?;
     let actual = RecordSchema::new(&ffi_schema)
         .map_err(|error| map_core_error(py, error, request.memory_budget))?;
+    let budget = SchemaBudget {
+        other_bytes: 0,
+        limit: request.memory_budget,
+    };
     let report = compare_schema(
         compiled,
         nested,
@@ -84,12 +88,17 @@ pub(super) fn check_schema(
         reservation,
         request.max_errors,
         py,
-        SchemaBudget {
-            other_bytes: scratch,
-            limit: request.memory_budget,
-        },
+        budget,
     )?;
-    schema_report_to_dict(py, report)
+    let report = complete_schema_details(
+        py,
+        report,
+        request.max_errors,
+        request.summarize,
+        budget,
+        |cap, issues| compare_schema(compiled, nested, &actual, issues, cap, py, budget),
+    )?;
+    schema_report_to_dict(py, report, request.summarize.then_some(request.max_errors))
 }
 
 pub(super) fn validate_many(
@@ -195,13 +204,14 @@ fn validate_array(
         compiled,
         nested,
         &actual,
-        request.metadata.max_errors,
+        request.metadata,
         SchemaBudget {
             other_bytes: workspace.capacity.required_bytes
                 + dataset.as_ref().map_or(0, DatasetScan::bytes)
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
-                    .required_bytes,
+                    .required_bytes
+                - SCHEMA_SCRATCH,
             limit: request.metadata.memory_budget,
         },
         issues,
@@ -260,13 +270,14 @@ fn validate_stream(
         compiled,
         nested,
         &actual,
-        request.metadata.max_errors,
+        request.metadata,
         SchemaBudget {
             other_bytes: workspace.capacity.required_bytes
                 + dataset.as_ref().map_or(0, DatasetScan::bytes)
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
-                    .required_bytes,
+                    .required_bytes
+                - SCHEMA_SCRATCH,
             limit: request.metadata.memory_budget,
         },
         issues,
@@ -320,15 +331,24 @@ fn require_schema_match(
     compiled: &CompiledSchema,
     nested: &NestedSchema,
     actual: &RecordSchema<'_>,
-    cap: usize,
+    request: SchemaRequest,
     budget: SchemaBudget,
     issues: Vec<SchemaIssue>,
 ) -> PyResult<()> {
+    let cap = request.max_errors;
     let report = compare_schema(compiled, nested, actual, issues, cap, py, budget)?;
     if report.issue_count == 0 {
         Ok(())
     } else {
-        Err(schema_mismatch(py, report))
+        let report =
+            complete_schema_details(py, report, cap, request.summarize, budget, |cap, issues| {
+                compare_schema(compiled, nested, actual, issues, cap, py, budget)
+            })?;
+        Err(schema_mismatch(
+            py,
+            report,
+            request.summarize.then_some(cap),
+        ))
     }
 }
 
@@ -363,6 +383,11 @@ fn compare_schema(
     actual
         .preflight_nested()
         .map_err(|error| map_core_error(py, error, budget.limit))?;
+    let scratch = SCHEMA_SCRATCH;
+    let other_bytes = budget
+        .other_bytes
+        .checked_add(scratch)
+        .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?;
     let mut report = compare_field_layouts(
         &NestedFields {
             compiled,
@@ -373,10 +398,12 @@ fn compare_schema(
         actual.len(),
         cap,
         issues,
-        budget,
+        SchemaBudget {
+            other_bytes,
+            limit: budget.limit,
+        },
     )
     .map_err(|error| map_schema_error(py, error, budget.limit))?;
-    let scratch = size_of::<[usize; NESTED_SCHEMA_DEPTH]>();
     report.report_bytes += scratch;
     report.managed_bytes += scratch;
     Ok(report)

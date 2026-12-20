@@ -113,6 +113,86 @@ def test_arrow_summaries_bind_the_export_descriptor_once(protocol) -> None:
     assert report.valid and events == ["bind", "export"]
 
 
+@pytest.mark.parametrize("cap", [0, 1])
+@pytest.mark.parametrize("protocol", ["array", "stream", "schema"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_raw_arrow_metadata_summary_is_exact_at_small_caps(cap, protocol, nested, monkeypatch) -> None:
+    pa = pytest.importorskip("pyarrow")
+    from licanius_api import _routes
+
+    class Nested(lc.ValidationModel):
+        x: list[int]
+
+    model = Nested if nested else Entry
+    table = pa.table({"y": [1], "z": [2]})
+    exports = []
+
+    def export(self):
+        exports.append(protocol)
+        if protocol == "schema":
+            return table.schema.__arrow_c_schema__()
+        if protocol == "stream":
+            return table.__arrow_c_stream__()
+        return table.to_batches()[0].__arrow_c_array__()
+
+    def no_pyarrow():
+        raise ImportError("simulate an installation without PyArrow")
+
+    monkeypatch.setattr(_routes, "_pyarrow", no_pyarrow)
+    source = type("Source", (), {f"__arrow_c_{protocol}__": export})()
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    if protocol == "schema":
+        report = lc.arrow(None).check_schema(model, source, options=options)
+    else:
+        report = lc.arrow(source).validate(model, options=options)
+    assert exports == [protocol]
+    assert report.status == "invalid" and report.stage == "metadata"
+    assert report.rows_examined == 0 and report.error_count == 3 and len(report.errors) == cap
+    assert [(group.field, group.code, group.count) for group in report.failure_summary] == [
+        ("x", "missing_field", 1), (None, "extra_field", 2),
+    ]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(("values", "cost"), [([], 69), ([[1]], 277)])
+def test_arrow_list_output_charges_each_name_and_node_once(stream, values, cost) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        x: list[int]
+
+    batch = pa.record_batch({"x": pa.array(values, type=pa.list_(pa.int64()))})
+
+    def source():
+        if stream:
+            return pa.RecordBatchReader.from_batches(batch.schema, [batch])
+        return pa.Table.from_batches([batch])
+
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        lc.arrow(source()).normalize(Model, max_output_bytes=cost - 1)
+    report, output = lc.arrow(source()).normalize(Model, max_output_bytes=cost)
+    assert report.valid and output.to_pylist() == [{"x": value} for value in values]
+
+
+@pytest.mark.parametrize(("storage", "cost"), [("dictionary", 275), ("run_end", 355)])
+def test_arrow_encoded_output_charges_child_nodes_and_buffers(storage, cost) -> None:
+    pa = pytest.importorskip("pyarrow")
+    arrow = pytest.importorskip("licanius_arrow")
+    values = pa.array([10, 20], type=pa.int64())
+    if storage == "dictionary":
+        array = pa.DictionaryArray.from_arrays(pa.array([0, 1], type=pa.int8()), values)
+        encoded = arrow.Dictionary(lc.Int8)
+    else:
+        array = pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], type=pa.int16()), values)
+        encoded = arrow.RunEndEncoded(lc.Int16)
+    model = type("Encoded", (arrow.Model,), {"__annotations__": {"x": Annotated[int, encoded]}})
+    reader = lc.arrow(pa.table({"x": array}))
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader.normalize(model, max_output_bytes=cost - 1)
+    report, output = reader.normalize(model, max_output_bytes=cost)
+    assert report.valid and output.to_pylist() == [{"x": 10}, {"x": 20}]
+
+
 class DictSubclass(dict):
     pass
 
@@ -364,6 +444,16 @@ def test_record_factory_preserves_runtime_reader_family() -> None:
     assert isinstance(reader, lc.RecordsReader)
     report, output = reader.normalize(Entry)
     assert report.valid and output == row and output is not row
+
+
+@pytest.mark.parametrize(
+    ("source", "output"),
+    [(list[dict[str, object]], int), (dict[str, object], list[dict[str, object]])],
+)
+def test_records_reader_rejects_incompatible_output_specialization(source, output) -> None:
+    with pytest.raises(TypeError, match="matching dictionary or batch"):
+        class Invalid(lc.RecordsReader[lc.RecordsSettings, source, output]):
+            pass
 
 
 def test_operation_members_and_report_operations_are_accepted() -> None:

@@ -82,6 +82,7 @@ impl ArrowPlan {
                 metadata: SchemaRequest {
                     max_errors,
                     memory_budget,
+                    summarize,
                 },
                 max_batches,
                 workers,
@@ -90,12 +91,13 @@ impl ArrowPlan {
         )
     }
 
-    #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=67_108_864))]
+    #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=67_108_864, summarize=false))]
     fn check_schema(
         &self,
         metadata: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
+        summarize: bool,
     ) -> PyResult<Py<PyDict>> {
         arrow::check_schema(
             &self.schema,
@@ -104,6 +106,7 @@ impl ArrowPlan {
             SchemaRequest {
                 max_errors,
                 memory_budget,
+                summarize,
             },
         )
     }
@@ -192,6 +195,7 @@ impl ArrowPlan {
                 metadata: SchemaRequest {
                     max_errors,
                     memory_budget,
+                    summarize,
                 },
                 max_batches,
                 workers,

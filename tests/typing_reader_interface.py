@@ -26,6 +26,10 @@ class CustomRecords(lc.RecordsReader):
     pass
 
 
+class InvalidRecords(lc.RecordsReader[lc.RecordsSettings, list[dict[str, object]], int]):  # type: ignore[type-var]
+    """A type checker must reject an arbitrary output specialization."""
+
+
 def check_records_settings_default(reader: CustomRecords) -> None:
     assert_type(reader.settings, lc.RecordsSettings)
     assert_type(reader.normalize(Entry)[1], list[dict[str, object]] | None)

@@ -95,6 +95,7 @@ Use the [publication record](../releases/0.13.0.md#publication) to find `licaniu
 
 ~~~bash
 python -m pip wheel --no-deps --wheel-dir wheelhouse licanius_api-0.13.0.tar.gz licanius-0.13.0.tar.gz licanius_records-0.13.0.tar.gz
+python -m pip download --no-deps --only-binary=:all: --dest wheelhouse "typing_extensions==4.15.0; python_version < '3.13'"
 python -m pip install --no-index --find-links wheelhouse "licanius==0.13.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
@@ -103,12 +104,13 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. Add the optional adapter and producer wheels for your route. Match each exact Licanius filename against `digests.sha256` for 0.13.0. Verify third-party wheels against the checksums for their respective releases. To install the three base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest. [Release checksums](../releases/0.13.0.md#publication)
+Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. For Python 3.11 and 3.12, also collect the `typing_extensions` wheel pinned below. Add the optional adapter and producer wheels for your route. Match each exact Licanius filename against `digests.sha256` for 0.13.0. Verify third-party wheels against the checksums for their respective releases. To install the base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each applicable placeholder with its verified digest. [Release checksums](../releases/0.13.0.md#publication)
 
 ~~~text
 licanius-api==0.13.0 --hash=sha256:<verified-api-digest>
 licanius==0.13.0 --hash=sha256:<verified-interface-digest>
 licanius-records==0.13.0 --hash=sha256:<verified-records-digest>
+typing_extensions==4.15.0 ; python_version < "3.13" --hash=sha256:<verified-typing-extensions-digest>
 ~~~
 
 ~~~bash

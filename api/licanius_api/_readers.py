@@ -38,8 +38,8 @@ RecordsSettingsT = DefaultTypeVar("RecordsSettingsT", bound=RecordsSettings, def
 JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=JsonSettings)
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
-_RecordSourceT = DefaultTypeVar("_RecordSourceT", covariant=True, default=Iterable[_Record])
-_RecordOutputT = DefaultTypeVar("_RecordOutputT", covariant=True, default=list[_Record])
+_RecordSourceT = DefaultTypeVar("_RecordSourceT", Iterable[_Record], _Record, covariant=True, default=Iterable[_Record])
+_RecordOutputT = DefaultTypeVar("_RecordOutputT", list[_Record], _Record, covariant=True, default=list[_Record])
 Operation = ValidationOperation | _routes.OperationText
 
 _INSTALL = threading.Lock()
@@ -427,6 +427,18 @@ class RecordsReader(
     _declares_settings = True
     _single_record: ClassVar[bool] = False
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for base in vars(cls).get("__orig_bases__", ()):
+            if get_origin(base) is RecordsReader:
+                _, source, output = get_args(base)
+                if (source, output) == (_Record, _Record):
+                    cls._single_record = True
+                elif (source, output) == (Iterable[_Record], list[_Record]):
+                    cls._single_record = False
+                else:
+                    raise TypeError("RecordsReader requires matching dictionary or batch source and output types")
+
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
@@ -503,8 +515,6 @@ class _Builtin:
 
 class RecordReader(RecordsReader[RecordsSettings, _Record, _Record]):
     """A records reader for a single dictionary."""
-
-    _single_record = True
 
 
 class _SingleRecord(_Builtin, RecordReader):

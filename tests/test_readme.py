@@ -168,6 +168,28 @@ def test_install_pins_match_documentation_version():
     assert f"/blob/v{docs_version}/crates/licanius-core/examples/validate_batch.rs" in rust
 
 
+def test_offline_install_includes_the_conditional_backport():
+    import shlex
+
+    from packaging.requirements import Requirement
+
+    root = Path(__file__).resolve().parents[1]
+    guide = (root / "docs/guide/INSTALL.md").read_text(encoding="utf-8")
+    project = tomllib.loads((root / "api/pyproject.toml").read_text(encoding="utf-8"))
+    dependency, = map(Requirement, project["project"]["dependencies"])
+    download, = (line for line in guide.splitlines() if line.startswith("python -m pip download"))
+    download_args = shlex.split(download)
+    assert download_args[download_args.index("--dest") + 1] == "wheelhouse"
+    pinned = Requirement(download_args[-1])
+    line, = (line for line in guide.splitlines() if line.startswith("typing_extensions=="))
+    requirement, digest = line.split(" --hash=sha256:")
+    assert Requirement(requirement) == pinned
+    assert digest == "<verified-typing-extensions-digest>"
+    assert pinned.name == dependency.name and pinned.marker == dependency.marker
+    assert str(pinned.specifier).startswith("==")
+    assert dependency.specifier.contains(str(pinned.specifier)[2:])
+
+
 def test_readme_benchmark_claims_match_versioned_evidence():
     import gzip
     import json
