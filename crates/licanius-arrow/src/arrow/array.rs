@@ -104,6 +104,7 @@ pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyRe
 // Prefix of the pinned repr(C) FFI_ArrowArray. Its public accessors assume
 // nonnegative lengths and counts and present child and buffer pointer tables.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct ArrayHeader {
     length: i64,
     null_count: i64,
@@ -319,12 +320,6 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
         canonicalize_empty |= check_array(&column, field)?;
     }
     Ok(canonicalize_empty)
-}
-
-pub(super) fn preflight_record_root(array: &FFI_ArrowArray, fields: usize) -> Check<()> {
-    let root = ArrayView::new(array)?;
-    root.shape(1, fields, false)?;
-    check_record_nulls(&root)
 }
 
 fn check_record_nulls(root: &ArrayView<'_>) -> Check<()> {
@@ -708,6 +703,64 @@ where
         previous = end;
     }
     Ok(previous)
+}
+
+// A projected root retains the original array, including its child arrays
+// and buffer pointer tables. C Data consumers release the root as a unit.
+#[repr(C)]
+struct ArrayExport {
+    header: ArrayHeader,
+    release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>,
+    private: *mut ArrayExportOwner,
+}
+
+struct ArrayExportOwner {
+    _source: FFI_ArrowArray,
+    children: Vec<*const FFI_ArrowArray>,
+}
+
+unsafe extern "C" fn release_array_view(array: *mut FFI_ArrowArray) {
+    // SAFETY: this callback belongs only to ArrayExport roots and their Box.
+    let view = unsafe { &mut *array.cast::<ArrayExport>() };
+    view.release = None;
+    drop(unsafe { Box::from_raw(view.private) });
+}
+
+pub(super) fn export_projection(
+    array: FFI_ArrowArray,
+    width: usize,
+    selection: Option<&[(usize, Option<std::ffi::CString>)]>,
+) -> Check<FFI_ArrowArray> {
+    let root = ArrayView::new(&array)?;
+    root.shape(1, width, false)?;
+    check_record_nulls(&root)?;
+    let Some(selection) = selection else {
+        return Ok(array);
+    };
+    let mut header = *root.raw;
+    let mut children = Vec::with_capacity(selection.len());
+    for &(index, _) in selection {
+        root.child(index)?;
+        // SAFETY: child() checked the live, aligned pointer table and index.
+        children.push(unsafe { *root.raw.children.add(index) });
+    }
+    let owner = Box::new(ArrayExportOwner {
+        _source: array,
+        children,
+    });
+    header.children = owner.children.as_ptr();
+    header.n_children = selection.len() as i64;
+    let mut view = ArrayExport {
+        header,
+        release: Some(release_array_view),
+        private: Box::into_raw(owner),
+    };
+    const {
+        assert!(size_of::<ArrayExport>() == size_of::<FFI_ArrowArray>());
+    }
+    // SAFETY: the repr(C) layout is ArrowArray. The release callback owns
+    // the original input and the view's child pointers.
+    Ok(unsafe { FFI_ArrowArray::from_raw(ptr::from_mut(&mut view).cast()) })
 }
 
 #[cfg(test)]

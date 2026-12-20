@@ -26,6 +26,7 @@ pub(crate) mod dataset;
 pub(crate) mod estimate;
 mod metadata;
 mod nested;
+pub(crate) mod project;
 mod stream;
 pub(super) mod text;
 
@@ -41,28 +42,15 @@ pub(super) fn schema_probe(capsule: &Bound<'_, PyAny>) -> PyResult<bool> {
     })
 }
 
-pub(super) fn record_array_probe(
-    schema: &Bound<'_, PyAny>,
-    array: &Bound<'_, PyAny>,
-) -> PyResult<()> {
-    capsule::inspect_schema_capsule(schema, |schema_view| {
-        let record = RecordSchema::new(schema_view)
-            .map_err(|error| map_core_error(schema.py(), error, 0))?;
-        capsule::inspect_array_capsule(array, |value| {
-            array::preflight_record_root(value, record.len())
-                .map_err(crate::NativeUnsupportedInputError::new_err)
-        })
-    })
-}
-
-pub(super) fn schema_column_names(
-    capsule: &Bound<'_, PyAny>,
-    spellings: &[&str],
-) -> PyResult<metadata::ColumnNames> {
+pub(super) fn schema_column_names<'py>(
+    capsule: &Bound<'py, PyAny>,
+    spellings: &Bound<'py, pyo3::types::PyTuple>,
+    budget: usize,
+) -> PyResult<(usize, Bound<'py, pyo3::types::PyList>)> {
     capsule::inspect_schema_capsule(capsule, |schema| {
-        let record =
-            RecordSchema::new(schema).map_err(|error| map_core_error(capsule.py(), error, 0))?;
-        record.column_names(capsule.py(), spellings)
+        let record = RecordSchema::new(schema)
+            .map_err(|error| map_core_error(capsule.py(), error, budget))?;
+        record.column_names(spellings, budget)
     })
 }
 

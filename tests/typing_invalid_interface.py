@@ -368,3 +368,12 @@ def reject_arrow_source_boundary_types(reader: arrow.Reader, metadata: object) -
     ArrowBoundarySettings(count="1")  # error
     report = reader.check_schema(ProjectedCount, metadata)
     name: str = report.errors[0].source_name  # error
+
+
+def reject_arrow_capsule_projection_types(reader: arrow.Reader, metadata: object) -> None:
+    structural_error: lc.ProducerError = lc.UnsupportedInputError("invalid name")  # error
+    reader.check_schema(ProjectedCount, schema=metadata, trust_schema_attribute=True)  # error
+    arrow.read(metadata, max_batches="1")  # error
+    lc.Alias("number", accept=("COUNT", 1))  # error
+    reader.check_schema(ProjectedCount, metadata, max_workspace_bytes=512)  # error
+    normalized: arrow.ArrowTable = reader.normalize(ProjectedCount)  # error

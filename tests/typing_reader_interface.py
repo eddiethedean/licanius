@@ -672,3 +672,29 @@ def check_arrow_source_boundaries(table: arrow.ArrowTable, metadata: object, sou
 
     settings = ArrowBoundarySettings(count=1)
     assert_type(settings.count, int | None)
+
+
+class AlternateCount(lc.ValidationModel, extra="ignore"):
+    count: Annotated[int, lc.Alias("number", accept=("COUNT",))]
+
+
+def check_arrow_capsule_projection(source: object, metadata: object) -> None:
+    reader = arrow.read(source, max_batches=1)
+    try:
+        assert_type(reader.validate(AlternateCount).errors, tuple[lc.ValidationIssue, ...])
+    except lc.UnsupportedInputError as malformed:
+        assert_type(malformed, lc.UnsupportedInputError)
+    report = reader.check_schema(AlternateCount, metadata)
+    assert_type(report.errors[0].code, lc.DiagnosticCode)
+    assert_type(report.stage, lc.ValidationStage | None)
+
+    try:
+        assert_type(reader.normalize(AlternateCount), tuple[lc.ValidationReport, arrow.ArrowTable | None])
+    except lc.LimitExceededError as limited:
+        assert_type(limited.limit, int)
+
+    support = reader.check_support(AlternateCount, operation="check_schema")
+    assert_type(support.reason, lc.UnsupportedReason | None)
+    budget = reader.estimate_workspace(AlternateCount, operation="check_schema")
+    assert_type(budget, lc.WorkspaceEstimate | lc.UnsupportedReason)
+    assert_type(report.workspace.managed_bytes, int)

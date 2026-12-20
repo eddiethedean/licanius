@@ -1,0 +1,52 @@
+"""Generated Arrow cases for projection of opaque C Data and Stream sources."""
+
+from hypothesis import given, strategies as st
+import pytest
+
+from test_pr150_arrow_capsule_projection import (
+    assert_alternate_nul_is_unsupported, assert_capsule_schema_is_authoritative,
+    assert_ignored_nested_name_rejected, assert_null_root_precedence,
+    assert_opaque_extension_mismatch, assert_wide_binding_reserves_workspace,
+)
+
+DATA_OPS = st.sampled_from(("validate", "normalize"))
+
+
+@given(st.binary(max_size=30), DATA_OPS, st.sampled_from(("array", "stream")))
+def test_ignored_capsule_fields_require_valid_nested_names(suffix, operation, transport):
+    assert_ignored_nested_name_rejected(pytest.importorskip("pyarrow"), b"\xff" + suffix, operation, transport)
+
+
+@given(st.binary(max_size=32), st.sampled_from((
+    ("check_schema", "struct"), ("check_schema", "schema"),
+    ("validate", "stream"), ("normalize", "array"), ("normalize", "chunked"),
+)))
+def test_extension_metadata_bytes_stay_opaque(payload, route):
+    operation, form = route
+    assert_opaque_extension_mismatch(pytest.importorskip("pyarrow"), form, payload, operation)
+
+
+@given(st.sampled_from(("int64", "int32", "string", "uint64")), st.booleans())
+def test_capsule_schema_wins_over_advertised_pyarrow_metadata(wrong_type, matching):
+    pa = pytest.importorskip("pyarrow")
+    integer = pa.int64()
+    wrong = getattr(pa, wrong_type)()
+    assert_capsule_schema_is_authoritative(
+        pa, integer if matching else wrong, wrong if matching else integer, matching or wrong == integer,
+    )
+
+
+@given(DATA_OPS, st.sampled_from(("chunked", "stream", "array")), st.integers(0, 5))
+def test_null_roots_respect_metadata_and_batch_precedence(operation, transport, earlier):
+    assert_null_root_precedence(pytest.importorskip("pyarrow"), operation, transport, earlier)
+
+
+@given(st.text(alphabet="abcé", max_size=12), st.booleans(),
+       st.sampled_from(("validate", "normalize", "check_schema")))
+def test_nul_in_an_accepted_spelling_prevents_arrow_acquisition(suffix, nested, operation):
+    assert_alternate_nul_is_unsupported("alternate\0" + suffix, nested, operation)
+
+
+@given(st.integers(8, 200), st.sampled_from(("capsule", "visible")))
+def test_source_width_drives_a_checked_name_binding_peak(width, transport):
+    assert_wide_binding_reserves_workspace(pytest.importorskip("pyarrow"), width, transport)

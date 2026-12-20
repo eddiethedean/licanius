@@ -5,8 +5,8 @@ use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use licanius_core::{
     BoundedText, CoreError, PrimitiveType, SourceField, SourceLayout, SourceType, check_record_root,
 };
+use pyo3::types::{PyList, PyString, PyTuple};
 use pyo3::{exceptions::PyMemoryError, prelude::*};
-use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 use std::fmt::{self, Write};
 use std::mem::size_of;
@@ -16,8 +16,6 @@ use std::slice;
 pub(super) fn preflight_schema(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
     SchemaView::new(schema)?.preflight(&mut [0; NESTED_SCHEMA_DEPTH], 0, false)
 }
-
-pub(super) type ColumnNames = Vec<(Option<usize>, bool, String)>;
 
 pub(super) struct RecordSchema<'a>(SchemaView<'a>);
 
@@ -47,39 +45,65 @@ impl<'a> RecordSchema<'a> {
         preflight_schema(self.0.schema).map(drop)
     }
 
-    pub(super) fn column_names(&self, py: Python<'_>, spellings: &[&str]) -> PyResult<ColumnNames> {
-        let allocation_error = |_| PyMemoryError::new_err("could not reserve Arrow name bindings");
-        let mut known = HashMap::new();
-        known
-            .try_reserve(spellings.len())
-            .map_err(allocation_error)?;
-        known.extend(
-            spellings
-                .iter()
-                .copied()
-                .enumerate()
-                .map(|(index, name)| (name, index)),
-        );
-        let mut seen = std::collections::HashSet::new();
-        seen.try_reserve(self.len()).map_err(allocation_error)?;
-        let mut columns = Vec::new();
-        columns
-            .try_reserve_exact(self.len())
-            .map_err(allocation_error)?;
-        for index in 0..self.len() {
-            let name = self
-                .nested_field(index)
-                .and_then(|field| field.name())
-                .map_err(|error| super::map_core_error(py, error, 0))?;
-            let bounded = BoundedText::<256>::new(name);
-            columns.push((
-                known.get(name).copied(),
-                !seen.insert(name),
-                bounded.as_str().to_owned(),
-            ));
+    pub(super) fn column_names<'py>(
+        &self,
+        spellings: &Bound<'py, PyTuple>,
+        budget: usize,
+    ) -> PyResult<(usize, Bound<'py, PyList>)> {
+        let py = spellings.py();
+        // Borrow the full spellings. A sorted index lets even very long
+        // names share their original storage until exact duplicates are known.
+        let required = self
+            .len()
+            .checked_mul(size_of::<(usize, &str, bool)>())
+            .ok_or_else(|| super::map_core_error(py, CoreError::WorkspaceOverflow, budget))?;
+        if required > budget {
+            return Err(super::memory_budget_error(py, required, budget));
         }
-        Ok(columns)
+        let mut index = Vec::new();
+        index
+            .try_reserve_exact(self.len())
+            .map_err(|_| PyMemoryError::new_err("could not reserve Arrow name bindings"))?;
+        for position in 0..self.len() {
+            let name = self
+                .nested_field(position)
+                .and_then(|field| field.name())
+                .map_err(|error| super::map_core_error(py, error, budget))?;
+            index.push((position, name, false));
+        }
+        index.sort_unstable_by(|a, b| a.1.cmp(b.1).then(a.0.cmp(&b.0)));
+        let mut previous = None;
+        for (_, name, repeated) in &mut index {
+            *repeated = previous == Some(*name);
+            previous = Some(*name);
+        }
+        index.sort_unstable_by_key(|entry| entry.0);
+        let columns = PyList::empty(py);
+        for (_, name, repeated) in index {
+            let match_index = find_spelling(spellings, name)?;
+            columns.append((
+                match_index,
+                repeated,
+                BoundedText::<256>::new(name).as_str(),
+            ))?;
+        }
+        Ok((required, columns))
     }
+}
+
+fn find_spelling(spellings: &Bound<'_, PyTuple>, name: &str) -> PyResult<Option<usize>> {
+    let mut start = 0;
+    let mut end = spellings.len();
+    while start < end {
+        let mid = start + (end - start) / 2;
+        let spelling = spellings.get_item(mid)?;
+        match spelling.cast::<PyString>()?.to_str()?.cmp(name) {
+            std::cmp::Ordering::Less => start = mid + 1,
+            std::cmp::Ordering::Greater => end = mid,
+            std::cmp::Ordering::Equal => return Ok(Some(mid)),
+        }
+    }
+    Ok(None)
 }
 
 pub(super) use licanius_core::exact::SCHEMA_DEPTH as NESTED_SCHEMA_DEPTH;
@@ -87,6 +111,7 @@ pub(super) use licanius_core::exact::SCHEMA_DEPTH as NESTED_SCHEMA_DEPTH;
 // repr(C) prefix from the pinned Arrow ABI. The public child accessor
 // assumes valid shape, and metadata() interprets values as UTF-8.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct ArrowSchemaPrefix {
     format: *const c_char,
     name: *const c_char,
@@ -599,4 +624,90 @@ fn take_metadata_bytes(offset: &mut usize, size: usize) -> Result<usize, CoreErr
         .filter(|&end| end <= isize::MAX as usize)
         .ok_or_else(|| malformed("Arrow metadata length overflow"))?;
     Ok(start)
+}
+
+// The owned root and renamed children use the C Data ABI. Unchanged
+// children are borrowed from the original schema, which the root retains.
+#[repr(C)]
+struct SchemaExport {
+    header: ArrowSchemaPrefix,
+    release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>,
+    private: *mut SchemaExportOwner,
+}
+
+type SharedSchema = std::sync::Arc<std::sync::Mutex<FFI_ArrowSchema>>;
+struct SchemaExportOwner {
+    _source: SharedSchema,
+    _selection: Option<super::project::Projection>,
+    _renamed: Vec<SchemaExport>,
+    children: Vec<*const FFI_ArrowSchema>,
+}
+
+unsafe extern "C" fn release_schema_view(schema: *mut FFI_ArrowSchema) {
+    // SAFETY: the callback is installed only on our initialized C views.
+    let view = unsafe { &mut *schema.cast::<SchemaExport>() };
+    view.release = None;
+    if !view.private.is_null() {
+        // SAFETY: the root owns this Box exactly once. Child views borrow it.
+        drop(unsafe { Box::from_raw(view.private) });
+    }
+}
+
+pub(super) fn export_projection(
+    schema: &SharedSchema,
+    selection: Option<&super::project::Projection>,
+) -> PyResult<FFI_ArrowSchema> {
+    let schema_guard = schema.lock().expect("Arrow schema view lock");
+    let mut header = *raw_schema(&schema_guard);
+    let mut owner = Box::new(SchemaExportOwner {
+        _source: schema.clone(),
+        _selection: selection.cloned(),
+        _renamed: Vec::new(),
+        children: Vec::new(),
+    });
+    if let Some(selection) = selection {
+        let allocation_error = |_| PyMemoryError::new_err("could not allocate Arrow schema export");
+        let renamed_count = selection.iter().filter(|(_, name)| name.is_some()).count();
+        owner
+            ._renamed
+            .try_reserve_exact(renamed_count)
+            .map_err(allocation_error)?;
+        owner
+            .children
+            .try_reserve_exact(selection.len())
+            .map_err(allocation_error)?;
+        for (index, renamed) in selection.iter() {
+            // SAFETY: SourceSchema preflight checked the live schema and project
+            // checked that every index is within the original child table.
+            let child = unsafe { *header.children.add(*index) };
+            if let Some(name) = renamed {
+                // SAFETY: the preflight also checked this child address.
+                let mut view = unsafe { *raw_schema(&*child) };
+                view.name = name.as_ptr();
+                owner._renamed.push(SchemaExport {
+                    header: view,
+                    release: Some(release_schema_view),
+                    private: ptr::null_mut(),
+                });
+                owner
+                    .children
+                    .push(ptr::from_ref(owner._renamed.last().expect("renamed field")).cast());
+            } else {
+                owner.children.push(child);
+            }
+        }
+        header.children = owner.children.as_ptr();
+        header.n_children = selection.len() as i64;
+    }
+    let mut view = SchemaExport {
+        header,
+        release: Some(release_schema_view),
+        private: Box::into_raw(owner),
+    };
+    const {
+        assert!(size_of::<SchemaExport>() == size_of::<FFI_ArrowSchema>());
+    }
+    // SAFETY: the repr(C) layout is ArrowSchema. The root owns all view
+    // metadata and keeps the original producer schema alive until release.
+    Ok(unsafe { FFI_ArrowSchema::from_raw(ptr::from_mut(&mut view).cast()) })
 }

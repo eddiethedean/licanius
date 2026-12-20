@@ -4,10 +4,11 @@ use licanius_pyo3::{
     diagnostic_path, protocol,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyList, PyTuple};
 
 mod arrow;
 mod arrow_report;
+use arrow::project::{open_raw_array, open_raw_stream, own_schema};
 mod binding;
 mod errors;
 mod schema;
@@ -29,20 +30,12 @@ fn schema_probe(capsule: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn record_array_probe(schema: &Bound<'_, PyAny>, array: &Bound<'_, PyAny>) -> PyResult<()> {
-    arrow::record_array_probe(schema, array)
-}
-
-#[pyfunction]
-fn schema_column_names(
-    capsule: &Bound<'_, PyAny>,
-    spellings: Vec<Bound<'_, PyString>>,
-) -> PyResult<Vec<(Option<usize>, bool, String)>> {
-    let spellings = spellings
-        .iter()
-        .map(PyStringMethods::to_str)
-        .collect::<PyResult<Vec<_>>>()?;
-    arrow::schema_column_names(capsule, &spellings)
+fn schema_column_names<'py>(
+    capsule: &Bound<'py, PyAny>,
+    spellings: &Bound<'py, PyTuple>,
+    budget: usize,
+) -> PyResult<(usize, Bound<'py, PyList>)> {
+    arrow::schema_column_names(capsule, spellings, budget)
 }
 
 #[pyfunction]
@@ -87,7 +80,17 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<NativeUnsupportedInputError>(),
     )?;
     module.add_function(wrap_pyfunction!(schema_probe, module)?)?;
-    module.add_function(wrap_pyfunction!(record_array_probe, module)?)?;
+    module.add(
+        "NativeProducerError",
+        module.py().get_type::<NativeProducerError>(),
+    )?;
+    module.add(
+        "NativeMemoryBudgetError",
+        module.py().get_type::<errors::NativeMemoryBudgetError>(),
+    )?;
+    module.add_function(wrap_pyfunction!(own_schema, module)?)?;
+    module.add_function(wrap_pyfunction!(open_raw_array, module)?)?;
+    module.add_function(wrap_pyfunction!(open_raw_stream, module)?)?;
     module.add_function(wrap_pyfunction!(schema_column_names, module)?)?;
     module.add_function(wrap_pyfunction!(bind_protocol, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;

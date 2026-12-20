@@ -12,8 +12,16 @@ check_arrow_wire = _native.check_arrow_wire
 bind_protocol = _native.bind_protocol
 NativeUnsupportedInputError = _native.NativeUnsupportedInputError
 schema_probe = _native.schema_probe
-record_array_probe = _native.record_array_probe
+NativeMemoryBudgetError = _native.NativeMemoryBudgetError
+NativeProducerError = _native.NativeProducerError
+own_schema = _native.own_schema
+open_raw_array = _native.open_raw_array
+open_raw_stream = _native.open_raw_stream
 schema_column_names = _native.schema_column_names
+
+
+def next_array(source, schema, probe):
+    return source.next_array(schema, probe)
 
 
 def _plan(schema):
