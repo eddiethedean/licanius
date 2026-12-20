@@ -317,3 +317,25 @@ def reject_invalid_arrow_review_calls(reader: arrow.Reader, issue: lc.Validation
     lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)  # error
     table.to_pydict()  # error
     records.read([{"x": 0}]).validate_rows(Entry, summarize=True)  # error
+
+
+class CheckedSettings(arrow.Settings):
+    window: Annotated[int, lc.Gt(0)]
+
+
+class OverridesSettingsHook(CheckedSettings):
+    def __post_init__(self) -> None:  # error
+        pass
+
+
+def reject_stream_integrity_types(source: object, metadata: object, issue: lc.ValidationIssue) -> None:
+    reader = arrow.read(source)
+    reader.check_schema(Entry, schema=metadata, names="alias")  # error
+    output: arrow.ArrowTable = reader.normalize(Entry)[1]  # error
+    source_index: int = issue.source_index  # error
+    duplicate_owner: str = issue.field_index  # error
+    path: tuple[str, ...] = issue.path  # error
+    constraint: lc.Gt[int] = lc.Gt[int]  # error
+    CheckedSettings(2)  # error
+    records.read([{"x": 2}]).estimate_workspace(Entry, summarize=True)  # error
+    records.read([{"x": 2}]).validate(Entry, summarize=True)  # error

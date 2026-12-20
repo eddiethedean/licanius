@@ -16,7 +16,7 @@ import sys
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from itertools import repeat
+from itertools import chain, repeat
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -1057,14 +1057,15 @@ def _arrow_capability_path(
 class _ArrowBinding:
     """Top-level column renaming for one supplied Arrow schema."""
 
-    __slots__ = ("indices", "names", "issues", "source_names", "columns")
+    __slots__ = ("indices", "names", "issues", "present", "columns", "alias_duplicates")
 
     def __init__(self, root: StructBinding, columns: list[str]):
         self.columns = columns
         self.indices: list[int] = []
         self.names: list[str] = []
         self.issues: list[tuple[DiagnosticCode, FieldBinding | None, str, int]] = []
-        self.source_names: dict[str, str] = {}
+        self.present: set[str] = set()
+        self.alias_duplicates: dict[int, FieldBinding] = {}
         seen: set[str] = set()
         ignored: set[str] = set()
         for index, name in enumerate(columns):
@@ -1085,14 +1086,47 @@ class _ArrowBinding:
             if python_of_alias and not binding.allow_name:
                 self.issues.append((DiagnosticCode.FORBIDDEN_NAME, binding, name, index))
                 continue
-            if binding.name in seen:
-                self.issues.append((DiagnosticCode.DUPLICATE_FIELD, binding, name, index))
-                continue
-            seen.add(binding.name)
             key = binding.key("direct")
+            # Pass every occurrence to the native matcher. It excludes
+            # ambiguous fields from physical type and relative order checks.
+            if key in self.present and name not in seen:
+                self.alias_duplicates[index] = binding
+            seen.add(name)
             self.indices.append(index)
             self.names.append(key)
-            self.source_names[key] = name
+            self.present.add(key)
+
+
+def _check_arrow_names(schema: Any) -> None:
+    """Reject names that would change when exported through Arrow C Data."""
+    if any("\0" in name for name in schema.names):
+        raise UnsupportedInputError("Arrow source field names cannot contain NUL")
+    pending = [field.type for field in schema if field.type.num_fields]
+    while pending:
+        data_type = pending.pop()
+        for index in range(data_type.num_fields):
+            field = data_type.field(index)
+            if "\0" in field.name:
+                raise UnsupportedInputError("Arrow source field names cannot contain NUL")
+            if field.type.num_fields:
+                pending.append(field.type)
+
+
+def _visible_arrow_schema(pa: Any, source: object) -> Any:
+    if pa is None:
+        return None
+    if isinstance(source, pa.Schema):
+        return source
+    if isinstance(source, (pa.Table, pa.RecordBatch, pa.RecordBatchReader)):
+        return cast(Any, source).schema
+    return None
+
+
+def _arrow_batches(reader: Any, schema: Any) -> Iterator[Any]:
+    for batch in reader:
+        if not schema.equals(batch.schema, check_metadata=True):
+            raise ProducerError("Arrow batch schema differs from the declared stream schema")
+        yield batch
 
 
 def _arrow_schema(pa: object, source: object) -> object:
@@ -1336,7 +1370,7 @@ def prepare_arrow(
         for position, (code, field, _, _) in enumerate(extra):
             if (code is DiagnosticCode.FORBIDDEN_NAME and field is not None
                     and field.index is not None and binding is not None
-                    and field.key(mode) not in binding.source_names):
+                    and field.key(mode) not in binding.present):
                 replacements.setdefault(field.index, []).append(position)
         replaced = {position for positions in replacements.values() for position in positions}
         native_cap = min(req.cap + len(replacements), _U32 - 1)
@@ -1364,21 +1398,41 @@ def prepare_arrow(
                 (field.name,) if field is not None else (), False, source_name=source_name, source_index=index,
             )
 
+        def native_issue(item: dict[str, object]) -> ValidationIssue:
+            if binding is not None and item["code"] == "duplicate_field":
+                source_index = item["source_index"]
+                if type(source_index) is int and source_index < len(binding.indices):
+                    field = binding.alias_duplicates.get(binding.indices[source_index])
+                    if field is not None:
+                        item = {**item, "declaration_index": field.index}
+            return tr.schema_issue(item, aliases)
+
         merged: list[ValidationIssue] = []
         for position in range(len(extra)):
             if len(merged) == req.cap:
                 break
-            if position not in replaced:
+            if position not in replaced and extra[position][0] is DiagnosticCode.FORBIDDEN_NAME:
                 merged.append(name_issue(position))
-        for item in raw.issues:
-            if len(merged) == req.cap:
+        # Ignored columns are absent from the native schema. Merge their
+        # duplicate findings into the native duplicate prefix by input index.
+        ignored_duplicates = iter(position for position, issue in enumerate(extra)
+                                  if issue[0] is DiagnosticCode.DUPLICATE_FIELD)
+        ignored = next(ignored_duplicates, None)
+        for item in chain(raw.issues, (None,)):
+            source_index = item["source_index"] if item is not None and item["code"] == "duplicate_field" else None
+            original_index = (binding.indices[source_index]
+                              if binding is not None and type(source_index) is int else sys.maxsize)
+            while ignored is not None and len(merged) < req.cap and extra[ignored][3] < original_index:
+                merged.append(name_issue(ignored))
+                ignored = next(ignored_duplicates, None)
+            if item is None or len(merged) == req.cap:
                 break
             index = item["declaration_index"]
             if item["code"] == "missing_field" and type(index) is int and index in replacements:
                 available = req.cap - len(merged)
                 merged.extend(name_issue(position) for position in replacements[index][:available])
             else:
-                merged.append(tr.schema_issue(item, aliases))
+                merged.append(native_issue(item))
 
         summary = None
         if req.summarize:
@@ -1386,6 +1440,14 @@ def prepare_arrow(
                 raise AdapterProtocolError("missing Arrow metadata summary")
             groups = [(index, name, code, count) for index, name, code, count in raw.summary
                       if code != "missing_field" or index not in replacements]
+            if binding is not None and binding.alias_duplicates:
+                reassigned = len(binding.alias_duplicates)
+                groups = [(index, name, code, count - reassigned
+                           if index is None and code == "duplicate_field" else count)
+                          for index, name, code, count in groups]
+                groups = [group for group in groups if group[3]]
+                groups.extend((field.index, None, "duplicate_field", 1)
+                              for field in binding.alias_duplicates.values())
             groups.extend((field.index if field is not None else None, None, code.value, 1)
                           for code, field, _, _ in extra)
             summary = tr.summary(tuple(groups))
@@ -1397,9 +1459,13 @@ def prepare_arrow(
 
     def run_metadata(arrow_schema: object) -> ValidationReport:
         if not rebind:
+            visible = _visible_arrow_schema(sys.modules.get("pyarrow"), arrow_schema)
+            if visible is not None:
+                _check_arrow_names(visible)
             return metadata_report(arrow_schema)
         pa = _pyarrow()
         arrow_schema = _arrow_schema(pa, arrow_schema)
+        _check_arrow_names(arrow_schema)
         binding = bind(arrow_schema)
         return metadata_report(renamed_schema(pa, arrow_schema, binding), binding)
 
@@ -1420,21 +1486,20 @@ def prepare_arrow(
         raw = check_data(result, req.cap, workers)
         return _merged_report(op, raw, tr, req, workers, None)
 
-    if direct_report is not None:
-        # The native adapter alone owns acquisition on a direct scan.
-        def scan(source: object) -> ValidationReport:
-            result = _call(execute, source)
-            if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
-                result = result[0]
-            if type(result) is dict:
-                return data_from(result, shared_translator)
-            return direct_report(result)
-
-        return Prepared(scan, estimate, _preflight(req, estimate))
-
     def run_pass(source: object, opened: list[object]) -> object:
         if metadata:
             return run_metadata(source)
+        pa: Any = sys.modules.get("pyarrow")
+        visible = _visible_arrow_schema(pa, source)
+        if visible is not None:
+            _check_arrow_names(visible)
+        python_stream = pa is not None and isinstance(source, pa.RecordBatchReader)
+        if direct_report is not None and not python_stream:
+            # Other producers keep the direct native acquisition path.
+            result = _call(execute, source)
+            if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
+                result = result[0]
+            return data_from(result, shared_translator)
         tr = translator()
         retained: list[object] | None = None
         arrow_schema: object = None
@@ -1448,15 +1513,17 @@ def prepare_arrow(
             in_memory = isinstance(original, (pa.Table, pa.RecordBatch))  # type: ignore[attr-defined]
             if req.coerce:
                 execution["defer_output_limit"] = in_memory
-        if rebind or normalize and not req.coerce:
+        if rebind or (normalize and not req.coerce) or python_stream:
             pa = _pyarrow()
             reader = _arrow_reader(pa, source)
             if reader is not source:
                 opened.append(reader)
-            arrow_schema = reader.schema  # type: ignore[attr-defined]
+            stream_schema = arrow_schema = reader.schema  # type: ignore[attr-defined]
+            if visible is None:
+                _check_arrow_names(stream_schema)
             if rebind:
                 bound_names = bind(arrow_schema)
-                if bound_names.issues:
+                if bound_names.issues or bound_names.alias_duplicates:
                     renamed = renamed_schema(pa, arrow_schema, bound_names)
                     report = metadata_report(renamed, bound_names)
                     return (report, None) if normalize else report
@@ -1506,7 +1573,7 @@ def prepare_arrow(
 
             def batches() -> Iterator[object]:
                 nonlocal latest
-                for batch in reader:  # type: ignore[attr-defined]
+                for batch in _arrow_batches(reader, stream_schema):
                     if names is not None:
                         batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
                             [batch.column(index) for index in names.indices], schema=arrow_schema,
@@ -1515,7 +1582,7 @@ def prepare_arrow(
                         latest = batch
                     yield batch
 
-            if names is not None or retained is not None:
+            if names is not None or retained is not None or python_stream:
                 source = pa.RecordBatchReader.from_batches(arrow_schema, batches())  # type: ignore[attr-defined]
                 opened.append(source)
         result = _call_with_output(execute, source, **execution) if execution else _call(execute, source)

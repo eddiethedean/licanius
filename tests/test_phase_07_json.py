@@ -309,8 +309,9 @@ def test_nested_json_checks_keys_in_skipped_wrong_shape_and_unknown_subtrees():
     payload = ('[{"items":[],"' + long_key + '":1}]').encode("utf-8")
     report = lc.json.read(payload).validate(schema)
     issue = next(issue for issue in report.errors if issue.code == "extra_field")
-    assert issue.path_truncated
-    assert issue.render_path().endswith("…")
+    assert not issue.path_truncated
+    assert issue.render_path() == ""
+    assert issue.source_name.endswith("…")
     assert len(issue.source_name.encode("utf-8")) <= 256
 
 
@@ -964,10 +965,10 @@ def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
     assert report.error_count == 2
     issue, = report.errors
     assert issue.code == "extra_field"
-    assert issue.path_truncated
+    assert not issue.path_truncated
     assert issue.path == ()
     assert issue.source_name == "é" * 126 + "…"
-    assert issue.render_path() == "…"
+    assert issue.render_path() == ""
 
     duplicate = encoded[:-2] + b',' + json.dumps(prefix + "a").encode() + b':0}]'
     with pytest.raises(JsonDocumentError) as error:

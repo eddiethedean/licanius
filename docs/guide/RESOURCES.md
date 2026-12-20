@@ -92,9 +92,9 @@ assert table is not None and table.to_pylist() == [{"order_id": 42}, {"order_id"
 
 Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `workspace.managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
-For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. Unexpected keys use a separate `source_name`, which can also be shortened. Treat shortened paths and source names as diagnostic context and skip direct lookup with them. `report.truncated` separately indicates that the report omitted some findings.
+For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. Unexpected keys use a separate `source_name` with its own byte limit. If a key cannot be represented as UTF-8 at all, the report omits its spelling and marks the location incomplete. Treat shortened paths and source names as diagnostic context and skip direct lookup with them. `report.truncated` separately indicates that the report omitted some findings.
 
-Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing. Its source name might be an alias such as `postalCode`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
+Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing and its `source_name` is `None`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
 An Arrow schema mismatch returns an invalid report at the `metadata` stage, and a capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
 
@@ -121,7 +121,7 @@ assert report.failure_summary == (
 
 Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use [complete row classification](#identify-every-invalid-row) when every row must be classified.
 
-Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, use the same reader so the worker ceiling matches. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+Pass the same `options=lc.ValidationOptions(summarize=True)` to the workspace estimate and the matching validation call. For Arrow, use the same reader so the worker ceiling matches. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
 
 ## Identify every invalid row
 

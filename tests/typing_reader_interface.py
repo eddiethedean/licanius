@@ -568,3 +568,44 @@ def check_arrow_review_interfaces(reader: arrow.Reader) -> None:
         assert_type(table.to_pylist(), list[dict[str, object]])
     summary = records.read([{"x": 0}]).validate(Entry, options=lc.ValidationOptions(summarize=True))
     assert_type(summary.failure_summary, tuple[lc.FailureCount, ...] | None)
+
+
+class StreamSettings(arrow.Settings):
+    window: Annotated[int, lc.Gt(0)]
+
+
+class CheckedStream(arrow.Reader[StreamSettings]):
+    settings: StreamSettings = StreamSettings(window=1)
+
+    def open_source(self) -> AbstractContextManager[object]:
+        return nullcontext(object())
+
+
+def check_stream_integrity_types(source: object, metadata: object) -> None:
+    # Source names and batch compatibility are checked at runtime.
+    reader = arrow.read(source)
+    assert_type(reader.check_schema(Entry, metadata), lc.ValidationReport)
+    assert_type(reader.normalize(Entry), tuple[lc.ValidationReport, arrow.ArrowTable | None])
+
+    options = lc.ValidationOptions(max_errors=1, summarize=True)
+    report = reader.validate(Entry, options=options)
+    for issue in report.errors:
+        assert_type(issue.source_index, int | None)
+        assert_type(issue.field_index, int | None)
+    assert_type(report.failure_summary, tuple[lc.FailureCount, ...] | None)
+
+
+def check_path_and_settings_types(issue: lc.ValidationIssue) -> None:
+    assert_type(issue.path, tuple[str | int, ...])
+    assert_type(issue.source_name, str | None)
+    assert_type(issue.path_truncated, bool)
+
+    constraint: lc.Gt[int] = lc.Gt(0)
+    assert_type(constraint.value, int)
+    assert_type(CheckedStream().settings, StreamSettings)
+    assert_type(StreamSettings(window=2).window, int)
+
+    reader = records.read([{"x": 2, "name": "ok"}])
+    options = lc.ValidationOptions(summarize=True)
+    assert_type(reader.estimate_workspace(Entry, options=options), lc.WorkspaceEstimate | lc.UnsupportedReason)
+    assert_type(reader.validate(Entry, options=options).failure_summary, tuple[lc.FailureCount, ...] | None)

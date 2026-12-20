@@ -98,7 +98,8 @@ def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[obj
 
 
 def _is_licanius_rule(item: object) -> bool:
-    declaration = item if isinstance(item, type) else type(item)
+    origin = get_origin(item)
+    declaration = origin if isinstance(origin, type) else item if isinstance(item, type) else type(item)
     return any(
         isinstance(base.__module__, str) and base.__module__.startswith("licanius_api.")
         for base in declaration.__mro__
@@ -124,7 +125,8 @@ def _check_rule_support(owner: str, plan: _FieldPlan) -> None:
             continue  # Preserve unrelated annotation metadata.
         if isinstance(rule, (Field, Alias, _Extend, _Exclude)):
             raise TypeError(f"{owner}.{plan.name}: model declarations do not apply to settings")
-        assert plan.kind is not None
+        if plan.kind is None:
+            raise TypeError(f"{owner}.{plan.name}: constraints are not supported on built-in settings options")
         if type(rule) not in supported[plan.kind]:
             raise TypeError(f"{owner}.{plan.name}: {type(rule).__name__} is not supported on {plan.kind.__name__} settings")
 
@@ -180,8 +182,7 @@ def _prepare(cls: type) -> _ClassPlan:
                 continue
             kind, optional, rules, option = _unwrap(item.name, annotation)
             field_plan = _FieldPlan(item.name, kind, optional, rules, option)
-            if option is None:
-                _check_rule_support(cls.__name__, field_plan)
+            _check_rule_support(cls.__name__, field_plan)
             plans.append(field_plan)
         effective = {plan.name: plan for plan in plans}
         inherited_options: dict[str, _FieldPlan] = {}
@@ -264,6 +265,8 @@ class BaseSettings:
         for reserved in ("__init__", "__post_init__"):
             if reserved in namespace:
                 raise TypeError(f"{cls.__name__} cannot define {reserved}; settings own their constructor")
+        if inspect.getattr_static(cls, "__post_init__") is not BaseSettings.__post_init__:
+            raise TypeError(f"{cls.__name__} cannot inherit a custom __post_init__; settings own their constructor")
         if "__slots__" in namespace:
             raise TypeError("settings classes keep standard dataclass storage")
         annotations = cls.__dict__.get("__annotations__", {}) if sys.version_info < (3, 14) else (
@@ -278,7 +281,12 @@ class BaseSettings:
             if annotation is Field or annotation == "lc.Field":
                 raise TypeError(f"{cls.__name__}.{name}: lc.Field applies to validation models, not settings")
         dataclasses.dataclass(cls, frozen=True, kw_only=True)
+        parameters = iter(inspect.signature(cls.__init__).parameters.values())
+        next(parameters)  # Instance parameter.
+        if any(parameter.kind is not inspect.Parameter.KEYWORD_ONLY for parameter in parameters):
+            raise TypeError(f"{cls.__name__} settings require keyword-only fields")
 
+    @typing.final
     def __post_init__(self) -> None:
         cls = type(self)
         if "__licanius_settings_plan__" not in cls.__dict__ and not dataclasses.is_dataclass(cls):
@@ -307,9 +315,6 @@ class BaseSettings:
             if result is not None:
                 raise TypeError(f"settings check {check.__name__} must return None")
         object.__setattr__(self, _VALIDATED, True)
-
-
-BaseSettings.__post_init__.__final__ = True  # type: ignore[attr-defined]
 
 
 def require_validated(value: object, expected: type) -> None:

@@ -452,7 +452,9 @@ class Translator:
             container: tuple[str | int, ...] = ()
             if code is DiagnosticCode.EXTRA_FIELD:
                 if location is not None:
-                    container, source, truncated = logical_path, name, bool(argument)
+                    # A clipped spelling has its own marker. Keep the path
+                    # marker only when the spelling could not be represented.
+                    container, source, truncated = logical_path, name, name is None and bool(argument)
                 elif wire_path is None:
                     source = name
                 elif wire_path:

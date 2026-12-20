@@ -1250,9 +1250,10 @@ def test_oversized_extra_key_has_bounded_scratch():
         assert len(report.errors) == cap
         if cap:
             issue, = report.errors
-            assert issue.code == "extra_field" and issue.path_truncated
-            assert len(issue.render_path().encode()) <= 256
-            assert issue.render_path().endswith("…")
+            assert issue.code == "extra_field" and not issue.path_truncated
+            assert issue.render_path() == ""
+            assert issue.source_name is not None and issue.source_name.endswith("…")
+            assert len(issue.source_name.encode()) <= 256
 
 
 def test_nested_summary_groups_unexpected_keys():
