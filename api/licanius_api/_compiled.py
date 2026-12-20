@@ -236,21 +236,40 @@ def _node_simple(node: NodeBinding, attribute: str = "simple") -> bool:
     return True
 
 
-def iter_fields(binding: StructBinding) -> typing.Iterator[FieldBinding]:
-    seen: set[int] = set()
-    stack = [binding]
-    while stack:
-        struct = stack.pop()
-        if id(struct) in seen:
-            continue
-        seen.add(id(struct))
+def check_model_families(
+    binding: StructBinding, cleared_formats: frozenset[tuple[str, ...]] = frozenset(),
+) -> None:
+    """Check each nested model in its family's context, including decoded subtrees."""
+    seen: set[tuple[StructBinding, str | None, frozenset[tuple[str, ...]]]] = set()
+
+    def walk(
+        struct: StructBinding, family: str | None, cleared: frozenset[tuple[str, ...]],
+    ) -> None:
+        key = (struct, family, cleared)
+        if key in seen:
+            return
+        seen.add(key)
         for item in struct.fields:
-            yield item
-            node: NodeBinding | None = item.node
-            while node is not None and node.kind == "list":
+            if item.family is not None and item.family != family:
+                raise SchemaError(
+                    f"field {item.name!r} uses a {item.family} declaration; "
+                    f"derive the model from lc.{item.family}.Model"
+                )
+            node = item.node
+            while node.kind == "list" and node.item is not None:
                 node = node.item
-            if node is not None and node.struct is not None:
-                stack.append(node.struct)
+            child = node.struct
+            if child is None:
+                continue
+            child_cleared = frozenset(path[1:] for path in cleared if path[0] == item.name)
+            child_family = "json" if item.format is not None and () not in child_cleared else family
+            if child.family is not None and child.family != child_family:
+                raise SchemaError(
+                    f"nested field {item.name!r} uses lc.{child.family}.Model outside that adapter family"
+                )
+            walk(child, child_family, child_cleared - {()})
+
+    walk(binding, binding.family, cleared_formats)
 
 
 class _WireFields:

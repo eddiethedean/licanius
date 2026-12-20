@@ -41,7 +41,7 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-These `lc.arrow` declarations require the Arrow adapter and a model derived from `lc.arrow.Model`. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+These declarations require a model derived from `lc.arrow.Model`. The records adapter can validate their supported logical Python values. Install the Arrow adapter to read Arrow inputs. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Model inheritance
 

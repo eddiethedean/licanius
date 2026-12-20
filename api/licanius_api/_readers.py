@@ -5,15 +5,14 @@ from __future__ import annotations
 import sys
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from sys import modules
-from types import MethodType, ModuleType
+from types import MethodType
 from typing import Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cast, get_args, get_origin
 
 from . import _routes
 from ._errors import (
-    InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError, UnsupportedInputError,
+    InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError,
 )
 from ._generated import ValidationOperation
 from ._reports import (
@@ -22,7 +21,7 @@ from ._reports import (
 )
 from ._schema import CompiledSchema, ValidationModel
 from ._settings import (
-    ArrowSettings, BaseSettings, FormatMapping, JsonSettings, RecordsSettings, TextSourceMapping, require_validated,
+    ArrowSettings, BaseSettings, JsonSettings, RecordsSettings, require_validated, settings_name,
 )
 
 if sys.version_info >= (3, 13):
@@ -106,7 +105,7 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
                 args[0] if args and vars(origin).get("_declares_settings") else origin._settings_type
             )
             if not isinstance(settings_type, type) or not issubclass(settings_type, origin._settings_type):
-                raise TypeError(f"{cls.__name__} requires a concrete {origin._settings_type.__name__} type")
+                raise TypeError(f"{cls.__name__} requires a concrete {settings_name(origin._settings_type)} type")
             expected.add(settings_type)
         if len(expected) > 1:
             raise TypeError(f"{cls.__name__} has conflicting reader settings types")
@@ -426,7 +425,7 @@ class _RecordsBase(BaseReader[SourceT, OutputT], Generic[SourceT, OutputT, Recor
     def __init_subclass__(cls, **kwargs: Any) -> None:
         shapes = {base._single_record for base in cls.__bases__ if issubclass(base, _RecordsBase)}
         if len(shapes) > 1:
-            raise TypeError(f"{cls.__name__} cannot inherit from both RecordReader and RecordsReader")
+            raise TypeError(f"{cls.__name__} cannot inherit from both lc.records.SingleReader and lc.records.Reader")
         super().__init_subclass__(**kwargs)
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
@@ -563,72 +562,3 @@ _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
     _Json: ("json", _DEFAULT_JSON),
     _Arrow: ("arrow", _DEFAULT_ARROW),
 }
-
-
-def record(row: _RecordInput, *, formats: FormatMapping | None = None) -> RecordReader:
-    """Read one exact Python dict."""
-    reader = _SingleRecord()
-    reader._init(row, _DEFAULT_RECORDS if formats is None else RecordsSettings(formats=formats), True)
-    return reader
-
-
-def records(
-    rows: Iterable[_RecordInput], *, max_rows: int | None = None,
-    formats: FormatMapping | None = None,
-) -> RecordsReader[RecordsSettings]:
-    """Read a list or iterable of dicts. Iterators and generators allow one pass."""
-    reader = _Records()
-    replay = type(rows) in (list, tuple)
-    settings = _DEFAULT_RECORDS if max_rows is None and formats is None else RecordsSettings(
-        max_rows=max_rows, formats=formats,
-    )
-    reader._init(rows, settings, replay)
-    return reader
-
-
-def json(
-    data: bytes, *, max_rows: int | None = None, large_string_cache: bool = False,
-    formats: FormatMapping | None = None,
-) -> JsonReader[JsonSettings]:
-    """Read exact bytes containing a JSON array of objects."""
-    if type(data) is not bytes:
-        raise UnsupportedInputError("JSON source must be exact bytes")
-    reader = _Json()
-    settings = _DEFAULT_JSON if max_rows is None and large_string_cache is False and formats is None else JsonSettings(
-        max_rows=max_rows, large_string_cache=large_string_cache, formats=formats,
-    )
-    reader._init(data, settings, True)
-    return reader
-
-
-def arrow(
-    source: object, *, max_batches: int | None = None, workers: int = 1,
-    text_sources: TextSourceMapping | None = None, formats: FormatMapping | None = None,
-) -> ArrowReader[ArrowSettings]:
-    """Read a CPU Arrow batch, table or stream."""
-    reader = _Arrow()
-    # Recognize PyArrow's in-memory types without importing PyArrow or
-    # inspecting a producer. Keep the name check for other module layouts.
-    lib = modules.get("pyarrow.lib")
-    kind = type(source)
-    replay = (
-        type(lib) is ModuleType
-        and (kind is lib.__dict__.get("RecordBatch") or kind is lib.__dict__.get("Table"))
-    ) or _replayable_arrow(source)
-    if max_batches is None and type(workers) is int and workers == 1 and text_sources is None and formats is None:
-        settings = _DEFAULT_ARROW
-    else:
-        settings = ArrowSettings(max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats)
-    reader._init(source, settings, replay)
-    return reader
-
-
-def _replayable_arrow(source: object) -> bool:
-    kind = type(source)
-    module = kind.__module__
-    if not module.startswith("pyarrow"):
-        return False
-    return kind.__name__ in ("Table", "RecordBatch")
-
-
-_ = Iterator

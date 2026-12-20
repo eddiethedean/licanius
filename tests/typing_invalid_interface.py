@@ -204,3 +204,16 @@ def reject_removed_and_mismatched_reader_calls() -> None:
     from licanius_records import records as old_records  # error
     from licanius_json import JsonFormat as old_format  # error
     from licanius_arrow import ArrowReader as old_arrow  # error
+
+
+def reject_namespace_contract_mismatches(single: lc.records.SingleReader, batch: lc.records.Reader) -> None:
+    lc.Struct(Entry).format(lc.json.Settings())  # error
+    lc.records.read(b"[]")  # error
+    lc.json.read([{"x": 1}])  # error
+    lc.arrow.read(None, large_string_cache=True)  # error
+    lc.records.read_one({}, max_rows=2)  # error
+    lc.json.Settings(max_batches=2)  # error
+    batch.settings = lc.json.Settings()  # error
+    single.settings = lc.arrow.Settings()  # error
+    lc.records.read([]).check_schema(Entry, object())  # error
+    lc.records.read_one({}, formats={"items": lc.json.Reader})  # error

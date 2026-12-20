@@ -406,7 +406,7 @@ def test_ambiguous_reader_settings_declarations_are_rejected() -> None:
         pass
 
     settings_type = TypeVar("settings_type", bound=lc.records.Settings)
-    with pytest.raises(TypeError, match="requires a concrete RecordsSettings type"):
+    with pytest.raises(TypeError, match="requires a concrete lc.records.Settings type"):
         class Unresolved(lc.records.Reader[settings_type]):
             pass
 

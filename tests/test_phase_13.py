@@ -774,7 +774,7 @@ def test_arrow_renamed_columns_keep_non_null_fields() -> None:
 
 
 def test_model_formats_are_checked_when_the_model_compiles() -> None:
-    from licanius_api._canonical import JsonFormat
+    from licanius.json import JsonFormat
 
     class Inner(lc.ValidationModel):
         a: int

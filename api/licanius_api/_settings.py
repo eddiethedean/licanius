@@ -237,7 +237,7 @@ class BaseSettings:
         if "__licanius_settings_plan__" not in cls.__dict__ and not dataclasses.is_dataclass(cls):
             raise TypeError("settings must be created through their dataclass constructor")
         plan = _prepare(cls)
-        owner = cls.__name__
+        owner = settings_name(cls)
         for field_plan in plan.fields:
             value = getattr(self, field_plan.name)
             if field_plan.option is not None:
@@ -263,7 +263,7 @@ BaseSettings.__post_init__.__final__ = True  # type: ignore[attr-defined]
 def require_validated(value: object, expected: type) -> None:
     """Check a settings value before a reader binds it."""
     if value is None or not isinstance(value, expected):
-        raise InvalidOptionError(f"reader settings must be a {expected.__name__} instance")
+        raise InvalidOptionError(f"reader settings must be a {settings_name(expected)} instance")
     if not getattr(value, _VALIDATED, False):
         raise InvalidOptionError("reader settings bypassed construction validation")
 
@@ -407,3 +407,16 @@ class ArrowSettings(BaseSettings):
     else:
         text_sources: TextSources | None = None
         formats: Formats | None = None
+
+
+def settings_name(settings: type) -> str:
+    """Use the public name of built-in settings in diagnostics."""
+    return _SETTINGS_NAMES.get(settings, settings.__name__)
+
+
+_SETTINGS_NAMES = {
+    BaseSettings: "lc.BaseSettings",
+    RecordsSettings: "lc.records.Settings",
+    JsonSettings: "lc.json.Settings",
+    ArrowSettings: "lc.arrow.Settings",
+}

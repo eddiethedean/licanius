@@ -348,3 +348,27 @@ def check_namespaced_imports(source: object) -> None:
     assert_type(read_one({"x": 1}).normalize(Entry)[1], dict[str, object] | None)
     assert_type(lc.json.read(b"[]", formats={"payload": JsonFormat()}).settings, lc.json.Settings)
     assert_type(lc.records.read([{"x": 1}]).settings, lc.records.Settings)
+
+
+class DecodedItem(lc.json.Model):
+    quantity: int
+
+
+class EmbeddedOrder(lc.records.Model):
+    items = lc.List(lc.Struct(DecodedItem)).format(lc.json.JsonFormat())
+
+
+def check_public_namespace_contract() -> None:
+    decoded = lc.records.read_one({"items": '[{"quantity": 2}]'}).normalize(EmbeddedOrder)
+    assert_type(decoded[1], dict[str, object] | None)
+
+    records_factory = lc.records.read
+    single_factory = lc.records.read_one
+    json_factory = lc.json.read
+    arrow_factory = lc.arrow.read
+    assert_type(records_factory([]).settings, lc.records.Settings)
+    assert_type(single_factory({}), lc.records.SingleReader)
+    assert_type(json_factory(b"[]", large_string_cache=True).settings, lc.json.Settings)
+    assert_type(arrow_factory(None, max_batches=1).settings, lc.arrow.Settings)
+    assert_type(arrow_factory(None).check_schema(AdapterEntry, object()), lc.ValidationReport)
+    assert_type(api.records.read_one({}).validate(DecodedItem), lc.ValidationReport)

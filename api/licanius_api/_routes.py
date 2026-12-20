@@ -252,10 +252,12 @@ def _merged_formats(
                 walk(node.struct, path, depth + 1)
 
     walk(root, (), 0)
+    cleared: set[tuple[str, ...]] = set()
     for path, fmt in (overrides or {}).items():
         target = _target(root, path)
         if fmt is None:
-            formats.pop(path, None)
+            if formats.pop(path, None) is not None:
+                cleared.add(path)
             continue
         if type(fmt) is not JsonFormat:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] is not a supported format")
@@ -265,6 +267,13 @@ def _merged_formats(
         if target.node.kind == "scalar":
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] needs a struct or list target")
         formats[path] = fmt
+    if cleared:
+        from ._compiled import check_model_families
+
+        try:
+            check_model_families(root, frozenset(cleared))
+        except SchemaError as error:
+            raise InvalidOptionError(str(error)) from error
     for path in formats:
         for other in formats:
             if other != path and other[:len(path)] == path:

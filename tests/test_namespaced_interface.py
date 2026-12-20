@@ -77,3 +77,101 @@ def test_native_package_has_no_public_reader_aliases(name):
     namespaced = getattr(lc, name)
     for symbol in {*namespaced.__all__, name, "record", "RecordsReader", "JsonReader", "ArrowReader"}:
         assert not hasattr(native, symbol)
+
+
+@pytest.mark.parametrize(
+    ("parent", "child"), [
+        (parent, child)
+        for parent in (lc.records.Model, lc.json.Model, lc.arrow.Model)
+        for child in (lc.records.Model, lc.json.Model, lc.arrow.Model)
+        if parent is not child
+    ],
+)
+def test_model_families_reject_mixed_inheritance_and_nesting(parent, child):
+    mixed = type("Mixed", (parent, child), {"__annotations__": {"value": int}})
+    with pytest.raises(lc.SchemaError, match="at most one adapter family"):
+        mixed.compile()
+
+    foreign = type("Foreign", (child,), {"__annotations__": {"value": int}})
+    nested = type("Nested", (parent,), {"__annotations__": {"items": list[foreign]}})
+    with pytest.raises(lc.SchemaError, match="outside that adapter family"):
+        nested.compile()
+
+
+def test_declared_json_boundary_is_scoped_and_cannot_be_removed():
+    class Item(lc.json.Model):
+        qty: int
+
+    class Envelope(lc.records.Model):
+        items = lc.List(lc.Struct(Item)).format(lc.json.JsonFormat())
+
+    model = Envelope.compile()
+    report, output = lc.records.read_one({"items": '[{"qty": 2}]'}).normalize(model)
+    assert report.valid and output == {"items": [{"qty": 2}]}
+
+    class Extended(Envelope):
+        plain: list[Item]
+
+    with pytest.raises(lc.SchemaError, match="nested field 'plain'"):
+        Extended.compile()
+
+    def untouched():
+        pytest.fail("source pulled before the format boundary was checked")
+        yield {}
+
+    reader = lc.records.read(untouched(), formats={"items": None})
+    with pytest.raises(lc.InvalidOptionError, match=r"nested field 'items' uses lc\.json\.Model"):
+        reader.validate(model)
+
+
+@pytest.mark.parametrize("module", [lc.records, lc.json, lc.arrow])
+def test_factory_metadata_matches_the_namespace(module):
+    import inspect
+    import pickle
+    from typing import get_type_hints
+
+    for name in ("read", "read_one") if module is lc.records else ("read",):
+        factory = getattr(module, name)
+        assert factory.__name__ == factory.__qualname__ == name
+        assert factory.__module__ == module.__name__.replace("licanius.", "licanius_api.")
+        assert pickle.loads(pickle.dumps(factory)) is factory
+        assert "return" in get_type_hints(factory)
+        assert inspect.signature(factory).parameters["formats"].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_records_only_guide_examples_use_public_declarations():
+    code = """
+import sys
+from importlib.abc import MetaPathFinder
+
+
+class RecordsOnly(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in {"licanius_arrow", "licanius_json", "pyarrow"}:
+            raise AssertionError(f"unexpected optional adapter import: {fullname}")
+        return None
+
+
+sys.meta_path.insert(0, RecordsOnly())
+import licanius as lc
+
+
+class Encoded(lc.arrow.Model):
+    label: lc.arrow.LargeUtf8
+
+
+assert lc.records.read_one({"label": "bolt"}).validate(Encoded).valid
+
+
+class Item(lc.json.Model):
+    qty: int
+
+
+class Order(lc.records.Model):
+    items = lc.List(lc.Struct(Item)).format(lc.json.JsonFormat())
+
+
+report, normalized = lc.records.read_one({"items": '[{"qty": 2}]'}).normalize(Order)
+assert report.valid and normalized == {"items": [{"qty": 2}]}
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

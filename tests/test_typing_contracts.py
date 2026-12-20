@@ -134,7 +134,7 @@ def test_multiple_inheritance_requires_one_records_reader_family():
         pass
 
     for bases in ((Child, Batch), (Batch, Child)):
-        with pytest.raises(TypeError, match="cannot inherit from both RecordReader and RecordsReader"):
+        with pytest.raises(TypeError, match="cannot inherit from both lc.records.SingleReader and lc.records.Reader"):
             type("Mixed", bases, {})
 
     class Right(Single):

@@ -146,11 +146,45 @@ def _verify_distribution(site: Path, wheel: Path) -> set[Path]:
     return verified_files
 
 
+_READER_NAMESPACES = ("arrow", "json", "records")
+
+
+def _capture_reader_interfaces(package: ModuleType) -> dict[str, object]:
+    interfaces: dict[str, object] = {}
+    for name in _READER_NAMESPACES:
+        namespace = getattr(package, name)
+        exports = sorted(namespace.__all__)
+        # Resolve every export so stale __all__ entries cannot pass comparison.
+        symbols = {symbol: getattr(namespace, symbol) for symbol in exports}
+        interfaces[name] = {
+            "exports": exports,
+            "constructors": {
+                symbol: str(inspect.signature(value))
+                for symbol, value in symbols.items() if symbol in {"read", "read_one", "Settings"}
+            },
+            "readers": {
+                symbol: {
+                    method: str(inspect.signature(value))
+                    for method, value in inspect.getmembers(reader, inspect.isroutine)
+                    if not method.startswith("_")
+                }
+                for symbol, reader in symbols.items() if symbol in {"Reader", "SingleReader"}
+            },
+        }
+    return interfaces
+
+
 def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
     verified_files = _verify_wheel_files(site, wheel)
     package = import_module("licanius")
-    for name in ("licanius", "licanius_api", "licanius_records", "licanius_json", "licanius_arrow",
-                 "licanius_records._records_native", "licanius_json._json_native", "licanius_arrow._arrow_native"):
+    interfaces = ("licanius", "licanius_api")
+    modules = (
+        *interfaces,
+        *(f"{package}.{namespace}" for package in interfaces for namespace in _READER_NAMESPACES),
+        *(f"licanius_{namespace}" for namespace in _READER_NAMESPACES),
+        *(f"licanius_{namespace}._{namespace}_native" for namespace in _READER_NAMESPACES),
+    )
+    for name in modules:
         module = import_module(name)
         source = getattr(module, "__file__", None)
         if source is None or Path(source).resolve() not in verified_files:
@@ -364,17 +398,15 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         "JSON document error did not survive pickle round trip",
     )
 
-    signatures = {
-        name: str(inspect.signature(getattr(licanius.json.Reader, name)))
-        for name in ("estimate_workspace", "validate", "normalize")
-    }
     for name in ("validate", "normalize"):
         method = getattr(licanius.json.Reader, name)
         _require(pickle_round_trip(method) is method, f"{name} did not survive pickle round trip")
 
     return {
         "public_exports": sorted(licanius.__all__),
-        "public_signatures": signatures,
+        "reader_interfaces": {
+            name: _capture_reader_interfaces(import_module(name)) for name in ("licanius", "licanius_api")
+        },
         "reports": {
             "arrow": _report_behavior(arrow_report),
             "rows_strict": _report_behavior(row_strict),

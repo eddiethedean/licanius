@@ -202,7 +202,7 @@ class ValidationModel:
 def _compile(
     model: type, predicates: tuple[RowPredicate | ItemPredicate, ...], dataset_rules: tuple[DatasetRule, ...],
 ) -> CompiledSchema:
-    from ._compiled import _Binder, iter_fields
+    from ._compiled import _Binder, check_model_families
     from ._model import ModelResolver
 
     if not isinstance(model, type) or not issubclass(model, ValidationModel) or model is ValidationModel:
@@ -212,20 +212,7 @@ def _compile(
     resolver = ModelResolver(ValidationModel)
     binder = _Binder(resolver)
     binding = binder.model(model)
-    family = binding.family
-    for item in iter_fields(binding):
-        if item.family is not None and item.family != family:
-            raise SchemaError(
-                f"field {item.name!r} uses a {item.family} declaration; derive the model from that adapter's Model"
-            )
-    for item in iter_fields(binding):
-        node = item.node
-        while node.kind == "list" and node.item is not None:
-            node = node.item
-        if node.struct is not None and not node.struct.typed_dict:
-            nested = node.struct.family
-            if nested is not None and nested != family:
-                raise SchemaError("a nested model from another adapter family needs an explicit format boundary")
+    check_model_families(binding)
     # Lower every wire mode now, while the classes are at hand, so the snapshot
     # never re-reads annotations and never keeps a model class alive.
     preferred: WireMode = "direct" if binding.simple else "canonical"

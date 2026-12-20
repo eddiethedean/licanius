@@ -149,7 +149,7 @@ def test_project_storage_layout_requires_arrow_family(layout, lower):
         pass
 
     for reader in (lc.records.read_one({"x": lower}), lc.json.read(b"[]")):
-        with pytest.raises(lc.SchemaError, match="derive the model from that adapter's Model"):
+        with pytest.raises(lc.SchemaError, match=r"derive the model from lc\.arrow\.Model"):
             reader.validate(Projected)
     assert Encoded.compile().fields == ("x",)
 

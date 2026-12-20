@@ -45,6 +45,8 @@ _check_report(report, [], 4)
     [
         "licanius",
         "licanius_api",
+        "licanius.arrow",
+        "licanius_api.records",
         "licanius_arrow._arrow_native",
         "licanius_records._records_native",
         "licanius_json._json_native",
@@ -57,7 +59,10 @@ def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, w
     for package in PACKAGES:
         with ZipFile(tmp_path / f"{package}-0.13.0-test.whl", "w") as archive:
             files = {package: "__init__.py"}
-            if package in PACKAGES[2:]:
+            if package in PACKAGES[:2]:
+                for namespace in ("arrow", "json", "records"):
+                    files[f"{package}.{namespace}"] = namespace + ".py"
+            else:
                 native = f"_{package.split('_')[1]}_native"
                 files[f"{package}.{native}"] = native + ".so"
             for name, filename in files.items():
@@ -199,3 +204,22 @@ def test_build_manifest_uses_the_requested_commit(monkeypatch, tmp_path):
     data = harness._verified_manifest(manifest, wheel)
     assert data["commit"] == commit
     assert data["cargo_lock_sha256"] == expected_digest
+
+
+def test_capture_records_all_namespaced_constructors_and_reader_methods(monkeypatch):
+    import inspect
+
+    import licanius as lc
+
+    before = harness._capture_reader_interfaces(lc)
+    assert before["arrow"]["constructors"]["Settings"] == str(inspect.signature(lc.arrow.Settings))
+    assert before["records"]["constructors"]["read_one"] == str(inspect.signature(lc.records.read_one))
+    assert "normalize" in before["json"]["readers"]["Reader"]
+    assert "validate" in before["records"]["readers"]["SingleReader"]
+    assert "check_schema" in before["arrow"]["readers"]["Reader"]
+    monkeypatch.setattr(lc.arrow, "__all__", [name for name in lc.arrow.__all__ if name != "Dictionary"])
+    monkeypatch.delattr(lc.arrow, "Dictionary")
+    after = harness._capture_reader_interfaces(lc)
+    assert "Dictionary" in before["arrow"]["exports"]
+    assert "Dictionary" not in after["arrow"]["exports"]
+    assert before["arrow"]["constructors"] == after["arrow"]["constructors"]
