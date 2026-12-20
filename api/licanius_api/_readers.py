@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
@@ -21,14 +22,24 @@ from ._reports import (
 from ._schema import CompiledSchema
 from ._settings import ArrowSettings, BaseSettings, JsonSettings, RecordsSettings, require_validated
 
+if sys.version_info >= (3, 13):
+    from typing import TypeVar as DefaultTypeVar
+else:
+    from typing_extensions import TypeVar as DefaultTypeVar
+
 if TYPE_CHECKING:
     from ._schema import ValidationModel
 
     ModelArg = type[ValidationModel] | CompiledSchema
 
-SourceT = TypeVar("SourceT")
-OutputT = TypeVar("OutputT")
-SettingsT = TypeVar("SettingsT", bound=BaseSettings)
+SourceT = TypeVar("SourceT", covariant=True)
+OutputT = TypeVar("OutputT", covariant=True)
+RecordsSettingsT = DefaultTypeVar("RecordsSettingsT", bound=RecordsSettings, default=RecordsSettings)
+JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=JsonSettings)
+ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
+_Record = dict[str, object]
+_RecordSourceT = DefaultTypeVar("_RecordSourceT", covariant=True, default=Iterable[_Record])
+_RecordOutputT = DefaultTypeVar("_RecordOutputT", covariant=True, default=list[_Record])
 Operation = ValidationOperation | _routes.OperationText
 
 _INSTALL = threading.Lock()
@@ -82,6 +93,7 @@ class BaseReader(Generic[SourceT, OutputT]):
     reopenable: ClassVar[bool] = False
     _adapter: ClassVar[str] = ""
     _settings_type: ClassVar[type[BaseSettings]] = BaseSettings
+    _declares_settings: ClassVar[bool] = False
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -91,7 +103,9 @@ class BaseReader(Generic[SourceT, OutputT]):
             if not isinstance(origin, type) or not issubclass(origin, BaseReader) or not origin._adapter:
                 continue
             args = get_args(base)
-            settings_type = args[0] if args else origin._settings_type
+            settings_type = (
+                args[0] if args and vars(origin).get("_declares_settings") else origin._settings_type
+            )
             if not isinstance(settings_type, type) or not issubclass(settings_type, origin._settings_type):
                 raise TypeError(f"{cls.__name__} requires a concrete {origin._settings_type.__name__} type")
             expected.add(settings_type)
@@ -402,30 +416,35 @@ class _SettingsDefault:
         raise AttributeError("settings")
 
 
-class RecordsReader(BaseReader[Iterable[dict[str, object]], list[dict[str, object]]], Generic[SettingsT]):
+class RecordsReader(
+    BaseReader[_RecordSourceT, _RecordOutputT], Generic[RecordsSettingsT, _RecordSourceT, _RecordOutputT],
+):
     """Base class for readers yielding Python dicts."""
 
-    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_RECORDS))
+    settings: RecordsSettingsT = cast(RecordsSettingsT, _SettingsDefault(_DEFAULT_RECORDS))
     _adapter = "records"
     _settings_type = RecordsSettings
+    _declares_settings = True
+    _single_record: ClassVar[bool] = False
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
-        return _routes.cached_prepare(schema, "records", settings, req, False, _DEFAULT_RECORDS)
+        return _routes.cached_prepare(schema, "records", settings, req, self._single_record, _DEFAULT_RECORDS)
 
     def _pass_source(self, source: object) -> object:
-        if type(source) is tuple:
+        if not self._single_record and type(source) is tuple:
             return list(source)
         return source
 
 
-class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT]):
+class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[JsonSettingsT]):
     """Base class for readers yielding one JSON document as bytes."""
 
-    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_JSON))
+    settings: JsonSettingsT = cast(JsonSettingsT, _SettingsDefault(_DEFAULT_JSON))
     _adapter = "json"
     _settings_type = JsonSettings
+    _declares_settings = True
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
@@ -433,12 +452,13 @@ class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT])
         return _routes.cached_prepare(schema, "json", settings, req, False, _DEFAULT_JSON)
 
 
-class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
+class ArrowReader(BaseReader[object, object], Generic[ArrowSettingsT]):
     """Base class for readers yielding an Arrow batch, table or stream."""
 
-    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_ARROW))
+    settings: ArrowSettingsT = cast(ArrowSettingsT, _SettingsDefault(_DEFAULT_ARROW))
     _adapter = "arrow"
     _settings_type = ArrowSettings
+    _declares_settings = True
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
@@ -481,15 +501,14 @@ class _Builtin:
         return f"{type(self).__name__}(reusable={self.reusable})"  # type: ignore[attr-defined]
 
 
-class _Record(_Builtin, BaseReader[dict[str, object], dict[str, object]]):
-    settings: RecordsSettings
-    _adapter = "records"
-    _settings_type = RecordsSettings
+class RecordReader(RecordsReader[RecordsSettings, _Record, _Record]):
+    """A records reader for a single dictionary."""
 
-    def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
-        settings = self._bound_settings()
-        schema = _routes.resolve_model(model)
-        return _routes.cached_prepare(schema, "records", settings, req, True, _DEFAULT_RECORDS)
+    _single_record = True
+
+
+class _SingleRecord(_Builtin, RecordReader):
+    pass
 
 
 class _Records(_Builtin, RecordsReader[RecordsSettings]):
@@ -508,16 +527,16 @@ _BUILTIN_OPEN = _Builtin.open_source
 
 # Keys in CompiledSchema._prepared for default strict validation.
 _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
-    _Record: ("record", _DEFAULT_RECORDS),
+    _SingleRecord: ("record", _DEFAULT_RECORDS),
     _Records: ("records", _DEFAULT_RECORDS),
     _Json: ("json", _DEFAULT_JSON),
     _Arrow: ("arrow", _DEFAULT_ARROW),
 }
 
 
-def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> _Record:
+def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> RecordReader:
     """Read one exact Python dict."""
-    reader = _Record()
+    reader = _SingleRecord()
     reader._init(row, _DEFAULT_RECORDS if formats is None else RecordsSettings(formats=formats), True)
     return reader
 

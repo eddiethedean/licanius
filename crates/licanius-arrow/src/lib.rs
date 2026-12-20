@@ -22,6 +22,14 @@ fn require_pyarrow(py: Python<'_>) -> PyResult<()> {
     arrow::text::import_pyarrow(py).map(drop)
 }
 
+#[pyfunction]
+fn bind_protocol<'py>(
+    source: &Bound<'py, PyAny>,
+    name: &Bound<'py, pyo3::types::PyString>,
+) -> PyResult<Option<(Bound<'py, PyAny>,)>> {
+    Ok(protocol::optional_protocol(source, name)?.map(|export| (export,)))
+}
+
 const REPORT_LAYOUT: licanius_pyo3::wire::ValidationLayout =
     licanius_pyo3::wire::ValidationLayout {
         field_capacity: "primitive_field_views",
@@ -51,6 +59,7 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
+    module.add_function(wrap_pyfunction!(bind_protocol, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::checker::check_schema_description,

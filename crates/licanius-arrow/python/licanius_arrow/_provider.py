@@ -8,6 +8,7 @@ check_schema_description = _native.check_schema_description
 build_output = getattr(_native, "build_output", None)
 check_validation_wire = getattr(_native, "check_validation_wire", None)
 check_arrow_wire = getattr(_native, "check_arrow_wire", None)
+bind_protocol = _native.bind_protocol
 
 
 def _plan(schema):

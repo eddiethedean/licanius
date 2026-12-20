@@ -202,7 +202,7 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `json(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `arrow(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
-All factories return readers derived from `BaseReader`. Subclass `RecordsReader`, `JsonReader` or `ArrowReader` to supply a source through `open_source()`.
+All factories return readers derived from `BaseReader`. The single-record factory returns a `RecordReader`, which belongs to the `RecordsReader` family. Subclass `RecordsReader`, `JsonReader` or `ArrowReader` to supply a source through `open_source()`.
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 

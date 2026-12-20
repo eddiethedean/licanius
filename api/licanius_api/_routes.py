@@ -448,14 +448,9 @@ def _iter_rows(source: Iterable[object]) -> Iterator[object]:
     """Pull one pass of records lazily, reporting a failing source as ProducerError."""
     if isinstance(source, (dict, str, bytes)):
         raise UnsupportedInputError("rows must be an iterable of exact dictionaries")
-    try:
-        iterator = iter(source)
-    except TypeError:
-        raise UnsupportedInputError("rows must be an iterable of exact dictionaries") from None
-    except (LicaniusError, MemoryError):
-        raise
-    except Exception as error:
-        raise ProducerError("records source raised while opening its iterator") from error
+    opened = _providers._provider_module("records").open_rows(source)
+    raise_failure(opened)
+    iterator = cast(Iterator[object], opened)
 
     def pulls() -> Iterator[object]:
         while True:
@@ -1076,45 +1071,82 @@ class _ArrowBinding:
 
 
 def _arrow_schema(pa: object, source: object) -> object:
+    if isinstance(source, pa.Schema):  # type: ignore[attr-defined]
+        return source
     schema = getattr(source, "schema", None)
     if schema is not None and isinstance(schema, pa.Schema):  # type: ignore[attr-defined]
         return schema
-    if hasattr(source, "__arrow_c_schema__"):
-        return pa.schema(source)  # type: ignore[attr-defined]
+    try:
+        bound = _providers._provider_module("arrow").bind_protocol(source, "__arrow_c_schema__")
+        if bound is not None:
+            return pa.Schema._import_from_c_capsule(bound[0]())  # type: ignore[attr-defined]
+    except (LicaniusError, MemoryError):
+        raise
+    except Exception as error:
+        raise ProducerError("Arrow producer or export callback failed") from error
     raise InvalidOptionError("Arrow metadata must be a pyarrow.Schema or expose __arrow_c_schema__")
 
 
-def _arrow_reader(pa: object, source: object) -> object:
-    """Open one pass of an Arrow source as a batch reader without pulling a batch."""
+class _ArrowArraySource:
+    """Forward a bound C Data export to native validation."""
+
+    __slots__ = ("__arrow_c_array__",)
+
+    def __init__(self, export: object) -> None:
+        self.__arrow_c_array__ = export
+
+
+def _arrow_reader(pa: object, source: object, *, keep_array: bool = False) -> object:
+    """Open a batch reader, or leave a C Data export for the native scan."""
     if isinstance(source, pa.RecordBatchReader):  # type: ignore[attr-defined]
         return source
     if isinstance(source, pa.Table):  # type: ignore[attr-defined]
         return pa.RecordBatchReader.from_batches(source.schema, source.to_batches())  # type: ignore[attr-defined]
     if isinstance(source, pa.RecordBatch):  # type: ignore[attr-defined]
         return pa.RecordBatchReader.from_batches(source.schema, [source])  # type: ignore[attr-defined]
+    bind = _providers._provider_module("arrow").bind_protocol
     try:
         # Match native acquisition by requesting no schema. The capsule import
         # accepts exporters with either the current or the older no-arg hook.
-        export_stream = getattr(source, "__arrow_c_stream__", None)
+        export_stream = bind(source, "__arrow_c_stream__")
         if export_stream is not None:
-            return pa.RecordBatchReader._import_from_c_capsule(export_stream())  # type: ignore[attr-defined]
-        export_array = getattr(source, "__arrow_c_array__", None)
+            return pa.RecordBatchReader._import_from_c_capsule(export_stream[0]())  # type: ignore[attr-defined]
+        export_array = bind(source, "__arrow_c_array__")
         if export_array is not None:
-            schema_capsule, array_capsule = export_array()
+            if keep_array:
+                return _ArrowArraySource(export_array[0])
+            schema_capsule, array_capsule = export_array[0]()
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
             return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
     except (LicaniusError, MemoryError):
         raise
     except Exception as error:
         raise ProducerError("Arrow producer or export callback failed") from error
-    raise InvalidOptionError("unsupported Arrow source")
+    raise UnsupportedInputError("source implements neither __arrow_c_stream__ nor __arrow_c_array__")
 
 
-def _check_arrow_output(table: object, limit: int) -> None:
-    """Check the known table cost before acquisition and the full cost after a scan."""
-    cost = ARROW_TABLE_BASE if table is None else arrow_table_cost(table)
+def _check_arrow_output(output: object, limit: int) -> None:
+    """Check a known minimum charge or the cost of the completed table."""
+    cost = output if type(output) is int else arrow_table_cost(output)
     if cost > limit:
         raise LimitExceededError("max_output_bytes", limit)
+
+
+def _arrow_output_minimum(root: StructBinding, names: Names) -> int:
+    """Table and projected name charges that do not depend on the source."""
+    total = ARROW_TABLE_BASE
+    pending = [root]
+    while pending:
+        for binding in pending.pop().active:
+            name = binding.alias if names == "alias" and binding.alias is not None else binding.name
+            total += len(name.encode("utf-8"))
+            node = binding.node
+            while node.item is not None:
+                # Arrow's list value-field names come from the source schema.
+                node = node.item
+            if node.struct is not None:
+                pending.append(node.struct)
+    return total
 
 
 def _schema_finding_bound(arrow_schema: object, root: StructBinding) -> int:
@@ -1495,9 +1527,11 @@ def prepare_arrow(
             return None, source
         arrow_schema = getattr(source, "schema", None)
         if not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
-            if not hasattr(source, "__arrow_c_stream__"):
+            source = _arrow_reader(pa, source, keep_array=True)
+            # Raw C Data can describe buffers whose full extent PyArrow
+            # cannot import. Keep native validation and ownership for arrays.
+            if type(source) is _ArrowArraySource:
                 return None, source
-            source = _arrow_reader(pa, source)
             opened.append(source)
             arrow_schema = source.schema  # type: ignore[attr-defined]
         # Run the pre-check unbounded, then charge its name lookup on top of the
@@ -1637,10 +1671,11 @@ def prepare_arrow(
     if metadata:
         return Prepared(run, estimate)
     workspace_check = _preflight(req, estimate)
-    if normalize and req.max_output_bytes < ARROW_TABLE_BASE:
+    minimum = _arrow_output_minimum(root, req.names) if normalize else 0
+    if req.max_output_bytes < minimum:
         def preflight() -> None:
             workspace_check()
-            _check_arrow_output(None, req.max_output_bytes)
+            _check_arrow_output(minimum, req.max_output_bytes)
 
         return Prepared(run, estimate, preflight)
     return Prepared(run, estimate, workspace_check)

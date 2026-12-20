@@ -78,6 +78,11 @@ fn workspace_data<'py>(
     licanius_pyo3::wire::workspace_data(raw, REPORT_LAYOUT)
 }
 
+#[pyfunction]
+fn open_rows<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, pyo3::types::PyIterator>> {
+    protocol::row_iterator(source)
+}
+
 #[pymodule]
 fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
@@ -89,6 +94,7 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
+    module.add_function(wrap_pyfunction!(open_rows, module)?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     use errors::*;
     module.add_class::<binding::RecordPlan>()?;

@@ -272,7 +272,7 @@ class Legacy:
         # including the minimum table cost checked before reading the source.
         routes = import_module("licanius_api._routes")
         check = routes._check_arrow_output
-        routes._check_arrow_output = lambda table, limit: None
+        routes._check_arrow_output = lambda table_or_minimum, limit: None
         try:
             return self._pair(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
                 self.schema, coerce=True, options=self._options(max_errors, memory_budget, summarize),

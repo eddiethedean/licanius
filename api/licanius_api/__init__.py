@@ -23,7 +23,7 @@ from ._generated import (
     DiagnosticCode, DiagnosticScope, ValidationOperation, ValidationStage, ValidationStatus,
 )
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate
-from ._readers import ArrowReader, BaseReader, JsonReader, RecordsReader, arrow, json, record, records
+from ._readers import ArrowReader, BaseReader, JsonReader, RecordReader, RecordsReader, arrow, json, record, records
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, ExecutionStats, FailureCount, SupportResult, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate, WorkspaceUsage,
@@ -54,7 +54,7 @@ __all__ = [
     "Monotonic", "MonthDayNanoInterval", "MultipleOf", "Ne", "NegativeFloat", "NegativeInt",
     "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "NonPositiveFloat", "NonPositiveInt",
     "Not", "NotBlank", "Nullable", "OneOf", "Pattern", "PositiveFloat", "PositiveInt",
-    "ProducerError", "Range", "ReaderExhaustedError", "ReaderStateError", "RecordsReader",
+    "ProducerError", "Range", "ReaderExhaustedError", "ReaderStateError", "RecordReader", "RecordsReader",
     "RecordsSettings", "RowPredicate", "SchemaError", "SchemaMismatchError", "SequenceStep",
     "StartsWith", "String", "Struct", "SupportResult", "Ticks", "Time32", "Time64", "Timestamp",
     "UInt8", "UInt16", "UInt32", "UInt64", "UnsupportedInputError", "UnsupportedOperationError",

@@ -24,7 +24,7 @@ Check `python --version` inside the environment. When activation is unavailable,
 
 ### Python records
 
-The base distribution includes records support, including on native Windows ARM64.
+The base distribution includes records support, including on native Windows ARM64. On Python 3.11 and 3.12, pip also installs `typing_extensions`. Include its wheel when preparing an offline installation for those versions.
 
 ~~~bash
 python -m pip install --only-binary=:all: "licanius==0.13.0"

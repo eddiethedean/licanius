@@ -11,6 +11,7 @@ class Entry(lc.ValidationModel):
 
 def check_record_output() -> None:
     reader = lc.record({"x": 1})
+    assert_type(reader, lc.RecordReader)
     with reader as session:
         report, row = session.normalize(Entry)
         assert_type(row, dict[str, object] | None)
@@ -19,6 +20,15 @@ def check_record_output() -> None:
 
     _, rows = lc.records([{"x": 1}]).normalize(Entry)
     assert_type(rows, list[dict[str, object]] | None)
+
+
+class CustomRecords(lc.RecordsReader):
+    pass
+
+
+def check_records_settings_default(reader: CustomRecords) -> None:
+    assert_type(reader.settings, lc.RecordsSettings)
+    assert_type(reader.normalize(Entry)[1], list[dict[str, object]] | None)
 
 
 def check_arrow_sessions(source: object, schema: object) -> None:

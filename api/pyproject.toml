@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
-dependencies = []
+dependencies = ["typing_extensions>=4.15,<5; python_version < '3.13'"]
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"

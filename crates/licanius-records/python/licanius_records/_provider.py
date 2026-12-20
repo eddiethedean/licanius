@@ -23,6 +23,15 @@ def _failure(error):
     return {"kind": "failure", "code": data["failure"], "detail": data["detail"], "cause": data["cause"]}
 
 
+def open_rows(source):
+    try:
+        return _native.open_rows(source)
+    except MemoryError:
+        raise
+    except Exception as error:
+        return _failure(error)
+
+
 def _plan(schema, interval_types):
     scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]
     predicates = [

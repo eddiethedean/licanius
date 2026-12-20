@@ -5,9 +5,10 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TypeVar
+from typing import Annotated, Generic, TypeVar
 
 import licanius as lc
+import licanius_records as records
 import pytest
 
 
@@ -64,6 +65,54 @@ def test_arrow_normalizes_exports_with_no_schema_parameter(protocol) -> None:
     assert calls == [True]
 
 
+@pytest.mark.parametrize(
+    ("operation", "model", "summarize"),
+    [("normalize", Entry, False), ("validate", ProjectedEntry, False), ("validate", Entry, True)],
+)
+def test_arrow_descriptor_failure_prevents_array_fallback(operation, model, summarize) -> None:
+    pa = pytest.importorskip("pyarrow")
+    batch = pa.record_batch({"x": [1]})
+    events = []
+    failure = AttributeError("stream initialization failed")
+
+    class Source:
+        @property
+        def __arrow_c_stream__(self):
+            events.append("bind")
+            raise failure
+
+        def __arrow_c_array__(self):
+            events.append("array")
+            return batch.__arrow_c_array__()
+
+    with pytest.raises(lc.ProducerError) as caught:
+        getattr(lc.arrow(Source()), operation)(model, options=lc.ValidationOptions(summarize=summarize))
+    assert caught.value.__cause__ is failure
+    assert events == ["bind"]
+
+
+@pytest.mark.parametrize("protocol", ["stream", "array"])
+def test_arrow_summaries_bind_the_export_descriptor_once(protocol) -> None:
+    pa = pytest.importorskip("pyarrow")
+    table = pa.table({"x": [1]})
+    events = []
+
+    def bind(self):
+        events.append("bind")
+
+        def export():
+            events.append("export")
+            if protocol == "stream":
+                return table.__arrow_c_stream__()
+            return table.to_batches()[0].__arrow_c_array__()
+
+        return export
+
+    source = type("Source", (), {f"__arrow_c_{protocol}__": property(bind)})()
+    report = lc.arrow(source).validate(Entry, options=lc.ValidationOptions(summarize=True))
+    assert report.valid and events == ["bind", "export"]
+
+
 class DictSubclass(dict):
     pass
 
@@ -84,6 +133,42 @@ def test_unsupported_row_collections_are_rejected_on_every_route(source, model, 
     reader = lc.records(source)
     with pytest.raises(lc.UnsupportedInputError):
         getattr(reader, operation)(model, coerce=coerce)
+
+
+@pytest.mark.parametrize(
+    ("operation", "model", "coerce"),
+    [("validate", Entry, False), ("validate", ProjectedEntry, False),
+     ("normalize", Entry, False), ("normalize", ProjectedEntry, True)],
+)
+@pytest.mark.parametrize("descriptor", [False, True])
+def test_iterator_setup_failure_poisons_reusable_session(operation, model, coerce, descriptor) -> None:
+    failure = TypeError("rewind failed")
+    events = []
+
+    def fail(self):
+        events.append("rewind")
+        raise failure
+
+    source = type("Source", (), {"__iter__": property(fail) if descriptor else fail})()
+
+    class Reader(lc.RecordsReader):
+        reusable = True
+
+        @contextmanager
+        def open_source(self):
+            try:
+                yield source
+            finally:
+                events.append("close")
+
+    with Reader() as reader:
+        with pytest.raises(lc.ProducerError) as caught:
+            getattr(reader, operation)(model, coerce=coerce)
+        assert caught.value.__cause__ is failure
+        assert reader.exhausted
+        with pytest.raises(lc.ReaderStateError, match="session failed"):
+            reader.validate(Entry)
+    assert events == ["rewind", "close"]
 
 
 @pytest.mark.parametrize("adapter", ["records", "json", "arrow"])
@@ -140,6 +225,35 @@ def test_builtin_iterator_can_retry_after_preflight_failure() -> None:
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
         reader.normalize(Entry, max_output_bytes=0)
     assert not reader.exhausted and reader.validate(Entry).valid
+
+
+@pytest.mark.parametrize(("names", "minimum"), [("python", 70), ("alias", 72)])
+def test_arrow_preflight_counts_projected_field_names(names, minimum) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Nested(lc.ValidationModel):
+        y: Annotated[int, lc.Alias("éé")]
+
+    class Model(lc.ValidationModel, extra="ignore"):
+        child: Annotated[Nested, lc.Alias("nest")]
+
+    table = pa.table({
+        "nest": pa.array([], type=pa.struct([pa.field("éé", pa.int64())])),
+        "discard": pa.array([], type=pa.int64()),
+    })
+    exports = []
+
+    class Source:
+        def __arrow_c_stream__(self):
+            exports.append(True)
+            return table.__arrow_c_stream__()
+
+    reader = lc.arrow(Source())
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader.normalize(Model, names=names, max_output_bytes=minimum - 1)
+    assert not reader.exhausted and exports == []
+    report, output = reader.normalize(Model, names=names, max_output_bytes=minimum)
+    assert report.valid and output.num_rows == 0 and exports == [True]
 
 
 @pytest.mark.parametrize(
@@ -217,6 +331,39 @@ def test_ambiguous_reader_settings_declarations_are_rejected() -> None:
     with pytest.raises(TypeError, match="conflicting reader settings types"):
         class Conflicting(Left, Right):
             pass
+
+
+CursorT = TypeVar("CursorT")
+
+
+def test_indirect_reader_generic_arguments_preserve_specialized_settings() -> None:
+    class TenantSettings(lc.RecordsSettings):
+        tenant_id: int
+
+    class Cursor(lc.RecordsReader[TenantSettings], Generic[CursorT]):
+        @contextmanager
+        def open_source(self):
+            yield [{"x": self.settings.tenant_id}]
+
+    class IntegerCursor(Cursor[int]):
+        pass
+
+    reader = IntegerCursor()
+    assert not hasattr(reader, "settings")
+    with pytest.raises(lc.InvalidOptionError, match="TenantSettings"):
+        reader.validate(Entry)
+    reader.settings = TenantSettings(tenant_id=1)
+    assert reader.normalize(Entry)[1] == [{"x": 1}]
+
+
+def test_record_factory_preserves_runtime_reader_family() -> None:
+    row = {"x": 1}
+    reader = records.record(row)
+    assert records.RecordReader is lc.RecordReader
+    assert isinstance(reader, lc.RecordReader)
+    assert isinstance(reader, lc.RecordsReader)
+    report, output = reader.normalize(Entry)
+    assert report.valid and output == row and output is not row
 
 
 def test_operation_members_and_report_operations_are_accepted() -> None:

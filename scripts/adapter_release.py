@@ -53,7 +53,8 @@ def require(condition, message):
 def check_requirements(project, metadata, version):
     requirements = [Requirement(entry) for entry in metadata.get_all("Requires-Dist", [])]
     if project == API:
-        require(not requirements, f"{project} declares an unexpected Python dependency")
+        expected = Requirement("typing_extensions>=4.15,<5; python_version < '3.13'")
+        require(requirements == [expected], f"{project} must require typing_extensions only on Python 3.11–3.12")
         return
     if project in ADAPTERS:
         pins = {canonicalize_name(item.name) + str(item.specifier) for item in requirements}

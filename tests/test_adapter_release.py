@@ -1,8 +1,23 @@
 """Exercise publication recovery entirely in a temporary directory."""
 
+from email.message import Message
+
 import pytest
 
-from scripts.adapter_release import ORDER, digest, rehearse
+from scripts.adapter_release import ORDER, check_requirements, digest, rehearse
+
+
+@pytest.mark.parametrize("dependency", [None, "typing_extensions", "typing_extensions>=4.15,<5"])
+def test_interface_requires_a_conditional_typing_backport(dependency):
+    metadata = Message()
+    if dependency is not None:
+        metadata["Requires-Dist"] = dependency
+    with pytest.raises(ValueError, match="typing_extensions only on Python 3.11"):
+        check_requirements("licanius-api", metadata, "0.13.0")
+
+    metadata = Message()
+    metadata["Requires-Dist"] = 'typing_extensions<5,>=4.15; python_version < "3.13"'
+    check_requirements("licanius-api", metadata, "0.13.0")
 
 
 def candidate(directory):
@@ -46,6 +61,7 @@ def test_manifest_source_is_verified_independently_of_checkout(tmp_path, monkeyp
     import io
     import json
     import tarfile
+
     from scripts import adapter_release
 
     commit = "a" * 40
