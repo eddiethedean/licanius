@@ -7,11 +7,14 @@ import decimal as _decimal
 import sys
 from dataclasses import dataclass, field, fields
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeAlias, cast
+from typing import (
+    TYPE_CHECKING, Annotated, Any, ClassVar, Generic, Literal, Protocol, TypeAlias, cast, is_typeddict, overload,
+)
 
 from ._canonical import JsonFormat
 from ._errors import SchemaError as SchemaError
-from ._field import Alias, Field, Nullable as Nullable, _EMPTY, _Extend, _Exclude, _RuleT, _SimpleType, exclude, extend
+from ._field import Field, Nullable as Nullable, _EMPTY, _Extend, _RuleT, _SimpleType
+from ._schema import ValidationModel
 from ._exact import (
     Coefficient, Component as Component, Date32, Date64, DayTimeInterval,
     Decimal32 as _Decimal32, Decimal64 as _Decimal64, Decimal128 as _Decimal128,
@@ -253,12 +256,16 @@ class Decimal256(_StoredDecimal):
 class List(Field["_LengthRule | Nullable", JsonFormat]):
     """A list whose items follow ``item``: a type, annotation or declaration."""
 
-    __slots__ = ("item",)
+    __slots__ = ("_item",)
 
-    item: object
+    _item: object
 
     def __init__(self, item: object) -> None:
-        object.__setattr__(self, "item", item)
+        object.__setattr__(self, "_item", item)
+
+    @property
+    def item(self) -> object:
+        return self._item
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("declarations are immutable")
@@ -272,20 +279,32 @@ class List(Field["_LengthRule | Nullable", JsonFormat]):
         return list[item]  # type: ignore[valid-type]
 
 
+class _TypedDictClass(Protocol):
+    __required_keys__: ClassVar[frozenset[str]]
+    __optional_keys__: ClassVar[frozenset[str]]
+
+
 class Struct(Field[Nullable, JsonFormat]):
     """A nested model or required-key TypedDict."""
 
-    __slots__ = ("model",)
-    model: type
+    __slots__ = ("_model",)
+    _model: type[ValidationModel] | type[_TypedDictClass]
 
-    def __init__(self, model: type) -> None:
-        object.__setattr__(self, "model", model)
+    def __init__(self, model: type[ValidationModel] | type[_TypedDictClass]) -> None:
+        object.__setattr__(self, "_model", model)
+
+    @property
+    def model(self) -> type[ValidationModel] | type[_TypedDictClass]:
+        return self._model
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("declarations are immutable")
 
     def _base_annotation(self) -> object:
-        return self.model
+        model = self.model
+        if not (is_typeddict(model) or isinstance(model, type) and issubclass(model, ValidationModel)):
+            raise SchemaError("Struct requires a ValidationModel subclass or required-key TypedDict")
+        return model
 
 
 # ---------------------------------------------------------------------------
@@ -364,7 +383,7 @@ class MultipleOf(_NumericConstraint, Generic[_OrderedT]):
 class Dictionary:
     """Arrow adapter: dictionary-encoded storage with an explicit integer key type."""
 
-    index_type: type
+    index_type: type[Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64]
     _family = "arrow"
 
 
@@ -372,7 +391,7 @@ class Dictionary:
 class RunEndEncoded:
     """Arrow adapter: run-end-encoded storage with an explicit signed run-end type."""
 
-    run_end_type: type
+    run_end_type: type[Int16 | Int32 | Int64]
     _family = "arrow"
 
 
@@ -499,12 +518,29 @@ _ByteLengthRule: TypeAlias = MinByteLength | MaxByteLength | ExactByteLength
 _StorageRule: TypeAlias = Dictionary | RunEndEncoded
 _TextRule: TypeAlias = (
     _LengthRule | _ByteLengthRule | StartsWith | EndsWith | Contains
-    | NotBlank | Pattern | Email | Url | Uuid | OneOf[str] | _StorageRule | Nullable
+    | NotBlank | Pattern | Email | Url | Uuid | OneOf[str] | Nullable
 )
-_BinaryRule: TypeAlias = _LengthRule | _ByteLengthRule | OneOf[bytes] | _StorageRule | Nullable
+_BinaryRule: TypeAlias = _LengthRule | _ByteLengthRule | OneOf[bytes] | Nullable
 _FieldRule: TypeAlias = (
-    _TextRule | _BinaryRule | _DivisibleRule[_OrderedOperand] | Eq | Ne | OneOf | Component
+    _TextRule | _BinaryRule | _DivisibleRule[_OrderedOperand] | Eq | Ne | OneOf | Component | _StorageRule
 )
+
+
+@overload
+def extend(
+    first: _FieldRule, /, *rules: _FieldRule, from_: type[ValidationModel] | None = None,
+) -> _Extend: ...
+
+
+@overload
+def extend(*, from_: type[ValidationModel]) -> _Extend: ...
+
+
+def extend(*rules: _FieldRule, from_: type[ValidationModel] | None = None) -> _Extend:
+    """Append rules to an inherited field or copy it from an explicit ancestor."""
+    if not rules and from_ is None:
+        raise SchemaError("extend() requires rules, from_= or both")
+    return _Extend(rules, from_)
 
 
 NonEmptyStr = Annotated[Utf8, MinLength(1)]

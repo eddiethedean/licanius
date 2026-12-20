@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import sys
 import threading
+from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from sys import modules
 from types import MethodType, ModuleType
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cast, get_args, get_origin
+from typing import Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cast, get_args, get_origin
 
 from . import _routes
 from ._errors import (
@@ -19,7 +20,7 @@ from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, SupportResult, UnsupportedReason, ValidationOptions, ValidationReport,
     WorkspaceEstimate,
 )
-from ._schema import CompiledSchema
+from ._schema import CompiledSchema, ValidationModel
 from ._settings import (
     ArrowSettings, BaseSettings, FormatMapping, JsonSettings, RecordsSettings, TextSourceMapping, require_validated,
 )
@@ -29,10 +30,7 @@ if sys.version_info >= (3, 13):
 else:
     from typing_extensions import TypeVar as DefaultTypeVar
 
-if TYPE_CHECKING:
-    from ._schema import ValidationModel
-
-    ModelArg = type[ValidationModel] | CompiledSchema
+ModelArg = type[ValidationModel] | CompiledSchema
 
 SourceT = TypeVar("SourceT", covariant=True)
 OutputT = TypeVar("OutputT", covariant=True)
@@ -41,13 +39,7 @@ JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=Json
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
 _RecordInput = Mapping[str, object]
-_RecordSourceT = DefaultTypeVar("_RecordSourceT", Iterable[_Record], _Record, covariant=True, default=Iterable[_Record])
-_RecordOutputT = DefaultTypeVar("_RecordOutputT", list[_Record], _Record, covariant=True, default=list[_Record])
 Operation = ValidationOperation | _routes.OperationText
-
-
-def _is_record_type(value: object) -> bool:
-    return get_origin(value) is dict and get_args(value) == (str, object)
 
 _INSTALL = threading.Lock()
 _STATE = "_licanius_reader_state"
@@ -86,7 +78,7 @@ def _state(reader: object) -> _State:
         return cast(_State, state)
 
 
-class BaseReader(Generic[SourceT, OutputT]):
+class BaseReader(ABC, Generic[SourceT, OutputT]):
     """Own preparation, sessions, pass accounting, report construction and cleanup.
 
     Subclasses supply :meth:`open_source`, a context manager yielding one
@@ -121,6 +113,7 @@ class BaseReader(Generic[SourceT, OutputT]):
         if expected:
             cls._settings_type = expected.pop()
 
+    @abstractmethod
     def open_source(self) -> AbstractContextManager[SourceT]:
         raise NotImplementedError("a reader must implement open_source()")
 
@@ -344,6 +337,7 @@ class BaseReader(Generic[SourceT, OutputT]):
 
     # -- operations -------------------------------------------------------
 
+    @abstractmethod
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         raise NotImplementedError
 
@@ -440,42 +434,32 @@ class _RecordsBase(BaseReader[SourceT, OutputT], Generic[SourceT, OutputT, Recor
         return source
 
 
-if TYPE_CHECKING:
-    class RecordsReader(_RecordsBase[Iterable[_RecordInput], list[_Record], RecordsSettingsT]):
-        """Base class for readers yielding batches of Python dictionaries."""
+class RecordsReader(_RecordsBase[Iterable[_RecordInput], list[_Record], RecordsSettingsT]):
+    """Base class for readers yielding batches of Python dictionaries."""
 
-    class RecordReader(_RecordsBase[_RecordInput, _Record, RecordsSettingsT]):
-        """Base class for readers yielding one Python dictionary."""
-else:
-    # Keep the legacy three-argument aliases and runtime family relationship.
-    # The public typing view fixes each reader's source and output as a pair.
-    class RecordsReader(
-        _RecordsBase[_RecordSourceT, _RecordOutputT, RecordsSettingsT],
-        Generic[RecordsSettingsT, _RecordSourceT, _RecordOutputT],
-    ):
-        """Base class for readers yielding Python dictionaries."""
+    _declares_settings = True
 
-        _declares_settings = True
+    @classmethod
+    def __class_getitem__(cls, parameters: Any) -> Any:
+        # Keep the older explicit batch pair usable in existing runtime code.
+        if cls is RecordsReader and isinstance(parameters, tuple) and len(parameters) == 3:
+            settings_type, source, output = cast(tuple[object, object, object], parameters)
+            if not (
+                get_origin(source) is Iterable and get_args(source) == (_Record,)
+                and get_origin(output) is list and get_args(output) == (_Record,)
+            ):
+                raise TypeError(
+                    "RecordsReader requires matching batch source and output types. Use RecordReader for one record."
+                )
+            parameters = settings_type
+        return super().__class_getitem__(parameters)  # type: ignore[misc]
 
-        def __init_subclass__(cls, **kwargs: Any) -> None:
-            super().__init_subclass__(**kwargs)
-            for base in vars(cls).get("__orig_bases__", ()):
-                if get_origin(base) is RecordsReader:
-                    _, source, output = get_args(base)
-                    if _is_record_type(source) and _is_record_type(output):
-                        cls._single_record = True
-                    elif (
-                        get_origin(source) is Iterable and _is_record_type(next(iter(get_args(source)), None))
-                        and get_origin(output) is list and _is_record_type(next(iter(get_args(output)), None))
-                    ):
-                        cls._single_record = False
-                    else:
-                        raise TypeError("RecordsReader requires matching dictionary or batch source and output types")
 
-    class RecordReader(RecordsReader[RecordsSettings, _Record, _Record], Generic[RecordsSettingsT]):
-        """Base class for readers yielding one Python dictionary."""
+class RecordReader(_RecordsBase[_RecordInput, _Record, RecordsSettingsT]):
+    """Base class for readers yielding one Python dictionary."""
 
-        _declares_settings = True
+    _declares_settings = True
+    _single_record = True
 
 
 class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[JsonSettingsT]):

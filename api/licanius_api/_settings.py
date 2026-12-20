@@ -7,8 +7,8 @@ import sys
 import threading
 import types
 import typing
-from collections.abc import Callable, Mapping
-from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_args, get_origin
+from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_args, get_origin, overload
 
 from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
@@ -337,18 +337,46 @@ Workers = Annotated[int, _Option(check_workers)]
 Flag = Annotated[bool, _Option(check_bool)]
 _FieldPath = str | tuple[str, ...]
 _Format = JsonFormat | None
-# Mapping keys are invariant. Accept mappings inferred for either key form.
-FormatMapping = Mapping[str, _Format] | Mapping[tuple[str, ...], _Format] | Mapping[_FieldPath, _Format]
-TextSourceMapping = Mapping[str, Utf8 | LargeUtf8 | type[Utf8] | type[LargeUtf8]]
+# Mypy can infer Sequence[str] as the common key type of a mixed dictionary.
+# The settings check still requires exact strings and tuples of strings.
+FormatMapping = (
+    Mapping[str, _Format] | Mapping[tuple[str, ...], _Format] | Mapping[_FieldPath, _Format]
+    | Mapping[Sequence[str], _Format]
+)
+_FormatSnapshot = Mapping[tuple[str, ...], _Format]
+_TextSourceSnapshot = Mapping[str, type[Utf8]]
+TextSourceMapping = Mapping[str, Utf8 | type[Utf8]]
 Formats = Annotated[FormatMapping, _Option(check_formats)]
 TextSources = Annotated[TextSourceMapping, _Option(check_text_sources)]
+
+if typing.TYPE_CHECKING:
+    # Dataclass transforms use the descriptor's setter for constructor inputs
+    # and its getter for reads. Runtime fields keep their validated metadata.
+    class _FormatsField:
+        @overload
+        def __get__(self, instance: None, owner: type) -> None: ...
+        @overload
+        def __get__(self, instance: BaseSettings, owner: type) -> _FormatSnapshot | None: ...
+        def __get__(self, instance: BaseSettings | None, owner: type) -> _FormatSnapshot | None: ...
+        def __set__(self, instance: BaseSettings, value: FormatMapping | None) -> None: ...
+
+    class _TextSourcesField:
+        @overload
+        def __get__(self, instance: None, owner: type) -> None: ...
+        @overload
+        def __get__(self, instance: BaseSettings, owner: type) -> _TextSourceSnapshot | None: ...
+        def __get__(self, instance: BaseSettings | None, owner: type) -> _TextSourceSnapshot | None: ...
+        def __set__(self, instance: BaseSettings, value: TextSourceMapping | None) -> None: ...
 
 
 class RecordsSettings(BaseSettings):
     """Records reader settings: an optional per-pass row ceiling and field formats."""
 
     max_rows: Size | None = None
-    formats: Formats | None = None
+    if typing.TYPE_CHECKING:
+        formats: _FormatsField = _FormatsField()
+    else:
+        formats: Formats | None = None
 
 
 class JsonSettings(BaseSettings):
@@ -356,7 +384,10 @@ class JsonSettings(BaseSettings):
 
     max_rows: Size | None = None
     large_string_cache: Flag = False
-    formats: Formats | None = None
+    if typing.TYPE_CHECKING:
+        formats: _FormatsField = _FormatsField()
+    else:
+        formats: Formats | None = None
 
 
 class ArrowSettings(BaseSettings):
@@ -364,5 +395,9 @@ class ArrowSettings(BaseSettings):
 
     max_batches: Size | None = None
     workers: Workers = 1
-    text_sources: TextSources | None = None
-    formats: Formats | None = None
+    if typing.TYPE_CHECKING:
+        text_sources: _TextSourcesField = _TextSourcesField()
+        formats: _FormatsField = _FormatsField()
+    else:
+        text_sources: TextSources | None = None
+        formats: Formats | None = None

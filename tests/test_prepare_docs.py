@@ -267,16 +267,17 @@ def test_homepage_code_example_is_executable(capsys):
 def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
     markdown = (ROOT / path).read_text(encoding="utf-8")
     examples = re.findall(
-        r"```python\n(.*?)\n```(?:\n\nExpected output:?\n\n```text\n(.*?)\n```)?",
+        r"```python\n(.*?)\n```(?:\n\n<!-- continue-example -->\n```python\n(.*?)\n```)?"
+        r"(?:\n\nExpected output:?\n\n```text\n(.*?)\n```)?",
         markdown,
         re.S,
     )
     assert examples
-    for index, (example, expected) in enumerate(examples, start=1):
+    for index, (example, continuation, expected) in enumerate(examples, start=1):
         module = ModuleType(f"_licanius_docs_example_{index}")
         with monkeypatch.context() as context:
             context.setitem(sys.modules, module.__name__, module)
-            exec(compile(example, f"{path} example {index}", "exec"), vars(module))
+            exec(compile(example + "\n" + continuation, f"{path} example {index}", "exec"), vars(module))
         actual = capsys.readouterr().out.strip()
         if expected:
             assert actual == expected.strip()

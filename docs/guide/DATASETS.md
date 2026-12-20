@@ -10,9 +10,11 @@ Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp m
 
 Account 7 spans two batches. Its sequence jumps from 11 to 13 and its charges total 11 cents against a limit of 10. Account 8 has only one event. The sequence is global across accounts. The counts and totals restart for each account.
 
+The first block defines the check. The second creates a PyArrow stream and runs it.
+
+<!-- typecheck -->
 ```python
 import licanius as lc
-import pyarrow as pa
 
 
 class EventKey(lc.ValidationModel):
@@ -31,22 +33,35 @@ schema = Event.compile(dataset_rules=(
     lc.GroupSum("spending_limit", lc.FieldRef("cents"), by=keys, upper=10),
 ))
 
+def reconcile(source: lc.ArrowReader) -> None:
+    options = lc.ValidationOptions(max_errors=2, summarize=True)
+    estimate = source.estimate_workspace(schema, options=options)
+    if isinstance(estimate, lc.UnsupportedReason):
+        raise ValueError(f"Cannot estimate workspace for {estimate.feature}")
+    budget = estimate.required_bytes
+    if budget is None:
+        raise ValueError("The producer does not expose enough metadata to size the workspace")
+    options = lc.ValidationOptions(max_workspace_bytes=budget, max_errors=2, summarize=True)
+    report = source.validate(schema, options=options)
+    assert report.error_count == 3 and report.truncated
+    assert report.execution.effective_workers == 1 and report.workspace.managed_bytes == budget
+    for issue in report.errors:
+        print(issue.row, issue.field, issue.code, issue.rule_id)
+    assert report.failure_summary is not None
+    for bucket in report.failure_summary:
+        print(bucket.code, bucket.count)
+```
+
+<!-- continue-example -->
+```python
+import pyarrow as pa
+
 columns = ["account", "sequence", "cents"]
 first = pa.record_batch([[7, 7], [10, 11], [4, 6]], names=columns)
 second = pa.record_batch([[7, 8], [13, 14], [1, 5]], names=columns)
 reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
 
-source = lc.arrow(reader, workers=4)
-options = lc.ValidationOptions(max_errors=2, summarize=True)
-budget = source.estimate_workspace(schema, options=options).required_bytes
-options = lc.ValidationOptions(max_workspace_bytes=budget, max_errors=2, summarize=True)
-report = source.validate(schema, options=options)
-assert report.error_count == 3 and report.truncated
-assert report.execution.effective_workers == 1 and report.workspace.managed_bytes == budget
-for issue in report.errors:
-    print(issue.row, issue.field, issue.code, issue.rule_id)
-for bucket in report.failure_summary:
-    print(bucket.code, bucket.count)
+reconcile(lc.arrow(reader, workers=4))
 ```
 
 Expected output

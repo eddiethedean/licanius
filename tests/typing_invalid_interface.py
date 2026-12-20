@@ -97,3 +97,37 @@ wrong_custom_mapping: UserDict[int, lc.Projection] = UserDict({1: lc.exclude()})
 
 class InvalidCustomMappingProjection(Entry, project=wrong_custom_mapping):  # error
     pass
+
+
+def check_reader_contracts(reader: lc.RecordReader | lc.RecordsReader) -> None:
+    if isinstance(reader, lc.RecordsReader):
+        _, rows = reader.normalize(Entry)
+        if rows is not None:
+            rows["x"]  # error
+    lc.RecordsReader()  # error
+    lc.RecordReader()  # error
+    lc.JsonReader()  # error
+    lc.ArrowReader()  # error
+
+
+def check_struct_and_storage() -> None:
+    lc.Struct(int)  # error
+    lc.Struct(dict)  # error
+    lc.List(int).item = str  # error
+    lc.Struct(Entry).model = Entry  # error
+    arrow.Dictionary(lc.Float32)  # error
+    arrow.RunEndEncoded(lc.UInt16)  # error
+    lc.String().where(arrow.Dictionary(lc.Int8))  # error
+    lc.Binary().where(arrow.RunEndEncoded(lc.Int16))  # error
+
+
+def check_settings_and_signatures(settings: lc.ArrowSettings) -> None:
+    settings.formats = {"key": json.JsonFormat()}  # error
+    if settings.formats is not None:
+        settings.formats["key"]  # error
+    lc.RecordsSettings(formats={"key": object()})  # error
+    lc.ArrowSettings(text_sources={"key": lc.Int64()})  # error
+    Entry.compile(predicates=(lc.SequenceStep("x", lc.FieldRef("x")),))  # error
+    lc.records([]).normalize({"x": 1})  # error
+    _, rows = lc.records([]).normalize(Entry)
+    rows[0]  # error

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Generic, Literal, NamedTuple, Never, Self, cast, overload
+from typing import Annotated, Generic, Literal, NamedTuple, Never, Self, cast
 
 from ._canonical import JsonFormat
 
@@ -15,10 +15,6 @@ if sys.version_info >= (3, 13):
     from typing import TypeVar
 else:
     from typing_extensions import TypeVar
-
-if TYPE_CHECKING:
-    from ._schema import ValidationModel
-    from ._types import _FieldRule
 
 # Bare Field is the class-body marker. A concrete declaration supplies the
 # rules and decoders it can accept.
@@ -100,23 +96,6 @@ class _Extend(Projection):
 @dataclass(frozen=True, slots=True)
 class _Exclude(Projection):
     if_present: Literal["forbid", "ignore"] | None
-
-
-@overload
-def extend(
-    first: _FieldRule, /, *rules: _FieldRule, from_: type[ValidationModel] | None = None,
-) -> _Extend: ...
-
-
-@overload
-def extend(*, from_: type[ValidationModel]) -> _Extend: ...
-
-
-def extend(*rules: _FieldRule, from_: type[ValidationModel] | None = None) -> _Extend:
-    """Append rules to an inherited field or copy it from an explicit ancestor."""
-    if not rules and from_ is None:
-        raise SchemaError("extend() requires rules, from_= or both")
-    return _Extend(rules, from_)
 
 
 def exclude(*, if_present: Literal["forbid", "ignore"] | None = None) -> _Exclude:

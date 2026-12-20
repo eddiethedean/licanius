@@ -2,6 +2,7 @@
 
 Licanius schemas describe data that already exists. They do not construct model instances, supply defaults, or infer types from input. Define a subclass of `ValidationModel`, then compile once and reuse the resulting schema.
 
+<!-- typecheck -->
 ```python
 import licanius as lc
 from typing import Annotated
@@ -29,6 +30,7 @@ Declare shared fields once on a `ValidationModel`. A subclass inherits each fiel
 
 In this envelope, the header can have a null sequence number. Each payment must have a sequence number and a nonnegative amount. Both use the literal key `"account.id"`.
 
+<!-- typecheck -->
 ```python
 import json
 from typing import Annotated
@@ -38,6 +40,9 @@ import licanius as lc
 
 class AccountEvent(lc.ValidationModel):
     account: Annotated[lc.UInt64, lc.Alias("account.id")]
+
+
+class Header(AccountEvent):
     sequence: lc.UInt64 | None
 
 
@@ -47,7 +52,7 @@ class Payment(AccountEvent):
 
 
 class Envelope(lc.ValidationModel):
-    header: AccountEvent
+    header: Header
     payments: list[Payment]
 
 
@@ -63,7 +68,7 @@ for report in (lc.record(row).validate(schema), lc.json(json.dumps([row]).encode
     assert issue.code == "null_not_allowed"
 ```
 
-The annotation selects the exact schema. Licanius checks the header against `AccountEvent` and every list item against `Payment`. Changing the payment's sequence to `1` makes the whole envelope valid. Both schemas require the `sequence` key.
+The annotation selects the exact schema. Licanius checks the header against `Header` and every list item against `Payment`. Changing the payment's sequence to `1` makes the whole envelope valid. Both schemas require the `sequence` key.
 
 **An override replaces the entire annotation in place.** For example, overriding `account` with `account: lc.UInt64` changes the expected key to `"account"`. To add a lower bound and keep the alias, write `account: Annotated[lc.UInt64, lc.Alias("account.id"), lc.Ge(1)]`.
 
@@ -71,8 +76,9 @@ The annotation selects the exact schema. Licanius checks the header against `Acc
 
 Two source systems describe an account differently. The combined schema below uses the numeric ID from `Account` and keeps the source label from `Feed`. The public export drops the region.
 
+<!-- typecheck -->
 ```python
-from typing import Annotated, ClassVar
+from typing import Annotated
 
 import licanius as lc
 
@@ -83,7 +89,7 @@ class Account(lc.ValidationModel):
 
 
 class Feed(lc.ValidationModel):
-    id: str
+    id: Annotated[int, lc.Alias("feed.id")]
     source: str
 
 
@@ -91,12 +97,12 @@ class ImportedAccount(Account, Feed):
     active: bool
 
 
-class PublicAccount(ImportedAccount):
-    region: ClassVar[str]
+class PublicAccount(ImportedAccount, project={"region": lc.exclude()}):
+    pass
 
 
-class RegionalAccount(PublicAccount):
-    region: str
+class RegionalAccount(PublicAccount, project={"region": lc.extend(from_=ImportedAccount)}):
+    pass
 
 
 schema = ImportedAccount.compile()
@@ -110,7 +116,7 @@ assert RegionalAccount.compile().fields == schema.fields
 
 - **Order** follows Python's method resolution order (MRO) in reverse. Here `Feed` contributes `id` and `source` first. `Account` adds `region`, then `ImportedAccount` adds `active`. Each name gets one position.
 - **Definition** comes from the declaration that normal Python MRO finds first, unless the child overrides it. Here `Account` supplies the integer type, alias and bound for `id`.
-- **Exclusion** applies when the nearest explicit annotation in normal MRO order is a `ClassVar`, including one wrapped in `Annotated`. Its position stays reserved, so `RegionalAccount` restores `region` before `active`.
+- **Exclusion** removes `region` from the public schema and reserves its position. Naming `ImportedAccount` in `extend(from_=...)` restores `region` before `active`.
 
 ### Compile a subclass with rules
 
@@ -151,6 +157,7 @@ For a `ValidationModel` nested inside a module-level class, you can compile defe
 
 Declare class-based `TypedDict` schemas with deferred annotations directly at module scope. A `TypedDict` nested inside another class requires evaluated field types for any fields used in the compiled schema, including fields inherited by a subclass. Use evaluated field types if Python leaves the original bases unavailable, as can happen for inherited declarations on CPython 3.11. The functional form always requires evaluated field types, including list items and inherited fields. Use `TypedDict("Entry", {"values": list[LocalType]})`. A string reference such as `list["LocalType"]` raises `SchemaError` because the constructor does not retain the declaration scope.
 
+<!-- typecheck -->
 ```python
 import licanius as lc
 from typing import Annotated, TypedDict
@@ -223,6 +230,7 @@ Regex uses Rust syntax, rejects backreferences and look-around, and checks at mo
 
 This example checks an account handle, stored status, and binary digest together.
 
+<!-- typecheck -->
 ```python
 from typing import Annotated
 
@@ -249,6 +257,7 @@ Pass `extra="ignore"` in the class header to skip undeclared keys instead of rep
 
 A field can also be declared as `name: lc.Field = descriptor`. `lc.Int64().where(rule, ...)` adds rules to a descriptor. In a subclass, use `project=` with Python field names. `lc.extend(rule, ...)` keeps an inherited declaration and adds rules. `lc.exclude()` removes an inherited field from the compiled schema.
 
+<!-- typecheck -->
 ```python
 from typing import Annotated
 
@@ -267,8 +276,10 @@ reader = lc.records([
 ])
 assert reader.validate(Order).valid
 _, rows = reader.normalize(Order)
+assert rows is not None
 assert rows[1] == {"order_id": 2, "quantity": 3, "note": "b"}
 _, aliased = reader.normalize(Order, names="alias")
+assert aliased is not None
 assert aliased[1] == {"orderId": 2, "quantity": 3, "Note": "b"}
 
 issue, = lc.record({"order_id": 3, "quantity": 1, "note": "c"}).validate(Order).errors

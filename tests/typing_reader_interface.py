@@ -3,10 +3,10 @@
 
 from collections import UserDict
 from collections.abc import Iterator, Mapping
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Annotated, TypedDict, assert_type
+from typing import Annotated, TypedDict, assert_type, get_type_hints
 
 import licanius as lc
 import licanius_api as api
@@ -227,3 +227,52 @@ def check_mapping_snapshot() -> None:
 
     operations["label"] = lc.exclude()
     assert_type(CustomMappingProjection.compile(), lc.CompiledSchema)
+
+
+def check_reader_narrowing(reader: lc.RecordReader | lc.RecordsReader) -> None:
+    _, normalized = reader.normalize(Entry)
+    assert_type(normalized, dict[str, object] | list[dict[str, object]] | None)
+    if isinstance(reader, lc.RecordsReader):
+        assert_type(reader.normalize(Entry)[1], list[dict[str, object]] | None)
+    else:
+        assert_type(reader.normalize(Entry)[1], dict[str, object] | None)
+
+
+class ConcreteCursor(DefaultBatch):
+    def open_source(self) -> AbstractContextManager[Iterator[Mapping[str, object]]]:
+        return nullcontext(iter([{"x": 1, "name": "demo"}]))
+
+
+def check_source_hook() -> None:
+    assert_type(ConcreteCursor().validate(Entry), lc.ValidationReport)
+
+
+def check_declaration_properties() -> None:
+    nested = lc.Struct(Row)
+    assert nested.model is Row
+    assert_type(lc.List(int).item, object)
+    assert_type(lc.Struct(Entry).nullable(), lc.Struct)
+    assert_type(lc.Int64().where(arrow.Dictionary(lc.UInt8)), lc.Int64)
+    assert_type(lc.Bool().where(arrow.RunEndEncoded(lc.Int32)), lc.Bool)
+
+
+def check_canonical_settings() -> None:
+    assert_type(lc.ArrowSettings.formats, None)
+    assert_type(lc.ArrowSettings.text_sources, None)
+    decoder = json.JsonFormat()
+    formats = {"a": decoder, ("b", "c"): None}
+    settings = lc.ArrowSettings(formats=formats, text_sources={"a": arrow.LargeUtf8()})
+    if settings.formats is not None:
+        assert_type(settings.formats[("a",)], json.JsonFormat | None)
+    if settings.text_sources is not None:
+        assert_type(settings.text_sources["a"], type[lc.Utf8])
+    assert_type(replace(settings, formats=settings.formats), lc.ArrowSettings)
+
+
+def check_runtime_signatures_and_optional_output() -> None:
+    assert "model" in get_type_hints(lc.RecordsReader.normalize)
+    assert "predicates" in get_type_hints(Entry.compile)
+    assert "rules" in get_type_hints(lc.extend)
+    _, rows = lc.records([{"x": 1, "name": "demo"}]).normalize(Entry)
+    if rows is not None:
+        assert_type(rows[0]["x"], object)

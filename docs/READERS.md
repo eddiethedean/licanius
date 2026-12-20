@@ -1187,6 +1187,7 @@ The same pattern applies to `arrow.ArrowSettings` and `json.JsonSettings`. Built
 
 **Agreed single-class direction.** Use `RecordsReader` when changing values such as `max_rows`. When adding new fields, extend the frozen settings dataclass and write `RecordsReader[PostgresSettings]`. The following example takes a factory that opens a managed cursor yielding dicts. Its argument is the number of records to fetch at a time.
 
+<!-- typecheck -->
 ```python
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
@@ -1225,6 +1226,8 @@ The default type parameter tells the checker what type to expect. The reader sup
 - Use an invariant settings parameter with both its bound and default set to the format's settings class, for example `S = TypeVar("S", bound=RecordsSettings, default=RecordsSettings)`. Declare `settings: S` on the generic reader. Apply the same pattern to `ArrowReader` and `JsonReader`. Use `typing.TypeVar` on Python 3.13+ and `typing_extensions.TypeVar` on 3.11–3.12. Require `typing_extensions>=4.15,<5` only on those two minors. Keep the native source and output parameters on `BaseReader`.
 - A plain `RecordsReader` parameter in a function means `RecordsReader[RecordsSettings]`. Such a function could replace the attribute with a base value. To accept batch readers with different settings types, use `RecordsReader[S]` with a bounded type variable. Use the common reader interface for validation across source types.
 - The single-record factory returns a `RecordReader` with a mapping source and a dictionary output. `RecordsReader` has an iterable-of-mappings source and a list-of-dictionaries output. Use `RecordReader[S]` and `RecordsReader[S]` to specialize settings while keeping each source and output shape paired.
+- Both readers derive from `BaseReader`. An `isinstance(reader, RecordsReader)` check selects batch readers. Implement `open_source()` before instantiating a custom reader.
+- Format settings accept string and tuple paths. Reading `settings.formats` gives an immutable mapping with tuple paths. Arrow's `settings.text_sources` exposes the canonical text descriptor classes.
 - Existing three-argument `RecordsReader` specializations with valid pairings still work at runtime. Use the corresponding one-argument reader class in typed code. For utilities shared across both shapes, annotate against `BaseReader`.
 - At subclass creation, record the expected concrete settings class from the declared reader base. Supply the standard immutable default only for the standard specialization. Descendants inherit the resolved requirement. Reject ambiguous or unresolved reader specializations explicitly. Avoid relying on instance `__orig_class__` or evaluating string annotations. Preserve required fields and factories through dataclass processing, including `slots=True`.
 - Check the actual value against the expected class before preparation or explicit acquisition, including for untyped callers. Both type checkers can accept an ordinary subclass that forgets to initialize its attribute. Missing or mismatched settings must fail before `open_source()` runs. Preserve the existing settings binding and cleanup rules.

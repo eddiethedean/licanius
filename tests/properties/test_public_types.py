@@ -1,0 +1,131 @@
+"""Properties for the runtime promises of the public type signatures."""
+
+import inspect
+from contextlib import nullcontext
+from dataclasses import replace
+from typing import get_type_hints
+
+import licanius as lc
+import licanius_arrow as arrow
+import licanius_json as json_reader
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from scripts.check_python_typing import doc_examples
+
+
+_ORDER_EXAMPLE = next(code for _, code in doc_examples() if "class BulkOrder(" in code)
+
+
+class Entry(lc.ValidationModel):
+    x: int
+
+
+@given(st.lists(st.integers(-100, 100), min_size=1, max_size=8))
+def test_reader_narrowing_matches_normalized_shape(values):
+    rows = [{"x": value} for value in values]
+    for reader, expected in ((lc.record(rows[0]), rows[0]), (lc.records(rows), rows)):
+        report, output = reader.normalize(Entry)
+        assert report.valid and output == expected
+        assert isinstance(reader, lc.RecordsReader) == isinstance(output, list)
+        assert isinstance(reader, lc.RecordReader) == isinstance(output, dict)
+
+
+@given(st.sampled_from((int, float, bool, str, bytes, dict, list, tuple, object)), st.booleans())
+def test_struct_cannot_be_lowered_as_a_non_struct(target, wrapped):
+    declaration = lc.Struct(target)
+    if wrapped:
+        declaration = lc.List(declaration)
+
+    class Envelope(lc.ValidationModel):
+        entry = declaration
+
+    with pytest.raises(lc.SchemaError, match="Struct requires"):
+        Envelope.compile()
+
+
+@given(
+    st.sampled_from((lc.Int8, lc.Int16, lc.Int32, lc.Int64, lc.UInt8, lc.UInt16, lc.UInt32, lc.UInt64, lc.Bool)),
+    st.sampled_from((arrow.Dictionary, arrow.RunEndEncoded)),
+    st.sampled_from((lc.Int64, lc.Bool, lc.String, lc.Binary)),
+)
+def test_arrow_storage_matches_supported_widths_and_scalar_domains(width, storage, base):
+    class Encoded(arrow.Model):
+        value = base().where(storage(width))
+
+    width_valid = (
+        width is not lc.Bool if storage is arrow.Dictionary
+        else width in (lc.Int16, lc.Int32, lc.Int64)
+    )
+    if width_valid and base in (lc.Int64, lc.Bool):
+        assert Encoded.compile().fields == ("value",)
+    else:
+        with pytest.raises(lc.SchemaError):
+            Encoded.compile()
+
+
+_path_segment = st.text(alphabet="abc", min_size=1, max_size=6)
+
+
+@given(st.lists(_path_segment, min_size=1, max_size=5, unique=True))
+def test_settings_snapshots_use_canonical_keys_after_replace(names):
+    decoder = json_reader.JsonFormat()
+    paths = {name if i % 2 == 0 else ("outer", name): decoder for i, name in enumerate(names)}
+    settings = lc.RecordsSettings(formats=paths)
+    paths.clear()
+    expected = {(name,) if i % 2 == 0 else ("outer", name): decoder for i, name in enumerate(names)}
+    assert settings.formats == expected
+    assert replace(settings, formats=settings.formats).formats == expected
+
+
+@given(st.sampled_from((int, str, bool, bytes)), st.text(alphabet="abc", min_size=1))
+def test_declaration_properties_are_stable_through_failed_writes(item, alias):
+    for field, attribute, initial in ((lc.List(item), "item", item), (lc.Struct(Entry), "model", Entry)):
+        decorated = field.alias(alias).nullable()
+        with pytest.raises(AttributeError):
+            setattr(decorated, attribute, float)
+        with pytest.raises(AttributeError):
+            delattr(decorated, attribute)
+        assert getattr(field, attribute) is initial
+        assert getattr(decorated, attribute) is initial
+
+
+@given(st.sampled_from((lc.RecordsReader, lc.RecordReader, lc.JsonReader, lc.ArrowReader)), st.booleans())
+def test_reader_abstractness_tracks_source_implementation(base, implements_hook):
+    methods = {"open_source": lambda self: nullcontext("source")} if implements_hook else {}
+    child = type("CustomReader", (base,), methods)
+    assert inspect.isabstract(child) is not implements_hook
+    if implements_hook:
+        with child().open_source() as source:
+            assert source == "source"
+    else:
+        with pytest.raises(TypeError, match="open_source"):
+            child()
+
+
+@given(st.sampled_from((
+    lc.RecordReader.validate, lc.RecordsReader.normalize, lc.JsonReader.check_support,
+    lc.ArrowReader.estimate_workspace, lc.ArrowReader.check_schema, lc.ValidationModel.compile, lc.extend,
+)))
+def test_public_signatures_resolve_all_annotated_parameters(function):
+    signature = inspect.signature(function)
+    hints = get_type_hints(function)
+    annotated_names = {p.name for p in signature.parameters.values() if p.annotation is not p.empty}
+    assert set(hints) == annotated_names | {"return"}
+
+
+@given(
+    st.sampled_from(("orderId", "order-id")),
+    st.sampled_from(("Note", "note")),
+    st.integers(-3, 15),
+)
+def test_documented_projection_and_normalization(spelling, note, quantity):
+    namespace = {"__name__": __name__}
+    exec(compile(_ORDER_EXAMPLE, "<documented Order>", "exec", dont_inherit=True), namespace)
+    row = {spelling: 1, "quantity": quantity, note: "message"}
+    report, output = lc.record(row).normalize(namespace["BulkOrder"], names="alias")
+    if quantity < 10:
+        assert output is None and report.errors[0].code == "lower_bound"
+    else:
+        assert report.valid and output == {"orderId": 1, "quantity": quantity}

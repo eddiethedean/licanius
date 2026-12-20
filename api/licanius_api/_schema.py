@@ -6,6 +6,8 @@ import dataclasses
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, Literal, Never
 
+from ._dataset import DatasetRule
+from ._predicates import ItemPredicate, RowPredicate
 from ._errors import SchemaError
 from ._field import Projection, _Exclude, _Extend
 from . import _schema_cache
@@ -14,8 +16,6 @@ if TYPE_CHECKING:
     from ._adapter_protocol import SchemaDescription
     from ._compiled import StructBinding, WireMode, _Binder
     from ._model import ModelResolver
-    from ._dataset import DatasetRule
-    from ._predicates import ItemPredicate, RowPredicate
     from ._providers import PlanCache
 
 

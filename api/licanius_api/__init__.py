@@ -18,7 +18,7 @@ from ._exact import (
     Coefficient, Component, Date32, Date64, DayTimeInterval, MonthDayNanoInterval, Ticks,
     YearMonthInterval,
 )
-from ._field import Alias, Field, Nullable, Projection, exclude, extend
+from ._field import Alias, Field, Nullable, Projection, exclude
 from ._generated import (
     DiagnosticCode, DiagnosticScope, ValidationOperation, ValidationStage, ValidationStatus,
 )
@@ -36,7 +36,7 @@ from ._types import (
     MaxLength, Min, MinByteLength, MinLength, MultipleOf, Ne, NegativeFloat, NegativeInt,
     NonEmptyStr, NonNegativeFloat, NonNegativeInt, NonPositiveFloat, NonPositiveInt, NotBlank,
     OneOf, Pattern, PositiveFloat, PositiveInt, Range, StartsWith, String, Struct, Time32,
-    Time64, Timestamp, UInt8, UInt16, UInt32, UInt64, Url, Utf8, Uuid,
+    Time64, Timestamp, UInt8, UInt16, UInt32, UInt64, Url, Utf8, Uuid, extend,
 )
 
 __version__ = "0.13.0"

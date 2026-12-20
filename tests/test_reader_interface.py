@@ -437,12 +437,13 @@ def test_indirect_reader_generic_arguments_preserve_specialized_settings() -> No
     assert reader.normalize(Entry)[1] == [{"x": 1}]
 
 
-def test_record_factory_preserves_runtime_reader_family() -> None:
+def test_record_factory_distinguishes_single_and_batch_readers() -> None:
     row = {"x": 1}
     reader = records.record(row)
     assert records.RecordReader is lc.RecordReader
     assert isinstance(reader, lc.RecordReader)
-    assert isinstance(reader, lc.RecordsReader)
+    assert isinstance(reader, lc.BaseReader)
+    assert not isinstance(reader, lc.RecordsReader)
     report, output = reader.normalize(Entry)
     assert report.valid and output == row and output is not row
 
@@ -483,7 +484,7 @@ def test_single_record_reader_accepts_specialized_settings() -> None:
     [(list[dict[str, object]], int), (dict[str, object], list[dict[str, object]])],
 )
 def test_records_reader_rejects_incompatible_output_specialization(source, output) -> None:
-    with pytest.raises(TypeError, match="matching dictionary or batch"):
+    with pytest.raises(TypeError, match="matching batch source and output"):
         class Invalid(lc.RecordsReader[lc.RecordsSettings, source, output]):
             pass
 

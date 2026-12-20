@@ -2,6 +2,7 @@
 
 Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share the scalar conversion rules. For Arrow, declare selected text columns with [the separate Arrow text methods](ARROW.md#explicit-arrow-text-conversion).
 
+<!-- typecheck -->
 ```python
 import licanius as lc
 from licanius import Float64, UInt8, ValidationModel
@@ -50,6 +51,7 @@ Leading zeros and signed integer zero are allowed; negative nonzero unsigned val
 
 Date, timestamp and decimal conversion accepts up to 128 ASCII characters with no surrounding whitespace. Use an ISO calendar date for Date32. A UTC timestamp requires an explicit numeric offset or `Z`. A naive timestamp has no timezone suffix. Python and JSON output require whole microseconds. Decimal strings use ordinary decimal notation and must fit the declared scale and precision exactly. [Exact grammar and boundary examples](../phases/0.9.md#3-exact-rich-text-grammar)
 
+<!-- typecheck -->
 ```python
 import licanius as lc
 from datetime import date
@@ -67,7 +69,10 @@ rows = [{"issued": "2024-02-29", "amount": "1.2"}]
 report, normalized = lc.records(rows).normalize(schema, coerce=True)
 assert report.valid
 assert normalized == [{"issued": date(2024, 2, 29), "amount": Decimal("1.20")}]
-assert normalized[0]["amount"].as_tuple().exponent == -2
+assert normalized is not None
+amount = normalized[0]["amount"]
+assert isinstance(amount, Decimal)
+assert amount.as_tuple().exponent == -2
 assert lc.json(b'[{"issued":"2024-02-29","amount":"1.2"}]').normalize(schema, coerce=True)[1] == normalized
 ```
 
