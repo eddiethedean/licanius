@@ -316,91 +316,24 @@ def _mode_for(
 # Report assembly
 
 
-def _issue_from_finding(translator: Translator, finding: Finding, row: int) -> ValidationIssue:
-    top = finding.path[0]
-    return translator._make(
-        DiagnosticScope.FIELD, finding.code, row, cast(str, top), finding.field_index,
-        finding.path, False, **({"source_name": finding.source_name} if finding.source_name else {}),
-    )
-
-
 class _Findings:
-    """Name and embedded findings from a canonical pass, with bounded retention.
+    """Count every canonical finding and retain at most one report prefix."""
 
-    Counts and per-field totals are exact. Only the first ``cap`` findings and
-    the first ``cap`` suppressed native paths are kept, in traversal order:
-    each suppressed native missing finding is paired with a finding at the same
-    path, so a native sample of ``cap`` and these prefixes give an exact merged
-    prefix of ``cap``.
-    """
-
-    __slots__ = ("cap", "issues", "suppressed", "total", "suppressed_total", "counts", "suppressed_by_field")
+    __slots__ = ("cap", "counts", "replacements", "total")
 
     def __init__(self, cap: int):
         self.cap = cap
-        self.issues: list[tuple[int, Finding]] = []
-        self.suppressed: set[tuple[int, tuple[str | int, ...]]] = set()
+        self.counts: dict[tuple[int, DiagnosticCode], int] = {}
+        self.replacements: dict[tuple[int, tuple[str | int, ...]], Finding] = {}
         self.total = 0
-        self.suppressed_total = 0
-        self.counts: dict[tuple[int | None, DiagnosticCode], int] = {}
-        self.suppressed_by_field: dict[int | None, int] = {}
 
     def add(self, row: int, canon: Canonicalizer) -> None:
         for finding in canon.findings:
             self.total += 1
             key = (finding.field_index, finding.code)
             self.counts[key] = self.counts.get(key, 0) + 1
-            if len(self.issues) < self.cap:
-                self.issues.append((row, finding))
-        for path in canon.suppressed:
-            self.suppressed_total += 1
-            index = canon.root.by_name[cast(str, path[0])].index
-            self.suppressed_by_field[index] = self.suppressed_by_field.get(index, 0) + 1
-            if len(self.suppressed) < self.cap:
-                self.suppressed.add((row, path))
-
-
-class _Traversal:
-    """Order issues as a row traversal visits them: declared fields in model
-    order, list items by index, and unknown keys after their container's fields."""
-
-    __slots__ = ("root", "positions")
-
-    def __init__(self, root: StructBinding):
-        self.root = root
-        self.positions: dict[int, dict[str, int]] = {}
-
-    def _position(self, struct: StructBinding, name: str) -> int | None:
-        table = self.positions.get(id(struct))
-        if table is None:
-            table = {binding.name: index for index, binding in enumerate(struct.active)}
-            self.positions[id(struct)] = table
-        return table.get(name)
-
-    def key(self, issue: ValidationIssue) -> tuple[object, ...]:
-        row = issue.row if issue.row is not None else -1
-        parts: list[tuple[int, int]] = []
-        struct: StructBinding | None = self.root
-        node: NodeBinding | None = None
-        for segment in issue.path:
-            if type(segment) is int:
-                parts.append((0, segment))
-                node = node.item if node is not None and node.kind == "list" else None
-                struct = node.struct if node is not None and node.kind == "struct" else None
-                continue
-            position = self._position(struct, cast(str, segment)) if struct is not None else None
-            if position is None:
-                parts.append((1, 0))
-                break
-            parts.append((0, position))
-            binding = struct.by_name[cast(str, segment)]  # type: ignore[union-attr]
-            node = binding.node
-            struct = node.struct if node is not None and node.kind == "struct" else None
-        if issue.code is DiagnosticCode.EXTRA_FIELD:
-            # The public path locates the container. Its extras follow every
-            # declared field and descendant of that container.
-            parts.append((1, 0))
-        return (row, tuple(parts))
+            if len(self.replacements) < self.cap:
+                self.replacements[row, finding.path] = finding
 
 
 def _merged_report(
@@ -408,37 +341,33 @@ def _merged_report(
     workers: int, findings: _Findings | None,
 ) -> ValidationReport:
     native = translator.issues(raw.issues) if raw.issues else []
-    count = raw.error_count
     summary = translator.summary(raw.summary) if raw.summary is not None else None
-    if findings is not None and (findings.total or findings.suppressed_total):
-        kept = [
-            issue for issue in native
-            if not (issue.code is DiagnosticCode.MISSING_FIELD and (issue.row, issue.path) in findings.suppressed)
-        ]
-        count = count - findings.suppressed_total + findings.total
-        extra = [_issue_from_finding(translator, finding, row) for row, finding in findings.issues]
-        # Merge in traversal order, keeping native order; a finding replaces the
-        # native finding at its path, so it leads at an equal position.
-        order = _Traversal(translator.root)
-        merged: list[ValidationIssue] = []
-        position = 0
-        for issue in kept:
-            key = order.key(issue)
-            while position < len(extra) and order.key(extra[position]) <= key:
-                merged.append(extra[position])
-                position += 1
-            merged.append(issue)
-        merged.extend(extra[position:])
-        native = merged
+    if findings is not None and findings.total:
+        # Each canonical finding replaces a native missing finding at the same
+        # position. Any replacement in the native prefix is within the first
+        # cap canonical findings, regardless of the other diagnostic codes.
+        if findings.replacements:
+            for position, issue in enumerate(native):
+                if issue.code is not DiagnosticCode.MISSING_FIELD:
+                    continue
+                path = translator.missing_path(raw.issues[position], issue)
+                assert issue.row is not None
+                finding = findings.replacements.get((issue.row, path))
+                if finding is not None:
+                    native[position] = translator._make(
+                        DiagnosticScope.FIELD, finding.code, issue.row, issue.field,
+                        finding.field_index, issue.path, issue.path_truncated,
+                        source_name=finding.source_name,
+                    )
         if summary is not None:
             counts: dict[tuple[int | None, DiagnosticCode], int] = {
                 (item.field_index, item.code): item.count for item in summary
             }
-            for index, amount in findings.suppressed_by_field.items():
-                key2 = (index, DiagnosticCode.MISSING_FIELD)
-                counts[key2] = counts.get(key2, 0) - amount
-            for key2, amount in findings.counts.items():
-                counts[key2] = counts.get(key2, 0) + amount
+            for (index, code), amount in findings.counts.items():
+                missing = (index, DiagnosticCode.MISSING_FIELD)
+                counts[missing] = counts.get(missing, 0) - amount
+                key = (index, code)
+                counts[key] = counts.get(key, 0) + amount
             summary = tuple(
                 FailureCount(index, translator.field_name(index), code, total)
                 for (index, code), total in sorted(
@@ -446,9 +375,8 @@ def _merged_report(
                 )
                 if total > 0
             )
-    errors = tuple(native) if findings is None else tuple(native[:request.cap])
     return ValidationReport._data(
-        raw.rows, count, errors, summary if request.summarize else None,
+        raw.rows, raw.error_count, tuple(native), summary if request.summarize else None,
         max_errors=request.cap, summarize=request.summarize,
         header=data_header(
             operation, workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else (),
@@ -735,7 +663,7 @@ def prepare_records(
                     except BaseException as error:
                         failure.append(error)
                         raise
-                    if canon.findings or canon.suppressed:
+                    if canon.findings:
                         tracked.add(index, canon)
                     yield value
 
@@ -927,7 +855,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                 rewritten = []
                 for index, row in enumerate(decoded):
                     rewritten.append(canon.row(row))
-                    if canon.findings or canon.suppressed:
+                    if canon.findings:
                         findings.add(index, canon)
                 data = dumps_exact(rewritten).encode("utf-8")
         cap = req.cap

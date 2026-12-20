@@ -46,8 +46,75 @@ def test_nested_alias_conflict_precedes_extra_field(adapter, operation):
     assert small.errors == large.errors[:1]
 
 
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+@pytest.mark.parametrize(
+    ("model", "row", "expected"),
+    [
+        (
+            Item,
+            {"X": 1, "x2": 2, 0: 3},
+            [("duplicate_field", ("x",)), ("invalid_key", ())],
+        ),
+        (
+            Outer,
+            {"items": [{"X": 1, "x2": 2, 0: 3}]},
+            [("duplicate_field", ("items", 0, "x")), ("invalid_key", ("items", 0))],
+        ),
+        (
+            Outer,
+            {"items": [{"X": 1, "\ud800": 3}, {"X": 1, "x2": 2}]},
+            [("extra_field", ("items", 0)), ("duplicate_field", ("items", 1, "x"))],
+        ),
+    ],
+)
+def test_alias_reports_keep_native_key_order(operation, model, row, expected):
+    reports = []
+    for cap in (0, 1, 2):
+        reader = lc.records(iter([row]))
+        result = getattr(reader, operation)(
+            model, options=lc.ValidationOptions(max_errors=cap)
+        )
+        if operation == "normalize":
+            report, output = result
+            assert output is None
+        else:
+            report = result
+        assert report.error_count == 2
+        assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+        reports.append(report)
+    assert reports[1].errors == reports[2].errors[:1]
+    if expected[0][0] == "extra_field":
+        issue = reports[2].errors[0]
+        assert issue.path_truncated
+        assert issue.source_name is None
+
+
 class IgnoreExtras(lc.ValidationModel, extra="ignore"):
     x: int
+
+
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_clipped_missing_path_identifies_the_exact_field_and_item(operation, as_json):
+    long_name = "products_" + "x" * 250
+    model = type(
+        "LongBasket",
+        (lc.ValidationModel,),
+        {"__annotations__": {long_name: list[Item]}},
+    )
+    row = {long_name: [{}, {"X": 1, "x2": 2}]}
+    for cap in (1, 2):
+        reader = lc.json(json.dumps([row]).encode()) if as_json else lc.record(row)
+        result = getattr(reader, operation)(
+            model, options=lc.ValidationOptions(max_errors=cap)
+        )
+        report = result[0] if operation == "normalize" else result
+        assert report.error_count == 2
+        assert [issue.code for issue in report.errors] == [
+            "missing_field",
+            "duplicate_field",
+        ][:cap]
+        assert all(issue.path_truncated for issue in report.errors)
 
 
 @pytest.mark.parametrize("operation", ["validate", "normalize"])

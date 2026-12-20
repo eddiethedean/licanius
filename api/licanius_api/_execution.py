@@ -148,7 +148,7 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
         _invalid("runtime metadata")
     previous = 0
     for item in issues:
-        if type(item) is not tuple or len(item) not in (4, 6, 7, 8):
+        if type(item) is not tuple or len(item) not in (4, 6, 7, 8, 9):
             _invalid("issue fields")
         row = item[0]
         if type(row) is not int or not previous <= row < rows:
@@ -158,6 +158,15 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
             _invalid("issue code")
         if len(item) >= 6 and item[4] is not None and not _path(item[4]):
             _invalid("issue path")
+        if len(item) == 9:
+            location = item[8]
+            if (
+                item[5] is not True or item[6] is not None or item[7] is not None
+                or item[3] not in ("missing_field", "extra_field")
+                or type(location) is not tuple or len(location) > 16
+                or any(type(part) is not int or not -maxsize - 1 <= part <= maxsize for part in location)
+            ):
+                _invalid("issue location")
     _check_summary(summary, count)
     return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
 
@@ -315,6 +324,32 @@ class Translator:
             return self.root.active[index].name
         return None
 
+    def missing_path(self, item: tuple[object, ...], issue: ValidationIssue) -> tuple[str | int, ...]:
+        """Recover the exact canonical coordinates of a clipped missing finding."""
+        if len(item) != 9:
+            return issue.path
+        location = cast(tuple[int, ...], item[8])
+        struct: StructBinding | None = self.root
+        node = None
+        path: list[str | int] = []
+        for part in location:
+            if part < 0:
+                position = -1 - part
+                if struct is None or position >= len(struct.active):
+                    _invalid("missing field location")
+                binding = struct.active[position]
+                path.append(binding.name)
+                node = binding.node
+            else:
+                if node is None or node.kind != "list" or node.item is None:
+                    _invalid("missing field location")
+                path.append(part)
+                node = node.item
+            struct = node.struct if node.kind == "struct" else None
+        if not path or type(path[-1]) is not str:
+            _invalid("missing field location")
+        return tuple(path)
+
     def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
         key = item[1:]
         try:
@@ -384,8 +419,10 @@ class Translator:
         if code in _UNBOUND_ROW:
             if wire_path is None:
                 container: tuple[str | int, ...] = ()
-                source = name if code is not DiagnosticCode.INVALID_ROW else None
-            elif code is DiagnosticCode.INVALID_ROW:
+                source = name if code is DiagnosticCode.EXTRA_FIELD else None
+            elif code is not DiagnosticCode.EXTRA_FIELD or (
+                len(item) == 9 and len(wire_path) <= len(cast(tuple[int, ...], item[8]))
+            ):
                 container, source = self.path(wire_path), None
             else:
                 container = self.path(wire_path[:-1])

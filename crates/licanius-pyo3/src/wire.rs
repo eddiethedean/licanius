@@ -454,7 +454,7 @@ fn check_prefix(
             return Ok(Some("issue fields"));
         };
         let width = item.len();
-        if !matches!(width, 4 | 6 | 7 | 8) {
+        if !matches!(width, 4 | 6 | 7 | 8 | 9) {
             return Ok(Some("issue fields"));
         }
         let row = item.get_borrowed_item(0)?;
@@ -510,12 +510,29 @@ fn check_prefix(
         }
         if width >= 7 {
             let component = item.get_borrowed_item(6)?;
-            if !component.is_none() && (width == 8 || !identifier(&component, false)) {
+            if !component.is_none() && (width >= 8 || !identifier(&component, false)) {
                 return Ok(Some("issue coordinates"));
             }
         }
         if width == 8 && !identifier(&*item.get_borrowed_item(7)?, true) {
             return Ok(Some("issue coordinates"));
+        }
+        if width == 9 {
+            let location = item.get_borrowed_item(8)?;
+            if !truncated.is_true()
+                || !item.get_borrowed_item(7)?.is_none()
+                || !code
+                    .cast_exact::<pyo3::types::PyString>()
+                    .is_ok_and(|code| matches!(code.to_str(), Ok("missing_field" | "extra_field")))
+                || !location.cast_exact::<PyTuple>().is_ok_and(|path| {
+                    path.len() <= licanius_engine::nested::MAX_SCHEMA_DEPTH
+                        && path
+                            .iter_borrowed()
+                            .all(|part| unsigned::<isize>(&part).is_some())
+                })
+            {
+                return Ok(Some("issue coordinates"));
+            }
         }
     }
     Ok(None)

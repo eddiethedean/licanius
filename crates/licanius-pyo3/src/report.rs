@@ -1,9 +1,9 @@
 use licanius_engine::{
     BoundedText, ErrorCode,
-    nested::{LogicalSchema, NestedIssue},
+    nested::{LogicalSchema, NestedIssue, Node, Segment},
 };
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyList, PyTuple};
 
 /// Pack one flat finding in the common native tuple shape.
 pub fn append_flat_issue(
@@ -104,6 +104,20 @@ pub fn render_nested_issues<'py, 'rules>(
             }
             continue;
         }
+        if truncated && matches!(issue.code, ErrorCode::MissingField | ErrorCode::ExtraField) {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_ref().map(BoundedText::as_str),
+                issue.code.as_str(),
+                path,
+                truncated,
+                py.None(),
+                py.None(),
+                PyTuple::new(py, logical_location(schema.root(), segments)?)?,
+            ))?;
+            continue;
+        }
         if let Some(component) = issue.component {
             errors.append((
                 issue.row,
@@ -126,6 +140,35 @@ pub fn render_nested_issues<'py, 'rules>(
         }
     }
     Ok(errors)
+}
+
+/// Encode list indices as nonnegative values and field positions as -1 - index.
+/// Keep the structural location independent of captured names and the display budget.
+fn logical_location(mut node: &Node, segments: &[Segment]) -> PyResult<Vec<i64>> {
+    let invalid = || crate::errors::internal_error("invalid nested diagnostic location");
+    let mut location = Vec::with_capacity(segments.len());
+    for segment in segments {
+        while let Node::Nullable { inner, .. } = node {
+            node = inner;
+        }
+        match (segment, node) {
+            (Segment::Field(id), Node::Struct { fields, .. }) => {
+                let position = fields
+                    .iter()
+                    .position(|field| field.name_id == *id)
+                    .ok_or_else(invalid)?;
+                location.push(-1 - i64::try_from(position).map_err(|_| invalid())?);
+                node = &fields[position].node;
+            }
+            (Segment::Index(index), Node::List { item, .. }) => {
+                location.push(i64::try_from(*index).map_err(|_| invalid())?);
+                node = item;
+            }
+            (Segment::Extra, _) => break,
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(location)
 }
 
 pub fn render_summary_entries<'py, 'name>(

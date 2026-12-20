@@ -4,8 +4,8 @@ The canonical route rewrites each dict into one keyed by Python names. Native
 validation then sees exactly one key per active field. Name findings
 (``forbidden_name``, ``duplicate_field``) and malformed embedded payloads
 (``invalid_json``) are recorded here. Their fields are removed from the
-canonical dict, so the matching native ``missing_field`` findings are
-suppressed by path.
+canonical dict so their findings can replace the matching native
+``missing_field`` findings in place.
 """
 
 from __future__ import annotations
@@ -83,17 +83,15 @@ def decode_embedded(value: object) -> tuple[bool, object]:
 class Canonicalizer:
     """Rewrite one row at a time for a bound model and its effective formats."""
 
-    __slots__ = ("root", "formats", "findings", "suppressed")
+    __slots__ = ("root", "formats", "findings")
 
     def __init__(self, root: StructBinding, formats: dict[tuple[str, ...], object]):
         self.root = root
         self.formats = formats
         self.findings: list[Finding] = []
-        self.suppressed: list[tuple[str | int, ...]] = []
 
     def row(self, value: object) -> object:
         self.findings = []
-        self.suppressed = []
         if type(value) is not dict:
             return value
         return self._struct(value, self.root, (), (), None)
@@ -130,14 +128,12 @@ class Canonicalizer:
             field_path = (*path, binding.name)
             if binding.name in forbidden:
                 self.findings.append(Finding(DiagnosticCode.FORBIDDEN_NAME, index, field_path, binding.name))
-                self.suppressed.append(field_path)
                 continue
             found = spellings.get(binding.name)
             if not found:
                 continue
             if len(found) > 1:
                 self.findings.append(Finding(DiagnosticCode.DUPLICATE_FIELD, index, field_path, found[1][0]))
-                self.suppressed.append(field_path)
                 continue
             item = found[0][1]
             field_names = (*names, binding.name)
@@ -146,7 +142,6 @@ class Canonicalizer:
                 ok, item = decode_embedded(item)
                 if not ok:
                     self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, field_path))
-                    self.suppressed.append(field_path)
                     continue
             output[binding.name] = self._value(item, binding.node, field_path, field_names, index)
         return output

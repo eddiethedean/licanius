@@ -6,7 +6,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from order_cases import caps
-from report_checks import check_paths
+from report_checks import check_paths, check_summary
 
 
 class Restricted(lc.ValidationModel, extra="ignore"):
@@ -36,6 +36,70 @@ class RejectingItem(lc.ValidationModel):
 
 class RejectingBasket(lc.ValidationModel):
     items: list[RejectingItem]
+
+
+@pytest.mark.parametrize(
+    ("key", "key_code"),
+    [
+        (0, "invalid_key"),
+        (b"bytes", "invalid_key"),
+        ("\ud800", "extra_field"),
+    ],
+)
+@given(
+    before=st.integers(0, 4),
+    placement=st.sampled_from(("before", "same", "after")),
+    forbidden=st.booleans(),
+    coerce=st.booleans(),
+    summarize=st.booleans(),
+    data=st.data(),
+)
+def test_key_diagnostics_keep_their_object_position(
+    key, key_code, before, placement, forbidden, coerce, summarize, data
+):
+    good = {"qty.main": 1, "price": 0}
+    conflict = (
+        {"qty": 1, "price": 0} if forbidden else {"qty.main": 1, "Q": 2, "price": 0}
+    )
+    bad_key = {**good, key: 3}
+    conflict_code = "forbidden_name" if forbidden else "duplicate_field"
+    if placement == "before":
+        items = [bad_key, conflict]
+        expected = [
+            (0, ("items", before), key_code, None),
+            (0, ("items", before + 1, "qty"), conflict_code, None),
+        ]
+    else:
+        items = [{key: 3, **conflict}] if placement == "same" else [conflict, bad_key]
+        key_item = before if placement == "same" else before + 1
+        expected = [
+            (0, ("items", before, "qty"), conflict_code, None),
+            (0, ("items", key_item), key_code, None),
+        ]
+    row = {"items": [good] * before + items}
+    short = data.draw(st.integers(0, 1), label="cap")
+    for operation in ("validate", "normalize"):
+        reports = []
+        for cap in (short, 3):
+            options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
+            result = getattr(lc.records(iter([row])), operation)(
+                RejectingBasket, coerce=coerce, options=options
+            )
+            if operation == "normalize":
+                report, output = result
+                assert output is None
+            else:
+                report = result
+            check_paths(
+                report, expected, 1, cap, summarize=summarize, operation=operation
+            )
+            reports.append(report)
+        assert reports[0].errors == reports[1].errors[:short]
+        key_issue = next(issue for issue in reports[1].errors if issue.code == key_code)
+        assert key_issue.source_name is None
+        assert key_issue.path_truncated is (key_code == "extra_field")
+        if summarize:
+            check_summary(reports[1], [(0, conflict_code), (None, key_code)])
 
 
 @st.composite
