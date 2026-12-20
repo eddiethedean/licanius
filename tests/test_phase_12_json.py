@@ -22,15 +22,14 @@ class Nested(lca.Model):
 
 def test_json_picks_first_declared_blocker_before_reading_source():
     schema = Nested.compile()
-    report = lc.json.read(b"malformed input").validate(schema, options=lc.ValidationOptions(max_errors=0))
-    assert (
-        report.unsupported
-        == lc.json.read(b"[]").check_support(schema, options=lc.ValidationOptions(max_errors=0)).reason
-    )
-    assert report.unsupported.feature == "json_exact_conversion"
-    assert report.unsupported.path == ("items", "day")
-    assert report.status == "unsupported" and report.workspace.managed_bytes == 0
-    assert report.error_count is None and report.failure_summary is None
+    assert lc.json.read(b"[]").check_support(schema).supported
+    report = lc.json.read(b'[{"items":[{"day":"2026-12-20","binary":"AA=="}]}]').validate(schema)
+    assert report.status == "invalid" and report.error_count == 2
+    assert [(issue.path, issue.code) for issue in report.errors] == [
+        (("items", 0, "day"), "type_mismatch"), (("items", 0, "binary"), "type_mismatch"),
+    ]
+    with pytest.raises(lc.JsonDocumentError):
+        lc.json.read(b"malformed input").validate(schema)
     report, output = lc.json.read(b'malformed input').normalize(schema, coerce=True)
     assert report.unsupported.feature == "binary_json_field"
     assert report.unsupported.path == ("items", "binary")

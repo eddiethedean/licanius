@@ -276,6 +276,8 @@ class List(Field["_LengthRule | Nullable", JsonFormat]):
         if isinstance(item, Field):
             if item._declaration_parts().alias is not None:
                 raise SchemaError("aliases do not apply to list items")
+            if item._declaration_parts().format is not None:
+                raise SchemaError("formats apply to the containing list field, not to list items")
             item = item._annotation()
         return list[item]  # type: ignore[valid-type]
 

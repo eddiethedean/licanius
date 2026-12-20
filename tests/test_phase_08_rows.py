@@ -397,8 +397,8 @@ def test_routes_preflight_and_normalization_is_atomic():
         value: Annotated[datetime, lc.Timestamp("s", timezone="+00:00")]
 
     for exact in (schema, ArrowOnly.compile()):
-        assert lc.json.read(b'[]').validate(exact).unsupported.feature == "json_exact_conversion"
-        assert lc.json.read(b"[]").estimate_workspace(exact).feature == "json_exact_conversion"
+        assert lc.json.read(b'[]').validate(exact).valid
+        assert isinstance(lc.json.read(b"[]").estimate_workspace(exact), lc.WorkspaceEstimate)
     arrow_only = ArrowOnly.compile()
     report, output = lc.json.read(b'[]').normalize(arrow_only, coerce=True, names='alias')
     assert report.status == "unsupported" and output is None

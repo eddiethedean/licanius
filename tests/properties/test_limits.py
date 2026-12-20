@@ -6,7 +6,7 @@ import licanius as lc
 import pytest
 from hypothesis import event, example, given
 from hypothesis import strategies as st
-from licanius_api import _canonical
+from licanius_api import _routes
 from licanius.json import JsonFormat
 from report_checks import check_paths
 
@@ -50,9 +50,8 @@ def test_embedded_decoder_only_sees_rows_inside_limit(values, tail, coerce):
             source(pulls), formats={"items": JsonFormat()}, max_rows=limit
         )
         method = getattr(reader, operation)
-        with patch.object(
-            _canonical, "decode_embedded", wraps=_canonical.decode_embedded
-        ) as decode:
+        provider = _routes._providers._provider_module("records")
+        with patch.object(provider, "decode_embedded_json", wraps=provider.decode_embedded_json) as decode:
             if tail == "excess":
                 with pytest.raises(lc.LimitExceededError) as caught:
                     method(EmbeddedRow, coerce=coerce)
@@ -71,9 +70,8 @@ def test_embedded_decoder_only_sees_rows_inside_limit(values, tail, coerce):
                 else:
                     report = result
                 assert report.valid and report.rows_examined == limit
-            assert [call.args for call in decode.call_args_list] == [
-                (value,) for value in admitted
-            ]
+            assert [call.args[0] for call in decode.call_args_list] == [value.encode() for value in admitted]
+            assert len({id(call.args[2]) for call in decode.call_args_list}) <= 1
         assert pulls == [*admitted, tail]
         assert reader.exhausted
 

@@ -9,6 +9,8 @@ build_output = _native.build_output
 render_issue_path = _native.render_issue_path
 capability_path_fits = _native.capability_path_fits
 check_validation_wire = _native.check_validation_wire
+new_embedded_json_parser = _native.EmbeddedJsonParser
+embedded_json_workspace = _native.embedded_json_workspace
 supports_repeat_output = _native.RecordPlan.SUPPORTS_REPEAT_OUTPUT
 supports_strict_output = _native.RecordPlan.SUPPORTS_STRICT_OUTPUT
 
@@ -20,6 +22,15 @@ def _rejection(feature, path=None, rule_id=None):
 def _failure(error):
     data = _native.failure_data(error)
     return {"kind": "failure", "code": data["failure"], "detail": data["detail"], "cause": data["cause"]}
+
+
+def decode_embedded_json(value, budget, parser):
+    try:
+        return parser.decode(value, budget)
+    except MemoryError:
+        raise
+    except Exception as error:
+        return _failure(error)
 
 
 def open_rows(source):

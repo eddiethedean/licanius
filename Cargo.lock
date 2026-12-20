@@ -350,6 +350,7 @@ version = "0.13.0"
 dependencies = [
  "ethnum",
  "regex-automata",
+ "simdutf8",
 ]
 
 [[package]]

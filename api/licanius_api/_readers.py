@@ -95,7 +95,7 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        expected: set[type[BaseSettings]] = set()
+        expected: list[type[BaseSettings]] = []
         for base in vars(cls).get("__orig_bases__", cls.__bases__):
             origin = get_origin(base) or base
             if not isinstance(origin, type) or not issubclass(origin, BaseReader) or not origin._adapter:
@@ -106,7 +106,8 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
             )
             if not isinstance(settings_type, type) or not issubclass(settings_type, origin._settings_type):
                 raise TypeError(f"{cls.__name__} requires a concrete {settings_name(origin._settings_type)} type")
-            expected.add(settings_type)
+            if all(existing is not settings_type for existing in expected):
+                expected.append(settings_type)
         if len(expected) > 1:
             raise TypeError(f"{cls.__name__} has conflicting reader settings types")
         if expected:

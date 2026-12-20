@@ -3,19 +3,17 @@
 //! This module has no schema, Python, or report dependencies. The validation
 //! driver consumes scalar tokens and asks this reader to validate ignored
 //! subtrees using the same grammar and limits.
-use crate::row_engine as licanius_core;
-
 use std::collections::{TryReserveError, hash_map::RandomState};
 use std::hash::BuildHasher;
 use std::mem::size_of;
 use std::num::NonZeroU16;
 
-use licanius_core::scalar_conversion::JsonNumberKind;
+use crate::scalar_conversion::JsonNumberKind;
 
-const MAX_RECORD_BYTES: usize = 1_048_576;
+pub const MAX_RECORD_BYTES: usize = 1_048_576;
 const MAX_STRING_TOKEN_BYTES: usize = 262_144;
 // The quotes count toward the string token limit.
-pub(super) const MAX_UNESCAPED_KEY_BYTES: usize = MAX_STRING_TOKEN_BYTES - 2;
+pub const MAX_UNESCAPED_KEY_BYTES: usize = MAX_STRING_TOKEN_BYTES - 2;
 // Includes the closing quote. The opening quote also counts toward the token limit.
 const STRING_BORROW_LOOKAHEAD: usize = 128;
 const _: () = assert!(
@@ -32,14 +30,14 @@ const KEY_BUCKETS: usize = MAX_RECORD_MEMBERS * 2;
 
 /// A short key, colon, and value opener. Zero marks any number starter.
 #[derive(Clone, Copy)]
-pub(super) struct FieldPrefix {
+pub struct FieldPrefix {
     token: [u8; 16],
     mask: [u8; 16],
     width: u8,
 }
 
 impl FieldPrefix {
-    pub(super) fn new(name: &str, opener: u8) -> Option<Self> {
+    pub fn new(name: &str, opener: u8) -> Option<Self> {
         // Two quotes, the colon and the first byte of the value require four bytes.
         if name.len() > 12 {
             return None;
@@ -61,25 +59,25 @@ impl FieldPrefix {
 }
 
 #[derive(Debug)]
-pub(super) enum ReadError {
+pub enum ReadError {
     Document { code: &'static str, offset: usize },
     Limit { name: &'static str, value: usize },
     CountOverflow,
     Interrupted,
 }
 
-pub(super) enum RecordKind {
+pub enum RecordKind {
     Object,
     Other,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ObjectKeys {
+pub struct ObjectKeys {
     base: usize,
     bytes: usize,
 }
 
-pub(super) struct Replay {
+pub struct Replay {
     cursor: usize,
     was_replaying: bool,
 }
@@ -106,13 +104,13 @@ struct ContainerFrame {
     kind: u8,
 }
 
-pub(super) struct ParsedString {
-    pub(super) quote_offset: usize,
-    pub(super) invalid_unicode: Option<usize>,
+pub struct ParsedString {
+    pub quote_offset: usize,
+    pub invalid_unicode: Option<usize>,
 }
 
-pub(super) struct ReaderWorkspace {
-    pub(super) string_scratch: Vec<u8>,
+pub struct ReaderWorkspace {
+    pub string_scratch: Vec<u8>,
     key_storage: Vec<u8>,
     keys: Vec<KeyEntry>,
     key_index: Vec<Option<NonZeroU16>>,
@@ -120,7 +118,7 @@ pub(super) struct ReaderWorkspace {
 }
 
 impl ReaderWorkspace {
-    pub(super) fn try_new() -> Result<Self, TryReserveError> {
+    pub fn try_new() -> Result<Self, TryReserveError> {
         let mut workspace = Self {
             string_scratch: Vec::new(),
             key_storage: Vec::new(),
@@ -139,7 +137,7 @@ impl ReaderWorkspace {
         Ok(workspace)
     }
 
-    pub(super) fn planned_bytes() -> Option<(usize, usize, usize)> {
+    pub fn planned_bytes() -> Option<(usize, usize, usize)> {
         Some((
             MAX_STRING_TOKEN_BYTES,
             MAX_RECORD_BYTES
@@ -149,27 +147,27 @@ impl ReaderWorkspace {
         ))
     }
 
-    pub(super) fn begin_row(&mut self) {
+    pub fn begin_row(&mut self) {
         self.truncate_keys(0, 0);
         self.frames.clear();
         self.string_scratch.clear();
     }
 
-    pub(super) fn close_object_keys(&mut self, keys: ObjectKeys) {
+    pub fn close_object_keys(&mut self, keys: ObjectKeys) {
         self.truncate_keys(keys.base, keys.bytes);
     }
 
-    pub(super) fn managed_bytes(&self) -> usize {
+    pub fn managed_bytes(&self) -> usize {
         self.string_scratch.capacity() + self.key_bytes() + self.frame_bytes()
     }
 
-    pub(super) fn key_bytes(&self) -> usize {
+    pub fn key_bytes(&self) -> usize {
         self.key_storage.capacity()
             + self.keys.capacity() * size_of::<KeyEntry>()
             + self.key_index.capacity() * size_of::<Option<NonZeroU16>>()
     }
 
-    pub(super) fn frame_bytes(&self) -> usize {
+    pub fn frame_bytes(&self) -> usize {
         self.frames.capacity() * size_of::<ContainerFrame>()
     }
 
@@ -199,7 +197,7 @@ fn key_buckets(hash: u64, capacity: usize) -> impl Iterator<Item = usize> {
     (start..capacity).chain(0..start)
 }
 
-pub(super) struct JsonReader<'a, F = fn() -> bool> {
+pub struct JsonReader<'a, F = fn() -> bool> {
     source: &'a [u8],
     cursor: usize,
     record_start: Option<usize>,
@@ -213,13 +211,13 @@ pub(super) struct JsonReader<'a, F = fn() -> bool> {
 }
 
 impl<'a> JsonReader<'a> {
-    pub(super) fn new(source: &'a [u8]) -> Self {
+    pub fn new(source: &'a [u8]) -> Self {
         Self::with_checkpoint(source, || true)
     }
 }
 
 impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
-    pub(super) fn with_checkpoint(source: &'a [u8], check_signals: F) -> Self {
+    pub fn with_checkpoint(source: &'a [u8], check_signals: F) -> Self {
         Self {
             source,
             cursor: 0,
@@ -235,7 +233,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     /// Count the nullability and value checkpoints without skipping signal polling.
     #[inline(always)]
-    pub(super) fn checkpoint_field_and_value(&mut self) -> Result<(), ReadError> {
+    pub fn checkpoint_field_and_value(&mut self) -> Result<(), ReadError> {
         if self.events < 4094 {
             self.events += 2;
             return Ok(());
@@ -244,7 +242,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.checkpoint()
     }
 
-    pub(super) fn checkpoint(&mut self) -> Result<(), ReadError> {
+    pub fn checkpoint(&mut self) -> Result<(), ReadError> {
         self.events += 1;
         if self.events == 4096 {
             self.events = 0;
@@ -255,8 +253,27 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(())
     }
 
+    /// Begin a single embedded value with the same limits as one array record.
+    pub fn begin_embedded(&mut self, workspace: &mut ReaderWorkspace) -> Result<(), ReadError> {
+        self.skip_whitespace()?;
+        self.begin_record(workspace, 0, None)?;
+        Ok(())
+    }
+
+    pub fn finish_embedded(&mut self) -> Result<(), ReadError> {
+        self.record_start = None;
+        self.skip_whitespace()?;
+        if self.cursor != self.source.len() {
+            return Err(ReadError::Document {
+                code: "trailing_input",
+                offset: self.cursor,
+            });
+        }
+        Ok(())
+    }
+
     /// Open the root array. Returns false for a complete empty document.
-    pub(super) fn begin_document(&mut self) -> Result<bool, ReadError> {
+    pub fn begin_document(&mut self) -> Result<bool, ReadError> {
         self.skip_whitespace()?;
         if self.peek() != Some(b'[') {
             return Err(ReadError::Document {
@@ -273,7 +290,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
     }
 
-    pub(super) fn begin_record(
+    pub fn begin_record(
         &mut self,
         workspace: &mut ReaderWorkspace,
         row: usize,
@@ -304,7 +321,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Finish one record. Returns false after the root array closes.
-    pub(super) fn finish_record(&mut self) -> Result<bool, ReadError> {
+    pub fn finish_record(&mut self) -> Result<bool, ReadError> {
         self.record_start = None;
         if self.source[self.cursor..].starts_with(b",{") {
             self.cursor += 1;
@@ -337,21 +354,21 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(false)
     }
 
-    pub(super) fn peek(&self) -> Option<u8> {
+    pub fn peek(&self) -> Option<u8> {
         self.source.get(self.cursor).copied()
     }
 
-    pub(super) fn source(&self) -> &'a [u8] {
+    pub fn source(&self) -> &'a [u8] {
         self.source
     }
 
-    pub(super) fn cursor(&self) -> usize {
+    pub fn cursor(&self) -> usize {
         self.cursor
     }
 
     /// Revisit bytes already checked in document order. Keep the current
     /// member count and open ancestors' duplicate state live during replay.
-    pub(super) fn begin_replay(&mut self, cursor: usize) -> Replay {
+    pub fn begin_replay(&mut self, cursor: usize) -> Replay {
         let saved = Replay {
             cursor: self.cursor,
             was_replaying: self.replaying,
@@ -361,7 +378,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         saved
     }
 
-    pub(super) fn resume(&mut self, saved: Replay) {
+    pub fn resume(&mut self, saved: Replay) {
         self.cursor = saved.cursor;
         self.replaying = saved.was_replaying;
     }
@@ -388,7 +405,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Decode a plain quoted value for output. The caller has checked the opening quote.
     /// Bound speculative Python decode failures to the initial window.
     #[inline]
-    pub(super) fn try_decode_plain<T, E>(
+    pub fn try_decode_plain<T, E>(
         &mut self,
         nonempty: bool,
         decode: impl FnOnce(&[u8]) -> Result<Option<T>, E>,
@@ -430,7 +447,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Reuse the long scan's validated prefix when one simple escape ends the string.
     /// Leave the cursor and prefix available for the scalar parser on any miss.
     #[cold]
-    pub(super) fn try_decode_terminal_escape<T, E>(
+    pub fn try_decode_terminal_escape<T, E>(
         &mut self,
         scratch: &mut Vec<u8>,
         decode: impl FnOnce(&[u8]) -> Result<Option<T>, E>,
@@ -459,7 +476,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Borrow unescaped strings without touching decoded-string scratch.
     /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
     /// The general parser handles escapes and reports failures at their exact offsets.
-    pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
+    pub fn try_borrow_string(&mut self) -> Option<&'a str> {
         let tail = self.source.get(self.cursor + 1..)?;
         let lookahead = &tail[..tail.len().min(STRING_BORROW_LOOKAHEAD)];
         let (start, seen) = plain_string_blocks(lookahead);
@@ -501,7 +518,9 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                     let text = if seen & BYTE_HIGH_BITS == 0 {
                         // SAFETY: The OR includes every byte of this exact slice.
                         // No high bit is set, so each byte is ASCII and valid UTF-8.
-                        unsafe { std::str::from_utf8_unchecked(bytes) }
+                        #[allow(unsafe_code)]
+                        let ascii = unsafe { std::str::from_utf8_unchecked(bytes) };
+                        ascii
                     } else if bytes.len() >= STRING_BORROW_LOOKAHEAD {
                         simdutf8::basic::from_utf8(bytes).ok()?
                     } else {
@@ -530,7 +549,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
     }
 
-    pub(super) fn parse_string(
+    pub fn parse_string(
         &mut self,
         workspace: &mut ReaderWorkspace,
         key: bool,
@@ -704,11 +723,11 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         })
     }
 
-    pub(super) fn number_prefix(&self) -> Option<[u8; 4]> {
+    pub fn number_prefix(&self) -> Option<[u8; 4]> {
         self.source[self.cursor..].first_chunk::<4>().copied()
     }
 
-    pub(super) fn advance_valid_number(&mut self, width: usize) -> bool {
+    pub fn advance_valid_number(&mut self, width: usize) -> bool {
         if self.fits_record(width) {
             self.cursor += width;
             return true;
@@ -718,7 +737,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     /// Parse common positive integer tokens in one pass. Longer integers,
     /// other token kinds and uncertain boundaries use the general parser.
-    pub(super) fn try_unsigned_integer(&mut self) -> Option<u64> {
+    pub fn try_unsigned_integer(&mut self) -> Option<u64> {
         let tail = &self.source[self.cursor..];
         if !matches!(tail.first(), Some(b'1'..=b'9')) {
             return None;
@@ -747,7 +766,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Parse an unambiguous decimal with up to eight whole and four fractional
     /// digits. The significand and divisor fit exactly in binary64, so the
     /// division rounds once. Leave the cursor untouched on fallback.
-    pub(super) fn try_short_decimal(&mut self) -> Option<f64> {
+    pub fn try_short_decimal(&mut self) -> Option<f64> {
         let tail = &self.source[self.cursor..];
         let negative = tail.first() == Some(&b'-');
         let mut index = usize::from(negative);
@@ -796,7 +815,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Parse a signed single-digit token after proving its delimiter and bounds.
-    pub(super) fn try_single_digit_integer(&mut self) -> Option<i64> {
+    pub fn try_single_digit_integer(&mut self) -> Option<i64> {
         let tail = &self.source[self.cursor..];
         let negative = tail.first() == Some(&b'-');
         let index = usize::from(negative);
@@ -817,7 +836,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Some(if negative { -value } else { value })
     }
 
-    pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
+    pub fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
         let start = self.cursor;
         let kind = self.parse_number()?;
         let lexeme = std::str::from_utf8(&self.source[start..self.cursor])
@@ -825,7 +844,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok((lexeme, kind))
     }
 
-    pub(super) fn parse_number(&mut self) -> Result<JsonNumberKind, ReadError> {
+    pub fn parse_number(&mut self) -> Result<JsonNumberKind, ReadError> {
         let start = self.cursor;
         if self.peek() == Some(b'-') {
             self.consume_number_byte(start)?;
@@ -872,7 +891,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(kind)
     }
 
-    pub(super) fn parse_literal(&mut self, literal: &[u8]) -> Result<(), ReadError> {
+    pub fn parse_literal(&mut self, literal: &[u8]) -> Result<(), ReadError> {
         for &expected in literal {
             if self.peek() != Some(expected) {
                 return Err(self.syntax_error());
@@ -882,7 +901,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(())
     }
 
-    pub(super) fn skip_value(
+    pub fn skip_value(
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
@@ -909,7 +928,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
     }
 
-    pub(super) fn begin_array(
+    pub fn begin_array(
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
@@ -931,7 +950,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Finish one array item. Returns true after consuming the closing bracket.
-    pub(super) fn finish_array_item(
+    pub fn finish_array_item(
         &mut self,
         workspace: &mut ReaderWorkspace,
     ) -> Result<bool, ReadError> {
@@ -954,7 +973,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
     }
 
-    pub(super) fn begin_object(
+    pub fn begin_object(
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
@@ -984,7 +1003,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Match a complete key, colon and value opener. Leave the opener for
     /// its value reader. A miss changes neither the cursor nor the member count.
     #[inline(always)]
-    pub(super) fn match_field_prefix(&mut self, prefix: &FieldPrefix) -> Result<bool, ReadError> {
+    pub fn match_field_prefix(&mut self, prefix: &FieldPrefix) -> Result<bool, ReadError> {
         let n = usize::from(prefix.width);
         let Some(chunk) = self.source[self.cursor..].first_chunk::<16>() else {
             return Ok(false);
@@ -1024,14 +1043,14 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Peek at a byte inside a potential key. Only a full match consumes it.
-    pub(super) fn key_hint(&self, position: usize) -> Option<u8> {
+    pub fn key_hint(&self, position: usize) -> Option<u8> {
         self.source.get(self.cursor + 1 + position).copied()
     }
 
     /// Try a complete quoted key whose spelling requires no JSON escapes.
     /// On a miss the cursor and member count are unchanged.
     #[inline(always)]
-    pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
+    pub fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
         let start = self.cursor;
         let width = name.len() + 2;
         if name.len() > MAX_UNESCAPED_KEY_BYTES || !self.fits_record(width) {
@@ -1054,7 +1073,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         })
     }
 
-    pub(super) fn decode_object_key(
+    pub fn decode_object_key(
         &mut self,
         workspace: &mut ReaderWorkspace,
     ) -> Result<usize, ReadError> {
@@ -1082,7 +1101,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.track_decoded_key(workspace, keys, offset)
     }
 
-    pub(super) fn track_decoded_key(
+    pub fn track_decoded_key(
         &self,
         workspace: &mut ReaderWorkspace,
         keys: ObjectKeys,
@@ -1097,7 +1116,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     #[inline(always)]
-    pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
+    pub fn require_colon(&mut self) -> Result<(), ReadError> {
         if self.peek() == Some(b':') && self.fits_record(1) {
             self.cursor += 1;
             if self.peek().is_some_and(|byte| byte > b' ') {
@@ -1115,7 +1134,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     /// Finish an object member. Returns true after consuming the closing brace.
     #[inline(always)]
-    pub(super) fn finish_object_member(
+    pub fn finish_object_member(
         &mut self,
         workspace: &mut ReaderWorkspace,
     ) -> Result<bool, ReadError> {
@@ -1403,7 +1422,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(())
     }
 
-    pub(super) fn syntax_error(&self) -> ReadError {
+    pub fn syntax_error(&self) -> ReadError {
         self.syntax_error_at(self.cursor)
     }
 
@@ -1426,7 +1445,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 }
 
 #[inline]
-pub(super) fn simple_escape(byte: u8) -> Option<u8> {
+pub fn simple_escape(byte: u8) -> Option<u8> {
     match byte {
         b'"' | b'\\' | b'/' => Some(byte),
         b'b' => Some(0x08),

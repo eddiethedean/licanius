@@ -16,7 +16,7 @@ search:
 ```python
 import licanius as lc
 
-with lc.parquet("orders.parquet") as orders:
+with lc.arrow.read_parquet("orders.parquet") as orders:
     schema_report = orders.check_schema(Order)     # Footer only
     report = orders.validate(Order)                # Reads model columns only
 ```
@@ -25,10 +25,10 @@ with lc.parquet("orders.parquet") as orders:
 
 | Call | Behavior |
 |---|---|
-| `lc.parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `lc.arrow.Reader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
+| `lc.arrow.read_parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `lc.arrow.Reader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface) through the Arrow route. `normalize` returns a PyArrow table. |
 | `reader.check_schema(model)` | Reads only the footer. No `schema` argument is needed, unlike `lc.arrow.Reader.check_schema`. |
-| `licanius_arrow` | Also exports `parquet`, `ParquetReader` and `ParquetSettings`. Pure Python over `pyarrow.parquet`. Requires PyArrow. No new native code or distribution. |
+| `licanius_api.arrow` and `licanius.arrow` | Proposed public exports are `read_parquet`, `ParquetReader` and `ParquetSettings`. Pure Python over `pyarrow.parquet`. Requires PyArrow. No new native code or distribution. |
 
 ## Rules
 

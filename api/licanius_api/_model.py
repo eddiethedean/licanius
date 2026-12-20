@@ -10,7 +10,7 @@ from typing import Annotated, ClassVar, Literal, get_args, get_origin
 
 from ._errors import SchemaError
 from ._field import Alias, Field, _Exclude, _Extend
-from ._types import lower_metadata
+from ._types import List, lower_metadata
 
 ExtraPolicy = Literal["forbid", "ignore"]
 
@@ -89,8 +89,8 @@ def _family_of(annotation: object, *, inherited: str | None = None) -> str | Non
         if origin is not None:
             for arg in get_args(item):
                 visit(arg)
-        elif isinstance(item, Field):
-            pass
+        elif isinstance(item, List):
+            visit(item.item)
 
     visit(annotation)
     if len(families) > 1:
@@ -103,14 +103,15 @@ def _from_declaration(name: str, value: Field) -> FieldDef:
     if parts.alias is not None:
         parts.alias._check(name)
     annotation = value._annotation()
-    return FieldDef(annotation, parts.alias, parts.format, parts.format_set, _family_of(annotation) or value._family)
+    family = _family_of(annotation, inherited=_family_of(value))
+    return FieldDef(annotation, parts.alias, parts.format, parts.format_set, family)
 
 
 def _from_annotation(name: str, annotation: object) -> FieldDef:
     stripped, alias = _split_annotation(name, annotation)
     if alias is not None:
         alias._check(name)
-    return FieldDef(stripped, alias, None, False, _family_of(stripped))
+    return FieldDef(stripped, alias, None, False, _family_of(annotation))
 
 
 def _append_rules(name: str, definition: FieldDef, rules: tuple[object, ...]) -> FieldDef:
@@ -120,7 +121,7 @@ def _append_rules(name: str, definition: FieldDef, rules: tuple[object, ...]) ->
         if isinstance(rule, (Alias, Field, _Extend, _Exclude)):
             raise SchemaError(f"extend() for {name!r} accepts constraints only")
     annotation = Annotated[(definition.annotation, *(lower_metadata(rule) for rule in rules))]  # type: ignore[name-defined]
-    family = _family_of(annotation, inherited=definition.family)
+    family = _family_of(Annotated[(definition.annotation, *rules)], inherited=definition.family)
     return FieldDef(annotation, definition.alias, definition.format, definition.format_set, family)
 
 

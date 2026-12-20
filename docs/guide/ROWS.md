@@ -34,7 +34,7 @@ Reuse a predicate-enabled schema with `lc.records.read_one(row).validate`, `lc.r
 
 ## JSON embedded in a field
 
-Some sources store a nested value as a JSON string inside a record. Pass `lc.json.JsonFormat()` in `formats` to decode that field before validation. The base installation supports embedded JSON. Install the [JSON extra](INSTALL.md#raw-json) for standalone documents read with `lc.json.read()`. Key `formats` by Python field name. `summarize=True` is unsupported on a call with an embedded format.
+Some sources store a nested value as a JSON string inside a record. Pass `lc.json.JsonFormat()` in `formats` to decode that field before validation. The base installation supports embedded JSON. Install the [JSON extra](INSTALL.md#raw-json) for standalone documents read with `lc.json.read()`. Key `formats` by Python field name. Embedded payloads use the [JSON parser limits](JSON.md#framing-and-resource-limits) and count temporary decoded values against the reader’s workspace budget. `summarize=True` is unsupported on a call with an embedded format.
 
 ```python
 import licanius as lc

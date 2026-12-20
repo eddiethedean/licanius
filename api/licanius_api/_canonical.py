@@ -11,6 +11,7 @@ canonical dict so their findings can replace the matching native
 from __future__ import annotations
 
 import json as _json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -61,33 +62,18 @@ def _constant(token: str) -> object:
     raise ValueError(f"non-standard JSON token {token}")
 
 
-def decode_embedded(value: object) -> tuple[bool, object]:
-    """Decode one embedded payload. Return (ok, value)."""
-    if type(value) is bytes:
-        try:
-            text = value.decode("utf-8")
-        except UnicodeDecodeError:
-            return False, None
-    elif type(value) is str:
-        text = value
-    else:
-        return True, value  # Already structured: native checks the layout.
-    try:
-        return True, _json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
-    except RecursionError:
-        raise LimitExceededError("embedded_json_depth", 1000) from None
-    except (ValueError, _Duplicate):
-        return False, None
-
-
 class Canonicalizer:
     """Rewrite one row at a time for a bound model and its effective formats."""
 
-    __slots__ = ("root", "formats", "findings")
+    __slots__ = ("root", "formats", "findings", "decode")
 
-    def __init__(self, root: StructBinding, formats: dict[tuple[str, ...], object]):
+    def __init__(
+        self, root: StructBinding, formats: dict[tuple[str, ...], object],
+        decode: Callable[[object], tuple[bool, object]] | None = None,
+    ):
         self.root = root
         self.formats = formats
+        self.decode = decode
         self.findings: list[Finding] = []
 
     def row(self, value: object) -> object:
@@ -141,7 +127,8 @@ class Canonicalizer:
             field_names = (*names, binding.name)
             fmt = self.formats.get(field_names)
             if fmt is not None:
-                ok, item = decode_embedded(item)
+                assert self.decode is not None
+                ok, item = self.decode(item)
                 if not ok:
                     self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, field_path))
                     continue

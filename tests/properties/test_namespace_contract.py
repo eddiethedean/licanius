@@ -90,3 +90,81 @@ def test_factory_names_and_settings_diagnostics_use_the_namespace(package, entry
     reader.settings = bad_settings()
     with pytest.raises(lc.InvalidOptionError, match=rf"lc\.{family}\.Settings"):
         reader.validate(Order)
+
+
+@given(st.integers(min_value=0, max_value=3), st.booleans())
+def test_arrow_family_survives_typed_dict_annotations_and_fluent_lists(depth, use_typed_dict):
+    from typing import TypedDict
+
+    if use_typed_dict:
+        annotation = TypedDict("Details", {"key": lc.arrow.LargeUtf8})
+        for _ in range(depth):
+            annotation = list[annotation]
+        namespace = {"__annotations__": {"value": annotation}}
+    else:
+        item = lc.arrow.Decimal32(5, 2)
+        for _ in range(depth + 1):
+            item = lc.List(item)
+        namespace = {"value": item}
+
+    matching = type("Matching", (lc.arrow.Model,), namespace.copy())
+    foreign = type("Foreign", (lc.records.Model,), namespace.copy())
+    assert matching.compile().fields == ("value",)
+    with pytest.raises(lc.SchemaError, match=r"lc\.arrow\.Model"):
+        foreign.compile()
+
+
+@given(st.integers(-100, 100), st.booleans())
+def test_default_and_override_decode_the_same_records_model(value, as_bytes):
+    class Details(lc.records.Model):
+        value: int
+
+    class WithDefault(lc.records.Model):
+        data = lc.Struct(Details).format(lc.json.JsonFormat())
+
+    class WithOverride(lc.records.Model):
+        data: Details
+
+    payload = json.dumps({"value": value})
+    row = {"data": payload.encode() if as_bytes else payload}
+    configured = lc.records.read_one(row, formats={"data": lc.json.JsonFormat()})
+    for reader, model in ((lc.records.read_one(row), WithDefault), (configured, WithOverride)):
+        report, output = reader.normalize(model)
+        assert report.valid and output == {"data": {"value": value}}
+
+
+@given(st.integers(24, 40), st.booleans())
+def test_embedded_parser_depth_applies_to_ignored_values(depth, normalize):
+    class Details(lc.records.Model, extra="ignore"):
+        value: int
+
+    class Envelope(lc.records.Model):
+        data = lc.Struct(Details).format(lc.json.JsonFormat())
+
+    row = {"data": b'{"value":2,"drop":' + b"[" * depth + b"0" + b"]" * depth + b"}"}
+    reader = lc.records.read_one(row)
+    operation = reader.normalize if normalize else reader.validate
+    if depth >= 32:
+        with pytest.raises(lc.LimitExceededError, match="max_depth"):
+            operation(Envelope)
+    elif normalize:
+        report, output = reader.normalize(Envelope)
+        assert report.valid and output == {"data": {"value": 2}}
+    else:
+        assert reader.validate(Envelope).valid
+
+
+@given(st.sampled_from((lc.records, lc.json, lc.arrow)), st.integers(0, 100))
+def test_settings_identity_does_not_require_class_hashing(namespace, size):
+    from dataclasses import replace
+
+    class Unhashable(type):
+        __hash__ = None
+
+    class Custom(namespace.Settings, metaclass=Unhashable):
+        limit: int
+
+    settings = Custom(limit=size)
+    assert replace(settings, limit=size + 1).limit == size + 1
+    assert settings.limit == size
+    assert repr(namespace.Settings()).startswith("Settings(")

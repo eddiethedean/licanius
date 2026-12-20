@@ -372,3 +372,26 @@ def check_public_namespace_contract() -> None:
     assert_type(arrow_factory(None, max_batches=1).settings, lc.arrow.Settings)
     assert_type(arrow_factory(None).check_schema(AdapterEntry, object()), lc.ValidationReport)
     assert_type(api.records.read_one({}).validate(DecodedItem), lc.ValidationReport)
+
+
+class ArrowMetadata(TypedDict):
+    label: arrow.LargeUtf8
+
+
+class ArrowEnvelope(arrow.Model):
+    metadata: ArrowMetadata
+    coefficients = lc.List(arrow.Decimal32(precision=5, scale=2))
+
+
+class EmbeddedRecordsEntry(lc.records.Model):
+    value: int
+
+
+class RecordsWithEmbeddedEntry(lc.records.Model):
+    payload = lc.Struct(EmbeddedRecordsEntry).format(json.JsonFormat())
+
+
+def check_review_regression_interfaces() -> None:
+    assert_type(lc.records.read_one({"payload": b'{"value":2}'}).validate(RecordsWithEmbeddedEntry), lc.ValidationReport)
+    assert_type(lc.arrow.read(None).check_support(ArrowEnvelope), lc.SupportResult)
+    assert_type(lc.json.read(b"[]").normalize(EmbeddedRecordsEntry)[1], list[dict[str, object]] | None)

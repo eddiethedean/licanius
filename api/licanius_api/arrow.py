@@ -10,10 +10,13 @@ from ._readers import ArrowReader as Reader, ArrowTable
 from ._readers import _DEFAULT_ARROW, _Arrow
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import ArrowSettings as Settings
-from ._settings import FormatMapping, TextSourceMapping
+from ._settings import _name_settings_class, FormatMapping, TextSourceMapping
 from ._types import (
     Decimal32, Decimal64, Decimal128, Decimal256, Dictionary, LargeBinary, LargeUtf8, RunEndEncoded,
 )
+
+
+_name_settings_class(Settings, __name__)
 
 
 class Model(_ValidationModel):
@@ -33,27 +36,19 @@ def read(
     """Read a CPU Arrow batch, table or stream."""
     reader = _Arrow()
     # Recognize PyArrow's in-memory types without importing PyArrow or
-    # inspecting a producer. Keep the name check for other module layouts.
+    # inspecting a producer.
     lib = modules.get("pyarrow.lib")
     kind = type(source)
     replay = (
         type(lib) is ModuleType
         and (kind is lib.__dict__.get("RecordBatch") or kind is lib.__dict__.get("Table"))
-    ) or _replayable_arrow(source)
+    )
     if max_batches is None and type(workers) is int and workers == 1 and text_sources is None and formats is None:
         settings = _DEFAULT_ARROW
     else:
         settings = Settings(max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats)
     reader._init(source, settings, replay)
     return reader
-
-
-def _replayable_arrow(source: object) -> bool:
-    kind = type(source)
-    module = kind.__module__
-    if not module.startswith("pyarrow"):
-        return False
-    return kind.__name__ in ("Table", "RecordBatch")
 
 
 __all__ = [

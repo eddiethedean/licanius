@@ -9,7 +9,10 @@ from ._readers import RecordReader as SingleReader, RecordsReader as Reader
 from ._readers import _DEFAULT_RECORDS, _RecordInput, _Records, _SingleRecord
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import RecordsSettings as Settings
-from ._settings import FormatMapping
+from ._settings import _name_settings_class, FormatMapping
+
+
+_name_settings_class(Settings, __name__)
 
 
 class Model(_ValidationModel):

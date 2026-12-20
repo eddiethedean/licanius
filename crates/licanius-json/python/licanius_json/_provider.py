@@ -103,11 +103,11 @@ class _Provider:
         return _prepare(schema, options, "validate_json", options["coerce"], self._get_plan)
 
     def coerce(self, schema, options):
-        return _prepare(schema, options, "coerce_json", True, self._get_plan)
+        return _prepare(schema, options, "coerce_json", options["coerce"], self._get_plan)
 
     def estimate_workspace(self, schema, options):
         json_options = {key: options[key] for key in ("mode", "max_errors", "large_string_cache")}
-        return _prepare(schema, json_options, "estimate_workspace", options["mode"] != "json", self._get_plan)
+        return _prepare(schema, json_options, "estimate_workspace", options["coerce"], self._get_plan)
 
 
 ADAPTER = _Provider()

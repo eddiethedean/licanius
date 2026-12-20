@@ -17,7 +17,7 @@ import math
 import sys
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import repeat
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -252,26 +252,21 @@ def _merged_formats(
                 walk(node.struct, path, depth + 1)
 
     walk(root, (), 0)
-    cleared: set[tuple[str, ...]] = set()
     for path, fmt in (overrides or {}).items():
         target = _target(root, path)
         if fmt is None:
-            if formats.pop(path, None) is not None:
-                cleared.add(path)
+            formats.pop(path, None)
             continue
         if type(fmt) is not JsonFormat:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] is not a supported format")
-        node: NodeBinding | None = target.node
-        while node is not None and node.kind == "list":
-            node = node.item
         if target.node.kind == "scalar":
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] needs a struct or list target")
         formats[path] = fmt
-    if cleared:
+    if overrides:
         from ._compiled import check_model_families
 
         try:
-            check_model_families(root, frozenset(cleared))
+            check_model_families(root, frozenset((path, fmt is not None) for path, fmt in overrides.items()))
         except SchemaError as error:
             raise InvalidOptionError(str(error)) from error
     for path in formats:
@@ -560,6 +555,65 @@ def _assumptions(mode: str, workers: int, estimate: str, ordered: bool) -> tuple
     )
 
 
+class _EmbeddedJson:
+    """Account for the parser and temporary decoded values within one records pass."""
+
+    def __init__(
+        self, decode: Callable[[bytes, int, object], object], new_parser: Callable[[], object],
+        reserved: int, request_budget: int, parser_bytes: int, max_bytes: int,
+    ):
+        self._decode = decode
+        self._new_parser = new_parser
+        self._parser: object = None
+        self._reserved = reserved
+        self._budget = request_budget
+        self._parser_bytes = parser_bytes
+        self._max_bytes = max_bytes
+        self.used = 0
+        self.peak = 0
+
+    def decode(self, value: object) -> tuple[bool, object]:
+        if type(value) is not str and type(value) is not bytes:
+            # Structured values already belong to the caller.
+            return True, value
+        if len(value) > self._max_bytes:
+            raise LimitExceededError("max_record_bytes", self._max_bytes)
+        available = self._budget - self._reserved - self.used
+        encoded_bytes = 0
+        if type(value) is str:
+            # UTF-8 needs at most four bytes per code point. Reserve before
+            # encoding to bound its transient copy independently of output.
+            encoded_bytes = 4 * len(value) + 64
+            if encoded_bytes + self._parser_bytes > available:
+                required = self._budget - available + encoded_bytes + self._parser_bytes
+                raise MemoryBudgetError(required, self._budget)
+            try:
+                data = value.encode("utf-8")
+            except UnicodeEncodeError:
+                return False, None
+        else:
+            assert type(value) is bytes
+            data = value
+        if available - encoded_bytes < self._parser_bytes:
+            required = self._budget - available + encoded_bytes + self._parser_bytes
+            raise MemoryBudgetError(required, self._budget)
+        if self._parser is None:
+            self._parser = self._new_parser()
+        try:
+            result = self._decode(data, available - encoded_bytes, self._parser)
+            raise_failure(result)
+        except MemoryBudgetError as error:
+            outside = self._budget - available + encoded_bytes
+            total_required = None if error.required_bytes is None else outside + error.required_bytes
+            raise MemoryBudgetError(total_required, self._budget) from error
+        ok, decoded, scratch_and_values = cast(tuple[bool, object, int], result)
+        # Reuse parser storage across the pass. The encoded copy is temporary
+        # and decoded values can survive until the row is finished.
+        self.peak = max(self.peak, self.used + encoded_bytes + scratch_and_values)
+        self.used += scratch_and_values - self._parser_bytes
+        return ok, decoded
+
+
 def prepare_records(
     schema: CompiledSchema, settings: object, req: Request, *, single: bool,
 ) -> Prepared | UnsupportedReason:
@@ -605,10 +659,25 @@ def prepare_records(
             return _reason(adapter, op, prepared.feature, prepared.path, prepared.rule_id)
         normalizer = prepared
     estimate_mode = "rows_output" if normalize and req.coerce else ("rows_coerce" if req.coerce else "rows")
-    estimate = _estimate(
+    native_estimate = _estimate(
         schema, mode, adapter,
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
+    provider = _providers._provider_module("records") if formats else None
+    parser_bytes, max_embedded_bytes = provider.embedded_json_workspace() if provider is not None else (0, 0)
+
+    def estimate() -> WorkspaceEstimate:
+        planned = native_estimate()
+        if provider is None:
+            return planned
+        required = planned.required_bytes
+        assert required is not None
+        return replace(
+            planned, required_bytes=required + parser_bytes,
+            categories=(*planned.categories, ("embedded_json_parser", parser_bytes)),
+            estimate="minimum_with_input_dependent_embedded_json",
+        )
+
     translator = Translator(root, mode)
     streaming = not normalize and not single
     ceiling = max_rows
@@ -635,10 +704,20 @@ def prepare_records(
         if normalize and mode != "canonical" else None
     )
 
-    def finish(data: object, findings: _Findings | None) -> ValidationReport:
+    def finish(
+        data: object, findings: _Findings | None, embedded: _EmbeddedJson | None,
+    ) -> ValidationReport:
         if direct is not None:
             return direct(data)
-        return _merged_report(op, check_data(data, req.cap, 1), translator, req, 1, findings)
+        raw = check_data(data, req.cap, 1)
+        if embedded is not None and embedded.peak:
+            managed = raw.managed + embedded.peak
+            if managed > req.budget:
+                raise MemoryBudgetError(managed, req.budget)
+            raw = raw._replace(
+                managed=managed, capacities=(*raw.capacities, ("embedded_json", embedded.peak)),
+            )
+        return _merged_report(op, raw, translator, req, 1, findings)
 
     def run(source: object) -> object:
         incremental = normalize and not single and (type(source) is not list or mode == "canonical")
@@ -654,8 +733,16 @@ def prepare_records(
             rows = _take_rows(cast(Iterable[object], source), row_limit)
         findings: _Findings | None = None
         failure: list[BaseException] = []
+        embedded = None
+        if provider is not None:
+            reserved = native_estimate().required_bytes
+            assert reserved is not None
+            embedded = _EmbeddedJson(
+                provider.decode_embedded_json, provider.new_embedded_json_parser,
+                reserved, req.budget, parser_bytes, max_embedded_bytes,
+            )
         if mode == "canonical":
-            canon = Canonicalizer(root, formats)
+            canon = Canonicalizer(root, formats, embedded.decode if embedded is not None else None)
             findings = _Findings(req.cap)
             tracked = findings
 
@@ -666,6 +753,8 @@ def prepare_records(
                         # Stop before rewriting or decoding the excess row.
                         if row_limit is not None and index >= row_limit:
                             raise LimitExceededError("max_rows", row_limit)
+                        if embedded is not None:
+                            embedded.used = 0
                         value = canon.row(row)
                     except BaseException as error:
                         failure.append(error)
@@ -703,7 +792,7 @@ def prepare_records(
                 if failure:
                     raise failure[0] from None
                 raise
-            report = finish(data, findings)
+            report = finish(data, findings, embedded)
             if not report.valid:
                 return report, None
             if limited is not None:
@@ -715,7 +804,7 @@ def prepare_records(
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError("invalid normalization result")
             data, output = result
-            report = finish(data, findings)
+            report = finish(data, findings, embedded)
             if not report.valid:
                 return report, None
             if type(output) is tuple:
@@ -744,7 +833,7 @@ def prepare_records(
                 if failure:
                     raise failure[0] from None
                 raise
-            report = finish(result, findings)
+            report = finish(result, findings, embedded)
             if not normalize:
                 return report
             if not report.valid:
@@ -815,7 +904,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     # The kernel checks the least output it builds against the ceiling, so a
     # large result stops before it is complete; the copy below is exact.
     coerce_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": row_limit,
-                      "large_string_cache": cache, "max_output_bytes": req.max_output_bytes}
+                      "large_string_cache": cache, "max_output_bytes": req.max_output_bytes, "coerce": req.coerce}
     check = _native(schema, mode, adapter, "validate", validate_options)
     if isinstance(check, _Rejected):
         return _reason(adapter, op, check.feature, check.path, check.rule_id)
@@ -826,7 +915,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     estimate_mode = "json_output" if normalize else ("json_coerce" if req.coerce else "json")
     estimate = _estimate(
         schema, mode, adapter,
-        {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache}, 1,
+        {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache, "coerce": req.coerce}, 1,
     )
     translator = Translator(root, mode)
     validate_now = _native_later(schema, mode, adapter, "validate", {**validate_options, "max_errors": req.cap})
@@ -872,7 +961,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         if not normalize:
             return validated()
         if not req.coerce:
-            # Strict normalization: the conversion pass alone would accept text for numbers.
+            # Preserve findings if an invalid document would exceed the output ceiling.
             report = validated()
             if not report.valid:
                 return report, None

@@ -26,7 +26,7 @@ class Order(lc.ValidationModel):
     order_id: int
     quantity: lc.Field = lc.Int64().where(lc.Gt(0))
 
-report = lc.objects([OrderRow(1, 2), OrderRow(2, 0)]).validate(Order)
+report = lc.records.read_objects([OrderRow(1, 2), OrderRow(2, 0)]).validate(Order)
 assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "quantity", "lower_bound")]
 ```
 
@@ -34,9 +34,9 @@ assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "quantity", "lo
 
 | Call | Behavior |
 |---|---|
-| `lc.objects(items, *, max_rows=None, formats=None)` | `items` is a list or tuple (reusable) or any iterable (one pass). Returns an `ObjectsReader[ObjectsSettings]`. |
+| `lc.records.read_objects(items, *, max_rows=None, formats=None)` | `items` is a list or tuple (reusable) or any iterable (one pass). Returns an `ObjectsReader[ObjectsSettings]`. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts. It never constructs instances of the source class. |
-| `licanius_records` | Also exports `objects`, `ObjectsReader` and `ObjectsSettings`. Ship it in the records wheel and reuse the records cell decoders. |
+| `licanius_api.records` and `licanius.records` | Proposed public exports are `read_objects`, `ObjectsReader` and `ObjectsSettings`. Use the existing native records provider and its cell decoders. |
 
 ## Which attributes are read
 

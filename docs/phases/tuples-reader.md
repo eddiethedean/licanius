@@ -21,22 +21,22 @@ class Order(lc.ValidationModel):
     quantity: lc.Field = lc.Int64().where(lc.Gt(0))
 
 rows = [(1, 2), (2, 0), (3,)]
-report = lc.tuples(rows, header=("order_id", "quantity")).validate(Order)
+report = lc.records.read_tuples(rows, header=("order_id", "quantity")).validate(Order)
 assert [(e.row, e.field, e.code) for e in report.errors] == [
     (1, "quantity", "lower_bound"), (2, "quantity", "missing_field"),
 ]
 
 cursor.execute("SELECT order_id, quantity FROM orders")
-report = lc.tuples(cursor, header=[d[0] for d in cursor.description]).validate(Order)
+report = lc.records.read_tuples(cursor, header=[d[0] for d in cursor.description]).validate(Order)
 ```
 
 ## API
 
 | Call | Behavior |
 |---|---|
-| `lc.tuples(rows, *, header, max_rows=None, formats=None)` | `rows` is a list or tuple of rows (reusable) or any iterable (one pass). Each row is an exact `tuple` or `list`. `header` is a sequence of exact `str`. Returns a `TuplesReader[TuplesSettings]`. |
+| `lc.records.read_tuples(rows, *, header, max_rows=None, formats=None)` | `rows` is a list or tuple of rows (reusable) or any iterable (one pass). Each row is an exact `tuple` or `list`. `header` is a sequence of exact `str`. Returns a `TuplesReader[TuplesSettings]`. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). No `check_schema`. |
-| `licanius_records` | Also exports `tuples`, `TuplesReader` and `TuplesSettings`. Ship it in the records wheel. Cells use the records decoders. |
+| `licanius_api.records` and `licanius.records` | Proposed public exports are `read_tuples`, `TuplesReader` and `TuplesSettings`. Use the existing native records provider and its cell decoders. |
 
 The factory argument is `header`, not `names`, because `normalize(names=...)` already selects output names.
 

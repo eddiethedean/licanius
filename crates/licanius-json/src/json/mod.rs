@@ -8,7 +8,7 @@ use crate::row_engine as licanius_core;
 mod nested;
 mod output;
 mod predicate;
-mod reader;
+use licanius_engine::json_reader as reader;
 mod schema;
 pub(super) use schema::NestedJsonFields;
 mod report;
@@ -104,15 +104,9 @@ pub(super) fn large_string_cache_unavailable() -> PyErr {
 }
 
 pub(super) fn check_supported_schema(schema: &CompiledSchema) -> PyResult<()> {
-    if schema.fields().iter().enumerate().any(|(index, field)| {
-        schema.arrow_storage(index) != ArrowStorage::Flat
-            || matches!(
-                field.primitive,
-                PrimitiveType::Binary | PrimitiveType::LargeBinary
-            )
-    }) {
+    if (0..schema.fields().len()).any(|index| schema.arrow_storage(index) != ArrowStorage::Flat) {
         return Err(NativeSchemaError::new_err(
-            "native JSON supports unencoded text, Boolean, and numeric scalar fields",
+            "native JSON requires unencoded scalar fields",
         ));
     }
     Ok(())

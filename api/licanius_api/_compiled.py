@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, get_args, get_origin
 
 from ._annotations import _is_typed_dict
 from ._errors import SchemaError
-from ._model import ExtraPolicy, ModelResolver, ResolvedModel
+from ._model import ExtraPolicy, ModelResolver, ResolvedModel, _family_of
 
 WireMode = Literal["direct", "canonical"]
 _MAX_DEPTH = 16
@@ -172,7 +172,7 @@ class _Binder:
             annotations = _NestedCompiler._typed_dict_fields(model)
             fields = tuple(
                 FieldBinding(name, index, True, None, (), False, None, self.node(annotation, depth),
-                             None, False, None)
+                             None, False, _family_of(annotation))
                 for index, (name, annotation) in enumerate(annotations.items())
                 if get_origin(annotation) is not typing.ClassVar
             )
@@ -237,15 +237,15 @@ def _node_simple(node: NodeBinding, attribute: str = "simple") -> bool:
 
 
 def check_model_families(
-    binding: StructBinding, cleared_formats: frozenset[tuple[str, ...]] = frozenset(),
+    binding: StructBinding, format_overrides: frozenset[tuple[tuple[str, ...], bool]] = frozenset(),
 ) -> None:
     """Check each nested model in its family's context, including decoded subtrees."""
-    seen: set[tuple[StructBinding, str | None, frozenset[tuple[str, ...]]]] = set()
+    seen: set[tuple[StructBinding, str | None, frozenset[tuple[tuple[str, ...], bool]]]] = set()
 
     def walk(
-        struct: StructBinding, family: str | None, cleared: frozenset[tuple[str, ...]],
+        struct: StructBinding, family: str | None, overrides: frozenset[tuple[tuple[str, ...], bool]],
     ) -> None:
-        key = (struct, family, cleared)
+        key = (struct, family, overrides)
         if key in seen:
             return
         seen.add(key)
@@ -261,15 +261,23 @@ def check_model_families(
             child = node.struct
             if child is None:
                 continue
-            child_cleared = frozenset(path[1:] for path in cleared if path[0] == item.name)
-            child_family = "json" if item.format is not None and () not in child_cleared else family
-            if child.family is not None and child.family != child_family:
+            decoded = item.format is not None
+            descendants = set()
+            for path, enabled in overrides:
+                if path[0] == item.name:
+                    if len(path) == 1:
+                        decoded = enabled
+                    else:
+                        descendants.add((path[1:], enabled))
+            allowed = (None, family, "json") if decoded else (None, family)
+            if child.family not in allowed:
                 raise SchemaError(
                     f"nested field {item.name!r} uses lc.{child.family}.Model outside that adapter family"
                 )
-            walk(child, child_family, child_cleared - {()})
+            child_family = child.family if child.family is not None else ("json" if decoded else family)
+            walk(child, child_family, frozenset(descendants))
 
-    walk(binding, binding.family, cleared_formats)
+    walk(binding, binding.family, format_overrides)
 
 
 class _WireFields:

@@ -285,6 +285,9 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                     }
                 };
                 if let Some(exact) = exact {
+                    if !self.coerce {
+                        return Ok(Some(ErrorCode::TypeMismatch));
+                    }
                     let value = if invalid_unicode {
                         Err(ErrorCode::InvalidToken)
                     } else {

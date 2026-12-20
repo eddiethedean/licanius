@@ -1,5 +1,6 @@
 //! Private native extension for Python record traversal.
 mod binding;
+mod embedded_json;
 mod row_engine;
 mod rows;
 
@@ -89,6 +90,11 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         licanius_pyo3::wire::check_validation_wire,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        embedded_json::embedded_json_workspace,
+        module
+    )?)?;
+    module.add_class::<embedded_json::EmbeddedJsonParser>()?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(open_rows, module)?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;

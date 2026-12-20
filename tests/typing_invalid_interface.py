@@ -217,3 +217,8 @@ def reject_namespace_contract_mismatches(single: lc.records.SingleReader, batch:
     single.settings = lc.arrow.Settings()  # error
     lc.records.read([]).check_schema(Entry, object())  # error
     lc.records.read_one({}, formats={"items": lc.json.Reader})  # error
+
+
+def reject_mismatched_namespaced_sources() -> None:
+    lc.records.read_one(b'{"payload":{"value":2}}')  # error
+    lc.json.read(b"[]").normalize(Entry, formats={"payload": lc.json.JsonFormat()})  # error

@@ -11,7 +11,7 @@ search:
 
 **Goal.** Validate and normalize newline-delimited JSON, one object per line, without loading it as one array. Accept whole documents and one-pass byte streams. A malformed line is a finding on that row, not a failure of the whole source.
 
-**0.13 baseline.** `lc.json.read` reads exact bytes holding one JSON array of objects. A malformed document raises `JsonDocumentError`. The native JSON scanner, embedded JSON in records and the JSON model family live in `licanius-json`.
+**0.13 baseline.** `lc.json.read` reads exact bytes holding one JSON array of objects. A malformed document raises `JsonDocumentError`. The JSON wheel reads standalone documents. Records decodes embedded JSON using the shared scanner. The shared API supplies `lc.json.Model` and `lc.json.JsonFormat` in both installations.
 
 ```python
 import licanius as lc
@@ -21,7 +21,7 @@ class Event(lc.ValidationModel):
     kind: str
 
 data = b'{"event_id":1,"kind":"open"}\n{"event_id":2,"kind":7}\n{"event_id":3,\n[1]\n'
-report = lc.ndjson(data).validate(Event)
+report = lc.json.read_lines(data).validate(Event)
 assert [(e.row, e.field, e.code) for e in report.errors] == [
     (1, "kind", "type_mismatch"), (2, None, "invalid_json"), (3, None, "invalid_row"),
 ]
@@ -31,9 +31,9 @@ assert [(e.row, e.field, e.code) for e in report.errors] == [
 
 | Call | Behavior |
 |---|---|
-| `lc.ndjson(source, *, max_rows=None, max_line_bytes=DEFAULT, large_string_cache=False, formats=None)` | `source` is exact `bytes` (reusable) or an iterable of exact `bytes` chunks, such as a binary file iterated with `iter(partial(f.read, n), b"")` (one pass). Returns an `NdjsonReader[NdjsonSettings]`. |
+| `lc.json.read_lines(source, *, max_rows=None, max_line_bytes=DEFAULT, large_string_cache=False, formats=None)` | `source` is exact `bytes` (reusable) or an iterable of exact `bytes` chunks, such as a binary file iterated with `iter(partial(f.read, n), b"")` (one pass). Returns an `NdjsonReader[NdjsonSettings]`. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts, as `lc.json.read` does. No `check_schema`. |
-| `licanius_json` | Also exports `ndjson`, `NdjsonReader` and `NdjsonSettings`. The JSON model family applies to both readers. |
+| `licanius_api.json` and `licanius.json` | Proposed public exports are `read_lines`, `NdjsonReader` and `NdjsonSettings`. The JSON model family applies to both readers. |
 
 **Agreed direction.** Ship the reader in `licanius-json` under the existing `licanius[json]` extra, not as a new distribution. It reuses the same scanner, model family and conversions. A separate wheel would link the same parser twice and add eight native artifacts for no isolation benefit.
 

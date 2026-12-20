@@ -22,10 +22,10 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | `Float32`, `Float64` | Matching floating-point width, finite values | Exact built-in finite `float`. Float32 must narrow losslessly. | Fraction or exponent token, parsed as finite binary64. Float32 must narrow losslessly. |
 | `bool`, `Bool` | Bit-packed Boolean | Exact built-in `bool` | `true` or `false` |
 | `str`, `Utf8`, `lc.arrow.LargeUtf8` | Flat UTF-8 with matching 32- or 64-bit offsets | Exact built-in `str` with Unicode scalar values | JSON string |
-| `bytes`, `Binary`, `lc.arrow.LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Unsupported schema |
-| Dates, times, timestamps, and durations | Unencoded. Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Unsupported schema |
-| YearMonth, DayTime, and MonthDayNano intervals | Unencoded. Match the interval kind. | Exact Licanius interval value with matching components | Unsupported schema |
-| `lc.Decimal` and `lc.arrow.Decimal32`–`Decimal256` | Unencoded. Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Unsupported schema |
+| `bytes`, `Binary`, `lc.arrow.LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Null if nullable. Otherwise no matching token |
+| Dates, times, timestamps, and durations | Unencoded. Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Null if nullable. Otherwise no matching token |
+| YearMonth, DayTime, and MonthDayNano intervals | Unencoded. Match the interval kind. | Exact Licanius interval value with matching components | Null if nullable. Otherwise no matching token |
+| `lc.Decimal` and `lc.arrow.Decimal32`–`Decimal256` | Unencoded. Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Null if nullable. Otherwise no matching token |
 | Dictionary and run-end storage of integers, floats, and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
 | Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |

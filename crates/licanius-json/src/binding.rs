@@ -93,6 +93,9 @@ impl JsonPlan {
             if self.schema.arrow_storage(index) != Storage::Flat {
                 return Some("encoded_json_field");
             }
+            if !coerce {
+                return None;
+            }
             if matches!(
                 self.schema.fields()[index].primitive,
                 ScalarType::Binary | ScalarType::LargeBinary
@@ -100,7 +103,7 @@ impl JsonPlan {
                 return Some("binary_json_field");
             }
             let exact = self.schema.exact_rules(index)?;
-            (!coerce || !supports_rich(exact.layout())).then_some("json_exact_conversion")
+            (!supports_rich(exact.layout())).then_some("json_exact_conversion")
         })
     }
 
@@ -140,7 +143,7 @@ impl JsonPlan {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false, max_output_bytes=None))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false, max_output_bytes=None, coerce=true))]
     fn coerce_json(
         &self,
         source: &Bound<'_, PyAny>,
@@ -149,6 +152,7 @@ impl JsonPlan {
         max_rows: Option<usize>,
         large_string_cache: bool,
         max_output_bytes: Option<usize>,
+        coerce: bool,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         if large_string_cache && !self.has_nested_schema {
@@ -163,7 +167,7 @@ impl JsonPlan {
                 max_errors,
                 memory_budget,
                 max_rows,
-                coerce: true,
+                coerce,
                 output: true,
                 large_string_cache,
                 max_output_bytes,

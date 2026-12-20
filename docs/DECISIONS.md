@@ -64,7 +64,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 ### ADR-047 — 2026-12-19 — Ship the columns reader in 0.14
 
-- **Context.** Python callers often hold one mapping of column names to equal-length sequences. Without a reader they transpose it into row dicts or build an Arrow table first. The [columns reader plan](phases/columns-reader.md) adds `lc.columns()` as a new native adapter that the facade requires.
+- **Context.** Python callers often hold one mapping of column names to equal-length sequences. Without a reader they transpose it into row dicts or build an Arrow table first. The [columns reader plan](phases/columns-reader.md) proposes `lc.columns.read()` as a new native adapter that the facade requires.
 - **Options.** Leave it as an unversioned follow-up, add it to 0.13, or ship it in 0.14 beside portable contracts.
 - **Decision.** The owner chose 0.14. Add `licanius-columns` as a required dependency of `licanius` beside `licanius-api` and `licanius-records`. Unequal column lengths raise `ColumnLengthError` before any cell is read. Column name findings are schema scope. Row indices match records on the transposed rows.
 - **Consequences.** 0.14 gains gate 14D, a new PyPI distribution, eight more native wheels and one more source distribution. Contract loading is checked in a columns-only installation. 0.13 scope is unchanged. Phases 0.15–0.19 keep their numbers.

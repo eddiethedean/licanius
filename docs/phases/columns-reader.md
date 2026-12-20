@@ -9,7 +9,7 @@ search:
 
 **Scheduled for [0.14.0](../../ROADMAP.md#0140--portable-validation-contracts) by [ADR-047](../DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014).** Implementation and release approval are pending. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration).
 
-**Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records.read` reads a list of row dicts. `lc.columns` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. The same model gives the same findings on both readers.
+**Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records.read` reads a list of row dicts. `lc.columns.read` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. The same model gives the same findings on both readers.
 
 **0.13 baseline.** Base this work on the installed 0.13 reader API, [protocol 2](../READERS.md#generating-adapter-payloads) and the five-distribution layout. The facade requires `licanius-api` and `licanius-records`. `licanius-records`, `licanius-json` and `licanius-arrow` share `licanius-engine`, `licanius-pyo3` and the private provider pattern. `scripts/check_adapter_only_install.py` checks each adapter installed alone. Ordered dataset rules on records follow [their own phase](record-dataset-rules.md). Columns inherits whatever records supports at its release.
 
@@ -21,7 +21,7 @@ class Order(lc.ValidationModel, extra="ignore"):
     quantity: lc.Field = lc.Int64().where(lc.Gt(0))
 
 data = {"order_id": [1, 2, 3], "quantity": [2, 0, "4"], "trace": ["a", "b", "c"]}
-with lc.columns(data) as orders:
+with lc.columns.read(data) as orders:
     strict = orders.validate(Order)
     assert [(e.row, e.field, e.code) for e in strict.errors] == [
         (1, "quantity", "lower_bound"), (2, "quantity", "type_mismatch"),
@@ -30,7 +30,7 @@ with lc.columns(data) as orders:
     assert result is None and report.error_count == 1  # Row 1 still fails Gt(0)
 
 data["quantity"][1] = 1
-report, result = lc.columns(data).normalize(Order, coerce=True)
+report, result = lc.columns.read(data).normalize(Order, coerce=True)
 assert report.valid and report.rows_examined == 3
 assert result == {"order_id": [1, 2, 3], "quantity": [2, 1, 4]}
 assert data["quantity"] == [2, 1, "4"]  # Source unchanged
@@ -40,12 +40,12 @@ assert data["quantity"] == [2, 1, "4"]  # Source unchanged
 
 | Call | Behavior |
 |---|---|
-| `lc.columns(data, *, max_rows=None, formats=None)` | Returns a `ColumnsReader[ColumnsSettings]`. `data` must be an exact `dict`. Anything else raises `UnsupportedInputError` in the factory. The reader is reusable and reopenable because the mapping can be read again. |
+| `lc.columns.read(data, *, max_rows=None, formats=None)` | Returns an `lc.columns.Reader[lc.columns.Settings]`. `data` must be an exact `dict`. Anything else raises `UnsupportedInputError` in the factory. The reader is reusable and reopenable because the mapping can be read again. |
 | `reader.validate`, `reader.normalize`, `reader.check_support`, `reader.estimate_workspace` | The [common interface](../READERS.md#common-interface), unchanged. `check_support` and `estimate_workspace` never touch the mapping. No `check_schema`. A schema query returns an unsupported reason, as on records and JSON. |
-| `ColumnsReader`, `ColumnsSettings` | Defined in `licanius_api` beside the other reader bases and re-exported. Custom readers subclass `ColumnsReader` and implement `open_source()`, as for [any reader](../READERS.md#writing-a-reader). |
-| `licanius_columns` | Exports `columns`, `ColumnsReader`, `ColumnsSettings` and `Model`. `Model` is the columns adapter family base. It has no declarations of its own in this phase. |
+| `lc.columns.Reader`, `lc.columns.Settings` | Defined in `licanius_api` beside the other reader bases and re-exported. Custom readers subclass `lc.columns.Reader` and implement `open_source()`, as for [any reader](../READERS.md#writing-a-reader). |
+| `licanius_api.columns` and `licanius.columns` | Proposed exports are `read`, `Reader`, `Settings` and `Model`. The native provider lives in `licanius-columns`. |
 
-`ColumnsSettings` has `max_rows: Size | None` and `formats: Formats | None`, with the same meaning as `lc.records.Settings`. Settings follow the [settings rules](../READERS.md#reader-settings) unchanged.
+`lc.columns.Settings` has `max_rows: Size | None` and `formats: Formats | None`, with the same meaning as `lc.records.Settings`. Settings follow the [settings rules](../READERS.md#reader-settings) unchanged.
 
 **Keys and values.** Each key must be an exact `str`. Each value must be an exact `list` or `tuple`. A non-string key, another sequence type, a generator, a NumPy array or a nested mapping in column position raises `UnsupportedInputError` at the start of a pass and publishes no report. Use `lc.arrow.read` for NumPy or Arrow buffers. Cells use the [exact Python domains](../READERS.md#canonical-layouts-and-adapter-boundaries) of the records reader. A nested model cell is an exact dict and a list cell is an exact list, as in a record.
 
@@ -107,15 +107,15 @@ Order findings by row, then by field order, then by path, exactly as records doe
 | Distribution | Required Licanius dependencies | Change |
 |---|---|---|
 | `licanius-columns` | `licanius-api` | New native adapter, built for the same eight targets with the stable ABI and abi3 tags |
-| `licanius` | `licanius-api`, `licanius-records`, `licanius-columns` | Adds the required pin. Exports `columns` eagerly. `json` and `arrow` stay lazy |
-| `licanius-api` | None | Adds `ColumnsReader`, `ColumnsSettings`, `columns`, `ColumnLengthError` and the provider name |
+| `licanius` | `licanius-api`, `licanius-records`, `licanius-columns` | Adds the required pin. Exposes the `columns` module. Native providers load on demand |
+| `licanius-api` | None | Adds the `columns` module, `ColumnLengthError` and the provider name |
 
 Pin every internal dependency to the same release. Ship `py.typed` and license files as the other adapters do. A direct `licanius-columns` install works without the facade or any sibling adapter. Updates:
 
 - `pyproject.toml` adds `licanius-columns==0.14.0` to `dependencies`.
 - `Cargo.toml` adds the crate to the workspace members.
 - `scripts/build_adapter_wheels.py` and `scripts/adapter_release.py` add the adapter. The release check requires exactly `licanius-api`, `licanius-records` and `licanius-columns` as the facade's required pins.
-- `scripts/check_adapter_only_install.py` accepts `columns`. It asserts no other adapter, no facade and no PyArrow is installed. It validates `{"order_id": [1], "quantity": [0]}` and expects `[(0, "quantity", "lower_bound")]`, then checks constrained `ColumnsSettings`.
+- `scripts/check_adapter_only_install.py` accepts `columns`. It asserts no other adapter, no facade and no PyArrow is installed. It validates `{"order_id": [1], "quantity": [0]}` and expects `[(0, "quantity", "lower_bound")]`, then checks constrained `lc.columns.Settings`.
 - [RELEASING.md](../RELEASING.md) inventory changes from 34 to 43 artifacts: 2 pure wheels, 32 native wheels (four adapters on eight targets), 6 source distributions and 3 Cargo archives. `licanius-columns` is a new PyPI name. Verify name ownership and publisher access before release authorization.
 
 **Upgrade.** Upgrading `licanius` pulls in `licanius-columns`. Existing code is unaffected. Verify an upgrade from the previous release's pinned artifacts and a downgrade that leaves no stale provider.
@@ -130,7 +130,7 @@ Author expected reports independently of production compilation and execution. T
 - **Names.** Every row of the name table, with aliases, `allow_name=False`, excluded fields, `extra` modes, `if_present` and nested models. Check no row scan on any schema finding.
 - **Row indices.** First, last and middle rows. Nested fields, list items, row predicates and embedded JSON at the same rows. Shuffle key order in the source and require the same report.
 - **Normalization.** Strict and converted output, all three name modes, nested and embedded values, source immutability, fresh containers and output after the reader closes. Exact-fit and one-byte-short `max_output_bytes`. Late failure in the last row leaves no output.
-- **Limits and lifecycle.** `max_rows` at, below and one above the length. Workspace exact fit and one byte short. The [session traces](0.13.md#p04--session-ownership-and-custom-sources) for the reusable built-in and a custom `ColumnsReader`.
+- **Limits and lifecycle.** `max_rows` at, below and one above the length. Workspace exact fit and one byte short. The [session traces](0.13.md#p04--session-ownership-and-custom-sources) for the reusable built-in and a custom `lc.columns.Reader`.
 - **Typing.** mypy `--strict` and Pyright on the factory, settings, custom subclass and returned output type. The same class identities with each adapter imported first.
 - **Rust.** Unit tests for the shared cell module run from both crates. Records results unchanged after the move.
 
@@ -149,7 +149,7 @@ These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation
 
 | Gate | Evidence required |
 |---|---|
-| C1 — API and typing | Factory, reader, settings and family model exported from `licanius`, `licanius_api` and `licanius_columns` with one identity. Typing results above. |
+| C1 — API and typing | Factory, reader, settings and family model exported from `licanius.columns` and `licanius_api.columns` with one identity. Typing results above. |
 | C2 — equal lengths and names | All equal-length and name cases above, with no cell access on failure and the documented exception or schema findings. |
 | C3 — diagnostics and parity | Independent oracle results and transposition parity for every records fixture. Row indices and order as specified. |
 | C4 — normalization, ownership and limits | Output shape, accounting, atomicity, source immutability, limits and lifecycle traces. |

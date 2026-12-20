@@ -10,7 +10,10 @@ from ._readers import JsonReader as Reader
 from ._readers import _DEFAULT_JSON, _Json
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import JsonSettings as Settings
-from ._settings import FormatMapping
+from ._settings import _name_settings_class, FormatMapping
+
+
+_name_settings_class(Settings, __name__)
 
 
 class Model(_ValidationModel):

@@ -410,13 +410,23 @@ class ArrowSettings(BaseSettings):
 
 
 def settings_name(settings: type) -> str:
-    """Use the public name of built-in settings in diagnostics."""
-    return _SETTINGS_NAMES.get(settings, settings.__name__)
+    """Use the public path of built-in settings in diagnostics."""
+    return next((name for cls, name in _SETTINGS_NAMES if settings is cls), settings.__name__)
 
 
-_SETTINGS_NAMES = {
-    BaseSettings: "lc.BaseSettings",
-    RecordsSettings: "lc.records.Settings",
-    JsonSettings: "lc.json.Settings",
-    ArrowSettings: "lc.arrow.Settings",
-}
+_SETTINGS_NAMES = (
+    (BaseSettings, "lc.BaseSettings"),
+    (RecordsSettings, "lc.records.Settings"),
+    (JsonSettings, "lc.json.Settings"),
+    (ArrowSettings, "lc.arrow.Settings"),
+)
+
+
+def _name_settings_class(settings: type[BaseSettings], module: str) -> None:
+    """Give the class and its generated constructor their public identity."""
+    own = settings.__annotations__
+    hints = typing.get_type_hints(settings, include_extras=True)
+    settings.__annotations__ = {name: hints[name] for name in own}
+    settings.__module__ = module
+    settings.__name__ = settings.__qualname__ = "Settings"
+    settings.__init__.__qualname__ = "Settings.__init__"
