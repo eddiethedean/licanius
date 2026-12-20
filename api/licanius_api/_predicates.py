@@ -15,7 +15,7 @@ NullPolicy = Literal["skip", "fail"]
 
 @dataclass(frozen=True, slots=True, init=False)
 class FieldRef:
-    """One or more literal external field names within a scope."""
+    """One or more literal Python field names within a scope."""
 
     segments: tuple[str, ...]
 

@@ -584,6 +584,7 @@ class _EmbeddedJson:
             if encoded_bytes + self._parser_bytes > available:
                 required = self._budget - available + encoded_bytes + self._parser_bytes
                 raise MemoryBudgetError(required, self._budget)
+            self.peak = max(self.peak, self.used + encoded_bytes + self._parser_bytes)
             try:
                 data = value.encode("utf-8")
             except UnicodeEncodeError:
@@ -906,6 +907,12 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                       "large_string_cache": cache, "max_output_bytes": req.max_output_bytes, "coerce": req.coerce}
     check = _native(schema, mode, adapter, "validate", validate_options)
     if isinstance(check, _Rejected):
+        # Use Python names before the native adapter clips an unsupported path.
+        if check.path is not None and schema._wire(mode) is not schema._wire("canonical"):
+            logical = _native(schema, "canonical", adapter, "validate", validate_options)
+            if not isinstance(logical, _Rejected) or logical.feature != check.feature:
+                raise AdapterProtocolError("JSON capability differs between field spellings")
+            check = logical
         return _reason(adapter, op, check.feature, check.path, check.rule_id)
     if normalize:
         coerce = _native(schema, mode, adapter, "coerce", coerce_options)
@@ -1632,4 +1639,4 @@ def _settings_source(adapter: str, compiled: CompiledSchema, row: dict[str, obje
         return pa.table(columns)
     if any(type(value) is bytes for value in row.values()):
         return None
-    return _json.dumps([row], ensure_ascii=True, allow_nan=False).encode("ascii")
+    return _json.dumps([row], ensure_ascii=False, allow_nan=False).encode("utf-8")

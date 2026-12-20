@@ -4,6 +4,7 @@
 from collections import UserDict
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from typing import Annotated
 from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
@@ -246,3 +247,35 @@ def reject_obsolete_reader_names_in_roadmap() -> None:
     lc.tuples  # error
     lc.objects  # error
     lc.parquet  # error
+
+
+class NegativeSettingsParent(lc.records.Settings):
+    size: Annotated[int, lc.Gt(0)] = 1
+
+
+class NegativeSettingsChild(NegativeSettingsParent):
+    size: int = 2
+
+
+class NegativeJsonSettings(lc.json.Settings):
+    label: Annotated[str, lc.MinLength(1)]
+
+
+class NegativeScalarSettings(lc.records.Settings):
+    count: int
+    ratio: float
+    label: str
+
+
+def reject_reader_followup_types(estimate: lc.WorkspaceEstimate) -> None:
+    reader = lc.json.read(b"[]")
+    report = reader.validate(Entry)
+    report.errors[0].path[0] = "alias"  # error
+    reader.check_support(Entry, operation="check-json")  # error
+    NegativeSettingsChild(size="2")  # error
+    NegativeJsonSettings(label=b"text")  # error
+    NegativeScalarSettings(count=1, ratio=0.0, label=b"text")  # error
+    reader.validate(Entry, max_errors=1)  # error
+    lc.FieldRef(("quantity",))  # error
+    lc.ValidationOptions(max_workspace_bytes="unknown")  # error
+    budget: int = estimate.required_bytes  # error

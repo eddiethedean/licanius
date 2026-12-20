@@ -160,9 +160,12 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
             _invalid("issue path")
         if len(item) == 9:
             location = item[8]
+            predicate = item[3] in ("predicate_failed", "predicate_null")
             if (
-                item[4] is None or item[5] is not True or item[6] is not None or item[7] is not None
-                or item[3] not in ("missing_field", "extra_field")
+                item[4] is None or item[5] is not True
+                or (item[6] is not None and not _code(item[6]))
+                or (predicate and (item[6] is not None or not _text(item[7], 64)))
+                or (not predicate and item[7] is not None)
                 or type(location) is not tuple or len(location) > 16
                 or any(type(part) is not int or not -maxsize - 1 <= part <= maxsize for part in location)
                 or (location and (location[0] >= 0 or not _integer(item[1], FIELD_MAX)
@@ -433,11 +436,15 @@ class Translator:
         wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
         truncated = bool(item[5]) if len(item) >= 6 else False
         component = item[6] if len(item) >= 7 else None
-        rule_id = item[7] if len(item) == 8 else None
+        rule_id = item[7] if len(item) >= 8 else None
         code = _CODES.get(code_text) if type(code_text) is str else None
         if code is None:
             _invalid(f"unknown diagnostic code {code_text!r}")
         location = self._located_path(item) if len(item) == 9 else None
+        logical_path: tuple[str | int, ...] = ()
+        logical_truncated = False
+        if location is not None:
+            logical_path, logical_truncated = _diagnostics.bound_path(self.path(location))
         global_row = row + row_offset  # type: ignore[operator]
         if code in _UNBOUND_ROW:
             if wire_path is None:
@@ -451,20 +458,26 @@ class Translator:
                 container = self.path(wire_path[:-1])
                 last = wire_path[-1] if wire_path else None
                 source = last if type(last) is str else None
+            if location is not None:
+                container = logical_path
             return self._make(DiagnosticScope.ROW, code, global_row, None, None, container, truncated,
                               source_name=source if type(source) is str else None)
         python_name = self.field_name(index)
         if code in _PREDICATES:
-            if wire_path and python_name is not None:
+            if python_name is not None and (wire_path or location):
                 return self._make(DiagnosticScope.ITEM, code, global_row, python_name, index,  # type: ignore[arg-type]
-                                  self.path(wire_path), truncated, rule_id=rule_id)
+                                  logical_path if location is not None else self.path(wire_path or ()),
+                                  logical_truncated if location is not None else truncated, rule_id=rule_id)
             return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)
         if code in _DATASET_UNBOUND:
             return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)
         scope = DiagnosticScope.DATASET if code in _DATASET_FIELD else DiagnosticScope.FIELD
         if python_name is None:
             _invalid("field finding without a field binding")
-        path = self.path(wire_path) if wire_path else (python_name,)
+        if location is not None:
+            path, truncated = logical_path, logical_truncated
+        else:
+            path = self.path(wire_path) if wire_path else (python_name,)
         return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
                           rule_id=rule_id, component=component,
                           source_name=python_name if code is DiagnosticCode.FORBIDDEN_NAME else None)

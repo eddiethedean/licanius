@@ -1,6 +1,6 @@
 # Memory, limits, and diagnostics
 
-Licanius reserves a managed native workspace for each validation call, separate from the caller's input and any explicit normalized output. At a fixed schema, error cap, and worker setting, matching-input workspace is independent of row count and nested list lengths.
+Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. Native traversal of matching inputs uses fixed reservations at a given schema, error cap and worker setting. Embedded JSON in records also needs temporary storage that depends on the encoded values and decoded structure.
 
 ```python
 import licanius as lc
@@ -29,12 +29,14 @@ else:
 Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
-- `max_workspace_bytes=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
+- `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow metadata mismatches and embedded JSON decoding can require more workspace during execution.
 - Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and records calls without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
 Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
+
+With an embedded JSON decoder, `estimate_workspace()` returns `estimate="unknown"`, `required_bytes=None` and empty `categories`. Set an explicit budget or use the default. Use `report.workspace.managed_bytes` from representative inputs to observe peak reservations, and allow for larger payloads. If the budget runs out during decoding, the call raises `MemoryBudgetError`. Retrying a started one-pass input requires a fresh pass.
 
 Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
@@ -54,7 +56,7 @@ the same setting. The cache is part of `conversion_values` and the workspace
 budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
 
 !!! warning "Managed bytes are not process RAM"
-    The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, temporary Python data created during source preparation, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
+    The budget includes the embedded JSON parser, encoding reservations and temporary decoded containers. It excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, other temporary Python data created during source preparation, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations.
 
 ## Stream and row limits
 

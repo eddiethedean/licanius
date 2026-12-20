@@ -445,3 +445,58 @@ def check_current_reader_namespaces() -> None:
     assert_type(lc.json.read(b"[]"), lc.json.Reader)
     assert_type(lc.records.read([]), lc.records.Reader)
     assert_type(lc.arrow.read(None), lc.arrow.Reader)
+
+
+class InheritedReaderLimits(lc.records.Settings):
+    size: Annotated[int, lc.Gt(0)] = 2
+
+
+class TightReaderLimits(InheritedReaderLimits):
+    size: Annotated[int, lc.Le(4)] = 3
+    max_rows: int | None = 16
+
+
+class UnicodeJsonSettings(lc.json.Settings):
+    label: Annotated[str, lc.MinLength(1)]
+
+
+class PlainSettings(lc.records.Settings):
+    count: int
+    ratio: float
+    text: str
+
+
+class AliasedRuleModel(lc.ValidationModel):
+    quantity: Annotated[int, lc.Alias("qty"), lc.Ge(1)]
+
+
+def check_reader_followup_types() -> None:
+    # Long alias diagnostics and unsupported capability paths.
+    reader = lc.json.read(b'[{"qty":0}]')
+    report = reader.validate(AliasedRuleModel)
+    assert_type(report.errors[0].path, tuple[str | int, ...])
+    support = reader.check_support(AliasedRuleModel)
+    if support.reason is not None:
+        assert_type(support.reason.path, tuple[str | int, ...] | None)
+
+    # Inherited validation, scalar domains and JSON-only string settings.
+    assert_type(replace(TightReaderLimits(), size=4, max_rows=16), TightReaderLimits)
+    assert_type(UnicodeJsonSettings(label="é").label, str)
+    assert_type(PlainSettings(count=1, ratio=0.0, text="ok").count, int)
+
+    # Benchmark calls use the same typed schema and reader as applications.
+    schema = AliasedRuleModel.compile()
+    assert_type(reader.validate(schema), lc.ValidationReport)
+    assert_type(reader.normalize(schema), tuple[lc.ValidationReport, list[dict[str, object]] | None])
+
+    # Rules bind to the Python name of the aliased field.
+    rule = lc.Monotonic("ascending", lc.FieldRef("quantity"))
+    assert_type(AliasedRuleModel.compile(dataset_rules=(rule,)), lc.CompiledSchema)
+
+    # Reusing an observed reservation and narrowing an optional estimate.
+    embedded = lc.records.read_one({"items": br"[\ud800]"})
+    checked = embedded.validate(EmbeddedOrder)
+    assert_type(lc.ValidationOptions(max_workspace_bytes=checked.workspace.managed_bytes), lc.ValidationOptions)
+    estimate = embedded.estimate_workspace(EmbeddedOrder)
+    if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
+        assert_type(estimate.required_bytes, int)

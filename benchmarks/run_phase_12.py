@@ -26,6 +26,19 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def retained_plan_bytes(schema):
+    """Measure each populated wire cache once, including auxiliary native plans."""
+    caches = {wire.plans for wire in schema._wires.values() if hasattr(wire, "plans")}
+    retained = 0
+    for cache in caches:
+        entries = cache._plans
+        if entries:
+            retained += sys.getsizeof(entries) + sum(
+                sys.getsizeof(key) + sys.getsizeof(value) for key, value in entries.items()
+            )
+    return retained, sum(cache.retained_rule_bytes() for cache in caches)
+
+
 def prepare(lc, pa, route, case, count, columns):
     if case == "wide_arrow_text":
         names = [f"qty{i}" for i in range(columns)]
@@ -226,11 +239,7 @@ def worker(args):
     else:
         raise RuntimeError("oversized detail capacity was admitted")
 
-    split_plans = schema._wire(schema._preferred_mode).plans
-    entries = split_plans._plans
-    retained = sys.getsizeof(entries) + sum(
-        sys.getsizeof(key) + sys.getsizeof(value) for key, value in entries.items()
-    )
+    retained, native_retained = retained_plan_bytes(schema)
 
     print(json.dumps({
         "licanius_origin": lc.__file__,
@@ -239,7 +248,7 @@ def worker(args):
         "prewarm_ns": prewarm, "warm_ns": warm,
         "managed_bytes": report.workspace.managed_bytes, "categories": report.workspace.categories,
         "output_bytes": output_bytes, "retained_python_cache_shallow_bytes": retained,
-        "retained_native_rule_bytes": split_plans.retained_rule_bytes(),
+        "retained_native_rule_bytes": native_retained,
         "rows": count, "error_count": report.error_count, "prefix": expected_prefix,
         "budget_checks": ["exact_fit", "one_byte_short", "detail_count_overflow"],
     }), flush=True)

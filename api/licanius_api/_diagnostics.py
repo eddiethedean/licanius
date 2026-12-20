@@ -21,7 +21,7 @@ def _escape(ch: str) -> str:
     return ch
 
 
-def _display(path: Path, limit: int) -> tuple[str, bool]:
+def _display(path: Path, limit: int, retained_path: list[str | int] | None = None) -> tuple[str, bool]:
     parts: list[str] = []
     used = 0
     for value in path:
@@ -30,6 +30,8 @@ def _display(path: Path, limit: int) -> tuple[str, bool]:
             if used + len(index) > limit:
                 return "".join(parts), True
             parts.append(index)
+            if retained_path is not None:
+                retained_path.append(value)
             used += len(index)
             continue
         assert isinstance(value, str)
@@ -48,10 +50,14 @@ def _display(path: Path, limit: int) -> tuple[str, bool]:
             if used + width + size > limit:
                 if retained:
                     parts.extend((start, "".join(retained), finish))
+                    if retained_path is not None:
+                        retained_path.append(value[:len(retained)])
                 return "".join(parts), True
             retained.append(escaped)
             width += size
         parts.extend((start, "".join(retained), finish))
+        if retained_path is not None:
+            retained_path.append(value)
         used += width
     return "".join(parts), False
 
@@ -73,3 +79,12 @@ def render_issue_path(path: Path, truncated: bool) -> str:
     if clipped or truncated or len(prefix) != len(path):
         display = _display(prefix, _PATH_BYTES - 3)[0] + _MARKER
     return display
+
+
+def bound_path(path: Path) -> tuple[Path, bool]:
+    """Keep the logical segments that fit the escaped diagnostic budget."""
+    if path_fits(path):
+        return path, False
+    retained: list[str | int] = []
+    _display(path, _PATH_BYTES - len(_MARKER.encode("utf-8")), retained)
+    return tuple(retained), True

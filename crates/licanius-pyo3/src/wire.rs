@@ -500,7 +500,7 @@ fn check_prefix(
         }
         if width >= 7 {
             let component = item.get_borrowed_item(6)?;
-            if !component.is_none() && (width >= 8 || !identifier(&component, false)) {
+            if !component.is_none() && (width == 8 || !identifier(&component, false)) {
                 return Ok(Some("issue coordinates"));
             }
         }
@@ -530,10 +530,13 @@ fn check_prefix(
                 };
                 Some(position)
             };
+            let rule = item.get_borrowed_item(7)?;
+            let component = item.get_borrowed_item(6)?;
+            let predicate = matches!(code, "predicate_failed" | "predicate_null");
             if !truncated.is_true()
                 || path.is_none()
-                || !item.get_borrowed_item(7)?.is_none()
-                || !matches!(code, "missing_field" | "extra_field")
+                || (predicate && (!identifier(&rule, true) || !component.is_none()))
+                || (!predicate && !rule.is_none())
                 || root != index
                 || location.len() > licanius_engine::nested::MAX_SCHEMA_DEPTH
                 || !location

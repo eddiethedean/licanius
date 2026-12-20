@@ -62,7 +62,7 @@ def lower_dataset_rules(rules: tuple[DatasetRule, ...]) -> list[_DatasetDeclarat
     def name(reference: FieldRef) -> str:
         if (type(reference) is not FieldRef or len(reference.segments) != 1
                 or type(reference.segments[0]) is not str):
-            raise SchemaError("dataset operands require one literal external field name")
+            raise SchemaError("dataset operands require one literal Python field name")
         return reference.segments[0]
 
     def bound(value: int | Coefficient | None) -> _Bound | None:

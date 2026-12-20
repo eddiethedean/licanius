@@ -175,15 +175,15 @@ python -m pip install 'licanius==0.11.0'
 
 ## Upgrade from 0.10.0
 
-Existing calls retain their behavior with `dataset_rules=()`. To add [ordered dataset rules](DATASETS.md), compile a separate schema and pass the whole ordered input to one `validate_many` call. Keep the original schema for Python records, JSON and Arrow text conversion. Recalculate the Arrow workspace budget with the new schema. Dataset checks run serially even when you request more workers.
+In 0.13, add [ordered dataset rules](DATASETS.md) to a separate compiled schema and pass the ordered input to `lc.arrow.read(source).validate(schema)`. Use a schema without ordered dataset rules for Python records, JSON and Arrow text conversion. Recalculate the Arrow workspace budget with the new schema. Dataset checks run serially even when you request more workers.
 
 When consuming diagnostics, read `rule_id` on field findings as well as non-field findings. A group bounds issue points to the group's last row and has no field index. A single row may have both a predicate failure and a dataset finding. Summaries combine rules that share a field index and code.
 
 To move repeated fields into a [shared base model](SCHEMAS.md#share-fields-with-inheritance) while preserving an existing Arrow layout, follow these steps.
 
 1. Move the common leading fields into a `ValidationModel` in their original order. Subclass it for each record type.
-2. Repeat any `Column`, constraints, nullability and storage markers you need when overriding a field. An override replaces the whole annotation.
-3. Compile each subclass with its own rules. Check `schema.fields` for Python name order and run [`check_schema`](../API.md#check_schema) against the existing Arrow schema to verify external names, order and physical types. Update `FieldRef` paths if you intentionally renamed a column.
+2. Repeat any `Alias`, constraints, nullability and storage markers you need when overriding a field. An override replaces the whole annotation.
+3. Compile each subclass with its own rules. Check `schema.fields` for Python name order and use [`lc.arrow.read(None).check_schema(schema, metadata)`](../API.md#check_schema) to verify external names, order and physical types. Update `FieldRef` paths when Python field names change.
 
 ## Upgrade from 0.9.0
 
@@ -193,7 +193,7 @@ When enabling predicates, update any code that reads findings. A row predicate h
 
 ## Upgrade from 0.8.1
 
-Strict Arrow, Python and JSON validation keep their existing defaults. For an Arrow source that supplies numbers as strings, declare the external column names and their offset widths in `text_sources`. Start with `validate_arrow_text` to check coercibility. Use `coerce_arrow_text` with batch and output-byte limits when downstream code needs a typed table. Keep shared source buffers stable for as long as output views use them. [Arrow text conversion](ARROW.md#explicit-arrow-text-conversion)
+Strict Arrow, Python and JSON validation keep their existing defaults. For an Arrow source that supplies numbers as strings, configure `lc.arrow.read(source, text_sources=...)` with Python field names and the source text offset widths. Call `reader.validate(Model, coerce=True)` to check coercibility. Call `reader.normalize(Model, coerce=True)` for a typed table, with `max_batches` on the reader and `max_output_bytes` on the operation as needed. Keep shared source buffers stable for as long as output views use them. [Arrow text conversion](ARROW.md#explicit-arrow-text-conversion)
 
 For Python and JSON, explicitly enable coercion to accept strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python datetime output requires whole microseconds. Check schema and token boundaries against representative input before replacing an existing parser. [Dates, timestamps, and decimals](COERCION.md#dates-timestamps-and-decimals)
 

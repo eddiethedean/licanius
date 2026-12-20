@@ -280,6 +280,8 @@ The request supplies the operation and configured limits. Preserve workspace evi
 
 Use a private `_CompletedPayload` base for the shared completed keys only. Put `kind` on the three concrete dictionaries. All keys are required, including `path`, `rule_id` and `failure_summary` when their value is `None`. Use the existing precise wire types for nested coordinates, issues, summaries and workspace categories. Keep normalized output separate and preserve the operational failure channel.
 
+A clipped nested issue carries its structural field positions and list indices alongside the bounded display path. Resolve those coordinates against the model before bounding the public path in Python field names.
+
 **Static checking.** The [typing specification](https://typing.python.org/en/latest/spec/typeddict.html) permits wider dictionaries to satisfy an open `TypedDict`. If data simply added keys to metadata, a data result could pass a metadata-only signature. The distinct literal tags prevent this substitution. Annotate producers and consumers with the narrowest permitted types. For a dictionary result that can stop at metadata or complete a scan, narrow the union using `payload["kind"]`. Handle unsupported requests during preparation. Keep a metadata-only signature for the completed `check_schema` result.
 
 ```python

@@ -292,7 +292,7 @@ reader.estimate_workspace(model, *, operation="validate", coerce=False, options=
 
 **Inputs** The same operation, coercion and options you plan to use. The source is not touched, so streams are never probed.
 
-**Returns** A `WorkspaceEstimate` in managed native bytes for a supported plan, otherwise the `UnsupportedReason`. Returned Python objects and Arrow output buffers are accounted separately.
+**Returns** A `WorkspaceEstimate` for a supported plan or an `UnsupportedReason` for an unavailable operation. For input-dependent workspace such as embedded JSON, the estimate is `"unknown"` and `required_bytes` is `None`. Normalized output has a separate budget.
 
 **Example**
 
@@ -417,7 +417,7 @@ else:
 
 | `WorkspaceEstimate` field | Meaning |
 |---|---|
-| `required_bytes: int` | Calculated native workspace capacity |
+| `required_bytes: int \| None` | Calculated managed workspace capacity, or `None` when the estimate is unknown |
 | `categories: tuple[tuple[str, int], ...]` | Itemized capacity in bytes |
 | `estimate: str` | Estimate status from the reservation planner |
 | `requested_workers: int` | Accepted worker ceiling |
@@ -457,6 +457,7 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
 | `exact_for_reserved_nested_vectors` | Reserved native capacity for nested Python records. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
+| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. |
 
 ## Diagnostic codes
 

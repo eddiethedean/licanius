@@ -69,6 +69,20 @@ pub fn render_nested_issues<'py, 'rules>(
             |id| schema.name(id),
             issue.extra_name.as_ref(),
         )?;
+        if truncated && !flat_host {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_ref().map(BoundedText::as_str),
+                issue.code.as_str(),
+                path,
+                truncated,
+                issue.component.map(|component| component.as_str()),
+                issue.rule.map(&rule_id),
+                PyTuple::new(py, logical_location(schema.root(), segments)?)?,
+            ))?;
+            continue;
+        }
         if let Some(rule) = issue.rule {
             let rule_id = rule_id(rule);
             errors.append((
@@ -102,20 +116,6 @@ pub fn render_nested_issues<'py, 'rules>(
             } else {
                 append_flat_issue(&errors, issue.row, issue.field_index, field, issue.code)?;
             }
-            continue;
-        }
-        if truncated && matches!(issue.code, ErrorCode::MissingField | ErrorCode::ExtraField) {
-            errors.append((
-                issue.row,
-                issue.field_index,
-                field.as_ref().map(BoundedText::as_str),
-                issue.code.as_str(),
-                path,
-                truncated,
-                py.None(),
-                py.None(),
-                PyTuple::new(py, logical_location(schema.root(), segments)?)?,
-            ))?;
             continue;
         }
         if let Some(component) = issue.component {

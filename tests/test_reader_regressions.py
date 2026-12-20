@@ -78,6 +78,7 @@ def test_clipped_diagnostic_checks_location_before_publishing(monkeypatch, use_n
     assert report("missing_field", ("items", 0), (-1, 0, -1)).errors[0].path == (
         "items",
         0,
+        "x",
     )
     extra = report("extra_field", ("items", 0, "alien"), (-1, 0)).errors[0]
     assert (extra.path, extra.source_name) == (("items", 0), "alien")
