@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2]
-    name: Linux x86-64 P08 ${{ matrix.replicate }}
+        replicate: [1]
+    name: Linux x86-64 P08 instrumentation ${{ matrix.replicate }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -66,23 +66,22 @@ jobs:
             free -h
           } > "$d/evidence/environment.txt"
           cp "$d/release/manifest.json" "$d/evidence/"
-      - name: Run paired million-order benchmarks before instrumentation
+      - name: Trace settings, diagnostics, and JSON with the verified wheels
         run: |
           d="$RUNNER_TEMP"
-          "$d/candidate/bin/python" .github/pr150-bench/p08/sample-nested-orders.py \
-            --baseline "$d/baseline/bin/python" --candidate "$d/candidate/bin/python" \
-            --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" \
-            --output "$d/evidence/nested-orders.json"
-      - name: Check million-order output ownership and limits
-        run: |
-          "$RUNNER_TEMP/candidate/bin/python" -I .github/pr150-bench/p08/check-nested-output.py > "$RUNNER_TEMP/evidence/nested-output.json"
-      - name: Check the installed ownership, workspace, and Arrow stress suites
-        run: |
-          "$RUNNER_TEMP/candidate/bin/python" -m pytest -q tests/test_phase_13.py tests/test_row_interrupts.py tests/test_phase_12_arrow.py tests/stress/stress_arrow.py tests/stress/stress_rows.py --junitxml="$RUNNER_TEMP/evidence/installed-tests.xml"
+          for route in records json arrow; do
+            python -m venv "$d/only-$route"
+            "$d/only-$route/bin/python" -m pip install --no-deps "$d/candidate-wheels/"licanius_api*.whl "$d/candidate-wheels/"licanius_${route}-*.whl
+            "$d/only-$route/bin/python" -m pip install pyarrow==23.0.1 numpy==2.3.5 psutil==7.2.1
+            "$d/only-$route/bin/python" .github/pr150-bench/p08/probes.py settings --adapter "$route" --out "$d/evidence/settings-$route.json"
+          done
+          for probe in diagnostics json; do
+            "$d/candidate/bin/python" .github/pr150-bench/p08/probes.py "$probe" --out "$d/evidence/$probe.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: p08-linux-${{ matrix.replicate }}
+          name: p08-linux-traces-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 90
