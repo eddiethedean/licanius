@@ -401,7 +401,9 @@ def test_routes_preflight_and_normalization_is_atomic():
         assert isinstance(lc.json.read(b"[]").estimate_workspace(exact), lc.WorkspaceEstimate)
     arrow_only = ArrowOnly.compile()
     report, output = lc.json.read(b'[]').normalize(arrow_only, coerce=True, names='alias')
-    assert report.status == "unsupported" and output is None
+    assert report.valid and output == []
+    report, output = lc.json.read(b'[{"value":"2026-12-20T12:00:00Z"}]').normalize(arrow_only, coerce=True)
+    assert output is None and report.errors[0].code == "type_mismatch"
     assert lc.json.read(b'[]').normalize(schema, coerce=True, names='alias')[1] == []
     assert lc.records.read(Untouched()).validate(arrow_only).unsupported.feature == "record_timestamp_timezone"
     report, output = lc.records.read([]).normalize(arrow_only, coerce=True, names='alias')

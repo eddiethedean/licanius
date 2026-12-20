@@ -514,27 +514,21 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 def test_unsupported_descriptors_fail_before_parsing(descriptor):
     schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
     for payload in (b"[]", b'[{"value":1}]', b"not JSON"):
-        if descriptor is bytes:
-            assert lc.json.read(payload).check_support(schema).supported
-            with pytest.raises(lc.MemoryBudgetError):
-                lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0))
-        else:
-            assert (
-                lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0)).status
-                == "unsupported"
-            )
-        assert (
-            lc.json.read(payload)
-            .validate(schema, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=0))
-            .status
-            == "unsupported"
-        )
-        report, output = lc.json.read(payload).normalize(
-            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_workspace_bytes=0)
-        )
-        assert report.status == "unsupported" and output is None
+        for coerce in (False, True):
+            reader = lc.json.read(payload)
+            assert reader.check_support(schema, coerce=coerce).supported is (descriptor is bytes)
+            options = lc.ValidationOptions(max_workspace_bytes=0)
+            if descriptor is bytes:
+                with pytest.raises(lc.MemoryBudgetError):
+                    reader.validate(schema, coerce=coerce, options=options)
+                with pytest.raises(lc.MemoryBudgetError):
+                    reader.normalize(schema, coerce=coerce, options=options)
+            else:
+                assert reader.validate(schema, coerce=coerce, options=options).status == "unsupported"
+                report, output = reader.normalize(schema, coerce=coerce, options=options)
+                assert report.status == "unsupported" and output is None
     for operation, coerce in (("validate", False), ("validate", True), ("normalize", True)):
-        estimate_type = lc.WorkspaceEstimate if descriptor is bytes and not coerce else lc.UnsupportedReason
+        estimate_type = lc.WorkspaceEstimate if descriptor is bytes else lc.UnsupportedReason
         assert isinstance(
             lc.json.read(b"[]").estimate_workspace(schema, operation=operation, coerce=coerce), estimate_type
         )

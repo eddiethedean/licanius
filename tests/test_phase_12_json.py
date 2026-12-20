@@ -20,7 +20,7 @@ class Nested(lca.Model):
     items: list[Mixed]
 
 
-def test_json_picks_first_declared_blocker_before_reading_source():
+def test_json_rejects_bad_tokens_without_disabling_coercion():
     schema = Nested.compile()
     assert lc.json.read(b"[]").check_support(schema).supported
     report = lc.json.read(b'[{"items":[{"day":"2026-12-20","binary":"AA=="}]}]').validate(schema)
@@ -30,9 +30,14 @@ def test_json_picks_first_declared_blocker_before_reading_source():
     ]
     with pytest.raises(lc.JsonDocumentError):
         lc.json.read(b"malformed input").validate(schema)
-    report, output = lc.json.read(b'malformed input').normalize(schema, coerce=True)
-    assert report.unsupported.feature == "binary_json_field"
-    assert report.unsupported.path == ("items", "binary")
+    with pytest.raises(lc.JsonDocumentError):
+        lc.json.read(b"malformed input").normalize(schema, coerce=True)
+    report, output = lc.json.read(b'[{"items":[{"day":"2026-12-20","binary":"AA=="}]}]').normalize(
+        schema, coerce=True,
+    )
+    assert [(issue.path, issue.code) for issue in report.errors] == [
+        (("items", 0, "binary"), "type_mismatch"),
+    ]
     assert output is None
 
 

@@ -31,11 +31,11 @@ def _plan(schema):
     )
 
 
-def _prepare(schema, options, operation, coerce, get_plan):
+def _prepare(schema, options, operation, get_plan):
     if schema.dataset_rules:
         return _rejection("ordered_dataset", rule_id=schema.dataset_rules[0][1])
     plan = get_plan(schema)
-    rejection = plan.capability(coerce)
+    rejection = plan.capability()
     if rejection is not None:
         feature, path = rejection
         return _rejection(feature, tuple(path))
@@ -100,14 +100,14 @@ class _Provider:
         return plan().retained_rule_bytes
 
     def validate(self, schema, options):
-        return _prepare(schema, options, "validate_json", options["coerce"], self._get_plan)
+        return _prepare(schema, options, "validate_json", self._get_plan)
 
     def coerce(self, schema, options):
-        return _prepare(schema, options, "coerce_json", options["coerce"], self._get_plan)
+        return _prepare(schema, options, "coerce_json", self._get_plan)
 
     def estimate_workspace(self, schema, options):
         json_options = {key: options[key] for key in ("mode", "max_errors", "large_string_cache")}
-        return _prepare(schema, json_options, "estimate_workspace", options["coerce"], self._get_plan)
+        return _prepare(schema, json_options, "estimate_workspace", self._get_plan)
 
 
 ADAPTER = _Provider()

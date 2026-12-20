@@ -285,7 +285,9 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                     }
                 };
                 if let Some(exact) = exact {
-                    if !self.coerce {
+                    if !self.coerce
+                        || !licanius_core::text_conversion::supports_rich(exact.layout())
+                    {
                         return Ok(Some(ErrorCode::TypeMismatch));
                     }
                     let value = if invalid_unicode {

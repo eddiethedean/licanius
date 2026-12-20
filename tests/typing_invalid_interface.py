@@ -222,3 +222,27 @@ def reject_namespace_contract_mismatches(single: lc.records.SingleReader, batch:
 def reject_mismatched_namespaced_sources() -> None:
     lc.records.read_one(b'{"payload":{"value":2}}')  # error
     lc.json.read(b"[]").normalize(Entry, formats={"payload": lc.json.JsonFormat()})  # error
+
+
+def reject_json_coercion_and_canonical_output_arguments() -> None:
+    lc.json.read(b"[]").validate(Entry, coerce="true")  # error
+    lc.json.read(b"[]").normalize(Entry, names="external")  # error
+
+
+def reject_unnarrowed_embedded_estimate_and_invalid_rows(estimate: lc.WorkspaceEstimate) -> None:
+    lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)  # error
+    lc.records.read(iter([b'{"payload":[1]}']))  # error
+
+
+def reject_invalid_embedded_models_and_formats(row: dict[str, object] | None) -> None:
+    lc.Struct(Entry).format(lc.json.Settings())  # error
+    lc.records.read_one({}).validate(b'{"payload":[1]}')  # error
+    lc.records.read_one(row).validate(Entry)  # error
+
+
+def reject_obsolete_reader_names_in_roadmap() -> None:
+    lc.columns  # error
+    lc.ndjson  # error
+    lc.tuples  # error
+    lc.objects  # error
+    lc.parquet  # error

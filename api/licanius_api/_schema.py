@@ -220,6 +220,11 @@ def _compile(
         preferred: _Wire(_lower(model, binding, predicates, dataset_rules, resolver, binder, preferred), preferred),
     }
     if preferred == "canonical":
+        mode: WireMode = "canonical_json"
+        if any(item.json_key != item.name for struct in binder.memo.values() for item in struct.active):
+            wires[mode] = _Wire(_lower(model, binding, predicates, dataset_rules, resolver, binder, mode), mode)
+        else:
+            wires[mode] = wires[preferred]
         try:
             wires["direct"] = _Wire(
                 _lower(model, binding, predicates, dataset_rules, resolver, binder, "direct"), "direct",

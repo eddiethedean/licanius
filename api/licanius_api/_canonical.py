@@ -19,7 +19,7 @@ from ._errors import LimitExceededError
 from ._generated import DiagnosticCode
 
 if TYPE_CHECKING:
-    from ._compiled import NodeBinding, StructBinding
+    from ._compiled import NodeBinding, StructBinding, WireMode
 
 
 class JsonFormat:
@@ -65,15 +65,17 @@ def _constant(token: str) -> object:
 class Canonicalizer:
     """Rewrite one row at a time for a bound model and its effective formats."""
 
-    __slots__ = ("root", "formats", "findings", "decode")
+    __slots__ = ("root", "formats", "findings", "decode", "mode")
 
     def __init__(
         self, root: StructBinding, formats: dict[tuple[str, ...], object],
         decode: Callable[[object], tuple[bool, object]] | None = None,
+        *, mode: WireMode = "canonical",
     ):
         self.root = root
         self.formats = formats
         self.decode = decode
+        self.mode: WireMode = mode
         self.findings: list[Finding] = []
 
     def row(self, value: object) -> object:
@@ -132,7 +134,7 @@ class Canonicalizer:
                 if not ok:
                     self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, field_path))
                     continue
-            output[binding.name] = self._value(item, binding.node, field_path, field_names, index)
+            output[binding.key(self.mode)] = self._value(item, binding.node, field_path, field_names, index)
         return output
 
     def _value(
@@ -185,10 +187,15 @@ def loads_exact(data: bytes) -> object:
         raise JsonDocumentError("invalid_json", 0) from None
 
 
-def dumps_exact(value: object) -> str:
-    """Encode a decoded document, writing preserved number tokens unchanged."""
+def json_string(value: str) -> bytes:
+    """Use compact UTF-8 and escape unpaired surrogates for native diagnostics."""
+    return _json.encoder.encode_basestring(value).encode("utf-8", "backslashreplace")
+
+
+def dumps_exact(value: object) -> bytes:
+    """Encode without expanding source tokens or changing numeric lexemes."""
     parts: list[str] = []
-    encode = _json.encoder.encode_basestring_ascii
+    encode = _json.encoder.encode_basestring
 
     def write(item: object) -> None:
         if isinstance(item, _Token):
@@ -223,7 +230,7 @@ def dumps_exact(value: object) -> str:
             raise TypeError("unexpected decoded JSON value")
 
     write(value)
-    return "".join(parts)
+    return "".join(parts).encode("utf-8", "backslashreplace")
 
 
 def plain(value: object) -> object:

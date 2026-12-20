@@ -8,10 +8,11 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, get_args, get_origin
 
 from ._annotations import _is_typed_dict
+from ._canonical import json_string
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel, _family_of
 
-WireMode = Literal["direct", "canonical"]
+WireMode = Literal["direct", "canonical", "canonical_json"]
 _MAX_DEPTH = 16
 
 
@@ -39,6 +40,15 @@ class FieldBinding:
     format: object
     format_set: bool
     family: str | None
+    json_key: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        # The rewritten JSON must fit the same token and record byte limits.
+        if self.alias is not None and (self.accept or self.allow_name):
+            shortest = min(self.spellings, key=lambda name: len(json_string(name)))
+        else:
+            shortest = self.alias if self.alias is not None else self.name
+        object.__setattr__(self, "json_key", shortest)
 
     @property
     def spellings(self) -> tuple[str, ...]:
@@ -54,6 +64,8 @@ class FieldBinding:
         return (self.name, self.alias, *self.accept)
 
     def key(self, mode: WireMode) -> str:
+        if mode == "canonical_json":
+            return self.json_key
         if mode == "canonical" or self.alias is None:
             return self.name
         return self.alias
@@ -240,17 +252,18 @@ def check_model_families(
     binding: StructBinding, format_overrides: frozenset[tuple[tuple[str, ...], bool]] = frozenset(),
 ) -> None:
     """Check each nested model in its family's context, including decoded subtrees."""
-    seen: set[tuple[StructBinding, str | None, frozenset[tuple[tuple[str, ...], bool]]]] = set()
+    seen: set[tuple[StructBinding, str | None, bool, frozenset[tuple[tuple[str, ...], bool]]]] = set()
 
     def walk(
-        struct: StructBinding, family: str | None, overrides: frozenset[tuple[tuple[str, ...], bool]],
+        struct: StructBinding, family: str | None, in_json: bool,
+        overrides: frozenset[tuple[tuple[str, ...], bool]],
     ) -> None:
-        key = (struct, family, overrides)
+        key = (struct, family, in_json, overrides)
         if key in seen:
             return
         seen.add(key)
         for item in struct.fields:
-            if item.family is not None and item.family != family:
+            if item.family is not None and item.family != family and not (in_json and item.family == "json"):
                 raise SchemaError(
                     f"field {item.name!r} uses a {item.family} declaration; "
                     f"derive the model from lc.{item.family}.Model"
@@ -269,15 +282,16 @@ def check_model_families(
                         decoded = enabled
                     else:
                         descendants.add((path[1:], enabled))
-            allowed = (None, family, "json") if decoded else (None, family)
+            json_boundary = decoded or in_json
+            allowed = (None, family, "json") if json_boundary else (None, family)
             if child.family not in allowed:
                 raise SchemaError(
                     f"nested field {item.name!r} uses lc.{child.family}.Model outside that adapter family"
                 )
-            child_family = child.family if child.family is not None else ("json" if decoded else family)
-            walk(child, child_family, frozenset(descendants))
+            child_family = child.family if child.family is not None else family
+            walk(child, child_family, json_boundary and child.family is None, frozenset(descendants))
 
-    walk(binding, binding.family, format_overrides)
+    walk(binding, binding.family, False, format_overrides)
 
 
 class _WireFields:

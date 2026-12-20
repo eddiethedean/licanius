@@ -1187,7 +1187,9 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     (text, parsed.invalid_unicode.is_some())
                 };
                 let leaf = if let Some(exact) = exact {
-                    if !self.coerce {
+                    if !self.coerce
+                        || !licanius_core::text_conversion::supports_rich(exact.layout())
+                    {
                         Err(ErrorCode::TypeMismatch)
                     } else if invalid_unicode {
                         Err(ErrorCode::InvalidToken)

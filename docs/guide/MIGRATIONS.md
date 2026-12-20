@@ -57,7 +57,7 @@ Review these behavior changes before switching:
 - With multiple bases, the winning field declaration follows normal Python MRO. In 0.12 the first direct base that exposed a field supplied it, even when a later base overrode it.
 - Records and JSON return an unsupported report for ordered dataset rules. JSON and calls with an embedded `formats` decoder return one for `summarize=True`.
 - `normalize()` output is bounded by `max_output_bytes`, which defaults to `lc.DEFAULT_MAX_OUTPUT_BYTES` (256 MiB). A larger result raises `LimitExceededError` instead of returning. Pass a higher limit if your 0.12 pipeline normalized larger batches. [Output limits](RESOURCES.md#output-limits)
-- Records and JSON resolve single-spelling aliases natively on flat scalar models without predicates or summaries. Aliases on nested models, aliases combined with predicates or records summaries, alternative spellings, ignored extras, exclusions and embedded formats on records still use a Python pre-pass. JSON and Arrow return an unsupported report for an embedded format, including a model default; clear the default with `formats={name: None}` to read those fields natively. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
+- Records and JSON resolve single-spelling aliases natively on flat scalar models without predicates or summaries. Aliases on nested models, aliases combined with predicates or records summaries, alternative spellings, ignored extras, exclusions and embedded formats on records still use a Python pre-pass. JSON and Arrow return an unsupported report for an embedded format, including a model default; clear the default with `formats={name: None}` only if it can be removed without crossing model families. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
 - Arrow-only declarations need a model derived from `lc.arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
 
 ```python
@@ -99,6 +99,28 @@ else:
 ```
 
 An unsupported request leaves a one-pass source untouched, so you can hand it to another reader.
+
+### Revalidate an embedded JSON value
+
+Keep a model-level decoder that establishes a required JSON-family boundary.
+A records reader passes an already structured value through that decoder.
+For JSON or Arrow input, use a separate model for the native nested structure
+when the records model requires the boundary.
+
+<!-- typecheck -->
+```python
+import licanius as lc
+
+class Details(lc.json.Model):
+    quantity: int
+
+class Order(lc.records.Model):
+    payload = lc.Struct(Details).format(lc.json.JsonFormat())
+
+report, row = lc.records.read_one({"payload": b'{"quantity": 2}'}).normalize(Order)
+assert report.valid and row is not None
+assert lc.records.read_one(row).validate(Order).valid
+```
 
 ### Declare Arrow-specific types
 

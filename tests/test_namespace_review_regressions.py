@@ -95,9 +95,8 @@ def test_embedded_workspace_is_checked_and_reported_separately_from_output():
     report, output = reader.normalize(Embedded)
     required = report.workspace.managed_bytes
     assert report.valid and output == {"payload": {"value": 1}}
-    assert "embedded_json_parser" in dict(planned.categories)
+    assert (planned.estimate, planned.required_bytes, planned.categories) == ("unknown", None, ())
     assert "embedded_json" in dict(report.workspace.categories)
-    assert required > planned.required_bytes
     report, output = reader.normalize(Embedded, options=lc.ValidationOptions(max_workspace_bytes=required))
     assert report.valid and output == {"payload": {"value": 1}}
     with pytest.raises(lc.MemoryBudgetError) as caught:

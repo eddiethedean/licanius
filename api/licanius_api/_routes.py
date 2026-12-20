@@ -205,12 +205,6 @@ def _call_with_output(execute: Callable[..., object], source: object, **executio
     return result
 
 
-def _check_budget(estimate: Callable[[], WorkspaceEstimate], budget: int) -> None:
-    required = estimate().required_bytes
-    if required is not None and required > budget:
-        raise MemoryBudgetError(required, budget)
-
-
 def _reason(adapter: str, operation: ValidationOperation, feature: str,
             path: tuple[str | int, ...] | None = None, rule_id: str | None = None) -> UnsupportedReason:
     return UnsupportedReason(adapter, operation, feature, path, rule_id)
@@ -437,11 +431,14 @@ class Prepared:
 
 def _preflight(
     req: Request, estimate: Callable[[], WorkspaceEstimate], output_minimum: int = 0,
+    *, additional_workspace: int = 0,
 ) -> Callable[[], None]:
     # Successful checks depend only on the immutable prepared request.
     @_memo
     def check() -> None:
-        _check_budget(estimate, req.budget)
+        required = estimate().required_bytes
+        if required is not None and required + additional_workspace > req.budget:
+            raise MemoryBudgetError(required + additional_workspace, req.budget)
         if req.operation is ValidationOperation.NORMALIZE and req.max_output_bytes < output_minimum:
             raise LimitExceededError("max_output_bytes", req.max_output_bytes)
 
@@ -570,7 +567,7 @@ class _EmbeddedJson:
         self._parser_bytes = parser_bytes
         self._max_bytes = max_bytes
         self.used = 0
-        self.peak = 0
+        self.peak = parser_bytes
 
     def decode(self, value: object) -> tuple[bool, object]:
         if type(value) is not str and type(value) is not bytes:
@@ -610,7 +607,8 @@ class _EmbeddedJson:
         # Reuse parser storage across the pass. The encoded copy is temporary
         # and decoded values can survive until the row is finished.
         self.peak = max(self.peak, self.used + encoded_bytes + scratch_and_values)
-        self.used += scratch_and_values - self._parser_bytes
+        if ok:
+            self.used += scratch_and_values - self._parser_bytes
         return ok, decoded
 
 
@@ -670,13 +668,7 @@ def prepare_records(
         planned = native_estimate()
         if provider is None:
             return planned
-        required = planned.required_bytes
-        assert required is not None
-        return replace(
-            planned, required_bytes=required + parser_bytes,
-            categories=(*planned.categories, ("embedded_json_parser", parser_bytes)),
-            estimate="minimum_with_input_dependent_embedded_json",
-        )
+        return replace(planned, required_bytes=None, categories=(), estimate="unknown")
 
     translator = Translator(root, mode)
     streaming = not normalize and not single
@@ -762,6 +754,8 @@ def prepare_records(
                     if canon.findings:
                         tracked.add(index, canon)
                     yield value
+                    # Release the previous canonical row before decoding the next.
+                    del value
 
             rows = rewrite(rows) if streaming or incremental else list(rewrite(rows))
         if incremental:
@@ -848,7 +842,10 @@ def prepare_records(
             return report, builder.struct(values[0], root)
         return report, builder.records(values, root)
 
-    return Prepared(run, estimate, _preflight(req, estimate, DICT_BASE if single else LIST_BASE))
+    preflight = _preflight(
+        req, native_estimate, DICT_BASE if single else LIST_BASE, additional_workspace=parser_bytes,
+    )
+    return Prepared(run, estimate, preflight)
 
 
 # ---------------------------------------------------------------------------
@@ -875,7 +872,7 @@ def _scan_json_limits(
         if not isinstance(scan, _Rejected):
             _call(scan, source)
             return
-    scan = _native(schema, "canonical", "json", "validate", {**options, "coerce": req.coerce})
+    scan = _native(schema, "canonical_json", "json", "validate", options)
     assert not isinstance(scan, _Rejected)
     _call(scan, source)
 
@@ -894,6 +891,8 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     if formats:
         return _reason(adapter, op, "embedded_format", path=next(iter(formats)))
     mode = _mode_for(schema, formats)
+    if mode == "canonical":
+        mode = "canonical_json"
     root = schema._binding
     normalize = op is ValidationOperation.NORMALIZE
     max_rows = getattr(settings, "max_rows", None)
@@ -921,7 +920,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     validate_now = _native_later(schema, mode, adapter, "validate", {**validate_options, "max_errors": req.cap})
     produce_now = _native_later(schema, mode, adapter, "coerce", coerce_options) if normalize else None
 
-    if not normalize and mode != "canonical":
+    if not normalize and mode != "canonical_json":
         direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
 
         def scan(source: object) -> ValidationReport:
@@ -936,7 +935,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
             raise UnsupportedInputError("JSON source must be exact bytes")
         data = source
         findings: _Findings | None = None
-        if mode == "canonical":
+        if mode == "canonical_json":
             # Enforce the parser limits on the original document, discarded and
             # misspelled members included, before decoding it in Python.
             _scan_json_limits(schema, req, row_limit, source)
@@ -946,14 +945,14 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                 # Let the native scanner report the document error and its offset.
                 decoded = None
             if type(decoded) is list:
-                canon = Canonicalizer(root, formats)
+                canon = Canonicalizer(root, formats, mode=mode)
                 findings = _Findings(req.cap)
                 rewritten = []
                 for index, row in enumerate(decoded):
                     rewritten.append(canon.row(row))
                     if canon.findings:
                         findings.add(index, canon)
-                data = dumps_exact(rewritten).encode("utf-8")
+                data = dumps_exact(rewritten)
         cap = req.cap
         def validated() -> ValidationReport:
             return _merged_report(op, check_data(_call(validate_now(), data), cap, 1), translator, req, 1, findings)

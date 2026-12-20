@@ -85,25 +85,11 @@ impl JsonPlan {
                 .map_or(0, |tree| tree.logical.heap_bytes())
     }
 
-    fn capability(&self, coerce: bool) -> Option<(&'static str, Vec<String>)> {
-        use licanius_engine::{ScalarType, text_conversion::supports_rich};
+    fn capability(&self) -> Option<(&'static str, Vec<String>)> {
         use licanius_pyo3::declarations::Storage;
         let tree = self.nested.as_ref().map(|tree| &tree.logical);
         first_leaf_blocker(&self.schema, tree, |index| {
-            if self.schema.arrow_storage(index) != Storage::Flat {
-                return Some("encoded_json_field");
-            }
-            if !coerce {
-                return None;
-            }
-            if matches!(
-                self.schema.fields()[index].primitive,
-                ScalarType::Binary | ScalarType::LargeBinary
-            ) {
-                return Some("binary_json_field");
-            }
-            let exact = self.schema.exact_rules(index)?;
-            (!supports_rich(exact.layout())).then_some("json_exact_conversion")
+            (self.schema.arrow_storage(index) != Storage::Flat).then_some("encoded_json_field")
         })
     }
 

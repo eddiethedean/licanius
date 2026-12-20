@@ -112,7 +112,7 @@ impl<'py, F: FnMut() -> bool> Decoder<'py, '_, '_, F> {
                 match kind {
                     JsonNumberKind::Integer => {
                         self.charge(token.len() * 2)?;
-                        py.get_type::<PyInt>().call1((token,))?
+                        integer(py, token)?
                     }
                     JsonNumberKind::FractionOrExponent => {
                         let value = token
@@ -135,6 +135,30 @@ impl<'py, F: FnMut() -> bool> Decoder<'py, '_, '_, F> {
             _ => return Err(self.reader.syntax_error().into()),
         })
     }
+}
+
+fn integer<'py>(py: Python<'py>, token: &str) -> PyResult<Bound<'py, PyAny>> {
+    if let Ok(value) = token.parse::<i64>() {
+        return Ok(PyInt::new(py, value).into_any());
+    }
+    let negative = token.starts_with('-');
+    let digits = token.strip_prefix('-').unwrap_or(token);
+    // The scanner has already checked syntax and bounded the token. Build
+    // large integers in chunks so CPython's string digit limit cannot change
+    // validation. All Python arithmetic here is on exact built-in integers.
+    const DIGITS: usize = 18;
+    let first = (digits.len() - 1) % DIGITS + 1;
+    let (head, tail) = digits.split_at(first);
+    let initial: u64 = head.parse().expect("validated integer digits");
+    let mut value = PyInt::new(py, initial).into_any();
+    let base = PyInt::new(py, 10_u64.pow(DIGITS as u32));
+    for chunk in tail.as_bytes().chunks_exact(DIGITS) {
+        let part = chunk
+            .iter()
+            .fold(0_u64, |n, digit| n * 10 + u64::from(digit - b'0'));
+        value = value.mul(&base)?.add(PyInt::new(py, part))?;
+    }
+    if negative { value.neg() } else { Ok(value) }
 }
 
 fn limit(py: Python<'_>, name: &str, value: usize) -> PyErr {

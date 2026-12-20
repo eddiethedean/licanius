@@ -395,3 +395,53 @@ def check_review_regression_interfaces() -> None:
     assert_type(lc.records.read_one({"payload": b'{"value":2}'}).validate(RecordsWithEmbeddedEntry), lc.ValidationReport)
     assert_type(lc.arrow.read(None).check_support(ArrowEnvelope), lc.SupportResult)
     assert_type(lc.json.read(b"[]").normalize(EmbeddedRecordsEntry)[1], list[dict[str, object]] | None)
+
+
+class StrictOnlyJson(lc.ValidationModel):
+    binary: bytes | None
+    count: int
+
+
+class ReviewNeutralDict(TypedDict):
+    item: EmbeddedRecordsEntry
+
+
+class ReviewEnvelope(lc.records.Model):
+    payload = lc.Struct(ReviewNeutralDict).format(json.JsonFormat())
+
+
+class ReviewAliasedText(lc.json.Model, extra="ignore"):
+    value: Annotated[str, lc.Alias("description", accept=("v",))]
+
+
+def check_json_coercion_and_canonical_output() -> None:
+    mixed = lc.json.read(b'[{"binary":null,"count":"2"}]')
+    assert_type(mixed.normalize(StrictOnlyJson, coerce=True)[1], list[dict[str, object]] | None)
+    assert_type(lc.json.read(b'[]').normalize(ReviewAliasedText, names="alias")[1], list[dict[str, object]] | None)
+
+
+def check_embedded_estimate_and_streaming(rows: Iterator[dict[str, object]]) -> None:
+    reader = lc.records.read(rows)
+    estimate = reader.estimate_workspace(ReviewEnvelope)
+    if isinstance(estimate, lc.WorkspaceEstimate):
+        assert_type(estimate.required_bytes, int | None)
+        if estimate.required_bytes is not None:
+            assert_type(lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes), lc.ValidationOptions)
+    assert_type(reader.validate(ReviewEnvelope, options=lc.ValidationOptions(max_workspace_bytes=2_000_000)), lc.ValidationReport)
+    assert_type(reader.normalize(ReviewEnvelope)[1], list[dict[str, object]] | None)
+
+
+def check_embedded_sources_and_required_defaults() -> None:
+    text = lc.records.read_one({"payload": '{"item":{"value":5}}'})
+    data = lc.records.read_one({"payload": b'{"item":{"value":5}}'})
+    assert_type(text.normalize(ReviewEnvelope)[1], dict[str, object] | None)
+    assert_type(data.validate(ReviewEnvelope), lc.ValidationReport)
+    report, row = lc.records.read_one({"items": b'[{"quantity":2}]'}).normalize(EmbeddedOrder)
+    if report.valid and row is not None:
+        assert_type(lc.records.read_one(row).validate(EmbeddedOrder), lc.ValidationReport)
+
+
+def check_current_reader_namespaces() -> None:
+    assert_type(lc.json.read(b"[]"), lc.json.Reader)
+    assert_type(lc.records.read([]), lc.records.Reader)
+    assert_type(lc.arrow.read(None), lc.arrow.Reader)
