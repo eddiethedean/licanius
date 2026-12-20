@@ -77,6 +77,8 @@ class Embedded(lc.records.Model):
         (b"[" + b"0," * 524288 + b"0]", "max_record_bytes", 1048576),
         (b"{" + b",".join(f'"k{i}":0'.encode() for i in range(4096)) + b"}", "max_record_members", 4096),
     ],
+    # Name cases by limit: payload-derived ids overflow PYTEST_CURRENT_TEST on Windows.
+    ids=["max_depth", "max_string_token_bytes", "max_number_token_bytes", "max_record_bytes", "max_record_members"],
 )
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
 def test_embedded_limits_cover_ignored_content(discarded, limit_name, limit, operation):
