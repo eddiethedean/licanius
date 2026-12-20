@@ -1510,7 +1510,7 @@ def prepare_arrow(
         in_memory = False
         if normalize:
             pa = _pyarrow()
-            in_memory = isinstance(original, (pa.Table, pa.RecordBatch))  # type: ignore[attr-defined]
+            in_memory = isinstance(original, (pa.Table, pa.RecordBatch))
             if req.coerce:
                 execution["defer_output_limit"] = in_memory
         if rebind or (normalize and not req.coerce) or python_stream:
@@ -1575,7 +1575,7 @@ def prepare_arrow(
                 nonlocal latest
                 for batch in _arrow_batches(reader, stream_schema):
                     if names is not None:
-                        batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
+                        batch = pa.RecordBatch.from_arrays(
                             [batch.column(index) for index in names.indices], schema=arrow_schema,
                         )
                     if retained is not None:
@@ -1583,7 +1583,7 @@ def prepare_arrow(
                     yield batch
 
             if names is not None or retained is not None or python_stream:
-                source = pa.RecordBatchReader.from_batches(arrow_schema, batches())  # type: ignore[attr-defined]
+                source = pa.RecordBatchReader.from_batches(arrow_schema, batches())
                 opened.append(source)
         result = _call_with_output(execute, source, **execution) if execution else _call(execute, source)
         if normalize and req.coerce:
@@ -1614,7 +1614,7 @@ def prepare_arrow(
                 field for _, field in _projected_fields(pa, arrow_schema, root, mode, req.names)
             )
             _check_arrow_output(fixed_cost, req.max_output_bytes)
-        table = pa.Table.from_batches(retained, schema=arrow_schema)  # type: ignore[attr-defined]
+        table = pa.Table.from_batches(retained, schema=arrow_schema)
         output = _project_arrow(pa, table, root, mode, req.names)
         _check_arrow_output(output, req.max_output_bytes)
         return report, output
