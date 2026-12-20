@@ -362,7 +362,7 @@ class _Findings:
 
 class _Traversal:
     """Order issues as a row traversal visits them: declared fields in model
-    order, list items by index, then unknown keys, then row-level findings."""
+    order, list items by index, and unknown keys after their container's fields."""
 
     __slots__ = ("root", "positions")
 
@@ -379,8 +379,6 @@ class _Traversal:
 
     def key(self, issue: ValidationIssue) -> tuple[object, ...]:
         row = issue.row if issue.row is not None else -1
-        if not issue.path:
-            return (row, ((2, 0),))
         parts: list[tuple[int, int]] = []
         struct: StructBinding | None = self.root
         node: NodeBinding | None = None
@@ -398,6 +396,10 @@ class _Traversal:
             binding = struct.by_name[cast(str, segment)]  # type: ignore[union-attr]
             node = binding.node
             struct = node.struct if node is not None and node.kind == "struct" else None
+        if issue.code is DiagnosticCode.EXTRA_FIELD:
+            # The public path locates the container. Its extras follow every
+            # declared field and descendant of that container.
+            parts.append((1, 0))
         return (row, tuple(parts))
 
 
@@ -725,6 +727,10 @@ def prepare_records(
             def rewrite(items: Iterable[object]) -> Iterator[object]:
                 for index, row in enumerate(items):
                     try:
+                        # The native end probe pulls through this generator.
+                        # Stop before rewriting or decoding the excess row.
+                        if row_limit is not None and index >= row_limit:
+                            raise LimitExceededError("max_rows", row_limit)
                         value = canon.row(row)
                     except BaseException as error:
                         failure.append(error)
@@ -825,22 +831,28 @@ def prepare_records(
 # JSON
 
 
-def _scan_json_limits(schema: CompiledSchema, req: Request, source: bytes) -> None:
+def _scan_json_limits(
+    schema: CompiledSchema, req: Request, row_limit: int | None, source: bytes,
+) -> None:
     """Run the native scanner over a document only for its limits and framing.
 
-    The direct plan reads every member, skipping unknown ones with the same
-    token, depth and record limits; its findings are discarded, since the
-    canonical pass reports names. Limits and malformed input raise.
+    Both plans scan every member, including skipped values. Prefer the
+    direct strict plan to avoid converting values in this pass.
     """
+    options = {
+        "max_errors": 0, "memory_budget": req.budget, "max_rows": row_limit, "coerce": False,
+    }
     try:
         schema._wire("direct")
     except SchemaError:
-        return
-    scan = _native(schema, "direct", "json", "validate", {
-        "max_errors": 0, "memory_budget": req.budget, "max_rows": None, "coerce": False,
-    })
-    if isinstance(scan, _Rejected):
-        return
+        pass
+    else:
+        scan = _native(schema, "direct", "json", "validate", options)
+        if not isinstance(scan, _Rejected):
+            _call(scan, source)
+            return
+    scan = _native(schema, "canonical", "json", "validate", {**options, "coerce": req.coerce})
+    assert not isinstance(scan, _Rejected)
     _call(scan, source)
 
 
@@ -903,15 +915,13 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         if mode == "canonical":
             # Enforce the parser limits on the original document, discarded and
             # misspelled members included, before decoding it in Python.
-            _scan_json_limits(schema, req, source)
+            _scan_json_limits(schema, req, row_limit, source)
             try:
                 decoded = loads_exact(source)
             except (JsonDocumentError, ValueError, RecursionError):
                 # Let the native scanner report the document error and its offset.
                 decoded = None
             if type(decoded) is list:
-                if row_limit is not None and len(decoded) > row_limit:
-                    raise LimitExceededError("max_rows", row_limit)
                 canon = Canonicalizer(root, formats)
                 findings = _Findings(req.cap)
                 rewritten = []

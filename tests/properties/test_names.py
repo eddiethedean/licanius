@@ -29,6 +29,77 @@ class Restored(Projected):
     hide = lc.extend(from_=Restricted)
 
 
+class RejectingItem(lc.ValidationModel):
+    qty: Annotated[int, lc.Alias("qty.main", accept=("Q",))]
+    price: Annotated[int, lc.Ge(0)]
+
+
+class RejectingBasket(lc.ValidationModel):
+    items: list[RejectingItem]
+
+
+@st.composite
+def item_with_extra_keys(draw):
+    names = draw(st.lists(st.sampled_from(("qty.main", "Q", "qty")), unique=True))
+    extras = draw(
+        st.lists(
+            st.sampled_from(("unknown", "unknown.two", "🌱" * 90)),
+            min_size=1,
+            unique=True,
+        )
+    )
+    price = draw(st.integers(-1, 1))
+    order = draw(st.permutations([*names, *extras, "price"]))
+    return {key: price if key == "price" else 1 for key in order}
+
+
+@given(
+    baskets=st.lists(
+        st.lists(item_with_extra_keys(), min_size=1, max_size=4), min_size=1, max_size=3
+    ),
+    coerce=st.booleans(),
+    data=st.data(),
+)
+def test_nested_rejected_names_and_extras_match_every_sampled_prefix(
+    baskets, coerce, data
+):
+    rows = [{"items": items} for items in baskets]
+    expected = []
+    for row, items in enumerate(baskets):
+        for index, item in enumerate(items):
+            path = ("items", index)
+            if "qty" in item:
+                expected.append((row, (*path, "qty"), "forbidden_name", None))
+            elif "qty.main" in item and "Q" in item:
+                expected.append((row, (*path, "qty"), "duplicate_field", None))
+            elif "qty.main" not in item and "Q" not in item:
+                expected.append((row, (*path, "qty"), "missing_field", None))
+            if item["price"] < 0:
+                expected.append((row, (*path, "price"), "lower_bound", None))
+            for name in item:
+                if name not in {"qty", "qty.main", "Q", "price"}:
+                    expected.append((row, path, "extra_field", None))
+    short = data.draw(st.integers(0, len(expected)), label="cap")
+    full = len(expected) + 1
+    payload = json.dumps(rows).encode()
+    for make_reader in (lambda: lc.records(iter(rows)), lambda: lc.json(payload)):
+        for operation in ("validate", "normalize"):
+            prefixes = []
+            for cap in (short, full):
+                options = lc.ValidationOptions(max_errors=cap)
+                result = getattr(make_reader(), operation)(
+                    RejectingBasket, coerce=coerce, options=options
+                )
+                if operation == "normalize":
+                    report, output = result
+                    assert output is None
+                else:
+                    report = result
+                check_paths(report, expected, len(baskets), cap, operation=operation)
+                prefixes.append(report.errors)
+            assert prefixes[0] == prefixes[1][:short]
+
+
 @given(
     model=st.sampled_from((Restricted, Flexible, Projected, Restored)),
     spellings=st.lists(

@@ -1,10 +1,13 @@
 import json
 from dataclasses import replace
+from unittest.mock import patch
 
 import licanius as lc
 import pytest
 from hypothesis import event, example, given
 from hypothesis import strategies as st
+from licanius_api import _canonical
+from licanius_json import JsonFormat
 from report_checks import check_paths
 
 
@@ -15,6 +18,64 @@ class Row(lc.ValidationModel):
 ORDERED = Row.compile(
     dataset_rules=(lc.SequenceStep("step", lc.FieldRef("x"), step=1),)
 )
+
+
+class EmbeddedRow(lc.ValidationModel):
+    items: list[Row]
+
+
+@given(
+    values=st.lists(st.integers(0, 10), max_size=5),
+    tail=st.sampled_from(("exhaustion", "excess", "producer_error")),
+    coerce=st.booleans(),
+)
+def test_embedded_decoder_only_sees_rows_inside_limit(values, tail, coerce):
+    admitted = [json.dumps([{"x": value}]) for value in values]
+    limit = len(admitted)
+
+    def source(pulls):
+        for value in admitted:
+            pulls.append(value)
+            yield {"items": value}
+        pulls.append(tail)
+        if tail == "producer_error":
+            raise OSError("probe")
+        if tail == "excess":
+            yield {"items": "[]"}
+            pytest.fail("pulled a second excess item")
+
+    for operation in ("validate", "normalize"):
+        pulls = []
+        reader = lc.records(
+            source(pulls), formats={"items": JsonFormat()}, max_rows=limit
+        )
+        method = getattr(reader, operation)
+        with patch.object(
+            _canonical, "decode_embedded", wraps=_canonical.decode_embedded
+        ) as decode:
+            if tail == "excess":
+                with pytest.raises(lc.LimitExceededError) as caught:
+                    method(EmbeddedRow, coerce=coerce)
+                assert (caught.value.limit_name, caught.value.limit) == (
+                    "max_rows",
+                    limit,
+                )
+            elif tail == "producer_error":
+                with pytest.raises(lc.ProducerError):
+                    method(EmbeddedRow, coerce=coerce)
+            else:
+                result = method(EmbeddedRow, coerce=coerce)
+                if operation == "normalize":
+                    report, output = result
+                    assert output == [{"items": [{"x": value}]} for value in values]
+                else:
+                    report = result
+                assert report.valid and report.rows_examined == limit
+            assert [call.args for call in decode.call_args_list] == [
+                (value,) for value in admitted
+            ]
+        assert pulls == [*admitted, tail]
+        assert reader.exhausted
 
 
 @given(rows=st.integers(0, 10), limit=st.integers(0, 10), probe_error=st.booleans())

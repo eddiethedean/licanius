@@ -1,11 +1,13 @@
 import json
 import struct
 from typing import Annotated
+from unittest.mock import patch
 
 import licanius as lc
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from licanius_api import _routes
 from order_cases import caps
 from report_checks import check_paths
 from test_phase_06 import _numeric_oracle
@@ -101,6 +103,59 @@ def test_numeric_lexemes(target, coerce, data):
 
 class Row(lc.ValidationModel, extra="ignore"):
     v: Annotated[int, lc.Alias("V", accept=("alt",)), lc.Ge(0)]
+
+
+class DirectLimitRow(lc.ValidationModel):
+    v: int
+
+
+class IgnoreExtrasLimitRow(DirectLimitRow, extra="ignore"):
+    pass
+
+
+@given(
+    prefix=st.lists(st.integers(0, 8), max_size=6),
+    excess=st.sampled_from(
+        (b"n]", b'{"skip":{"a":1,"a":2}}]', b'{"v":"\\z"}]', b"null]")
+    ),
+    whitespace=st.sampled_from((b"", b" ", b"\r\n\t")),
+    coerce=st.booleans(),
+)
+def test_row_limit_checks_value_starter_before_parsing_an_excess_element(
+    prefix, excess, whitespace, coerce
+):
+    for model, key in ((DirectLimitRow, "v"), (IgnoreExtrasLimitRow, "v"), (Row, "V")):
+        document = json.dumps([{key: value} for value in prefix]).encode()[:-1]
+        next_element = document + (b"," if prefix else b"") + whitespace
+        for operation in ("validate", "normalize"):
+
+            def read(payload, limit, *, model=model, operation=operation):
+                reader = lc.json(payload, max_rows=limit)
+                return getattr(reader, operation)(model, coerce=coerce)
+
+            with (
+                patch.object(
+                    _routes, "loads_exact", wraps=_routes.loads_exact
+                ) as decode,
+                pytest.raises(lc.LimitExceededError) as caught,
+            ):
+                read(next_element + excess, len(prefix))
+            decode.assert_not_called()
+            assert (caught.value.limit_name, caught.value.limit) == (
+                "max_rows",
+                len(prefix),
+            )
+
+            result = read(document + whitespace + b"]", len(prefix))
+            report = result[0] if operation == "normalize" else result
+            assert report.valid and report.rows_examined == len(prefix)
+
+            with pytest.raises(lc.JsonDocumentError) as framing:
+                read(next_element + b"!]", len(prefix))
+            assert framing.value.code == "invalid_json"
+            with pytest.raises(lc.JsonDocumentError) as trailing:
+                read(document + b"]x", len(prefix))
+            assert trailing.value.code == "trailing_input"
 
 
 CORRUPT = st.sampled_from(
