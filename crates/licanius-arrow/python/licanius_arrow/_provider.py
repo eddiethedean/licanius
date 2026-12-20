@@ -10,7 +10,10 @@ build_output = _native.build_output
 check_validation_wire = _native.check_validation_wire
 check_arrow_wire = _native.check_arrow_wire
 bind_protocol = _native.bind_protocol
-schema_preflight_error = _native.schema_preflight_error
+NativeUnsupportedInputError = _native.NativeUnsupportedInputError
+schema_probe = _native.schema_probe
+record_array_probe = _native.record_array_probe
+schema_column_names = _native.schema_column_names
 
 
 def _plan(schema):

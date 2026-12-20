@@ -34,12 +34,36 @@ use dataset::DatasetScan;
 use metadata::RecordSchema;
 use stream::RecordStream;
 
-pub(super) fn schema_preflight_error(capsule: &Bound<'_, PyAny>) -> Option<String> {
+pub(super) fn schema_probe(capsule: &Bound<'_, PyAny>) -> PyResult<bool> {
     capsule::inspect_schema_capsule(capsule, |schema| {
+        RecordSchema::new(schema).map_err(|error| map_core_error(capsule.py(), error, 0))?;
         metadata::preflight_schema(schema).map_err(|error| map_core_error(capsule.py(), error, 0))
     })
-    .err()
-    .map(|error| error.value(capsule.py()).to_string())
+}
+
+pub(super) fn record_array_probe(
+    schema: &Bound<'_, PyAny>,
+    array: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    capsule::inspect_schema_capsule(schema, |schema_view| {
+        let record = RecordSchema::new(schema_view)
+            .map_err(|error| map_core_error(schema.py(), error, 0))?;
+        capsule::inspect_array_capsule(array, |value| {
+            array::preflight_record_root(value, record.len())
+                .map_err(crate::NativeUnsupportedInputError::new_err)
+        })
+    })
+}
+
+pub(super) fn schema_column_names(
+    capsule: &Bound<'_, PyAny>,
+    spellings: &[&str],
+) -> PyResult<metadata::ColumnNames> {
+    capsule::inspect_schema_capsule(capsule, |schema| {
+        let record =
+            RecordSchema::new(schema).map_err(|error| map_core_error(capsule.py(), error, 0))?;
+        record.column_names(capsule.py(), spellings)
+    })
 }
 
 /// Arrow import layout cached independently from Python field-key ownership.

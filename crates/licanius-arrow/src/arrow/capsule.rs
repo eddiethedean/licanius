@@ -19,10 +19,10 @@ pub(super) fn take_schema_capsule(
     Ok(schema)
 }
 
-pub(super) fn inspect_schema_capsule(
+pub(super) fn inspect_schema_capsule<T>(
     capsule: &Bound<'_, PyAny>,
-    inspect: impl FnOnce(&FFI_ArrowSchema) -> PyResult<()>,
-) -> PyResult<()> {
+    inspect: impl FnOnce(&FFI_ArrowSchema) -> PyResult<T>,
+) -> PyResult<T> {
     let pointer =
         capsule_pointer(capsule, b"arrow_schema\0", capsule.py())?.cast::<FFI_ArrowSchema>();
     if !pointer.is_aligned() {
@@ -35,6 +35,24 @@ pub(super) fn inspect_schema_capsule(
     let schema = unsafe { &*pointer };
     ensure_live_schema(schema).map_err(NativeUnsupportedInputError::new_err)?;
     inspect(schema)
+}
+
+pub(super) fn inspect_array_capsule(
+    capsule: &Bound<'_, PyAny>,
+    inspect: impl FnOnce(&FFI_ArrowArray) -> PyResult<()>,
+) -> PyResult<()> {
+    let pointer =
+        capsule_pointer(capsule, b"arrow_array\0", capsule.py())?.cast::<FFI_ArrowArray>();
+    if !pointer.is_aligned() {
+        return Err(NativeUnsupportedInputError::new_err(
+            "unaligned Arrow array",
+        ));
+    }
+    // SAFETY: the live array capsule owns the initialized array for the
+    // duration of this synchronous check. No Python callback runs here.
+    let array = unsafe { &*pointer };
+    ensure_live_array(array).map_err(NativeUnsupportedInputError::new_err)?;
+    inspect(array)
 }
 
 fn ensure_live_schema(schema: &FFI_ArrowSchema) -> Result<(), &'static str> {

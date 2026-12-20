@@ -1060,47 +1060,54 @@ def _arrow_capability_path(
 class _ArrowBinding:
     """Top-level column renaming for one supplied Arrow schema."""
 
-    __slots__ = ("indices", "names", "issues", "present", "columns", "alias_duplicates")
+    __slots__ = ("indices", "names", "issues", "present", "columns", "alias_duplicates", "changed")
 
-    def __init__(self, root: StructBinding, columns: list[str]):
-        self.columns = columns
+    def __init__(self, root: StructBinding, spellings: tuple[str, ...], columns: list[tuple[int | None, bool, str]]):
+        self.columns = [display for _, _, display in columns]
         self.indices: list[int] = []
-        self.names: list[str] = []
+        self.names: list[str | None] = []
         self.issues: list[tuple[DiagnosticCode, FieldBinding | None, str, int]] = []
         self.present: set[str] = set()
         self.alias_duplicates: dict[int, FieldBinding] = {}
-        seen: set[str] = set()
-        ignored: set[str] = set()
-        for index, name in enumerate(columns):
-            entry = root.lookup.get(name)
+        self.changed = False
+        for index, (spelling, repeated, display) in enumerate(columns):
+            name = spellings[spelling] if spelling is not None else None
+            entry = root.lookup[name] if name is not None else None
             binding = entry[0] if entry is not None else None
             if binding is None or not binding.active:
                 policy = root.extra if binding is None else binding.if_present or root.extra
                 if policy != "ignore":
                     self.indices.append(index)
-                    self.names.append(name)
-                elif name in ignored:
-                    self.issues.append((DiagnosticCode.DUPLICATE_FIELD, None, name, index))
-                else:
-                    ignored.add(name)
+                    self.names.append(None)
+                elif repeated:
+                    self.issues.append((DiagnosticCode.DUPLICATE_FIELD, None, display, index))
                 continue
             assert entry is not None
             _, python_of_alias = entry
             if python_of_alias and not binding.allow_name:
-                self.issues.append((DiagnosticCode.FORBIDDEN_NAME, binding, name, index))
+                self.issues.append((DiagnosticCode.FORBIDDEN_NAME, binding, display, index))
                 continue
             key = binding.key("direct")
             # Pass every occurrence to the native matcher. It excludes
             # ambiguous fields from physical type and relative order checks.
-            if key in self.present and name not in seen:
+            if key in self.present and not repeated:
                 self.alias_duplicates[index] = binding
-            seen.add(name)
             self.indices.append(index)
-            self.names.append(key)
+            self.names.append(key if key != name else None)
+            self.changed |= key != name
             self.present.add(key)
+        self.changed |= len(self.indices) != len(columns)
 
 
-def _check_visible_arrow_schema(pa: Any, source: object) -> None:
+def _arrow_probe(method: str, *args: object) -> Any:
+    provider = _providers._provider_module("arrow")
+    try:
+        return getattr(provider, method)(*args)
+    except provider.NativeUnsupportedInputError as error:
+        raise UnsupportedInputError(str(error)) from error
+
+
+def _check_visible_arrow_schema(pa: Any, source: object) -> Any:
     """Check name fidelity inside PyArrow without decoding names to Python."""
     if pa is None:
         return
@@ -1120,34 +1127,28 @@ def _check_visible_arrow_schema(pa: Any, source: object) -> None:
     # length-aware names, including nested field names, in native code.
     metadata = cast(Any, source)
     capsule = metadata.__arrow_c_schema__()
-    issue = _providers._provider_module("arrow").schema_preflight_error(capsule)
-    if issue is not None:
-        raise UnsupportedInputError(issue)
-    restored = restore(capsule)
-    if not metadata.equals(restored, check_metadata=True):
-        _compare_arrow_field_names(pa, metadata, restored)
-
-
-def _compare_arrow_field_names(pa: Any, original: Any, restored: Any) -> None:
-    """Compare names when the bridge changes other metadata, such as extension types."""
-    if isinstance(original, pa.Field):
-        if not original.with_type(pa.null()).equals(restored.with_type(pa.null())):
-            raise UnsupportedInputError("Arrow source field names cannot contain NUL")
-        original, restored = original.type, restored.type
-    if isinstance(original, pa.BaseExtensionType):
-        original = original.storage_type
-    if isinstance(restored, pa.BaseExtensionType):
-        restored = restored.storage_type
-    if isinstance(original, pa.DictionaryType) and isinstance(restored, pa.DictionaryType):
-        original, restored = original.value_type, restored.value_type
-    if isinstance(original, pa.Schema):
-        count, restored_count = len(original), len(restored)
+    if _arrow_probe("schema_probe", capsule):
+        _check_arrow_field_names(pa, metadata)
     else:
-        count, restored_count = original.num_fields, restored.num_fields
-    if count != restored_count:
-        raise UnsupportedInputError("Arrow source fields change in C Data")
+        restored = restore(capsule)
+        if not metadata.equals(restored, check_metadata=True):
+            _check_arrow_field_names(pa, metadata)
+    return metadata
+
+
+def _check_arrow_field_names(pa: Any, metadata: Any) -> None:
+    """Check names without asking PyArrow to deserialize any extension."""
+    if isinstance(metadata, pa.Field):
+        name_only = metadata.with_type(pa.int8()).remove_metadata()
+        restored = pa.Field._import_from_c_capsule(name_only.__arrow_c_schema__())
+        if not name_only.equals(restored):
+            raise UnsupportedInputError("Arrow source field names cannot contain NUL")
+        metadata = metadata.type
+    while isinstance(metadata, (pa.BaseExtensionType, pa.DictionaryType)):
+        metadata = metadata.storage_type if isinstance(metadata, pa.BaseExtensionType) else metadata.value_type
+    count = len(metadata) if isinstance(metadata, pa.Schema) else metadata.num_fields
     for index in range(count):
-        _compare_arrow_field_names(pa, original.field(index), restored.field(index))
+        _check_arrow_field_names(pa, metadata.field(index))
 
 
 @lru_cache(maxsize=64)
@@ -1176,16 +1177,24 @@ def _arrow_batches(reader: Any, schema: Any) -> Iterator[Any]:
         yield batch
 
 
-def _arrow_schema(pa: object, source: object) -> object:
-    if isinstance(source, pa.Schema):  # type: ignore[attr-defined]
-        return source
+def _arrow_schema(pa: Any, source: object) -> Any:
+    visible = _check_visible_arrow_schema(pa, source)
+    if isinstance(visible, pa.Schema):
+        return visible
+    if isinstance(visible, pa.Field):
+        visible = visible.type
+    if isinstance(visible, pa.StructType):
+        return pa.schema(visible)
     schema = getattr(source, "schema", None)
-    if schema is not None and isinstance(schema, pa.Schema):  # type: ignore[attr-defined]
+    if isinstance(schema, pa.Schema):
+        _check_visible_arrow_schema(pa, schema)
         return schema
     try:
         bound = _providers._provider_module("arrow").bind_protocol(source, "__arrow_c_schema__")
         if bound is not None:
-            return pa.Schema._import_from_c_capsule(bound[0]())  # type: ignore[attr-defined]
+            capsule = bound[0]()
+            _arrow_probe("schema_probe", capsule)
+            return pa.Schema._import_from_c_capsule(capsule)
     except (LicaniusError, MemoryError):
         raise
     except Exception as error:
@@ -1201,6 +1210,8 @@ def _arrow_reader(pa: object, source: object) -> object:
         return pa.RecordBatchReader.from_batches(source.schema, source.to_batches())  # type: ignore[attr-defined]
     if isinstance(source, pa.RecordBatch):  # type: ignore[attr-defined]
         return pa.RecordBatchReader.from_batches(source.schema, [source])  # type: ignore[attr-defined]
+    if isinstance(source, (pa.Array, pa.ChunkedArray)) and cast(Any, source).null_count:  # type: ignore[attr-defined]
+        raise UnsupportedInputError("Arrow record root may not contain null rows")
     bind = _providers._provider_module("arrow").bind_protocol
     try:
         # Match native acquisition by requesting no schema. The capsule import
@@ -1211,6 +1222,7 @@ def _arrow_reader(pa: object, source: object) -> object:
         export_array = bind(source, "__arrow_c_array__")
         if export_array is not None:
             schema_capsule, array_capsule = export_array[0]()
+            _arrow_probe("record_array_probe", schema_capsule, array_capsule)
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
             return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
     except (LicaniusError, MemoryError):
@@ -1407,17 +1419,17 @@ def prepare_arrow(
         return Translator(root, mode, source_columns=binding.columns, source_indices=binding.indices)
 
     aliases = schema._wire(mode).description.annotation_aliases
+    spellings = tuple(root.lookup) if rebind else ()
 
-    def bind(arrow_schema: object) -> _ArrowBinding:
-        try:
-            return _ArrowBinding(root, arrow_schema.names)  # type: ignore[attr-defined]
-        except UnicodeError as error:
-            raise UnsupportedInputError("invalid UTF-8 in Arrow schema") from error
+    def bind(arrow_schema: Any) -> _ArrowBinding:
+        columns = _arrow_probe("schema_column_names", arrow_schema.__arrow_c_schema__(), spellings)
+        return _ArrowBinding(root, spellings, columns)
 
-    def renamed_schema(pa: object, arrow_schema: object, names: _ArrowBinding) -> object:
-        return pa.schema([  # type: ignore[attr-defined]
-            arrow_schema.field(index).with_name(name)  # type: ignore[attr-defined]
-            for index, name in zip(names.indices, names.names)
+    def renamed_schema(pa: Any, arrow_schema: Any, names: _ArrowBinding) -> Any:
+        fields = (arrow_schema.field(index) for index in names.indices)
+        return pa.schema([
+            field if name is None else field.with_name(name)
+            for field, name in zip(fields, names.names)
         ])
 
     def metadata_report(arrow_schema: object, binding: _ArrowBinding | None = None) -> ValidationReport:
@@ -1521,7 +1533,6 @@ def prepare_arrow(
             return metadata_report(arrow_schema)
         pa = _pyarrow()
         arrow_schema = _arrow_schema(pa, arrow_schema)
-        _check_visible_arrow_schema(pa, arrow_schema)
         binding = bind(arrow_schema)
         return metadata_report(renamed_schema(pa, arrow_schema, binding), binding)
 
@@ -1561,6 +1572,7 @@ def prepare_arrow(
         limited: LimitExceededError | None = None
         execution: dict[str, object] = {}
         batch_failure: str | None = None
+        interrupted: BaseException | None = None
         original = source
         in_memory = False
         if normalize:
@@ -1580,10 +1592,7 @@ def prepare_arrow(
                     renamed = renamed_schema(pa, arrow_schema, bound_names)
                     report = metadata_report(renamed, bound_names)
                     return (report, None) if normalize else report
-                if len(bound_names.indices) != len(arrow_schema) or any(  # type: ignore[arg-type]
-                    arrow_schema.field(index).name != name  # type: ignore[attr-defined]
-                    for index, name in zip(bound_names.indices, bound_names.names)
-                ):
+                if bound_names.changed:
                     # Accepted spellings are renamed to native names, and ignored
                     # or excluded columns dropped, batch by batch.
                     names = bound_names
@@ -1625,33 +1634,45 @@ def prepare_arrow(
                 execution["after_batch"] = after_batch
 
             def batches() -> Iterator[object]:
-                nonlocal latest, batch_failure
-                try:
-                    for batch in _arrow_batches(reader, stream_schema):
+                nonlocal latest, batch_failure, interrupted
+                incoming = iter(_arrow_batches(reader, stream_schema))
+                while True:
+                    try:
+                        batch = next(incoming)
                         if names is not None:
                             batch = pa.RecordBatch.from_arrays(
                                 [batch.column(index) for index in names.indices], schema=arrow_schema,
                             )
                         if retained is not None:
                             latest = batch
-                        yield batch
-                except Exception as error:
-                    # A second PyArrow stream export adds a traceback to
-                    # callback errors. Keep the original bounded message.
-                    batch_failure = _bounded_text(
-                        "Cannot get next batch from input stream. " + _bounded_text(str(error))
-                    )
-                    raise ProducerError("Arrow batch production failed") from None
+                    except StopIteration:
+                        return
+                    except BaseException as error:
+                        # A second PyArrow stream export adds a traceback to
+                        # callback errors. Save direct failures for the caller and
+                        # keep only bounded text for ordinary producer exceptions.
+                        if isinstance(error, MemoryError) or not isinstance(error, Exception):
+                            interrupted = error
+                        else:
+                            batch_failure = _bounded_text(
+                                "Cannot get next batch from input stream. " + _bounded_text(str(error))
+                            )
+                        raise ProducerError("Arrow batch production failed") from None
+                    yield batch
 
             if names is not None or retained is not None or python_stream:
                 source = pa.RecordBatchReader.from_batches(arrow_schema, batches())
                 opened.append(source)
+        result = None
         try:
             result = _call_with_output(execute, source, **execution) if execution else _call(execute, source)
         except ProducerError:
-            if batch_failure is None:
-                raise
-            raise ProducerError(batch_failure) from ProducerError(batch_failure)
+            if interrupted is None:
+                if batch_failure is None:
+                    raise
+                raise ProducerError(batch_failure) from ProducerError(batch_failure)
+        if interrupted is not None:
+            raise interrupted
         if normalize and req.coerce:
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError("invalid normalization result")

@@ -309,13 +309,7 @@ impl Validity<'_> {
 fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
     let root = ArrayView::new(array)?;
     root.shape(1, schema.fields().len(), false)?;
-    if root.raw.null_count > 0
-        || root
-            .validity()?
-            .is_some_and(|bits| bits.null_count(root.len) != 0)
-    {
-        return Err("Arrow record root may not contain null rows");
-    }
+    check_record_nulls(&root)?;
     let mut canonicalize_empty = false;
     for (index, field) in schema.fields().iter().enumerate() {
         let column = root.child(index)?;
@@ -325,6 +319,23 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
         canonicalize_empty |= check_array(&column, field)?;
     }
     Ok(canonicalize_empty)
+}
+
+pub(super) fn preflight_record_root(array: &FFI_ArrowArray, fields: usize) -> Check<()> {
+    let root = ArrayView::new(array)?;
+    root.shape(1, fields, false)?;
+    check_record_nulls(&root)
+}
+
+fn check_record_nulls(root: &ArrayView<'_>) -> Check<()> {
+    if root.raw.null_count > 0
+        || root
+            .validity()?
+            .is_some_and(|bits| bits.null_count(root.len) != 0)
+    {
+        return Err("Arrow record root may not contain null rows");
+    }
+    Ok(())
 }
 
 fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {

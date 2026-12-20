@@ -5,15 +5,19 @@ use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use licanius_core::{
     BoundedText, CoreError, PrimitiveType, SourceField, SourceLayout, SourceType, check_record_root,
 };
+use pyo3::{exceptions::PyMemoryError, prelude::*};
+use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 use std::fmt::{self, Write};
 use std::mem::size_of;
 use std::ptr;
 use std::slice;
 
-pub(super) fn preflight_schema(schema: &FFI_ArrowSchema) -> Result<(), CoreError> {
+pub(super) fn preflight_schema(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
     SchemaView::new(schema)?.preflight(&mut [0; NESTED_SCHEMA_DEPTH], 0, false)
 }
+
+pub(super) type ColumnNames = Vec<(Option<usize>, bool, String)>;
 
 pub(super) struct RecordSchema<'a>(SchemaView<'a>);
 
@@ -40,7 +44,41 @@ impl<'a> RecordSchema<'a> {
     }
 
     pub(super) fn preflight_nested(&self) -> Result<(), CoreError> {
-        preflight_schema(self.0.schema)
+        preflight_schema(self.0.schema).map(drop)
+    }
+
+    pub(super) fn column_names(&self, py: Python<'_>, spellings: &[&str]) -> PyResult<ColumnNames> {
+        let allocation_error = |_| PyMemoryError::new_err("could not reserve Arrow name bindings");
+        let mut known = HashMap::new();
+        known
+            .try_reserve(spellings.len())
+            .map_err(allocation_error)?;
+        known.extend(
+            spellings
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, name)| (name, index)),
+        );
+        let mut seen = std::collections::HashSet::new();
+        seen.try_reserve(self.len()).map_err(allocation_error)?;
+        let mut columns = Vec::new();
+        columns
+            .try_reserve_exact(self.len())
+            .map_err(allocation_error)?;
+        for index in 0..self.len() {
+            let name = self
+                .nested_field(index)
+                .and_then(|field| field.name())
+                .map_err(|error| super::map_core_error(py, error, 0))?;
+            let bounded = BoundedText::<256>::new(name);
+            columns.push((
+                known.get(name).copied(),
+                !seen.insert(name),
+                bounded.as_str().to_owned(),
+            ));
+        }
+        Ok(columns)
     }
 }
 
@@ -226,7 +264,7 @@ impl<'a> SchemaView<'a> {
         active: &mut [usize; NESTED_SCHEMA_DEPTH],
         depth: usize,
         require_name: bool,
-    ) -> Result<(), CoreError> {
+    ) -> Result<bool, CoreError> {
         let address = ptr::from_ref(self.schema).addr();
         if self.schema.release().is_none() {
             return Err(malformed("Arrow schema child has no live owner"));
@@ -241,12 +279,12 @@ impl<'a> SchemaView<'a> {
             schema_text(self.raw, self.raw.name)?;
         }
         self.validate_children()?;
-        has_extension_marker(self.schema)?;
+        let mut extension = has_extension_marker(self.schema)?;
         if let Some(dictionary) = self.dictionary()? {
             if !matches!(self.format, "c" | "C" | "s" | "S" | "i" | "I" | "l" | "L") {
                 return Err(malformed("Arrow dictionary key type must be an integer"));
             }
-            Self::preflight_child(dictionary, active, depth, false)?;
+            extension |= Self::preflight_child(dictionary, active, depth, false)?;
         }
         match self.format {
             "+s" | "+l" | "+L" | "+vl" | "+vL" | "+m" | "+r" => {}
@@ -273,9 +311,10 @@ impl<'a> SchemaView<'a> {
             _ => {}
         }
         for index in 0..self.children.len() {
-            Self::preflight_child(self.child(index)?, active, depth, self.format == "+s")?;
+            extension |=
+                Self::preflight_child(self.child(index)?, active, depth, self.format == "+s")?;
         }
-        Ok(())
+        Ok(extension)
     }
 
     fn preflight_child(
@@ -283,7 +322,7 @@ impl<'a> SchemaView<'a> {
         active: &mut [usize; NESTED_SCHEMA_DEPTH],
         parent_depth: usize,
         require_name: bool,
-    ) -> Result<(), CoreError> {
+    ) -> Result<bool, CoreError> {
         let depth = parent_depth + 1;
         if depth >= active.len() || active[..depth].contains(&ptr::from_ref(child).addr()) {
             return Err(malformed("cyclic or excessively deep Arrow schema"));

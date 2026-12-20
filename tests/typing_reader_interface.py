@@ -641,3 +641,34 @@ def check_arrow_schema_contracts(source: object, metadata: object) -> None:
     constraint: lc.Gt[int] = lc.Gt(0)
     assert_type(constraint.value, int)
     assert_type(CheckedMetadataSettings(count=1).count, int)
+
+
+class ProjectedCount(lc.ValidationModel, extra="ignore"):
+    count: int
+
+
+class ArrowBoundarySettings(arrow.Settings):
+    count: Annotated[int | None, lc.Gt(0)] = None
+
+
+def check_arrow_source_boundaries(table: arrow.ArrowTable, metadata: object, source: object) -> None:
+    # Metadata stays independent of the source and gives a schema-stage report.
+    reader = arrow.read(table)
+    report = reader.check_schema(ProjectedCount, metadata)
+    assert_type(report.stage, lc.ValidationStage | None)
+    assert_type(report.errors[0].source_name, str | None)
+    assert_type(report.errors[0].code, lc.DiagnosticCode)
+    assert_type(report.rows_examined, int)
+    assert_type(report.workspace, lc.WorkspaceUsage)
+
+    # Structural input errors and direct stream exceptions remain exceptions.
+    try:
+        result = arrow.read(source).normalize(ProjectedCount)
+        assert_type(result[1], arrow.ArrowTable | None)
+    except lc.UnsupportedInputError as error:
+        assert_type(error, lc.UnsupportedInputError)
+    except (MemoryError, KeyboardInterrupt, SystemExit) as error:
+        assert_type(error, MemoryError | KeyboardInterrupt | SystemExit)
+
+    settings = ArrowBoundarySettings(count=1)
+    assert_type(settings.count, int | None)

@@ -349,3 +349,22 @@ def reject_arrow_schema_arguments(reader: arrow.Reader, metadata: object) -> Non
     estimate: lc.WorkspaceEstimate = reader.estimate_workspace(Entry, operation="check_schema")  # error
     constraint: lc.Gt[int] = lc.PositiveInt  # error
     CheckedSettings(window=1, __post_init__=lambda: None)  # error
+
+
+class ProjectedCount(lc.ValidationModel, extra="ignore"):
+    count: int
+
+
+class ArrowBoundarySettings(arrow.Settings):
+    count: Annotated[int | None, lc.Gt(0)] = None
+
+
+def reject_arrow_source_boundary_types(reader: arrow.Reader, metadata: object) -> None:
+    reader.check_schema(metadata, ProjectedCount)  # error
+    reader.check_schema(ProjectedCount, metadata, ignore_root_extension=True)  # error
+    code: lc.DiagnosticCode = "physical_type"  # error
+    interrupt: lc.ProducerError = KeyboardInterrupt()  # error
+    null_root: lc.ProducerError = lc.UnsupportedInputError("null root")  # error
+    ArrowBoundarySettings(count="1")  # error
+    report = reader.check_schema(ProjectedCount, metadata)
+    name: str = report.errors[0].source_name  # error

@@ -99,7 +99,7 @@ def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[obj
 
 def _is_licanius_rule(item: object) -> bool:
     origin = get_origin(item)
-    if origin is Annotated:
+    if origin in (Annotated, typing.Union, types.UnionType):
         return any(_is_licanius_rule(part) for part in get_args(item))
     declaration = origin if isinstance(origin, type) else item if isinstance(item, type) else type(item)
     return any(
