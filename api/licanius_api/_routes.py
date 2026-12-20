@@ -34,7 +34,7 @@ from ._execution import (
     prepare_validation_report, raise_failure, workspace_usage,
 )
 from ._generated import DiagnosticCode, DiagnosticScope, ValidationOperation
-from ._output import LIST_BASE, Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
+from ._output import ARROW_TABLE_BASE, DICT_BASE, LIST_BASE, Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_OPTIONS, FailureCount, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate,
@@ -109,6 +109,8 @@ def request(
     operation: object, coerce: object, options: object, *, names: object = "python",
     max_output_bytes: object = DEFAULT_MAX_OUTPUT_BYTES,
 ) -> Request:
+    if type(operation) is ValidationOperation:
+        operation = operation.value
     if type(operation) is not str or operation not in ("validate", "normalize", "check_schema"):
         raise InvalidOptionError("operation must be 'validate', 'normalize' or 'check_schema'")
     if type(coerce) is not bool:
@@ -444,12 +446,16 @@ def _merged_report(
 
 def _iter_rows(source: Iterable[object]) -> Iterator[object]:
     """Pull one pass of records lazily, reporting a failing source as ProducerError."""
-    if type(source) is dict or isinstance(source, (str, bytes)):
-        raise InvalidOptionError("records source must be an iterable of dicts")
+    if isinstance(source, (dict, str, bytes)):
+        raise UnsupportedInputError("rows must be an iterable of exact dictionaries")
     try:
         iterator = iter(source)
     except TypeError:
-        raise InvalidOptionError("records source must be an iterable of dicts") from None
+        raise UnsupportedInputError("rows must be an iterable of exact dictionaries") from None
+    except (LicaniusError, MemoryError):
+        raise
+    except Exception as error:
+        raise ProducerError("records source raised while opening its iterator") from error
 
     def pulls() -> Iterator[object]:
         while True:
@@ -488,6 +494,20 @@ class Prepared:
 
     run: Callable[[object], object]
     estimate: Callable[[], WorkspaceEstimate]
+    preflight: Callable[[], None] | None = None
+
+
+def _preflight(
+    req: Request, estimate: Callable[[], WorkspaceEstimate], output_minimum: int = 0,
+) -> Callable[[], None]:
+    # Successful checks depend only on the immutable prepared request.
+    @_memo
+    def check() -> None:
+        _check_budget(estimate, req.budget)
+        if req.operation is ValidationOperation.NORMALIZE and req.max_output_bytes < output_minimum:
+            raise LimitExceededError("max_output_bytes", req.max_output_bytes)
+
+    return check
 
 
 _PREPARED_LIMIT = 32
@@ -672,7 +692,7 @@ def prepare_records(
         def scan(source: object) -> ValidationReport:
             return direct_report(_call(scan_rows, source))
 
-        return Prepared(scan, estimate)
+        return Prepared(scan, estimate, _preflight(req, estimate))
 
     direct = (
         prepare_validation_report(translator, req.cap, 1, req.budget, summarize=req.summarize, operation=op)
@@ -686,14 +706,14 @@ def prepare_records(
 
     def run(source: object) -> object:
         charging = pulling and type(source) is not list
-        if not streaming:
-            # Refuse an insufficient budget before materializing or rewriting rows,
-            # as the native kernel does before its first pull on a direct scan.
-            _check_budget(estimate, req.budget)
         if single:
             rows: Iterable[object] = [source]
         elif streaming:
-            rows = cast(Iterable[object], source)
+            rows = (
+                _iter_rows(cast(Iterable[object], source))
+                if type(source) is not list and (mode == "canonical" or growing)
+                else cast(Iterable[object], source)
+            )
         elif charging:
             rows = _iter_rows(cast(Iterable[object], source))
         else:
@@ -840,7 +860,7 @@ def prepare_records(
             return report, builder.struct(values[0], root)
         return report, builder.records(values, root)
 
-    return Prepared(run, estimate)
+    return Prepared(run, estimate, _preflight(req, estimate, DICT_BASE if single else LIST_BASE))
 
 
 # ---------------------------------------------------------------------------
@@ -915,20 +935,16 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                 raise UnsupportedInputError("JSON source must be exact bytes")
             return direct_report(_call(check, source))
 
-        return Prepared(scan, estimate)
+        return Prepared(scan, estimate, _preflight(req, estimate))
 
     def run(source: object) -> object:
         if type(source) is not bytes:
             raise UnsupportedInputError("JSON source must be exact bytes")
-        if normalize:
-            # The output pass needs the larger reservation; refuse it before parsing.
-            _check_budget(estimate, req.budget)
         data = source
         findings: _Findings | None = None
         if mode == "canonical":
             # Enforce the parser limits on the original document, discarded and
             # misspelled members included, before decoding it in Python.
-            _check_budget(estimate, req.budget)
             _scan_json_limits(schema, req, source)
             try:
                 decoded = loads_exact(source)
@@ -982,7 +998,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), fresh=True)
         return report, builder.records(cast(list[object], result[1]), root)
 
-    return Prepared(run, estimate)
+    return Prepared(run, estimate, _preflight(req, estimate, LIST_BASE))
 
 
 # ---------------------------------------------------------------------------
@@ -1076,24 +1092,29 @@ def _arrow_reader(pa: object, source: object) -> object:
         return pa.RecordBatchReader.from_batches(source.schema, source.to_batches())  # type: ignore[attr-defined]
     if isinstance(source, pa.RecordBatch):  # type: ignore[attr-defined]
         return pa.RecordBatchReader.from_batches(source.schema, [source])  # type: ignore[attr-defined]
-    if hasattr(source, "__arrow_c_stream__"):
-        try:
-            return pa.RecordBatchReader.from_stream(source)  # type: ignore[attr-defined]
-        except TypeError:
-            return pa.RecordBatchReader._import_from_c_capsule(source.__arrow_c_stream__())  # type: ignore[attr-defined]
-    if hasattr(source, "__arrow_c_array__"):
-        try:
-            batch = pa.record_batch(source)  # type: ignore[attr-defined]
-        except TypeError:
-            schema_capsule, array_capsule = source.__arrow_c_array__()
+    try:
+        # Match native acquisition by requesting no schema. The capsule import
+        # accepts exporters with either the current or the older no-arg hook.
+        export_stream = getattr(source, "__arrow_c_stream__", None)
+        if export_stream is not None:
+            return pa.RecordBatchReader._import_from_c_capsule(export_stream())  # type: ignore[attr-defined]
+        export_array = getattr(source, "__arrow_c_array__", None)
+        if export_array is not None:
+            schema_capsule, array_capsule = export_array()
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
-        return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
+            return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
+    except (LicaniusError, MemoryError):
+        raise
+    except Exception as error:
+        raise ProducerError("Arrow producer or export callback failed") from error
     raise InvalidOptionError("unsupported Arrow source")
 
 
 def _check_arrow_output(table: object, limit: int) -> None:
-    """Charge a whole Arrow result: table, batches, arrays, names and buffers."""
-    OutputBudget(limit).charge(arrow_table_cost(table))
+    """Check the known table cost before acquisition and the full cost after a scan."""
+    cost = ARROW_TABLE_BASE if table is None else arrow_table_cost(table)
+    if cost > limit:
+        raise LimitExceededError("max_output_bytes", limit)
 
 
 def _schema_finding_bound(arrow_schema: object, root: StructBinding) -> int:
@@ -1460,7 +1481,7 @@ def prepare_arrow(
                 return data_from(result, shared_translator)
             return direct_report(result)
 
-        return Prepared(scan, estimate)
+        return Prepared(scan, estimate, _preflight(req, estimate))
 
     def schema_first(
         source: object, source_names: dict[str, str] | None, opened: list[object],
@@ -1472,8 +1493,6 @@ def prepare_arrow(
             pa = _pyarrow()
         except ImportError:
             return None, source
-        # The workspace check comes before the source is inspected.
-        _check_budget(estimate, req.budget)
         arrow_schema = getattr(source, "schema", None)
         if not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
             if not hasattr(source, "__arrow_c_stream__"):
@@ -1504,8 +1523,6 @@ def prepare_arrow(
         limited: list[LimitExceededError] = []
         original = source
         if rebind or normalize and not req.coerce:
-            # Check the input-independent workspace before acquiring a batch.
-            _check_budget(estimate, req.budget)
             pa = _pyarrow()
             reader = _arrow_reader(pa, source)
             if reader is not source:
@@ -1617,7 +1634,16 @@ def prepare_arrow(
             for reader in opened:
                 reader.close()  # type: ignore[attr-defined]
 
-    return Prepared(run, estimate)
+    if metadata:
+        return Prepared(run, estimate)
+    workspace_check = _preflight(req, estimate)
+    if normalize and req.max_output_bytes < ARROW_TABLE_BASE:
+        def preflight() -> None:
+            workspace_check()
+            _check_arrow_output(None, req.max_output_bytes)
+
+        return Prepared(run, estimate, preflight)
+    return Prepared(run, estimate, workspace_check)
 
 
 def unsupported_result(req: Request, reason: UnsupportedReason, workers: int = 1) -> object:

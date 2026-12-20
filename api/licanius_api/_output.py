@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 Names = Literal["python", "alias"]
 
 LIST_BASE = 64
+ARROW_TABLE_BASE = 64
 LIST_ITEM = 8
 DICT_BASE = 64
 DICT_FIELD = 48
@@ -412,7 +413,7 @@ def arrow_batch_cost(batch: object) -> int:
 
 def arrow_schema_cost(schema: object) -> int:
     """Charge the table node and its field names."""
-    total = 64
+    total = ARROW_TABLE_BASE
     for field in schema:  # type: ignore[attr-defined]
         total += _arrow_field_name_cost(field)
     return total

@@ -202,7 +202,9 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `json(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `arrow(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
-The factories return `RecordsReader`, `JsonReader` and `ArrowReader` instances, all derived from `BaseReader`. Subclass a reader to supply a source on each pass through `open_source()`.
+All factories return readers derived from `BaseReader`. Subclass `RecordsReader`, `JsonReader` or `ArrowReader` to supply a source through `open_source()`.
+
+Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 
 The base installation provides `record` and `records`. `json` needs `licanius-json` and `arrow` needs `licanius-arrow`. Factory keywords build the reader's frozen settings: `RecordsSettings`, `JsonSettings` or `ArrowSettings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `licanius_arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
 
@@ -260,7 +262,7 @@ assert report.valid and row == {"value": 3}
 reader.check_support(model, *, operation="validate", coerce=False, options=None) -> SupportResult
 ```
 
-**Inputs** `operation` is `"validate"` or `"normalize"`, or `"check_schema"` on an Arrow reader.
+**Inputs** Pass `"validate"`, `"normalize"` or `"check_schema"` as a string or a `ValidationOperation` member. You can reuse `report.operation`. Only Arrow supports `"check_schema"`.
 
 **Returns** A frozen `SupportResult`. `supported` is true when `reason` is `None`. An unsupported request carries a bounded `UnsupportedReason`. The source is not touched.
 

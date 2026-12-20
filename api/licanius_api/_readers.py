@@ -7,12 +7,13 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from sys import modules
 from types import MethodType, ModuleType
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar, cast, get_args, get_origin
 
 from . import _routes
 from ._errors import (
     InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError, UnsupportedInputError,
 )
+from ._generated import ValidationOperation
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, SupportResult, UnsupportedReason, ValidationOptions, ValidationReport,
     WorkspaceEstimate,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 SourceT = TypeVar("SourceT")
 OutputT = TypeVar("OutputT")
 SettingsT = TypeVar("SettingsT", bound=BaseSettings)
+Operation = ValidationOperation | _routes.OperationText
 
 _INSTALL = threading.Lock()
 _STATE = "_licanius_reader_state"
@@ -80,7 +82,23 @@ class BaseReader(Generic[SourceT, OutputT]):
     reopenable: ClassVar[bool] = False
     _adapter: ClassVar[str] = ""
     _settings_type: ClassVar[type[BaseSettings]] = BaseSettings
-    _single: ClassVar[bool] = False
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        expected: set[type[BaseSettings]] = set()
+        for base in vars(cls).get("__orig_bases__", cls.__bases__):
+            origin = get_origin(base) or base
+            if not isinstance(origin, type) or not issubclass(origin, BaseReader) or not origin._adapter:
+                continue
+            args = get_args(base)
+            settings_type = args[0] if args else origin._settings_type
+            if not isinstance(settings_type, type) or not issubclass(settings_type, origin._settings_type):
+                raise TypeError(f"{cls.__name__} requires a concrete {origin._settings_type.__name__} type")
+            expected.add(settings_type)
+        if len(expected) > 1:
+            raise TypeError(f"{cls.__name__} has conflicting reader settings types")
+        if expected:
+            cls._settings_type = expected.pop()
 
     def open_source(self) -> AbstractContextManager[SourceT]:
         raise NotImplementedError("a reader must implement open_source()")
@@ -178,7 +196,7 @@ class BaseReader(Generic[SourceT, OutputT]):
                 state.managed = False
                 state.phase = "closed"
 
-    def open(self) -> BaseReader[SourceT, OutputT]:
+    def open(self) -> Self:
         self._acquire(_state(self), False)
         return self
 
@@ -193,7 +211,7 @@ class BaseReader(Generic[SourceT, OutputT]):
                 raise ReaderStateError("close a managed reader by leaving its with block")
         self._release(state)
 
-    def __enter__(self) -> BaseReader[SourceT, OutputT]:
+    def __enter__(self) -> Self:
         state = _state(self)
         with state.lock:
             if state.phase != "closed":
@@ -211,7 +229,10 @@ class BaseReader(Generic[SourceT, OutputT]):
 
     # -- one pass ---------------------------------------------------------
 
-    def _pass(self, run: Any, defaults: BaseSettings | None = None) -> object:
+    def _pass(self, prepared: _routes.Prepared, defaults: BaseSettings | None = None) -> object:
+        if prepared.preflight is not None:
+            prepared.preflight()
+        run = prepared.run
         # Only an exact factory reader with its original source hook has
         # no context manager work to perform on automatic acquisition.
         builtin = defaults is not None or (isinstance(self, _Builtin) and type(self) in _BUILTINS)
@@ -317,11 +338,11 @@ class BaseReader(Generic[SourceT, OutputT]):
             if spec is not None and getattr(self, "settings", None) is spec[1]:
                 cached = model._prepared.get(spec[0])
                 if type(cached) is _routes.Prepared:
-                    return cast(ValidationReport, self._pass(cached.run, spec[1]))
+                    return cast(ValidationReport, self._pass(cached, spec[1]))
         prepared = self._prepare(model, req)
         if isinstance(prepared, UnsupportedReason):
             return cast(ValidationReport, _routes.unsupported_result(req, prepared, self._workers()))
-        return cast(ValidationReport, self._pass(prepared.run))
+        return cast(ValidationReport, self._pass(prepared))
 
     def normalize(
         self, model: ModelArg, *, coerce: bool = False, names: Literal["python", "alias"] = "python",
@@ -331,10 +352,10 @@ class BaseReader(Generic[SourceT, OutputT]):
         prepared = self._prepare(model, req)
         if isinstance(prepared, UnsupportedReason):
             return cast("tuple[ValidationReport, OutputT | None]", _routes.unsupported_result(req, prepared, self._workers()))
-        return cast("tuple[ValidationReport, OutputT | None]", self._pass(prepared.run))
+        return cast("tuple[ValidationReport, OutputT | None]", self._pass(prepared))
 
     def check_support(
-        self, model: ModelArg, *, operation: str = "validate", coerce: bool = False,
+        self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> SupportResult:
         req = _routes.request(operation, coerce, options)
@@ -344,7 +365,7 @@ class BaseReader(Generic[SourceT, OutputT]):
         return SupportResult()
 
     def estimate_workspace(
-        self, model: ModelArg, *, operation: str = "validate", coerce: bool = False,
+        self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> WorkspaceEstimate | UnsupportedReason:
         req = _routes.request(operation, coerce, options)
@@ -362,20 +383,39 @@ from ._errors import ProducerError  # noqa: E402
 _ProducerErrors = (ProducerError,)
 
 
+_DEFAULT_RECORDS = RecordsSettings()
+_DEFAULT_JSON = JsonSettings()
+_DEFAULT_ARROW = ArrowSettings()
+
+
+class _SettingsDefault:
+    """Expose a format default only to readers using the standard settings type."""
+
+    def __init__(self, value: BaseSettings) -> None:
+        self._value = value
+
+    def __get__(self, instance: object, owner: type[BaseReader[Any, Any]]) -> BaseSettings:
+        if type(self._value) is owner._settings_type:
+            return self._value
+        # In particular, dataclasses must see no default for a required
+        # settings field declared by a specialized reader.
+        raise AttributeError("settings")
+
+
 class RecordsReader(BaseReader[Iterable[dict[str, object]], list[dict[str, object]]], Generic[SettingsT]):
     """Base class for readers yielding Python dicts."""
 
-    settings: SettingsT = cast(SettingsT, RecordsSettings())
+    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_RECORDS))
     _adapter = "records"
     _settings_type = RecordsSettings
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
-        return _routes.cached_prepare(schema, "records", settings, req, self._single, _DEFAULT_RECORDS)
+        return _routes.cached_prepare(schema, "records", settings, req, False, _DEFAULT_RECORDS)
 
     def _pass_source(self, source: object) -> object:
-        if not self._single and type(source) is tuple:
+        if type(source) is tuple:
             return list(source)
         return source
 
@@ -383,7 +423,7 @@ class RecordsReader(BaseReader[Iterable[dict[str, object]], list[dict[str, objec
 class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT]):
     """Base class for readers yielding one JSON document as bytes."""
 
-    settings: SettingsT = cast(SettingsT, JsonSettings())
+    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_JSON))
     _adapter = "json"
     _settings_type = JsonSettings
 
@@ -396,7 +436,7 @@ class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT])
 class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
     """Base class for readers yielding an Arrow batch, table or stream."""
 
-    settings: SettingsT = cast(SettingsT, ArrowSettings())
+    settings: SettingsT = cast(SettingsT, _SettingsDefault(_DEFAULT_ARROW))
     _adapter = "arrow"
     _settings_type = ArrowSettings
 
@@ -441,8 +481,15 @@ class _Builtin:
         return f"{type(self).__name__}(reusable={self.reusable})"  # type: ignore[attr-defined]
 
 
-class _Record(_Builtin, RecordsReader[RecordsSettings]):
-    _single = True
+class _Record(_Builtin, BaseReader[dict[str, object], dict[str, object]]):
+    settings: RecordsSettings
+    _adapter = "records"
+    _settings_type = RecordsSettings
+
+    def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
+        settings = self._bound_settings()
+        schema = _routes.resolve_model(model)
+        return _routes.cached_prepare(schema, "records", settings, req, True, _DEFAULT_RECORDS)
 
 
 class _Records(_Builtin, RecordsReader[RecordsSettings]):
@@ -459,11 +506,6 @@ class _Arrow(_Builtin, ArrowReader[ArrowSettings]):
 
 _BUILTIN_OPEN = _Builtin.open_source
 
-# These built-in settings are frozen and contain only immutable defaults.
-_DEFAULT_RECORDS = RecordsSettings()
-_DEFAULT_JSON = JsonSettings()
-_DEFAULT_ARROW = ArrowSettings()
-
 # Keys in CompiledSchema._prepared for default strict validation.
 _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
     _Record: ("record", _DEFAULT_RECORDS),
@@ -473,7 +515,7 @@ _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
 }
 
 
-def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> RecordsReader[RecordsSettings]:
+def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> _Record:
     """Read one exact Python dict."""
     reader = _Record()
     reader._init(row, _DEFAULT_RECORDS if formats is None else RecordsSettings(formats=formats), True)

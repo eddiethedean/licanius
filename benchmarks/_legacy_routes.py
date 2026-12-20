@@ -268,7 +268,8 @@ class Legacy:
                           max_errors: int = 100, memory_budget: int = _BUDGET, workers: int = 1,
                           summarize: bool = False) -> tuple[Report, Any]:
         # 0.12 charged max_output_bytes to converted values only. The native
-        # converter still enforces that budget; skip the 0.13 whole-table check.
+        # converter still enforces that budget. Skip 0.13 table accounting,
+        # including the minimum table cost checked before reading the source.
         routes = import_module("licanius_api._routes")
         check = routes._check_arrow_output
         routes._check_arrow_output = lambda table, limit: None
