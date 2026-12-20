@@ -18,7 +18,7 @@ from ._exact import (
     Coefficient, Component, Date32, Date64, DayTimeInterval, MonthDayNanoInterval, Ticks,
     YearMonthInterval,
 )
-from ._field import Alias, Field, Nullable, exclude, extend
+from ._field import Alias, Field, Nullable, Projection, exclude, extend
 from ._generated import (
     DiagnosticCode, DiagnosticScope, ValidationOperation, ValidationStage, ValidationStatus,
 )
@@ -54,7 +54,7 @@ __all__ = [
     "Monotonic", "MonthDayNanoInterval", "MultipleOf", "Ne", "NegativeFloat", "NegativeInt",
     "NonEmptyStr", "NonNegativeFloat", "NonNegativeInt", "NonPositiveFloat", "NonPositiveInt",
     "Not", "NotBlank", "Nullable", "OneOf", "Pattern", "PositiveFloat", "PositiveInt",
-    "ProducerError", "Range", "ReaderExhaustedError", "ReaderStateError", "RecordReader", "RecordsReader",
+    "ProducerError", "Projection", "Range", "ReaderExhaustedError", "ReaderStateError", "RecordReader", "RecordsReader",
     "RecordsSettings", "RowPredicate", "SchemaError", "SchemaMismatchError", "SequenceStep",
     "StartsWith", "String", "Struct", "SupportResult", "Ticks", "Time32", "Time64", "Timestamp",
     "UInt8", "UInt16", "UInt32", "UInt64", "UnsupportedInputError", "UnsupportedOperationError",

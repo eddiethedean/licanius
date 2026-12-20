@@ -78,8 +78,8 @@ def _reject_nested_alias(name: str, annotation: object) -> None:
             _reject_nested_alias(name, arg)
 
 
-def _family_of(annotation: object) -> str | None:
-    families: set[str] = set()
+def _family_of(annotation: object, *, inherited: str | None = None) -> str | None:
+    families = {inherited} if inherited is not None else set()
 
     def visit(item: object) -> None:
         family = getattr(item, "_family", None)
@@ -120,7 +120,8 @@ def _append_rules(name: str, definition: FieldDef, rules: tuple[object, ...]) ->
         if isinstance(rule, (Alias, Field, _Extend, _Exclude)):
             raise SchemaError(f"extend() for {name!r} accepts constraints only")
     annotation = Annotated[(definition.annotation, *(lower_metadata(rule) for rule in rules))]  # type: ignore[name-defined]
-    return FieldDef(annotation, definition.alias, definition.format, definition.format_set, definition.family)
+    family = _family_of(annotation, inherited=definition.family)
+    return FieldDef(annotation, definition.alias, definition.format, definition.format_set, family)
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,8 +248,9 @@ class ModelResolver:
                 else:
                     ancestor = entry.from_
                     if (
-                        not isinstance(ancestor, type) or ancestor is cls
-                        or ancestor not in cls.__mro__ or not issubclass(ancestor, self.base)
+                        not isinstance(ancestor, type)
+                        or not any(base is ancestor for base in cls.__mro__[1:])
+                        or not issubclass(ancestor, self.base)
                     ):
                         raise SchemaError(f"extend(from_=...) for {name!r} must name a model ancestor")
                     parent = self.effective(ancestor, name)

@@ -104,6 +104,74 @@ def test_project_on_arrow_model_preserves_owned_normalized_table() -> None:
     assert source.column_names == ["quantity", "note"]
 
 
+@pytest.mark.parametrize("layout", [arrow.Dictionary(lc.Int8), arrow.RunEndEncoded(lc.Int16)])
+def test_extension_checks_adapter_family(layout) -> None:
+    class Projected(Order, project={"quantity": lc.extend(layout)}):
+        pass
+
+    class Assigned(Order):
+        quantity = lc.extend(layout)
+
+    class ArrowOrder(arrow.Model):
+        quantity: int
+
+    class Encoded(ArrowOrder, project={"quantity": lc.extend(layout)}):
+        pass
+
+    for model in Projected, Assigned:
+        with pytest.raises(lc.SchemaError, match="quantity.*uses a arrow declaration"):
+            model.compile()
+    assert Encoded.compile().fields == ("quantity",)
+
+
+def test_project_requires_the_actual_ancestor_even_if_models_compare_equal() -> None:
+    class CompareEqual(type):
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        __hash__ = type.__hash__
+
+    class Unrelated(lc.ValidationModel, metaclass=CompareEqual):
+        quantity: str
+
+    class Selected(Order, project={"quantity": lc.extend(from_=Unrelated)}):
+        pass
+
+    with pytest.raises(lc.SchemaError, match="must name a model ancestor"):
+        Selected.compile()
+
+
+def test_project_accepts_named_mixed_operations() -> None:
+    operations = {"quantity": lc.extend(lc.Ge(10)), "note": lc.exclude()}
+
+    class Bulk(Order, project=operations):
+        pass
+
+    assert all(isinstance(operation, lc.Projection) for operation in operations.values())
+    report, output = lc.record({"order_id": 1, "qty": 10, "memo": "drop"}).normalize(Bulk)
+    assert report.valid and output == {"order_id": 1, "quantity": 10}
+    assert lc.record({"order_id": 1, "qty": 9}).validate(Bulk).errors[0].code == "lower_bound"
+
+
+def test_project_copies_each_pair_from_a_custom_mapping() -> None:
+    class MutableItems(UserDict):
+        def items(self):
+            return self.pairs
+
+    pair = ["note", lc.exclude()]
+    operations = MutableItems({"note": pair[1]})
+    operations.pairs = [pair]
+
+    class Hidden(Order, project=operations):
+        pass
+
+    pair[0] = "quantity"
+    assert Hidden.compile().fields == ("order_id", "quantity")
+    pair[:] = ["order_id", lc.extend(lc.Ge(12))]
+    Hidden.clear_schema_cache()
+    assert Hidden.compile().fields == ("order_id", "quantity")
+
+
 @pytest.mark.parametrize(
     ("project", "message"),
     [

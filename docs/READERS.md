@@ -1536,7 +1536,7 @@ Static checks cover declared types and fixed choices such as temporal units and 
 
 ### Inheritance and projection
 
-Use Python field names as keys in the `project=` mapping. Licanius takes a snapshot of the mapping at class creation. A class can project inherited fields and declare new fields. A name may have only one declaration in the same class.
+Use Python field names as keys in the `project=` mapping. Licanius copies each key and operation into the class snapshot at creation. A class can project inherited fields and declare new fields. A name may have only one declaration in the same class. Annotate reusable mappings as `Mapping[str, lc.Projection]` when an explicit type is needed.
 
 ```python
 class Small(Order, project={"quantity": lc.extend(lc.Le(10))}):

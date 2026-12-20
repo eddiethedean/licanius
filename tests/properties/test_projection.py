@@ -1,9 +1,11 @@
 """Properties of inherited field projections across records and JSON."""
 
 import json
+from collections import UserDict
 from typing import Annotated
 
 import licanius as lc
+import licanius_arrow as arrow
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -23,7 +25,10 @@ def test_project_matches_field_assignment_and_independent_bounds(lower, values, 
         note: Annotated[int, lc.Alias("detail", accept=("memo",))]
         tail: int
 
-    class Projected(Parent, project={"note": lc.exclude(), "amount": lc.extend(lc.Ge(lower))}):
+    operations = {"note": lc.exclude(), "amount": lc.extend(lc.Ge(lower))}
+    assert all(isinstance(operation, lc.Projection) for operation in operations.values())
+
+    class Projected(Parent, project=operations):
         pass
 
     class Assigned(Parent):
@@ -121,3 +126,96 @@ def test_project_excluded_field_reserves_every_spelling(name):
 
     with pytest.raises(lc.SchemaError, match="reserved by both"):
         lc.records(rows()).validate(Collision)
+
+
+@given(
+    layout=st.one_of(
+        st.builds(arrow.Dictionary, st.sampled_from((lc.Int8, lc.Int16, lc.Int32))),
+        st.builds(arrow.RunEndEncoded, st.sampled_from((lc.Int16, lc.Int32, lc.Int64))),
+    ),
+    lower=st.integers(-100, 100),
+)
+def test_project_storage_layout_requires_arrow_family(layout, lower):
+    class Parent(lc.ValidationModel):
+        x: int
+
+    class Projected(Parent, project={"x": lc.extend(lc.Ge(lower), layout)}):
+        pass
+
+    class ArrowParent(arrow.Model):
+        x: int
+
+    class Encoded(ArrowParent, project={"x": lc.extend(lc.Ge(lower), layout)}):
+        pass
+
+    for reader in (lc.record({"x": lower}), lc.json(b"[]")):
+        with pytest.raises(lc.SchemaError, match="derive the model from that adapter's Model"):
+            reader.validate(Projected)
+    assert Encoded.compile().fields == ("x",)
+
+
+@given(lower=st.integers(-100, 100), raise_on_equality=st.booleans())
+def test_project_ancestor_selection_uses_identity(lower, raise_on_equality):
+    class CompareEqual(type):
+        def __eq__(self, other):
+            if raise_on_equality:
+                raise AssertionError("model equality should not be called")
+            return True
+
+        __hash__ = type.__hash__
+
+    class Parent(lc.ValidationModel, metaclass=CompareEqual):
+        x: Annotated[int, lc.Ge(lower)]
+        keep: int
+
+    class Unrelated(lc.ValidationModel, metaclass=CompareEqual):
+        x: str
+
+    class Hidden(Parent, project={"x": lc.exclude()}):
+        pass
+
+    class Restored(Hidden, project={"x": lc.extend(from_=Parent)}):
+        pass
+
+    class Invalid(Parent, project={"x": lc.extend(from_=Unrelated)}):
+        pass
+
+    assert lc.record({"x": lower, "keep": 1}).validate(Restored).valid
+    issue, = lc.record({"x": lower - 1, "keep": 1}).validate(Restored).errors
+    assert (issue.path, issue.code) == (("x",), "lower_bound")
+    with pytest.raises(lc.SchemaError, match="must name a model ancestor"):
+        Invalid.compile()
+
+
+@given(
+    bound=st.integers(-100, 100),
+    fields=st.permutations(("a", "b", "c")),
+    compile_first=st.booleans(),
+)
+def test_project_snapshot_owns_each_pair(bound, fields, compile_first):
+    class Parent(lc.ValidationModel, extra="ignore"):
+        a: int
+        b: int
+        c: int
+
+    class MutableItems(UserDict):
+        def items(self):
+            return self.pairs
+
+    hidden, constrained, unchanged = fields
+    operations = MutableItems({hidden: lc.exclude(), constrained: lc.extend(lc.Ge(bound))})
+    operations.pairs = [[name, projection] for name, projection in operations.data.items()]
+
+    class Projected(Parent, project=operations):
+        pass
+
+    if compile_first:
+        Projected.compile()
+    operations.pairs[0][0] = unchanged
+    operations.pairs[1][1] = lc.extend(lc.Ge(bound + 1))
+    Projected.clear_schema_cache()
+
+    row = dict.fromkeys(fields, bound)
+    report, output = lc.record(row).normalize(Projected)
+    assert report.valid and output == {name: bound for name in fields if name != hidden}
+    assert lc.record(row).validate(Parent).valid

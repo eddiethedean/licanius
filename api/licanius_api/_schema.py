@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, Literal, Never
 
 from ._errors import SchemaError
-from ._field import _Exclude, _Extend
+from ._field import Projection, _Exclude, _Extend
 from . import _schema_cache
 
 if TYPE_CHECKING:
@@ -150,7 +150,7 @@ class ValidationModel:
 
     def __init_subclass__(
         cls, *, extra: Literal["forbid", "ignore"] | None = None,
-        project: Mapping[str, _Extend | _Exclude] | None = None,
+        project: Mapping[str, Projection] | None = None,
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -160,7 +160,7 @@ class ValidationModel:
         if project is not None:
             if not isinstance(project, Mapping):
                 raise SchemaError("project requires a mapping of Python field names")
-            projections = tuple(project.items())
+            projections = tuple((name, projection) for name, projection in project.items())
             for name, projection in projections:
                 if type(name) is not str or not name or name.startswith("__"):
                     raise SchemaError("project keys must be nonempty Python field names")

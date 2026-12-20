@@ -1,6 +1,7 @@
 # pyright: strict
 """Each marked line must be rejected by both type checkers."""
 
+from collections import UserDict
 from collections.abc import Iterable
 
 import licanius as lc
@@ -74,8 +75,25 @@ class InvalidProjectionName(Entry, project={1: lc.exclude()}):  # error
     pass
 
 
-def check_invalid_projection() -> None:
+def check_invalid_projection(entry: Entry) -> None:
     lc.extend()  # error
     lc.extend(from_=None)  # error
     lc.extend(from_=int)  # error
+    lc.extend(from_=entry)  # error
     lc.exclude(if_present="bad")  # error
+    lc.extend(arrow.Dictionary(1))  # error
+    lc.Projection()  # error
+
+
+wrong_named_operations = {"x": lc.exclude(), "label": lc.Int64()}
+
+
+class InvalidNamedProjection(Entry, project=wrong_named_operations):  # error
+    pass
+
+
+wrong_custom_mapping: UserDict[int, lc.Projection] = UserDict({1: lc.exclude()})
+
+
+class InvalidCustomMappingProjection(Entry, project=wrong_custom_mapping):  # error
+    pass

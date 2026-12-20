@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Generic, Literal, NamedTuple, Never, Self, cast, overload
 
@@ -77,8 +78,17 @@ class Alias:
         return (self.name, *self.accept, *extra)
 
 
+class Projection(ABC):
+    """An inherited field operation created by :func:`extend` or :func:`exclude`."""
+
+    __slots__ = ()
+
+    @abstractmethod
+    def __init__(self) -> None: ...
+
+
 @dataclass(frozen=True, slots=True, init=False)
-class _Extend:
+class _Extend(Projection):
     rules: tuple[object, ...]
     from_: type | None
 
@@ -88,7 +98,7 @@ class _Extend:
 
 
 @dataclass(frozen=True, slots=True)
-class _Exclude:
+class _Exclude(Projection):
     if_present: Literal["forbid", "ignore"] | None
 
 

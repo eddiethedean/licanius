@@ -59,6 +59,8 @@ A `ValidationModel` can inherit from one or more models. The same [field resolut
 
 Pass `project=` in the subclass header, keyed by Python field name. Licanius snapshots the mapping at class creation. A projection and a class-body declaration for the same name raise `SchemaError`. The equivalent class-body syntax, such as `name = lc.exclude()`, is also supported.
 
+Use `Mapping[str, lc.Projection]` to annotate a reusable mapping of operations returned by `extend()` and `exclude()`.
+
 Each class's annotations must resolve in its declaring scope, including overridden annotations. For deferred references to function-local names, [compile while the declaring function is active](guide/SCHEMAS.md#nested-models-and-lists). Field defaults, unannotated shadowing, unrelated mixins and generic models raise `SchemaError` anywhere in the hierarchy. Licanius checks field types and external name uniqueness within each struct on the final layout. An empty base is allowed. The compiled schema must contain at least one field.
 
 Each class caches its own default schema. Clearing a cache leaves related classes and existing snapshots unchanged. Predicates and dataset rules apply only to the compilation that receives them. Their `FieldRef` paths use Python field names. [Inheritance examples](guide/SCHEMAS.md#share-fields-with-inheritance)

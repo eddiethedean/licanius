@@ -1,6 +1,7 @@
 # pyright: strict
 """Accepted public calls checked against installed wheels."""
 
+from collections import UserDict
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
@@ -184,3 +185,45 @@ class InferredProjection(InferredProjectionSource, project={
     "y": lc.exclude(),
 }):
     pass
+
+
+class StorageSource(arrow.Model):
+    dictionary: int
+    run_end: int
+
+
+class StorageProjection(StorageSource, project={
+    "dictionary": lc.extend(arrow.Dictionary(lc.Int8)),
+    "run_end": lc.extend(arrow.RunEndEncoded(lc.Int16)),
+}):
+    pass
+
+
+class EqualityMeta(type):
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
+
+class Ancestor(ProjectionSource, metaclass=EqualityMeta):
+    pass
+
+
+class RestoredFromAncestor(Ancestor, project={"note": lc.extend(from_=Ancestor)}):
+    pass
+
+
+mixed_operations = {"quantity": lc.extend(lc.Ge(10)), "note": lc.exclude()}
+
+
+class NamedMixedProjection(ProjectionSource, project=mixed_operations):
+    pass
+
+
+def check_mapping_snapshot() -> None:
+    operations: UserDict[str, lc.Projection] = UserDict(mixed_operations)
+
+    class CustomMappingProjection(ProjectionSource, project=operations):
+        pass
+
+    operations["label"] = lc.exclude()
+    assert_type(CustomMappingProjection.compile(), lc.CompiledSchema)
