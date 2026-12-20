@@ -85,6 +85,7 @@ assert carts == [{"products": [{"quantity": 1}, {"quantity": 2}]}]
 
 # Reserve the larger string cache for this nested output call.
 estimate = lc.json.read(b'[]', large_string_cache=True).estimate_workspace(cart_schema, operation="normalize", coerce=True)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 cart_report, carts = lc.json.read(cart_bytes, large_string_cache=True).normalize(cart_schema, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes))
 assert cart_report.workspace.managed_bytes == estimate.required_bytes
 ~~~
@@ -103,10 +104,12 @@ Use `estimate_workspace` for the same native reservation that the call will use.
 ~~~python
 import licanius as lc
 estimate = lc.json.read(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 report = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=estimate.required_bytes))
 assert report.workspace.managed_bytes == estimate.required_bytes
 
 output_estimate = lc.json.read(b'[]').estimate_workspace(schema, operation="normalize", coerce=True, options=lc.ValidationOptions(max_errors=100))
+assert isinstance(output_estimate, lc.WorkspaceEstimate) and output_estimate.required_bytes is not None
 report, rows = lc.json.read(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=output_estimate.required_bytes))
 ~~~
 

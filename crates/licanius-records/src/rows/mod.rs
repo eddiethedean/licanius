@@ -18,7 +18,6 @@ mod exact;
 pub(crate) mod nested;
 mod output;
 pub(crate) mod scalar;
-mod text;
 mod workspace;
 
 use exact::{ExactRow, check_or_convert};

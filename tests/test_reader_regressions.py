@@ -72,7 +72,8 @@ def test_clipped_diagnostic_checks_location_before_publishing(monkeypatch, use_n
     )
 
     def report(code, display, location):
-        issue = (0, 0, "items", code, display, True, None, None, location)
+        name, argument = ("alien", False) if code == "extra_field" else ("items", None)
+        issue = (0, 0, name, code, display, True, None, argument, location)
         return publish(("data", 1, 1, (issue,), 8, (("report", 8),), 1, (), None))
 
     assert report("missing_field", ("items", 0), (-1, 0, -1)).errors[0].path == (
@@ -80,7 +81,7 @@ def test_clipped_diagnostic_checks_location_before_publishing(monkeypatch, use_n
         0,
         "x",
     )
-    extra = report("extra_field", ("items", 0, "alien"), (-1, 0)).errors[0]
+    extra = report("extra_field", ("items", 0), (-1, 0)).errors[0]
     assert (extra.path, extra.source_name) == (("items", 0), "alien")
 
     for code, display, location in (

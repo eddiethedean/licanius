@@ -10,7 +10,6 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString, PyTuple};
 use std::cmp::Ordering;
 
-use super::text::TextScratch;
 use super::workspace::bounded_extra_name;
 use super::{RowInput, RowRule, RowValidationConfig, lookup_key};
 use crate::errors::{
@@ -18,6 +17,7 @@ use crate::errors::{
 };
 use crate::reports::render_nested_issues;
 use licanius_core::exact::Finding;
+use licanius_pyo3::text::TextScratch;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
@@ -141,8 +141,11 @@ impl NestedRows<'_> {
         } else {
             0
         };
-        let text = TextScratch::required_bytes(compiled)
-            .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
+        let text = TextScratch::required_bytes(
+            compiled.max_pattern_states(),
+            compiled.max_staging_bytes(),
+        )
+        .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
         let exact_arithmetic = licanius_core::exact::arithmetic_bytes(compiled);
         let operand_slots = compiled
             .predicates()
@@ -790,7 +793,11 @@ impl Workspace {
                     "could not reserve nested summary counters",
                 )
             })?;
-        let text = TextScratch::try_new(config.schema).map_err(|_| {
+        let text = TextScratch::try_new(
+            config.schema.max_pattern_states(),
+            config.schema.max_staging_bytes(),
+        )
+        .map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve nested scalar text scratch")
         })?;
         let reserve_operands = |count| {

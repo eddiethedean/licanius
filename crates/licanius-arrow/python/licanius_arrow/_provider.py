@@ -5,6 +5,7 @@ from functools import cache, partial
 from . import _arrow_native as _native
 
 check_schema_description = _native.check_schema_description
+prepare_settings = _native.prepare_settings
 build_output = _native.build_output
 check_validation_wire = _native.check_validation_wire
 check_arrow_wire = _native.check_arrow_wire

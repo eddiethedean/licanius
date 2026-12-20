@@ -296,9 +296,19 @@ reader.estimate_workspace(model, *, operation="validate", coerce=False, options=
 
 **Example**
 
+<!-- typecheck -->
 ```python
+import licanius as lc
+
+
+class Reading(lc.ValidationModel):
+    value: int
+
+
+records = [{"value": 42}]
 options = lc.ValidationOptions(max_errors=0, summarize=True)
 estimate = lc.records.read(records).estimate_workspace(Reading, options=options)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 report = lc.records.read(records).validate(
     Reading, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes, max_errors=0, summarize=True)
 )

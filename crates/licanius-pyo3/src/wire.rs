@@ -533,19 +533,26 @@ fn check_prefix(
             let rule = item.get_borrowed_item(7)?;
             let component = item.get_borrowed_item(6)?;
             let predicate = matches!(code, "predicate_failed" | "predicate_null");
+            let extra = code == "extra_field";
+            let last = if location.is_empty() {
+                None
+            } else {
+                unsigned::<isize>(&*location.get_borrowed_item(location.len() - 1)?)
+            };
             if !truncated.is_true()
                 || path.is_none()
                 || (predicate && (!identifier(&rule, true) || !component.is_none()))
-                || (!predicate && !rule.is_none())
+                || (predicate && last.is_none_or(|part| part < 0))
+                || (extra
+                    && (!rule.is_exact_instance_of::<pyo3::types::PyBool>()
+                        || !component.is_none()))
+                || (!predicate && !extra && !rule.is_none())
                 || root != index
                 || location.len() > licanius_engine::nested::MAX_SCHEMA_DEPTH
                 || !location
                     .iter_borrowed()
                     .all(|part| unsigned::<isize>(&part).is_some())
-                || (code == "missing_field"
-                    && (location.is_empty()
-                        || unsigned::<isize>(&*location.get_borrowed_item(location.len() - 1)?)
-                            .is_none_or(|part| part >= 0)))
+                || (code == "missing_field" && last.is_none_or(|part| part >= 0))
             {
                 return Ok(Some("issue coordinates"));
             }

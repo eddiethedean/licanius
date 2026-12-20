@@ -4,7 +4,7 @@
 from collections import UserDict
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from typing import Annotated
+from typing import Annotated, ClassVar
 from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
@@ -279,3 +279,22 @@ def reject_reader_followup_types(estimate: lc.WorkspaceEstimate) -> None:
     lc.FieldRef(("quantity",))  # error
     lc.ValidationOptions(max_workspace_bytes="unknown")  # error
     budget: int = estimate.required_bytes  # error
+
+
+class InvalidBinaryJsonSettings(json.Settings):
+    token: Annotated[bytes, lc.OneOf(b"yes", b"no")]
+
+
+class MaskedReaderSettings(NegativeSettingsParent):
+    size: ClassVar[int] = 0  # error
+
+
+def reject_settings_and_diagnostic_types(issue: lc.ValidationIssue, reason: lc.UnsupportedReason,
+                                         estimate: lc.WorkspaceEstimate | lc.UnsupportedReason) -> None:
+    InvalidBinaryJsonSettings(token="yes")  # error
+    issue.path = ["data", 0]  # error
+    issue.source_name = b"unexpected"  # error
+    extra_name: str = issue.source_name  # error
+    reason.path = ("data",)  # error
+    issue.rule_id = 17  # error
+    lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)  # error

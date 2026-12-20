@@ -45,21 +45,25 @@ def main() -> None:
 
 
 def check_settings(lc: object, adapter: str) -> None:
-    """Constrained settings check with this adapter alone (Arrow needs PyArrow)."""
+    """Check constrained settings with the single installed adapter."""
     module = getattr(lc, adapter)
 
     class Tuned(module.Settings):  # type: ignore[misc]
         batch: Annotated[int, licanius_api.Gt(0)] = 1
 
-    if adapter == "arrow":
-        try:
-            Tuned()
-        except ImportError as error:
-            if "PyArrow" not in str(error):
-                raise
-            return
-        raise SystemExit("constrained Arrow settings checked without PyArrow or another adapter")
+    class ScalarSettings(licanius_api.BaseSettings):
+        blob: Annotated[bytes, licanius_api.OneOf(b"yes", b"no")]
+        text: Annotated[str, licanius_api.MinLength(1)]
+
     Tuned(batch=2)
+    ScalarSettings(blob=b"yes", text="\x00" * 50_000)
+    try:
+        ScalarSettings(blob=b"maybe", text="a")
+    except licanius_api.InvalidOptionError as error:
+        if "not_in_set" not in str(error):
+            raise
+    else:
+        raise SystemExit(f"{adapter}-only settings accepted an invalid bytes value")
     try:
         Tuned(batch=0)
     except lc.InvalidOptionError as error:  # type: ignore[attr-defined]

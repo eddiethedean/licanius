@@ -14,9 +14,14 @@ from typing import TYPE_CHECKING, NamedTuple, ParamSpec, Protocol, TypeVar, cast
 from . import _diagnostics
 from ._adapter_operations import OPERATIONS
 from ._adapter_protocol import (
-    Adapter, AdapterName, Failure, OptionValue, Path, SchemaChecker, SchemaDescription,
+    Adapter, AdapterName, Failure, FieldDeclaration, OptionValue, Path, SchemaChecker, SchemaDescription,
     incompatible_adapter,
 )
+
+if TYPE_CHECKING:
+    from ._scalar_compiler import _ScalarRules
+    from ._settings import _NativeSettingsPlan
+
 
 ADAPTER_NAMES = frozenset(get_args(AdapterName))
 
@@ -208,6 +213,25 @@ class _Diagnostics:
 
 
 diagnostics: Diagnostics = _Diagnostics()
+
+
+def prepare_settings(
+    adapter: AdapterName | None, fields: list[FieldDeclaration], scalar_rules: list[_ScalarRules | None],
+) -> _NativeSettingsPlan:
+    candidates: tuple[AdapterName, ...] = ("records", "json", "arrow") if adapter is None else (adapter,)
+    missing: ImportError | None = None
+    for name in candidates:
+        try:
+            module = _provider_module(name)
+            _checked_adapter(getattr(module, "ADAPTER", None), name)
+        except ImportError as error:
+            missing = missing or error
+            continue
+        prepare = getattr(module, "prepare_settings", None)
+        if callable(prepare):
+            return cast("_NativeSettingsPlan", prepare(fields, [dict(r) if r is not None else None for r in scalar_rules]))
+        raise ImportError(f"Licanius {name} adapter does not provide the settings checker")
+    raise ImportError("checking settings constraints needs a Licanius adapter") from missing
 
 
 def _schema_description_checker() -> Callable[..., object]:

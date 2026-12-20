@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from functools import cache as _memo
 from functools import lru_cache
-import json as _json
-import math
 import sys
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -22,7 +20,7 @@ from itertools import repeat
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from . import _providers
+from . import _diagnostics, _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
 from ._canonical import Canonicalizer, Finding, JsonFormat, dumps_exact, loads_exact
 from ._errors import (
@@ -207,6 +205,8 @@ def _call_with_output(execute: Callable[..., object], source: object, **executio
 
 def _reason(adapter: str, operation: ValidationOperation, feature: str,
             path: tuple[str | int, ...] | None = None, rule_id: str | None = None) -> UnsupportedReason:
+    if path is not None:
+        path, _ = _diagnostics.bound_path(path)
     return UnsupportedReason(adapter, operation, feature, path, rule_id)
 
 
@@ -1564,79 +1564,3 @@ def unsupported_result(req: Request, reason: UnsupportedReason, workers: int = 1
 
 
 _ = SchemaError
-
-
-def run_settings_row(schema: object, row: dict[str, object]) -> tuple[str | None, str | None]:
-    """Check one settings row with the native scalar rules; return the first failure.
-
-    Settings work with any one adapter installed: records checks the row
-    directly, Arrow checks a one-row table when PyArrow is present, and JSON
-    checks its encoding. Values JSON cannot carry fall through to the others.
-    """
-    compiled = cast(CompiledSchema, schema)
-    missing: ImportError | None = None
-    adapters: tuple[AdapterName, ...] = ("records", "arrow", "json")
-    for adapter in adapters:
-        try:
-            _providers.adapter_for(adapter)
-            data = _settings_source(adapter, compiled, row)
-        except ImportError as error:
-            missing = missing or error
-            continue
-        if data is None:
-            continue
-        if isinstance(data, tuple):
-            return data
-        operation = "validate_one" if adapter == "records" else "validate"
-        options: dict[str, object] = {"max_errors": 1, "memory_budget": 1 << 26}
-        if adapter == "records":
-            options.update(coerce=False, summarize=False)
-        elif adapter == "arrow":
-            options.update(max_batches=None, workers=1, summarize=False)
-        else:
-            options.update(max_rows=None, coerce=False)
-        execute = _native(compiled, "direct", adapter, operation, options)
-        if isinstance(execute, _Rejected):
-            raise InvalidOptionError(f"settings constraint is unsupported: {execute.feature}")
-        raw = check_data(_call(execute, data), 1, 1)
-        if not raw.error_count:
-            return None, None
-        issue = Translator(compiled._binding, "direct").issue(raw.issues[0])
-        return issue.code.value, issue.field
-    raise ImportError(
-        "checking these settings constraints needs licanius-records, PyArrow with "
-        "licanius-arrow, or licanius-json for values JSON can carry"
-    ) from missing
-
-
-def _settings_source(adapter: str, compiled: CompiledSchema, row: dict[str, object]) -> object:
-    """Encode one settings row for an adapter, or None when it cannot carry it.
-
-    A tuple is a failure found while encoding, reported as the kernel would.
-    """
-    if adapter == "records":
-        return row
-    for name, value in row.items():
-        # Records reports these before any rule; other sources cannot carry them.
-        if type(value) is float and not math.isfinite(value):
-            return ("non_finite", name)
-        if type(value) is str:
-            try:
-                value.encode("utf-8")
-            except UnicodeEncodeError:
-                return ("invalid_unicode", name)
-    if adapter == "arrow":
-        pa = import_module("pyarrow")
-        types = {"Int64": pa.int64(), "Float64": pa.float64(), "Utf8": pa.string(), "Bool": pa.bool_(),
-                 "Binary": pa.binary()}
-        columns = {}
-        for declaration in compiled._wire("direct").description.fields:
-            name, primitive = declaration[0], declaration[1]
-            kind = types.get(primitive)
-            if kind is None:
-                return None
-            columns[name] = pa.array([row[name]], type=kind)
-        return pa.table(columns)
-    if any(type(value) is bytes for value in row.values()):
-        return None
-    return _json.dumps([row], ensure_ascii=False, allow_nan=False).encode("utf-8")

@@ -280,7 +280,7 @@ The request supplies the operation and configured limits. Preserve workspace evi
 
 Use a private `_CompletedPayload` base for the shared completed keys only. Put `kind` on the three concrete dictionaries. All keys are required, including `path`, `rule_id` and `failure_summary` when their value is `None`. Use the existing precise wire types for nested coordinates, issues, summaries and workspace categories. Keep normalized output separate and preserve the operational failure channel.
 
-A clipped nested issue carries its structural field positions and list indices alongside the bounded display path. Resolve those coordinates against the model before bounding the public path in Python field names.
+A clipped nested issue carries its structural field positions and list indices alongside the bounded display path. Resolve those coordinates against the model before bounding the public path in Python field names. Clipped extra-field findings carry their source spelling and its truncation flag independently of the container path.
 
 **Static checking.** The [typing specification](https://typing.python.org/en/latest/spec/typeddict.html) permits wider dictionaries to satisfy an open `TypedDict`. If data simply added keys to metadata, a data result could pass a metadata-only signature. The distinct literal tags prevent this substitution. Annotate producers and consumers with the narrowest permitted types. For a dictionary result that can stop at metadata or complete a scan, narrow the union using `payload["kind"]`. Handle unsupported requests during preparation. Keep a metadata-only signature for the completed `check_schema` result.
 
@@ -1298,7 +1298,7 @@ To change a default in a subclass, redeclare the field with its Python type, for
 | `bool`, `int`, `float`, `str`, `bytes` | Require the exact built-in type and the scalar domains below. Reject `True` for `int`, integers for `float`, and bytes for `str`. |
 | `T \| None`, `Optional[T]` | Accept `None` or check `T`. A field with no default is still required. Both `Annotated[T \| None, rule]` and `Annotated[T, rule] \| None` apply the rule to non-null values. |
 
-Resolve actual fields once per class, including inherited and deferred annotations. Ignore `ClassVar`. Reject unsupported declarations even for null defaults. Custom settings fields support only the scalar and optional forms above. Built-in mapping options such as `formats` and `text_sources` retain their own validation and immutable snapshots. Keep live objects on the reader.
+Resolve actual fields once per class, including inherited and deferred annotations. Ignore ordinary `ClassVar` declarations. Reject attempts to hide a built-in option or a constrained inherited field with a class variable. Reject unsupported declarations even for null defaults. Custom settings fields support only the scalar and optional forms above. Built-in mapping options such as `formats` and `text_sources` retain their own validation and immutable snapshots. Keep live objects on the reader.
 
 Invalid settings declarations raise `TypeError`. Invalid values raise `InvalidOptionError`. Missing required constructor arguments retain the generated dataclass `TypeError`.
 

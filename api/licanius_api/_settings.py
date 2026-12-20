@@ -13,6 +13,7 @@ import typing
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Annotated, Any, ClassVar, Protocol, TypeVar, dataclass_transform, get_args, get_origin, overload
 
+from ._adapter_protocol import AdapterName, FieldDeclaration
 from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
 from ._field import Alias, Field, _Exclude, _Extend
@@ -51,10 +52,14 @@ class _FieldPlan(typing.NamedTuple):
     option: _Option | None
 
 
+class _NativeSettingsPlan(Protocol):
+    def check(self, values: tuple[object, ...], /) -> tuple[int, str] | None: ...
+
+
 class _ClassPlan(typing.NamedTuple):
     fields: tuple[_FieldPlan, ...]
     checks: tuple[Callable[[Any], object], ...]
-    native: object  # a prepared scalar checker or None
+    native: tuple[_NativeSettingsPlan, tuple[str, ...]] | None
 
 
 def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[object, ...], _Option | None]:
@@ -97,9 +102,6 @@ def _is_licanius_rule(item: object) -> bool:
     return module.startswith("licanius_api.")
 
 
-_SUPPORTED_RULES: dict[type, tuple[str, ...]] = {}
-
-
 def _check_rule_support(owner: str, plan: _FieldPlan) -> None:
     from ._types import (
         Contains, Email, EndsWith, Eq, ExactByteLength, ExactLength, Ge, Gt, Le, Lt, Max,
@@ -124,38 +126,36 @@ def _check_rule_support(owner: str, plan: _FieldPlan) -> None:
             raise TypeError(f"{owner}.{plan.name}: {type(rule).__name__} is not supported on {plan.kind.__name__} settings")
 
 
-def _native_checker(cls: type, plans: tuple[_FieldPlan, ...]) -> object:
-    constrained = [plan for plan in plans if plan.kind is not None and any(_is_licanius_rule(r) for r in plan.rules)]
-    if not constrained:
+def _native_checker(
+    cls: type, plans: list[_FieldPlan],
+) -> tuple[_NativeSettingsPlan, tuple[str, ...]] | None:
+    if not plans:
         return None
-    from ._schema import ValidationModel
-    from ._types import Nullable
+    from ._compiler import _PYTHON_TYPE_ALIASES, _compile_field
+    from ._providers import prepare_settings
+    from ._scalar_compiler import BUDGET, _ScalarRules, lower_scalar_rules
 
-    namespace: dict[str, object] = {"__module__": __name__, "__qualname__": f"{cls.__qualname__}.<settings>"}
-    annotations: dict[str, object] = {}
-    names = {}
-    reserved = {plan.name for plan in constrained}
-    for index, plan in enumerate(constrained):
-        kind: object = plan.kind
-        metadata = [rule for rule in plan.rules if _is_licanius_rule(rule)]
-        if plan.optional:
-            metadata.append(Nullable())
-        wire_name = plan.name
-        # Duplicate field names represent separate declarations in the MRO.
-        if wire_name in annotations:
-            wire_name = f"{plan.name}_{index}"
-            while wire_name in reserved:
-                wire_name += "_"
-            reserved.add(wire_name)
-        annotations[wire_name] = Annotated[(kind, *metadata)]
-        names[wire_name] = plan.name
-    namespace["__annotations__"] = annotations
-    model = type(f"{cls.__name__}Settings", (ValidationModel,), namespace)
+    fields: list[FieldDeclaration] = []
+    scalar_rules: list[_ScalarRules | None] = []
+    domains = dict(_PYTHON_TYPE_ALIASES)
+    remaining = BUDGET
     try:
-        schema = model.compile()  # type: ignore[attr-defined]
-    except SchemaError as error:
+        for index, plan in enumerate(plans):
+            metadata = [rule for rule in plan.rules if _is_licanius_rule(rule)]
+            assert plan.kind is not None
+            field = _compile_field(plan.name, domains[plan.kind], plan.optional, metadata)
+            fields.append((f"setting_{index}", *field))
+            rules, remaining = lower_scalar_rules(field[0], metadata, remaining)
+            scalar_rules.append(rules)
+        adapter: AdapterName | None = (
+            "records" if issubclass(cls, RecordsSettings) else
+            "json" if issubclass(cls, JsonSettings) else
+            "arrow" if issubclass(cls, ArrowSettings) else None
+        )
+        checker = prepare_settings(adapter, fields, scalar_rules)
+    except (SchemaError, ValueError) as error:
         raise TypeError(f"{cls.__name__}: unsupported settings constraint: {error}") from error
-    return schema, names
+    return checker, tuple(plan.name for plan in plans)
 
 
 def _prepare(cls: type) -> _ClassPlan:
@@ -182,12 +182,12 @@ def _prepare(cls: type) -> _ClassPlan:
             plans.append(field_plan)
         effective = {plan.name: plan for plan in plans}
         inherited_options: dict[str, _FieldPlan] = {}
-        declared_rules = []
+        declared_rules: list[_FieldPlan] = []
         checks: list[Callable[[Any], object]] = []
         seen: set[int] = set()
         for owner in reversed(cls.__mro__):
             local_annotations = inspect.get_annotations(owner)
-            declared_names = effective.keys() & local_annotations.keys()
+            declared_names = hints.keys() & local_annotations.keys()
             if declared_names:
                 try:
                     local_hints = hints if owner is cls else typing.get_type_hints(owner, include_extras=True)
@@ -195,6 +195,17 @@ def _prepare(cls: type) -> _ClassPlan:
                     raise TypeError(f"could not resolve settings annotations for {owner.__name__}") from error
                 for name in local_annotations:
                     if name not in declared_names or get_origin(local_hints[name]) is ClassVar:
+                        continue
+                    if name not in effective:
+                        # A ClassVar or InitVar may hide an inherited dataclass field.
+                        if isinstance(local_hints[name], dataclasses.InitVar):
+                            continue
+                        try:
+                            _, _, rules, option = _unwrap(name, local_hints[name])
+                        except TypeError:
+                            continue
+                        if option is not None or any(_is_licanius_rule(rule) for rule in rules):
+                            raise TypeError(f"{cls.__name__}.{name} hides an inherited settings check")
                         continue
                     kind, optional, rules, option = _unwrap(name, local_hints[name])
                     declaration = _FieldPlan(name, kind, optional, rules, option)
@@ -214,7 +225,7 @@ def _prepare(cls: type) -> _ClassPlan:
             current = effective[name]
             if inherited.option is not current.option:
                 plans.append(inherited)
-        native = _native_checker(cls, tuple(declared_rules))
+        native = _native_checker(cls, declared_rules)
         plan = _ClassPlan(tuple(plans), tuple(checks), native)
         type.__setattr__(cls, "__licanius_settings_plan__", plan)
         return plan
@@ -233,19 +244,6 @@ def _check_scalar(owner: str, plan: _FieldPlan, value: object) -> None:
         raise InvalidOptionError(f"{owner}.{plan.name} fails non_finite")
     if type(value) is str and _SURROGATE.search(value) is not None:
         raise InvalidOptionError(f"{owner}.{plan.name} fails invalid_unicode")
-
-
-def _run_native(owner: str, checker: object, instance: object) -> None:
-    if checker is None:
-        return
-    schema, names = typing.cast(tuple[object, dict[str, str]], checker)
-    row = {wire_name: getattr(instance, name) for wire_name, name in names.items()}
-    from ._routes import run_settings_row
-
-    code, field = run_settings_row(schema, row)
-    if code is not None:
-        assert field is not None
-        raise InvalidOptionError(f"{owner}.{names[field]} fails {code}")
 
 
 @dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(dataclasses.field,))
@@ -292,7 +290,12 @@ class BaseSettings:
                 object.__setattr__(self, field_plan.name, field_plan.option.check(field_plan.name, value))
             else:
                 _check_scalar(owner, field_plan, value)
-        _run_native(owner, plan.native, self)
+        if plan.native is not None:
+            checker, names = plan.native
+            failure = checker.check(tuple(getattr(self, name) for name in names))
+            if failure is not None:
+                index, code = failure
+                raise InvalidOptionError(f"{owner}.{names[index]} fails {code}")
         for check in plan.checks:
             try:
                 result = check(self)

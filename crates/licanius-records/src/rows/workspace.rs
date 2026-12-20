@@ -8,11 +8,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString, PyTuple};
 use std::mem::size_of;
 
-use super::text::TextScratch;
 use crate::reports::render_failure_summary;
 use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
 use licanius_core::text_conversion::HostConverted;
+use licanius_pyo3::text::TextScratch;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 #[derive(Clone, Copy)]
@@ -92,7 +92,7 @@ impl RowWorkspace {
         layout: RowWorkspaceLayout,
     ) -> Result<Self, CoreError> {
         let field_count = layout.field_count;
-        let text = TextScratch::try_new(schema)?;
+        let text = TextScratch::try_new(schema.max_pattern_states(), schema.max_staging_bytes())?;
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(layout.max_errors)
@@ -249,7 +249,8 @@ impl RowWorkspaceLayout {
     ) -> Result<Self, CoreError> {
         let field_count = schema.fields().len();
         let text_scratch_bytes =
-            TextScratch::required_bytes(schema).ok_or(CoreError::WorkspaceOverflow)?;
+            TextScratch::required_bytes(schema.max_pattern_states(), schema.max_staging_bytes())
+                .ok_or(CoreError::WorkspaceOverflow)?;
         let report_bytes = size_of::<RowWorkspace>();
         let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let field_slot_bytes = field_count

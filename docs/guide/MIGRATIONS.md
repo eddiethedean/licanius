@@ -60,6 +60,7 @@ Review these behavior changes before switching:
 - Records and JSON resolve single-spelling aliases natively on flat scalar models without predicates or summaries. Aliases on nested models, aliases combined with predicates or records summaries, alternative spellings, ignored extras, exclusions and embedded formats on records still use a Python pre-pass. JSON and Arrow return an unsupported report for an embedded format, including a model default; clear the default with `formats={name: None}` only if it can be removed without crossing model families. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
 - Arrow-only declarations need a model derived from `lc.arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
 
+<!-- typecheck -->
 ```python
 from typing import Annotated
 
@@ -73,6 +74,7 @@ class Order(lc.ValidationModel):
 reader = lc.records.read([{"qty": 3}, {"qty": 0}])
 options = lc.ValidationOptions(max_errors=1)
 estimate = reader.estimate_workspace(Order, options=options)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 report = reader.validate(
     Order, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
 )
@@ -82,9 +84,9 @@ assert report.errors[0].code == "lower_bound"
 
 ordered = Order.compile(dataset_rules=(lc.Monotonic("order", lc.FieldRef("qty")),))
 source = iter([{"qty": 3}])
-reader = lc.records.read(source)
-decision = reader.check_support(ordered)
-report = reader.validate(ordered, options=lc.ValidationOptions(max_errors=0))
+stream_reader = lc.records.read(source)
+decision = stream_reader.check_support(ordered)
+report = stream_reader.validate(ordered, options=lc.ValidationOptions(max_errors=0))
 assert report.status == "unsupported"
 assert report.unsupported == decision.reason
 assert report.error_count is None

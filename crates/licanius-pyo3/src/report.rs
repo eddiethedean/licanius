@@ -69,6 +69,31 @@ pub fn render_nested_issues<'py, 'rules>(
             |id| schema.name(id),
             issue.extra_name.as_ref(),
         )?;
+        if truncated && !flat_host && issue.code == ErrorCode::ExtraField {
+            // Keep the source spelling independently of the wire container's byte budget.
+            // A missing Extra segment can also signal that the spelling was lossy.
+            let source = issue
+                .extra_name
+                .as_ref()
+                .filter(|_| segments.contains(&Segment::Extra));
+            // The wire path must leave room for the truncation marker. The
+            // original path already does, and taking at most the container
+            // segment count removes any retained prefix of the extra key.
+            let location = logical_location(schema.root(), segments)?;
+            let display = PyTuple::new(py, path.iter().take(location.len()))?;
+            errors.append((
+                issue.row,
+                issue.field_index,
+                source.map(|name| name.display()),
+                issue.code.as_str(),
+                display,
+                true,
+                py.None(),
+                source.is_none_or(|name| name.truncated()),
+                PyTuple::new(py, location)?,
+            ))?;
+            continue;
+        }
         if truncated && !flat_host {
             errors.append((
                 issue.row,

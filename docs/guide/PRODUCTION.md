@@ -49,6 +49,7 @@ class Order(lc.ValidationModel):
 schema = Order.compile()
 max_errors = 2
 workspace = lc.json.read(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=max_errors))
+assert isinstance(workspace, lc.WorkspaceEstimate) and workspace.required_bytes is not None
 
 
 def validate_file(path, *, max_input_bytes=1024, max_rows=100,

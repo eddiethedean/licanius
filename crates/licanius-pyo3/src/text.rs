@@ -1,16 +1,15 @@
 //! Validate exact Python text and bytes through the stable ABI without caching UTF-8.
-use crate::row_engine as licanius_core;
-use licanius_core::{CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch};
+use licanius_engine::{EngineError, ErrorCode, PatternScratch, schema::CompiledField};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 
-use crate::errors::invalid_option;
+use crate::errors::NativeInvalidOptionError;
 
 // Inline UCS-4 storage avoids one stable-ABI read call per character on short
 // strings without adding a separate allocation to the checked workspace.
 const SHORT_TEXT_POINTS: usize = 128;
 
-pub(super) struct TextScratch {
+pub struct TextScratch {
     regex: PatternScratch,
     staging: Vec<u8>,
     unicode: [u32; SHORT_TEXT_POINTS],
@@ -27,28 +26,27 @@ impl Default for TextScratch {
 }
 
 impl TextScratch {
-    pub(super) fn required_bytes(schema: &CompiledSchema) -> Option<usize> {
-        PatternScratch::required_bytes(schema.max_pattern_states())?
-            .checked_add(schema.max_staging_bytes())
+    pub fn required_bytes(pattern_states: usize, staging_bytes: usize) -> Option<usize> {
+        PatternScratch::required_bytes(pattern_states)?.checked_add(staging_bytes)
     }
 
-    pub(super) fn try_new(schema: &CompiledSchema) -> Result<Self, CoreError> {
+    pub fn try_new(pattern_states: usize, staging_bytes: usize) -> Result<Self, EngineError> {
         let mut staging = Vec::new();
         staging
-            .try_reserve_exact(schema.max_staging_bytes())
-            .map_err(|_| CoreError::Reservation("could not reserve row UTF-8 staging"))?;
+            .try_reserve_exact(staging_bytes)
+            .map_err(|_| EngineError::Reservation("could not reserve UTF-8 staging"))?;
         Ok(Self {
-            regex: PatternScratch::try_new(schema.max_pattern_states())?,
+            regex: PatternScratch::try_new(pattern_states)?,
             staging,
             unicode: [0; SHORT_TEXT_POINTS],
         })
     }
 
-    pub(super) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.regex.bytes() + self.staging.capacity()
     }
 
-    pub(super) fn validate(
+    pub fn validate(
         &mut self,
         value: &Bound<'_, PyAny>,
         field: CompiledField<'_>,
@@ -106,7 +104,7 @@ impl TextScratch {
                 .map_err(|error| pyo3::exceptions::PyUnicodeError::new_err(error.to_string()))?;
             return rules
                 .check_text_tail(text, &mut self.regex)
-                .map_err(invalid_option);
+                .map_err(|error| NativeInvalidOptionError::new_err(error.to_string()));
         }
         let read = |index| {
             // SAFETY: the exact immutable str stays live and the interpreter is
@@ -159,6 +157,6 @@ impl TextScratch {
             .map_err(|error| pyo3::exceptions::PyUnicodeError::new_err(error.to_string()))?;
         rules
             .check_text_tail(value, &mut self.regex)
-            .map_err(invalid_option)
+            .map_err(|error| NativeInvalidOptionError::new_err(error.to_string()))
     }
 }

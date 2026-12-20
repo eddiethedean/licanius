@@ -2,7 +2,7 @@
 pub use licanius_engine::numeric::ScalarValue;
 pub use licanius_engine::{
     BoundedText, DecimalCoefficient, EngineError as CoreError, ErrorCode, FailureCounts,
-    PatternScratch, PreparedRule, ScalarType as PrimitiveType, checked_count_add, prefix_has_room,
+    PreparedRule, ScalarType as PrimitiveType, checked_count_add, prefix_has_room,
     scalar_conversion, text_conversion,
 };
 pub use licanius_pyo3::host::{HostField as CompiledField, HostSchema as CompiledSchema};

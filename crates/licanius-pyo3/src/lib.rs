@@ -15,4 +15,7 @@ pub mod protocol;
 pub mod report;
 pub mod rich_text;
 pub mod scalar_declarations;
+pub mod settings;
+#[allow(unsafe_code)]
+pub mod text;
 pub mod wire;

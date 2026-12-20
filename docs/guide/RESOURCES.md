@@ -2,6 +2,7 @@
 
 Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. Native traversal of matching inputs uses fixed reservations at a given schema, error cap and worker setting. Embedded JSON in records also needs temporary storage that depends on the encoded values and decoded structure.
 
+<!-- typecheck -->
 ```python
 import licanius as lc
 from licanius import MemoryBudgetError, UInt8, ValidationModel
@@ -12,6 +13,7 @@ class Reading(ValidationModel):
 schema = Reading.compile()
 rows = [{"percent": 256}, {"percent": 1}, {"percent": -1}]
 estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=1))
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 report = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes))
 assert report.workspace.managed_bytes == estimate.required_bytes
 assert report.error_count == 2 and report.truncated and len(report.errors) == 1
@@ -79,10 +81,11 @@ source = pa.table({"order_id": pa.array(["42", "43"], type=pa.string())})
 reader = lc.arrow.read(source, max_batches=1, text_sources={"order_id": lc.Utf8})
 options = lc.ValidationOptions(max_errors=1)
 estimate = reader.estimate_workspace(Order, operation="normalize", coerce=True, options=options)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 options = lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
 report, table = reader.normalize(Order, coerce=True, options=options, max_output_bytes=4096)
 assert report.valid and report.workspace.managed_bytes == estimate.required_bytes
-assert table.to_pydict() == {"order_id": [42, 43]}
+assert table is not None and table.to_pydict() == {"order_id": [42, 43]}
 ```
 
 ## Working with a report
@@ -208,6 +211,7 @@ table = pa.table({"value": pa.array([2, 3], type=pa.uint64())})
 reader = lc.arrow.read(table, workers=1)
 options = lc.ValidationOptions(max_errors=8, summarize=True)
 estimate = reader.estimate_workspace(Reading, options=options)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
 assert estimate.estimate == "exact_for_matching_declared_schemas"
 
 exact = replace(options, max_workspace_bytes=estimate.required_bytes)

@@ -500,3 +500,36 @@ def check_reader_followup_types() -> None:
     estimate = embedded.estimate_workspace(EmbeddedOrder)
     if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
         assert_type(estimate.required_bytes, int)
+
+
+class BinaryJsonSettings(json.Settings):
+    token: Annotated[bytes, lc.OneOf(b"yes", b"no")]
+    label: Annotated[str, lc.MinLength(1)]
+
+
+class BoundedRecordsSettings(InheritedReaderLimits):
+    max_rows: int | None = 100
+
+
+def check_settings_and_diagnostic_types() -> None:
+    binary = BinaryJsonSettings(token=b"yes", label="café")
+    assert_type(replace(binary, token=b"no").token, bytes)
+    assert_type(replace(BoundedRecordsSettings(), max_rows=2), BoundedRecordsSettings)
+
+    reader = json.read(b'[{"qty":0}]')
+    report = reader.validate(AliasedRuleModel)
+    issue = report.errors[0]
+    assert_type(issue.path_truncated, bool)
+    assert_type(issue.path, tuple[str | int, ...])
+    assert_type(issue.source_name, str | None)
+    if issue.source_name is not None:
+        assert_type(issue.source_name.encode("utf-8"), bytes)
+    assert_type(issue.rule_id, str | None)
+
+    unsupported = reader.check_support(EmbeddedOrder).reason
+    if unsupported is not None and unsupported.path is not None:
+        assert_type(unsupported.path, tuple[str | int, ...])
+
+    estimate = reader.estimate_workspace(AliasedRuleModel)
+    if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
+        assert_type(lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes), lc.ValidationOptions)

@@ -109,6 +109,10 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        licanius_pyo3::settings::prepare_settings,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         licanius_pyo3::diagnostic_path::render_issue_path,
         module
     )?)?;

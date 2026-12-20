@@ -212,9 +212,11 @@ table = pa.table({"id": pa.array([1, 0, 1001], type=pa.uint64())})
 reader = lc.arrow.read(table, workers=4)
 options = lc.ValidationOptions(max_errors=0, summarize=True)
 capacity = reader.estimate_workspace(schema, options=options)
+assert isinstance(capacity, lc.WorkspaceEstimate) and capacity.required_bytes is not None
 options = lc.ValidationOptions(max_errors=0, summarize=True, max_workspace_bytes=capacity.required_bytes)
 report = reader.validate(schema, options=options)
 assert report.execution.requested_workers == 4 and report.execution.effective_workers == 1
+assert report.failure_summary is not None
 assert tuple((group.code, group.count) for group in report.failure_summary) == (
     ("lower_bound", 1), ("upper_bound", 1),
 )

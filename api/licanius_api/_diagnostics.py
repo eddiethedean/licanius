@@ -81,10 +81,17 @@ def render_issue_path(path: Path, truncated: bool) -> str:
     return display
 
 
-def bound_path(path: Path) -> tuple[Path, bool]:
+def bound_path(path: Path, truncated: bool = False) -> tuple[Path, bool]:
     """Keep the logical segments that fit the escaped diagnostic budget."""
-    if path_fits(path):
-        return path, False
+    if path_fits(path, truncated):
+        return path, truncated
     retained: list[str | int] = []
     _display(path, _PATH_BYTES - len(_MARKER.encode("utf-8")), retained)
     return tuple(retained), True
+
+
+def bound_source_name(name: str) -> str:
+    prefix = name[:_PATH_BYTES].encode("utf-8")
+    if len(name) <= _PATH_BYTES and len(prefix) <= _PATH_BYTES:
+        return name
+    return prefix[:_PATH_BYTES - len(_MARKER.encode("utf-8"))].decode("utf-8", "ignore") + _MARKER

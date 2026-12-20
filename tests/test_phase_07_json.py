@@ -966,7 +966,7 @@ def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
     assert issue.code == "extra_field"
     assert issue.path_truncated
     assert issue.path == ()
-    assert issue.source_name == "é" * 124
+    assert issue.source_name == "é" * 126 + "…"
     assert issue.render_path() == "…"
 
     duplicate = encoded[:-2] + b',' + json.dumps(prefix + "a").encode() + b':0}]'

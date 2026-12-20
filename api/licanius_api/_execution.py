@@ -161,17 +161,22 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
         if len(item) == 9:
             location = item[8]
             predicate = item[3] in ("predicate_failed", "predicate_null")
+            extra = item[3] == "extra_field"
             if (
                 item[4] is None or item[5] is not True
                 or (item[6] is not None and not _code(item[6]))
-                or (predicate and (item[6] is not None or not _text(item[7], 64)))
-                or (not predicate and item[7] is not None)
+                or (predicate and (item[6] is not None or not _code(item[7]) or item[7][0].isdigit()))
+                or (extra and (type(item[7]) is not bool or item[6] is not None))
+                or (item[2] is not None and not _text(item[2], 256, allow_empty=True))
+                or (not predicate and not extra and item[7] is not None)
+                or not _diagnostics.path_fits(item[4], True)
                 or type(location) is not tuple or len(location) > 16
                 or any(type(part) is not int or not -maxsize - 1 <= part <= maxsize for part in location)
                 or (location and (location[0] >= 0 or not _integer(item[1], FIELD_MAX)
                                   or item[1] != -1 - location[0]))
                 or (not location and item[1] is not None)
                 or (item[3] == "missing_field" and (not location or location[-1] >= 0))
+                or (predicate and (not location or location[-1] < 0))
             ):
                 _invalid("issue location")
     _check_summary(summary, count)
@@ -333,9 +338,11 @@ class Translator:
 
     def missing_path(self, item: tuple[object, ...], issue: ValidationIssue) -> tuple[str | int, ...]:
         """Recover the exact canonical coordinates of a clipped missing finding."""
-        if len(item) != 9:
-            return issue.path
-        return self.path(self._located_path(item))
+        if len(item) == 9:
+            return self.path(self._located_path(item))
+        if len(item) >= 6 and item[4]:
+            return self.path(cast(tuple[object, ...], item[4]))
+        return (issue.field,) if issue.field is not None else issue.path
 
     def _located_path(self, item: tuple[object, ...]) -> tuple[str | int, ...]:
         """Resolve and check a truncated finding's location against the binding."""
@@ -360,10 +367,6 @@ class Translator:
         if item[3] == "extra_field":
             if struct is None:
                 _invalid("extra field container location")
-            if len(display) == len(path) + 1 and type(display[-1]) is str:
-                if display[:-1] != tuple(path):
-                    _invalid("issue path disagrees with its location")
-                return tuple(path)
         if len(display) > len(path):
             _invalid("issue path disagrees with its location")
         for index, (shown, actual) in enumerate(zip(display, path)):
@@ -436,30 +439,30 @@ class Translator:
         wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
         truncated = bool(item[5]) if len(item) >= 6 else False
         component = item[6] if len(item) >= 7 else None
-        rule_id = item[7] if len(item) >= 8 else None
         code = _CODES.get(code_text) if type(code_text) is str else None
         if code is None:
             _invalid(f"unknown diagnostic code {code_text!r}")
+        argument = item[7] if len(item) >= 8 else None
+        rule_id = argument if code is not DiagnosticCode.EXTRA_FIELD else None
         location = self._located_path(item) if len(item) == 9 else None
-        logical_path: tuple[str | int, ...] = ()
-        logical_truncated = False
-        if location is not None:
-            logical_path, logical_truncated = _diagnostics.bound_path(self.path(location))
+        logical_path = self.path(location) if location is not None else ()
         global_row = row + row_offset  # type: ignore[operator]
         if code in _UNBOUND_ROW:
-            if wire_path is None:
-                container: tuple[str | int, ...] = ()
-                source = name if code is DiagnosticCode.EXTRA_FIELD else None
-            elif code is not DiagnosticCode.EXTRA_FIELD or (
-                location is not None and len(wire_path) <= len(location)
-            ):
-                container, source = self.path(wire_path), None
-            else:
-                container = self.path(wire_path[:-1])
-                last = wire_path[-1] if wire_path else None
-                source = last if type(last) is str else None
-            if location is not None:
-                container = logical_path
+            source = None
+            container: tuple[str | int, ...] = ()
+            if code is DiagnosticCode.EXTRA_FIELD:
+                if location is not None:
+                    container, source, truncated = logical_path, name, bool(argument)
+                elif wire_path is None:
+                    source = name
+                elif wire_path:
+                    container, source = self.path(wire_path[:-1]), wire_path[-1]
+                if wire_path is not None and type(source) is str:
+                    truncated |= not _diagnostics.path_fits((*container, source))
+            elif location is not None:
+                container, truncated = logical_path, False
+            elif wire_path:
+                container = self.path(wire_path)
             return self._make(DiagnosticScope.ROW, code, global_row, None, None, container, truncated,
                               source_name=source if type(source) is str else None)
         python_name = self.field_name(index)
@@ -467,7 +470,7 @@ class Translator:
             if python_name is not None and (wire_path or location):
                 return self._make(DiagnosticScope.ITEM, code, global_row, python_name, index,  # type: ignore[arg-type]
                                   logical_path if location is not None else self.path(wire_path or ()),
-                                  logical_truncated if location is not None else truncated, rule_id=rule_id)
+                                  truncated and location is None, rule_id=rule_id)
             return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)
         if code in _DATASET_UNBOUND:
             return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)
@@ -475,7 +478,7 @@ class Translator:
         if python_name is None:
             _invalid("field finding without a field binding")
         if location is not None:
-            path, truncated = logical_path, logical_truncated
+            path, truncated = logical_path, False
         else:
             path = self.path(wire_path) if wire_path else (python_name,)
         return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
@@ -492,11 +495,13 @@ class Translator:
         stage = ValidationStage.METADATA if row is None else ValidationStage.DATA
         if SCOPE_STAGES[scope] is not stage:
             _invalid("diagnostic scope does not match the report stage")
-        if path and not _diagnostics.path_fits(path, truncated):
-            truncated = True
         description: RuleDescription | None = None
         if self.describe is not None and scope is DiagnosticScope.FIELD:
             description = self.describe(code, path)  # type: ignore[operator]
+        path, truncated = _diagnostics.bound_path(path, truncated) if path else (path, truncated)
+        source_name = extra.get("source_name")
+        if type(source_name) is str and len(source_name) > 64:
+            extra["source_name"] = _diagnostics.bound_source_name(source_name)
         return ValidationIssue._create(
             scope, code, row=row, field=field, field_index=index, path=path, path_truncated=truncated,
             description=description, **extra,  # type: ignore[arg-type]
