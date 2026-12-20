@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1]
-    name: Linux x86-64 P08 instrumentation ${{ matrix.replicate }}
+        replicate: [1, 2]
+    name: Linux x86-64 CPython 3.11 nested records ${{ matrix.replicate }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.13.18"
+          python-version: "3.11.14"
           architecture: x64
       - uses: actions/download-artifact@v4
         with:
@@ -66,22 +66,17 @@ jobs:
             free -h
           } > "$d/evidence/environment.txt"
           cp "$d/release/manifest.json" "$d/evidence/"
-      - name: Trace settings, diagnostics, and JSON with the verified wheels
+      - name: Run paired million-order benchmarks before instrumentation
         run: |
           d="$RUNNER_TEMP"
-          for route in records json arrow; do
-            python -m venv "$d/only-$route"
-            "$d/only-$route/bin/python" -m pip install --no-deps "$d/candidate-wheels/"licanius_api*.whl "$d/candidate-wheels/"licanius_${route}-*.whl
-            "$d/only-$route/bin/python" -m pip install pyarrow==23.0.1 numpy==2.3.5 psutil==7.2.1
-            "$d/only-$route/bin/python" .github/pr150-bench/p08/probes.py settings --adapter "$route" --out "$d/evidence/settings-$route.json"
-          done
-          for probe in diagnostics json; do
-            "$d/candidate/bin/python" .github/pr150-bench/p08/probes.py "$probe" --out "$d/evidence/$probe.json"
-          done
+          "$d/candidate/bin/python" .github/pr150-bench/p08/sample-nested-orders-new.py \
+            --baseline "$d/baseline/bin/python" --candidate "$d/candidate/bin/python" \
+            --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" \
+            --seed 31 --routes records --modes sparse valid dense --repeat 5 --output "$d/evidence/nested-orders.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: p08-linux-traces-${{ matrix.replicate }}
+          name: p08-linux311-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 90
