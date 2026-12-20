@@ -1,0 +1,5 @@
+{
+    "include": ["api/licanius_api", "python/licanius"],
+    "extraPaths": ["api", "python"],
+    "typeCheckingMode": "standard"
+}

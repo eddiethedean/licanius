@@ -202,7 +202,11 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `json(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `arrow(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
-All factories return readers derived from `BaseReader`. The single-record factory returns a `RecordReader`, which belongs to the `RecordsReader` family. Subclass `RecordsReader`, `JsonReader` or `ArrowReader` to supply a source through `open_source()`.
+All factories return readers derived from `BaseReader`. Subclass `RecordReader` for one record, `RecordsReader` for a batch, `JsonReader` for one JSON document or `ArrowReader` for an Arrow source. Each accepts a single settings type parameter.
+
+The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `record` or a fresh list of those dictionaries for `records` and `json`.
+
+Arrow normalization returns a PyArrow table on success. Its static type is `ArrowTable | None`. The `ArrowTable` protocol exposes `num_rows`, `num_columns`, `column_names` and `to_pylist()` without a PyArrow typing dependency. Use PyArrow's table type after narrowing when the application needs PyArrow-specific operations. See [static typing](READERS.md#static-typing) for supported checks and their limits.
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field as option
 from typing import TypeAlias
 
 from ._exact import Coefficient
-from ._predicates import FieldRef
+from ._predicates import FieldRef, NullPolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +14,7 @@ class Monotonic:
     rule_id: str
     field: FieldRef
     strict: bool = option(kw_only=True, default=False)
-    on_null: str = option(kw_only=True, default="skip")
+    on_null: NullPolicy = option(kw_only=True, default="skip")
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +24,7 @@ class SequenceStep:
     rule_id: str
     field: FieldRef
     step: int = option(kw_only=True, default=1)
-    on_null: str = option(kw_only=True, default="skip")
+    on_null: NullPolicy = option(kw_only=True, default="skip")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +46,7 @@ class GroupSum:
     by: tuple[FieldRef, ...] = option(kw_only=True)
     lower: int | Coefficient | None = option(kw_only=True, default=None)
     upper: int | Coefficient | None = option(kw_only=True, default=None)
-    on_null: str = option(kw_only=True, default="skip")
+    on_null: NullPolicy = option(kw_only=True, default="skip")
 
 
 DatasetRule: TypeAlias = Monotonic | SequenceStep | GroupCount | GroupSum

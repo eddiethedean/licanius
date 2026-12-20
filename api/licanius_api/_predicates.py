@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import TypeAlias
+from typing import Literal, TypeAlias
 
 _PredicateInstruction: TypeAlias = tuple[int, int, tuple[str, ...], tuple[str, ...]]
 _PredicateDeclaration: TypeAlias = tuple[str, tuple[str, ...], bool, list[_PredicateInstruction]]
+
+
+NullPolicy = Literal["skip", "fail"]
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -25,7 +28,7 @@ class Compare:
     """Compare two fields with an explicit comparison operator."""
 
     left: FieldRef
-    op: str
+    op: Literal["==", "!=", "<", "<=", ">", ">="]
     right: FieldRef
 
 
@@ -65,7 +68,7 @@ class RowPredicate:
 
     rule_id: str
     expression: _Expression
-    on_null: str = dataclass_field(kw_only=True, default="skip")
+    on_null: NullPolicy = dataclass_field(kw_only=True, default="skip")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +78,7 @@ class ItemPredicate:
     rule_id: str
     scope: FieldRef
     expression: _Expression
-    on_null: str = dataclass_field(kw_only=True, default="skip")
+    on_null: NullPolicy = dataclass_field(kw_only=True, default="skip")
 
 
 _Declaration: TypeAlias = RowPredicate | ItemPredicate

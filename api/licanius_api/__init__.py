@@ -23,7 +23,7 @@ from ._generated import (
     DiagnosticCode, DiagnosticScope, ValidationOperation, ValidationStage, ValidationStatus,
 )
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate
-from ._readers import ArrowReader, BaseReader, JsonReader, RecordReader, RecordsReader, arrow, json, record, records
+from ._readers import ArrowReader, ArrowTable, BaseReader, JsonReader, RecordReader, RecordsReader, arrow, json, record, records
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, ExecutionStats, FailureCount, SupportResult, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate, WorkspaceUsage,
@@ -43,7 +43,7 @@ __version__ = "0.13.0"
 
 __all__ = [
     "DEFAULT_MAX_OUTPUT_BYTES", "AdapterProtocolError", "Alias", "AllOf", "AnyOf", "ArrowReader",
-    "ArrowSettings", "BaseReader", "BaseSettings", "Binary", "Bool", "Coefficient", "Compare",
+    "ArrowSettings", "ArrowTable", "BaseReader", "BaseSettings", "Binary", "Bool", "Coefficient", "Compare",
     "CompiledSchema", "Component", "Contains", "CountOverflowError", "Date32", "Date64",
     "DayTimeInterval", "Decimal", "DiagnosticCode", "DiagnosticScope", "Duration", "Email",
     "EndsWith", "Eq", "ExactByteLength", "ExactLength", "ExecutionStats", "FailureCount", "Field",

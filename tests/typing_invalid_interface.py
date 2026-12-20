@@ -1,0 +1,66 @@
+# pyright: strict
+"""Each marked line must be rejected by both type checkers."""
+
+from collections.abc import Iterable
+
+import licanius as lc
+import licanius_arrow as arrow
+import licanius_json as json
+import licanius_records as records
+
+
+class Entry(lc.ValidationModel):
+    x: int
+
+
+class BadBatch(records.RecordsReader[lc.RecordsSettings, dict[str, object], list[dict[str, object]]]):  # error
+    pass
+
+
+class BadSingle(records.RecordReader[lc.RecordsSettings, Iterable[dict[str, object]]]):  # error
+    pass
+
+
+def check_invalid(report: lc.ValidationReport, issue: lc.ValidationIssue) -> None:
+    lc.Int64().where(lc.MinLength(1))  # error
+    lc.Int64().where(lc.Gt(0.5))  # error
+    lc.String().nullable().where(lc.Gt(1))  # error
+    lc.String().where(object())  # error
+    lc.String().where(lc.OneOf(b"x"))  # error
+    lc.Bool().where(lc.Eq(1))  # error
+    lc.Binary().where(lc.Pattern("x"))  # error
+    lc.List(str).where(lc.MinByteLength(2))  # error
+    lc.Struct(Entry).where(lc.MaxLength(2))  # error
+    lc.Time32("s").where(lc.Gt(0))  # error
+    lc.Time64("ns").where(lc.MultipleOf(lc.Ticks(2)))  # error
+    lc.Decimal(precision=9, scale=2).where(lc.Min(lc.Ticks(1)))  # error
+    lc.Int64().format("bad")  # error
+    lc.Int64().format(json.JsonFormat())  # error
+    lc.List(int).format("bad")  # error
+    lc.extend(object())  # error
+    lc.Time32("ns")  # error
+    lc.Timestamp("seconds")  # error
+    lc.Pattern("a", mode="typo")  # error
+    ref = lc.FieldRef("x")
+    lc.Compare(ref, "typo", ref)  # error
+    expr = lc.Compare(ref, "==", ref)
+    lc.RowPredicate("id", expr, on_null="typo")  # error
+    lc.Monotonic("id", ref, on_null="typo")  # error
+    records.record({"x": 1}, formats={"x": "bad"})  # error
+    json.JsonSettings(formats={1: json.JsonFormat()})  # error
+    arrow.ArrowSettings(text_sources={"x": int})  # error
+    json.json("[]")  # error
+    lc.record({"x": 1}).validate(int)  # error
+    lc.record({"x": 1}).normalize(Entry, names="typo")  # error
+    lc.records([]).check_support(Entry, operation="typo")  # error
+    lc.RecordsSettings(max_rows="fast")  # error
+    lc.RecordsSettings().max_rows = 5  # error
+    lc.ValidationReport()  # error
+    lc.CompiledSchema()  # error
+    lc.ValidationIssue()  # error
+    Entry(x=1)  # error
+    report.errors = ()  # error
+    report.rows_examined = -1  # error
+    report.failure_summary = ()  # error
+    issue.code = lc.DiagnosticCode.MISSING_FIELD  # error
+    lc.ValidationStatus.TYPO  # error

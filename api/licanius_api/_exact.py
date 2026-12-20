@@ -1,12 +1,18 @@
 """Storage declarations and schema literals for exact fixed-width values."""
 
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ._field import _SimpleType
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
+
+    from ._field import Nullable
+    from ._types import _DivisibleRule, _OrderedRule
+
+
+TimeUnit = Literal["s", "ms", "us", "ns"]
 
 
 class _TypedDeclaration:
@@ -25,13 +31,13 @@ class _TypedDeclaration:
         return hash((type(self), self._key()))
 
 
-class Date32(_SimpleType):
+class Date32(_SimpleType["_OrderedRule[Ticks] | Nullable"]):
     """Signed 32-bit days from 1970-01-01. The ``date`` annotation uses this type."""
 
     __slots__ = ()
 
 
-class Date64(_SimpleType):
+class Date64(_SimpleType["_OrderedRule[Ticks] | Nullable"]):
     """Signed 64-bit whole-day milliseconds from 1970-01-01."""
 
     __slots__ = ()
@@ -39,23 +45,23 @@ class Date64(_SimpleType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Time32(_TypedDeclaration):
-    unit: str
+    unit: Literal["s", "ms"]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Time64(_TypedDeclaration):
-    unit: str
+    unit: Literal["us", "ns"]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Timestamp(_TypedDeclaration):
-    unit: str
+    unit: TimeUnit
     timezone: str | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Duration(_TypedDeclaration):
-    unit: str
+    unit: TimeUnit
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -82,17 +88,23 @@ class Decimal256(_Decimal):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class YearMonthInterval(_TypedDeclaration):
+    """Signed calendar months."""
+
     months: int
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class DayTimeInterval(_TypedDeclaration):
+    """Signed calendar days and milliseconds."""
+
     days: int
     milliseconds: int
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MonthDayNanoInterval(_TypedDeclaration):
+    """Signed calendar months, days and nanoseconds."""
+
     months: int
     days: int
     nanoseconds: int
@@ -117,4 +129,4 @@ class Component(_TypedDeclaration):
     """Integer rule for one named component of a calendar interval."""
 
     name: str
-    rule: object
+    rule: "_DivisibleRule[int]"

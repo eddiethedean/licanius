@@ -1224,8 +1224,8 @@ The default type parameter tells the checker what type to expect. The reader sup
 
 - Use an invariant settings parameter with both its bound and default set to the format's settings class, for example `S = TypeVar("S", bound=RecordsSettings, default=RecordsSettings)`. Declare `settings: S` on the generic reader. Apply the same pattern to `ArrowReader` and `JsonReader`. Use `typing.TypeVar` on Python 3.13+ and `typing_extensions.TypeVar` on 3.11–3.12. Require `typing_extensions>=4.15,<5` only on those two minors. Keep the native source and output parameters on `BaseReader`.
 - A plain `RecordsReader` parameter in a function means `RecordsReader[RecordsSettings]`. Such a function could replace the attribute with a base value. To accept batch readers with different settings types, use `RecordsReader[S]` with a bounded type variable. Use the common reader interface for validation across source types.
-- The single-record factory returns a `RecordReader`. It specializes `RecordsReader` for a dictionary source and a dictionary output. The default source and output types on `RecordsReader` are an iterable of dictionaries and a list of dictionaries.
-- Keep the source and output shapes paired. Use `RecordsReader` for batches and `RecordReader` for a single dictionary.
+- The single-record factory returns a `RecordReader` with a mapping source and a dictionary output. `RecordsReader` has an iterable-of-mappings source and a list-of-dictionaries output. Use `RecordReader[S]` and `RecordsReader[S]` to specialize settings while keeping each source and output shape paired.
+- Existing three-argument `RecordsReader` specializations with valid pairings still work at runtime. Use the corresponding one-argument reader class in typed code. For utilities shared across both shapes, annotate against `BaseReader`.
 - At subclass creation, record the expected concrete settings class from the declared reader base. Supply the standard immutable default only for the standard specialization. Descendants inherit the resolved requirement. Reject ambiguous or unresolved reader specializations explicitly. Avoid relying on instance `__orig_class__` or evaluating string annotations. Preserve required fields and factories through dataclass processing, including `slots=True`.
 - Check the actual value against the expected class before preparation or explicit acquisition, including for untyped callers. Both type checkers can accept an ordinary subclass that forgets to initialize its attribute. Missing or mismatched settings must fail before `open_source()` runs. Preserve the existing settings binding and cleanup rules.
 
@@ -1524,7 +1524,15 @@ class Line(lc.ValidationModel):
 
 Use ordinary annotations, including `Annotated`, or assign declarations directly. In an assignment-only class the marker is unnecessary. When interleaving new annotated and assigned fields in one class, mark every new assignment with `: lc.Field` so one annotation order determines the result. An inherited slot already has a position. Reject ambiguous mixes, a marker without a declaration and competing annotation and declaration types. Never sort by name or inspect source text. Check deferred annotations across supported Python versions.
 
-Use typed constructor signatures, `Self` for fluent returns and compatible rule types (including contravariant constraints for shared domains). Check accepted and rejected `.where()` calls with mypy and Pyright without plugins. Keep generic detail inside the library. Static checks may lose precision for marker attributes, `Annotated` metadata, inherited assignment overrides and dynamically selected parents. Document those limits and enforce all checks in the compiler. No repeated type arguments, casts or user-side generics required.
+### Static typing
+
+Each wheel ships inline annotations and a `py.typed` marker. The installed-wheel checks run strict mypy and Pyright against declarations, readers, settings and reports across the supported Python minors.
+
+Fluent methods such as `.where()`, `.nullable()` and `.alias()` preserve the concrete declaration type. For example, `String().where(MinLength(1))` is accepted and `Int64().where(MinLength(1))` is diagnosed. Operand annotations also distinguish temporal ticks, decimal coefficients and primitive numbers. Use `JsonFormat()` with a list or struct field. Report objects expose read-only attributes and come from a reader.
+
+Static checks cover declared types and fixed choices such as temporal units and null policies. The compiler still verifies exact runtime types, numeric bounds, enum membership values, field references, adapter support and rules inside `Annotated` metadata. A field annotated only as `lc.Field` loses its specific rule domain. Python type checkers also treat `extend()` and `exclude()` in a subclass as ordinary assignments. A projection on an inherited field may require an assignment suppression on that line. Compilation still checks which field the projection targets.
+
+`ArrowReader.normalize()` exposes successful output through the `ArrowTable` protocol. Arrow sources retain a broad input type because the reader also accepts C Data and C Stream producers and allows schema checks without acquiring a source.
 
 ### Inheritance and projection
 

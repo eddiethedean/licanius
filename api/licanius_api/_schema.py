@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, Never
 
 from ._errors import SchemaError
 from . import _schema_cache
@@ -48,8 +48,11 @@ class CompiledSchema:
     # Prepared reader operations, keyed by adapter, settings and request.
     _prepared: dict[object, object]
 
-    def __init__(self, *_: object, **__: object) -> None:
-        raise TypeError("construct a CompiledSchema with Model.compile()")
+    if TYPE_CHECKING:
+        def __init__(self, *, _private: Never) -> None: ...
+    else:
+        def __init__(self, *_: object, **__: object) -> None:
+            raise TypeError("construct a CompiledSchema with Model.compile()")
 
     @classmethod
     def _create(
@@ -135,7 +138,10 @@ class ValidationModel:
     columns. The default ``extra="forbid"`` reports them.
     """
 
-    __licanius_family__: str | None = None
+    if TYPE_CHECKING:
+        __licanius_family__: ClassVar[str | None] = None
+    else:
+        __licanius_family__ = None
 
     def __init_subclass__(cls, *, extra: Literal["forbid", "ignore"] | None = None, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
@@ -147,8 +153,11 @@ class ValidationModel:
 
             _record_declaration_scope(cls)
 
-    def __init__(self, *_: object, **__: object) -> None:
-        raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
+    if TYPE_CHECKING:
+        def __init__(self, *, _private: Never) -> None: ...
+    else:
+        def __init__(self, *_: object, **__: object) -> None:
+            raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
 
     @classmethod
     def compile(

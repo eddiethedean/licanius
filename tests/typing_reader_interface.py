@@ -1,48 +1,156 @@
-"""Public reader typing regressions checked by the CI mypy job."""
+# pyright: strict
+"""Accepted public calls checked against installed wheels."""
 
-from typing import Iterable, assert_type
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Annotated, TypedDict, assert_type
 
 import licanius as lc
+import licanius_api as api
+import licanius_arrow as arrow
+import licanius_json as json
+import licanius_records as records
 
 
 class Entry(lc.ValidationModel):
+    x: Annotated[int, lc.Gt(0)]
+    label: lc.Field = lc.String().where(lc.MinLength(1)).alias("name")
+
+
+class Row(TypedDict):
+    x: int
+    name: str
+
+
+class AdapterEntry(arrow.Model):
+    x = arrow.LargeUtf8().where(lc.Pattern("[a-z]+", mode="full"))
+    d = arrow.Decimal32(precision=6, scale=2).where(lc.Gt(lc.Coefficient(0)))
+
+
+class JsonEntry(json.Model):
     x: int
 
 
-def check_record_output() -> None:
-    reader = lc.record({"x": 1})
-    assert_type(reader, lc.RecordReader)
+class RecordsEntry(records.Model):
+    x: int
+
+
+class Counts(Enum):
+    ONE = 1
+    TWO = 2
+
+
+class Declarations(lc.ValidationModel):
+    x = lc.Int64().where(lc.OneOf.from_enum(Counts), lc.Range(1, 2))
+    items = lc.List(lc.String().where(lc.StartsWith("a"))).where(lc.ExactLength(2))
+    b = lc.Binary().where(lc.MinLength(1), lc.OneOf(b"x"))
+    flag = lc.Bool().where(lc.Eq(True))
+    f = lc.Float32().where(lc.Range(0, 1.5))
+    when = lc.Time64("ns").where(lc.Gt(lc.Ticks(0)))
+    elapsed = lc.Duration("us").where(lc.MultipleOf(lc.Ticks(2)))
+    born = lc.Date32().where(lc.Min(lc.Ticks(0)))
+    data = lc.Struct(JsonEntry).format(json.JsonFormat())
+
+
+def check_records() -> None:
+    row = {"x": 1}
+    typed: Row = {"x": 1, "name": "a"}
+    formats = {"anything": json.JsonFormat()}
+    assert_type(lc.record(row, formats=formats), lc.RecordReader[lc.RecordsSettings])
+    batch = [row]
+    assert_type(lc.records(batch), lc.RecordsReader[lc.RecordsSettings])
+    assert_type(records.records([typed]).normalize(Entry)[1], list[dict[str, object]] | None)
+    reader = records.record(typed)
     with reader as session:
-        report, row = session.normalize(Entry)
-        assert_type(row, dict[str, object] | None)
+        report, output = session.normalize(Entry, names="alias")
+        assert_type(output, dict[str, object] | None)
         assert_type(session.settings, lc.RecordsSettings)
-        session.check_support(Entry, operation=report.operation)
+        assert_type(session.check_support(Entry, operation=report.operation), lc.SupportResult)
+    with reader.open_source() as source:
+        assert_type(source, Mapping[str, object])
 
-    _, rows = lc.records([{"x": 1}]).normalize(Entry)
-    assert_type(rows, list[dict[str, object]] | None)
+
+class CursorSettings(records.RecordsSettings):
+    fetch_size: Annotated[int, lc.Gt(0)] = 1_000
+
+    @lc.settings_check
+    def check_size(self) -> None:
+        if self.fetch_size > 10_000:
+            raise ValueError("fetch size is too large")
 
 
-class CustomRecords(lc.RecordsReader):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Cursor(records.RecordsReader[CursorSettings]):
+    settings: CursorSettings
+
+    def open_source(self) -> AbstractContextManager[Iterator[dict[str, object]]]:
+        raise NotImplementedError
+
+
+class Single(records.RecordReader[CursorSettings]):
     pass
 
 
-class IterableRecords(lc.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):
+class DefaultBatch(lc.RecordsReader):
     pass
 
 
-class InvalidRecords(lc.RecordsReader[lc.RecordsSettings, list[dict[str, object]], int]):  # type: ignore[type-var]
-    """A type checker must reject an arbitrary output specialization."""
-
-
-def check_records_settings_default(reader: CustomRecords) -> None:
-    assert_type(reader.settings, lc.RecordsSettings)
-    assert_type(reader.normalize(Entry)[1], list[dict[str, object]] | None)
+def check_settings(cursor: Cursor, single: Single, batch: DefaultBatch) -> None:
+    assert_type(replace(cursor.settings, fetch_size=500), CursorSettings)
+    assert_type(cursor.open(), Cursor)
+    assert_type(cursor.normalize(Entry)[1], list[dict[str, object]] | None)
+    assert_type(single.settings, CursorSettings)
+    assert_type(single.normalize(Entry)[1], dict[str, object] | None)
+    assert_type(batch.settings, lc.RecordsSettings)
 
 
 def check_arrow_sessions(source: object, schema: object) -> None:
-    reader = lc.arrow(source)
+    reader = arrow.arrow(source, text_sources={"x": arrow.LargeUtf8})
     assert_type(reader.open(), lc.ArrowReader[lc.ArrowSettings])
     reader.close()
     with reader as session:
-        assert_type(session, lc.ArrowReader[lc.ArrowSettings])
-        assert_type(session.check_schema(Entry, schema), lc.ValidationReport)
+        assert_type(session, api.ArrowReader[api.ArrowSettings])
+        assert_type(session.check_schema(AdapterEntry, schema), lc.ValidationReport)
+        _, table = session.normalize(AdapterEntry)
+    if table is not None:
+        assert_type(table, lc.ArrowTable)
+        assert_type(table.num_rows, int)
+        assert_type(table.column_names, list[str])
+        assert_type(table.to_pylist(), list[dict[str, object]])
+
+
+def check_rules_and_reports() -> None:
+    assert_type(lc.String().nullable().where(lc.MinLength(1)), lc.String)
+    assert_type(lc.Int64().where(lc.Min(1)).alias("a"), lc.Int64)
+    ref = lc.FieldRef("x")
+    schema = JsonEntry.compile(
+        predicates=(lc.RowPredicate("x", lc.Compare(ref, ">=", ref), on_null="skip"),),
+        dataset_rules=(lc.Monotonic("x", ref, on_null="fail"),),
+    )
+    assert_type(schema, lc.CompiledSchema)
+    assert_type(schema.fields, tuple[str, ...])
+    reader = json.json(b'[{"x":1}]')
+    report, data = reader.normalize(schema, options=lc.ValidationOptions(summarize=True))
+    assert_type(data, list[dict[str, object]] | None)
+    assert_type(reader.estimate_workspace(schema), lc.WorkspaceEstimate | lc.UnsupportedReason)
+    assert_type(report.status, lc.ValidationStatus)
+    assert_type(report.stage, lc.ValidationStage | None)
+    assert_type(report.rows_examined, int)
+    assert_type(report.execution, lc.ExecutionStats)
+    assert_type(report.workspace, lc.WorkspaceUsage)
+    assert_type(report.failure_summary, tuple[lc.FailureCount, ...] | None)
+    if report.error_count is not None:
+        assert_type(report.error_count, int)
+    if report.unsupported is not None:
+        assert_type(report.unsupported, lc.UnsupportedReason)
+    for issue in report.errors:
+        assert_type(issue.code, lc.DiagnosticCode)
+        assert_type(issue.scope, lc.DiagnosticScope)
+        assert_type(issue.path, tuple[str | int, ...])
+
+
+def check_error(error: lc.SchemaMismatchError) -> None:
+    assert_type(error.report, lc.ValidationReport)
+    assert_type(error.args, tuple[object, ...])

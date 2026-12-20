@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NoReturn, cast
+from typing import TYPE_CHECKING, Never, NoReturn, cast
 
 from ._errors import (
     AdapterProtocolError, InvalidOptionError, SchemaMismatchError, UnsupportedOperationError,
@@ -125,8 +126,11 @@ class ValidationIssue:
     _shared: tuple[object, ...]
     _row: int | None
 
-    def __init__(self, *_: object, **__: object) -> None:
-        raise TypeError("ValidationIssue instances are created by readers")
+    if TYPE_CHECKING:
+        def __init__(self, *, _private: Never) -> None: ...
+    else:
+        def __init__(self, *_: object, **__: object) -> None:
+            raise TypeError("ValidationIssue instances are created by readers")
 
     @classmethod
     def _create(
@@ -279,7 +283,7 @@ def _new_issue(
 def _restore_issue(values: tuple[object, ...], description: object) -> ValidationIssue:
     if type(values) is not tuple or len(values) != len(_ISSUE_SLOTS):
         raise ValueError("invalid serialized ValidationIssue")
-    data = dict(zip(_ISSUE_SLOTS, values))
+    data: dict[str, object] = dict(zip(_ISSUE_SLOTS, values))
     scope = DiagnosticScope(cast(str, data.pop("scope")))
     code = DiagnosticCode(cast(str, data.pop("code")))
     _check_issue(scope, code, data)
@@ -291,7 +295,7 @@ def _restore_issue(values: tuple[object, ...], description: object) -> Validatio
     )
 
 
-def _check_issue(scope: DiagnosticScope, code: DiagnosticCode, data: dict[str, object]) -> None:
+def _check_issue(scope: DiagnosticScope, code: DiagnosticCode, data: Mapping[str, object]) -> None:
     owner = "field" if data.get("field_index") is not None else "unbound"
     if (code, scope, owner) not in DIAGNOSTIC_USES:
         raise AdapterProtocolError(f"unregistered diagnostic use {code}/{scope}/{owner}")
@@ -327,19 +331,33 @@ class _ReportHeader:
             _protocol("effective workers exceed the requested ceiling")
 
 
+_REPORT_SLOTS = ("_header", "rows_examined", "errors", "failure_summary", "_result")
+
+
 class ValidationReport:
     """The immutable result of ``validate``, ``normalize`` or ``check_schema``."""
 
-    __slots__ = ("_header", "rows_examined", "errors", "failure_summary", "_result")
+    if not TYPE_CHECKING:
+        __slots__ = _REPORT_SLOTS
 
     _header: _ReportHeader
-    rows_examined: int
-    errors: tuple[ValidationIssue, ...]
-    failure_summary: tuple[FailureCount, ...] | None
+    if TYPE_CHECKING:
+        @property
+        def rows_examined(self) -> int: ...
+
+        @property
+        def errors(self) -> tuple[ValidationIssue, ...]: ...
+
+        @property
+        def failure_summary(self) -> tuple[FailureCount, ...] | None: ...
+
     _result: int | UnsupportedReason
 
-    def __init__(self, *_: object, **__: object) -> None:
-        raise TypeError("ValidationReport instances are created by readers")
+    if TYPE_CHECKING:
+        def __init__(self, *, _private: Never) -> None: ...
+    else:
+        def __init__(self, *_: object, **__: object) -> None:
+            raise TypeError("ValidationReport instances are created by readers")
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("ValidationReport instances are immutable")
@@ -503,7 +521,7 @@ class ValidationReport:
 
 # Resolve the immutable report's slot setters once, just as for issues.
 _HEADER, _ROWS, _ERRORS, _SUMMARY, _RESULT = (
-    vars(ValidationReport)[name].__set__ for name in ValidationReport.__slots__
+    vars(ValidationReport)[name].__set__ for name in _REPORT_SLOTS
 )
 
 

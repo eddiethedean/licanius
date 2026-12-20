@@ -64,11 +64,13 @@ jobs:
         run: python scripts/build_adapter_wheels.py --out dist
       - name: Install the coordinated candidate
         run: python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.13.0"
-      - name: Check Python typing
-        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
+      - name: Check source and installed-wheel typing
+        if: matrix.os == 'ubuntu-24.04'
         run: |
-          python -m pip install mypy==1.19.1
-          python -m mypy --strict api/licanius_api python/licanius tests/typing_reader_interface.py
+          python -m pip install mypy==1.19.1 pyright==1.1.411
+          python -m mypy --strict api/licanius_api python/licanius
+          python -m pyright
+          python scripts/check_python_typing.py
       - name: Python integration tests
         timeout-minutes: 15
         run: python -m pytest -q

@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from sys import modules
 from types import MethodType, ModuleType
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cast, get_args, get_origin
 
 from . import _routes
 from ._errors import (
@@ -20,7 +20,9 @@ from ._reports import (
     WorkspaceEstimate,
 )
 from ._schema import CompiledSchema
-from ._settings import ArrowSettings, BaseSettings, JsonSettings, RecordsSettings, require_validated
+from ._settings import (
+    ArrowSettings, BaseSettings, FormatMapping, JsonSettings, RecordsSettings, TextSourceMapping, require_validated,
+)
 
 if sys.version_info >= (3, 13):
     from typing import TypeVar as DefaultTypeVar
@@ -38,6 +40,7 @@ RecordsSettingsT = DefaultTypeVar("RecordsSettingsT", bound=RecordsSettings, def
 JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=JsonSettings)
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
+_RecordInput = Mapping[str, object]
 _RecordSourceT = DefaultTypeVar("_RecordSourceT", Iterable[_Record], _Record, covariant=True, default=Iterable[_Record])
 _RecordOutputT = DefaultTypeVar("_RecordOutputT", list[_Record], _Record, covariant=True, default=list[_Record])
 Operation = ValidationOperation | _routes.OperationText
@@ -354,7 +357,7 @@ class BaseReader(Generic[SourceT, OutputT]):
         if req is _routes._STRICT_VALIDATE and type(model) is CompiledSchema and isinstance(self, _Builtin):
             spec = _BUILTINS.get(type(self))
             if spec is not None and getattr(self, "settings", None) is spec[1]:
-                cached = model._prepared.get(spec[0])
+                cached = model._prepared.get(spec[0])  # pyright: ignore[reportAttributeAccessIssue]
                 if type(cached) is _routes.Prepared:
                     return cast(ValidationReport, self._pass(cached, spec[1]))
         prepared = self._prepare(model, req)
@@ -420,31 +423,11 @@ class _SettingsDefault:
         raise AttributeError("settings")
 
 
-class RecordsReader(
-    BaseReader[_RecordSourceT, _RecordOutputT], Generic[RecordsSettingsT, _RecordSourceT, _RecordOutputT],
-):
-    """Base class for readers yielding Python dicts."""
-
+class _RecordsBase(BaseReader[SourceT, OutputT], Generic[SourceT, OutputT, RecordsSettingsT]):
     settings: RecordsSettingsT = cast(RecordsSettingsT, _SettingsDefault(_DEFAULT_RECORDS))
     _adapter = "records"
     _settings_type = RecordsSettings
-    _declares_settings = True
     _single_record: ClassVar[bool] = False
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        for base in vars(cls).get("__orig_bases__", ()):
-            if get_origin(base) is RecordsReader:
-                _, source, output = get_args(base)
-                if _is_record_type(source) and _is_record_type(output):
-                    cls._single_record = True
-                elif (
-                    get_origin(source) is Iterable and _is_record_type(next(iter(get_args(source)), None))
-                    and get_origin(output) is list and _is_record_type(next(iter(get_args(output)), None))
-                ):
-                    cls._single_record = False
-                else:
-                    raise TypeError("RecordsReader requires matching dictionary or batch source and output types")
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
@@ -455,6 +438,44 @@ class RecordsReader(
         if not self._single_record and type(source) is tuple:
             return list(source)
         return source
+
+
+if TYPE_CHECKING:
+    class RecordsReader(_RecordsBase[Iterable[_RecordInput], list[_Record], RecordsSettingsT]):
+        """Base class for readers yielding batches of Python dictionaries."""
+
+    class RecordReader(_RecordsBase[_RecordInput, _Record, RecordsSettingsT]):
+        """Base class for readers yielding one Python dictionary."""
+else:
+    # Keep the legacy three-argument aliases and runtime family relationship.
+    # The public typing view fixes each reader's source and output as a pair.
+    class RecordsReader(
+        _RecordsBase[_RecordSourceT, _RecordOutputT, RecordsSettingsT],
+        Generic[RecordsSettingsT, _RecordSourceT, _RecordOutputT],
+    ):
+        """Base class for readers yielding Python dictionaries."""
+
+        _declares_settings = True
+
+        def __init_subclass__(cls, **kwargs: Any) -> None:
+            super().__init_subclass__(**kwargs)
+            for base in vars(cls).get("__orig_bases__", ()):
+                if get_origin(base) is RecordsReader:
+                    _, source, output = get_args(base)
+                    if _is_record_type(source) and _is_record_type(output):
+                        cls._single_record = True
+                    elif (
+                        get_origin(source) is Iterable and _is_record_type(next(iter(get_args(source)), None))
+                        and get_origin(output) is list and _is_record_type(next(iter(get_args(output)), None))
+                    ):
+                        cls._single_record = False
+                    else:
+                        raise TypeError("RecordsReader requires matching dictionary or batch source and output types")
+
+    class RecordReader(RecordsReader[RecordsSettings, _Record, _Record], Generic[RecordsSettingsT]):
+        """Base class for readers yielding one Python dictionary."""
+
+        _declares_settings = True
 
 
 class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[JsonSettingsT]):
@@ -471,7 +492,30 @@ class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[JsonSetting
         return _routes.cached_prepare(schema, "json", settings, req, False, _DEFAULT_JSON)
 
 
-class ArrowReader(BaseReader[object, object], Generic[ArrowSettingsT]):
+class ArrowTable(Protocol):
+    """The common normalized PyArrow table interface, available without PyArrow."""
+
+    @property
+    def num_rows(self) -> int:
+        """Number of rows in the table."""
+        ...
+
+    @property
+    def num_columns(self) -> int:
+        """Number of columns in the table."""
+        ...
+
+    @property
+    def column_names(self) -> list[str]:
+        """Column names in schema order."""
+        ...
+
+    def to_pylist(self) -> list[dict[str, object]]:
+        """Convert the table to Python records."""
+        ...
+
+
+class ArrowReader(BaseReader[object, ArrowTable], Generic[ArrowSettingsT]):
     """Base class for readers yielding an Arrow batch, table or stream."""
 
     settings: ArrowSettingsT = cast(ArrowSettingsT, _SettingsDefault(_DEFAULT_ARROW))
@@ -519,10 +563,6 @@ class _Builtin:
         return f"{type(self).__name__}(reusable={self.reusable})"  # type: ignore[attr-defined]
 
 
-class RecordReader(RecordsReader[RecordsSettings, _Record, _Record]):
-    """A records reader for a single dictionary."""
-
-
 class _SingleRecord(_Builtin, RecordReader):
     pass
 
@@ -550,7 +590,7 @@ _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
 }
 
 
-def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = None) -> RecordReader:
+def record(row: _RecordInput, *, formats: FormatMapping | None = None) -> RecordReader:
     """Read one exact Python dict."""
     reader = _SingleRecord()
     reader._init(row, _DEFAULT_RECORDS if formats is None else RecordsSettings(formats=formats), True)
@@ -558,8 +598,8 @@ def record(row: dict[str, object], *, formats: Mapping[Any, object] | None = Non
 
 
 def records(
-    rows: Iterable[dict[str, object]], *, max_rows: int | None = None,
-    formats: Mapping[Any, object] | None = None,
+    rows: Iterable[_RecordInput], *, max_rows: int | None = None,
+    formats: FormatMapping | None = None,
 ) -> RecordsReader[RecordsSettings]:
     """Read a list or iterable of dicts. Iterators and generators allow one pass."""
     reader = _Records()
@@ -573,7 +613,7 @@ def records(
 
 def json(
     data: bytes, *, max_rows: int | None = None, large_string_cache: bool = False,
-    formats: Mapping[Any, object] | None = None,
+    formats: FormatMapping | None = None,
 ) -> JsonReader[JsonSettings]:
     """Read exact bytes containing a JSON array of objects."""
     if type(data) is not bytes:
@@ -588,7 +628,7 @@ def json(
 
 def arrow(
     source: object, *, max_batches: int | None = None, workers: int = 1,
-    text_sources: Mapping[str, object] | None = None, formats: Mapping[Any, object] | None = None,
+    text_sources: TextSourceMapping | None = None, formats: FormatMapping | None = None,
 ) -> ArrowReader[ArrowSettings]:
     """Read a CPU Arrow batch, table or stream."""
     reader = _Arrow()

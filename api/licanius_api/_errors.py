@@ -99,6 +99,8 @@ class ValidationError(LicaniusError):
 class SchemaMismatchError(ValidationError):
     """Raised by ValidationReport.raise_for_errors() for incompatible metadata."""
 
+    args: tuple[object, ...]
+
     def __init__(self, report: ValidationReport):
         super().__init__(report)
         self.args = (f"schema check found {report.error_count} issue(s)",)

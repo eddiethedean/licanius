@@ -266,13 +266,13 @@ class ModelResolver:
         own = vars(owner).get("__licanius_extra__")
         if own is not None:
             return typing.cast(ExtraPolicy, own)
-        policies = {
+        policies: set[ExtraPolicy] = {
             self.extra(parent) for parent in owner.__bases__
             if isinstance(parent, type) and issubclass(parent, self.base) and parent is not self.base
         }
         if len(policies) > 1:
             raise SchemaError(f"{owner.__name__} inherits conflicting extra policies; set extra= explicitly")
-        return next(iter(policies), "forbid")
+        return next(iter(policies)) if policies else "forbid"
 
     def resolve(self, model: type) -> ResolvedModel:
         cached = self._resolved.get(id(model))

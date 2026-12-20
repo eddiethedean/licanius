@@ -1320,6 +1320,7 @@ def prepare_arrow(
         limited: LimitExceededError | None = None
         execution: dict[str, object] = {}
         original = source
+        in_memory = False
         if normalize:
             pa = _pyarrow()
             in_memory = isinstance(original, (pa.Table, pa.RecordBatch))  # type: ignore[attr-defined]

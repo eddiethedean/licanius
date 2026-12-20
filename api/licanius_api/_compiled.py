@@ -260,7 +260,7 @@ class _WireFields:
         self.base = base
         self.resolver = resolver
         self.binder = binder
-        self.mode = mode
+        self.mode: WireMode = mode
 
     def fields(self, model: type) -> dict[str, object]:
         binding = self.binder.model(model)
@@ -335,8 +335,7 @@ def translate_predicates(root: StructBinding, predicates: tuple[object, ...], mo
             output.append(RowPredicate(predicate.rule_id, expression(root, predicate.expression), on_null=predicate.on_null))
         elif type(predicate) is ItemPredicate:
             scope = ref(root, predicate.scope)
-            if type(predicate.scope) is FieldRef:
-                item_scope = _struct_at(root, predicate.scope.segments)
+            item_scope = _struct_at(root, predicate.scope.segments)
             output.append(ItemPredicate(predicate.rule_id, scope, expression(item_scope, predicate.expression), on_null=predicate.on_null))
         else:
             output.append(predicate)

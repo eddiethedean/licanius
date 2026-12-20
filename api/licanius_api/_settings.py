@@ -69,6 +69,8 @@ def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[obj
                     rules.append(item)
             continue
         if origin in (typing.Union, types.UnionType):
+            if option is not None:
+                break  # Custom option checkers own the value domain.
             args = get_args(annotation)
             others = [arg for arg in args if arg is not type(None)]
             if len(others) != 1 or len(args) != 2:
@@ -333,8 +335,13 @@ def check_text_sources(name: str, value: object) -> object:
 Size = Annotated[int, _Option(check_size)]
 Workers = Annotated[int, _Option(check_workers)]
 Flag = Annotated[bool, _Option(check_bool)]
-Formats = Annotated[Mapping[Any, object], _Option(check_formats)]
-TextSources = Annotated[Mapping[str, object], _Option(check_text_sources)]
+_FieldPath = str | tuple[str, ...]
+_Format = JsonFormat | None
+# Mapping keys are invariant. Accept mappings inferred for either key form.
+FormatMapping = Mapping[str, _Format] | Mapping[tuple[str, ...], _Format] | Mapping[_FieldPath, _Format]
+TextSourceMapping = Mapping[str, Utf8 | LargeUtf8 | type[Utf8] | type[LargeUtf8]]
+Formats = Annotated[FormatMapping, _Option(check_formats)]
+TextSources = Annotated[TextSourceMapping, _Option(check_text_sources)]
 
 
 class RecordsSettings(BaseSettings):

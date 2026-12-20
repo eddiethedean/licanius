@@ -127,7 +127,7 @@ class Builder:
         self, mode: WireMode, names: Names, budget: OutputBudget, *,
         fresh: bool = False, sources: list[object] | None = None,
     ):
-        self.mode = mode
+        self.mode: WireMode = mode
         self.names = names
         self.budget = budget
         # The values were built for this call, so records keyed for output can be kept.
@@ -344,8 +344,9 @@ def _arrow_array_cost(value: object) -> int:
         if buffer is not None:
             size += buffer.size
     if kind.num_fields:
-        if hasattr(value, "field"):
-            children = [value.field(index) for index in range(kind.num_fields)]
+        field_at = getattr(value, "field", None)
+        if field_at is not None:
+            children = [field_at(index) for index in range(kind.num_fields)]
         elif hasattr(value, "run_ends"):
             children = [value.run_ends, value.values]  # type: ignore[attr-defined]
         else:

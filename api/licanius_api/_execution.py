@@ -292,7 +292,7 @@ class Translator:
         source_indices: list[int] | None = None,
     ):
         self.root = root
-        self.mode = mode
+        self.mode: WireMode = mode
         self.describe = describe
         self.source_names = source_names or {}
         self.source_indices = source_indices

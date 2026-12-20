@@ -4,82 +4,94 @@ from __future__ import annotations
 
 import datetime as _dt
 import decimal as _decimal
+import sys
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self, cast
+from enum import Enum
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeAlias, cast
 
+from ._canonical import JsonFormat
 from ._errors import SchemaError as SchemaError
-from ._field import Alias, Field, Nullable as Nullable, _EMPTY, _Extend, _Exclude, _SimpleType, exclude, extend
+from ._field import Alias, Field, Nullable as Nullable, _EMPTY, _Extend, _Exclude, _RuleT, _SimpleType, exclude, extend
 from ._exact import (
     Coefficient, Component as Component, Date32, Date64, DayTimeInterval,
     Decimal32 as _Decimal32, Decimal64 as _Decimal64, Decimal128 as _Decimal128,
     Decimal256 as _Decimal256, Duration as _DurationMarker, MonthDayNanoInterval,
     Ticks, Time32 as _Time32Marker, Time64 as _Time64Marker, Timestamp as _TimestampMarker,
-    YearMonthInterval, _TypedDeclaration,
+    TimeUnit, YearMonthInterval, _TypedDeclaration,
 )
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
+if sys.version_info >= (3, 13):
+    from typing import TypeVar
+else:
+    from typing_extensions import TypeVar
+
 _OrderedOperand = int | float | Ticks | Coefficient
 _EqualityOperand = _OrderedOperand | YearMonthInterval | DayTimeInterval | MonthDayNanoInterval
+_Member = _EqualityOperand | str | bytes
+_OrderedT = TypeVar("_OrderedT", bound=_OrderedOperand, covariant=True, default=_OrderedOperand)
+_EqualityT = TypeVar("_EqualityT", bound=_EqualityOperand, covariant=True, default=_EqualityOperand)
+_MemberT = TypeVar("_MemberT", bound=_Member, covariant=True, default=_Member)
 
 
-class UInt8(_SimpleType):
+class UInt8(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact unsigned 8-bit integers."""
     __slots__ = ()
 
 
-class UInt16(_SimpleType):
+class UInt16(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact unsigned 16-bit integers."""
     __slots__ = ()
 
 
-class UInt32(_SimpleType):
+class UInt32(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact unsigned 32-bit integers."""
     __slots__ = ()
 
 
-class UInt64(_SimpleType):
+class UInt64(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact unsigned 64-bit integers."""
     __slots__ = ()
 
 
-class Int8(_SimpleType):
+class Int8(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact signed 8-bit integers."""
     __slots__ = ()
 
 
-class Int16(_SimpleType):
+class Int16(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact signed 16-bit integers."""
     __slots__ = ()
 
 
-class Int32(_SimpleType):
+class Int32(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact signed 32-bit integers."""
     __slots__ = ()
 
 
-class Int64(_SimpleType):
+class Int64(_SimpleType["_DivisibleRule[int] | _StorageRule | Nullable"]):
     """Exact signed 64-bit integers. The ``int`` annotation uses this type."""
     __slots__ = ()
 
 
-class Float32(_SimpleType):
+class Float32(_SimpleType["_DivisibleRule[float] | _StorageRule | Nullable"]):
     """Finite, losslessly representable 32-bit floats."""
     __slots__ = ()
 
 
-class Float64(_SimpleType):
+class Float64(_SimpleType["_DivisibleRule[float] | _StorageRule | Nullable"]):
     """Finite 64-bit floats. The ``float`` annotation uses this type."""
     __slots__ = ()
 
 
-class Bool(_SimpleType):
+class Bool(_SimpleType["Eq[bool] | Ne[bool] | OneOf[bool] | _StorageRule | Nullable"]):
     """Exact Booleans. The ``bool`` annotation uses this type."""
     __slots__ = ()
 
 
-class Utf8(_SimpleType):
+class Utf8(_SimpleType["_TextRule"]):
     """UTF-8 text with 32-bit Arrow offsets. The ``str`` annotation uses this type."""
     __slots__ = ()
 
@@ -88,7 +100,7 @@ String = Utf8
 """Alias of :class:`Utf8` for text declarations."""
 
 
-class Binary(_SimpleType):
+class Binary(_SimpleType["_BinaryRule"]):
     """Binary values with 32-bit Arrow offsets. The ``bytes`` annotation uses this type."""
     __slots__ = ()
 
@@ -105,7 +117,7 @@ class LargeBinary(Binary):
     _family = "arrow"
 
 
-class _MarkerType(Field):
+class _MarkerType(Field[_RuleT]):
     """A parameterized declaration lowered to ``Annotated[python_type, marker]``."""
 
     __slots__ = ()
@@ -131,10 +143,10 @@ class _MarkerType(Field):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Time32(_MarkerType):
+class Time32(_MarkerType["_OrderedRule[Ticks] | Nullable"]):
     """Time of day in seconds or milliseconds."""
 
-    unit: str
+    unit: Literal["s", "ms"]
     _python = _dt.time
 
     def _marker(self) -> object:
@@ -142,10 +154,10 @@ class Time32(_MarkerType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Time64(_MarkerType):
+class Time64(_MarkerType["_OrderedRule[Ticks] | Nullable"]):
     """Time of day in microseconds or nanoseconds."""
 
-    unit: str
+    unit: Literal["us", "ns"]
     _python = _dt.time
 
     def _marker(self) -> object:
@@ -153,10 +165,10 @@ class Time64(_MarkerType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Timestamp(_MarkerType):
+class Timestamp(_MarkerType["_OrderedRule[Ticks] | Nullable"]):
     """An instant with an explicit unit and optional exact zone label."""
 
-    unit: str
+    unit: TimeUnit
     timezone: str | None = None
     _python = _dt.datetime
 
@@ -165,10 +177,10 @@ class Timestamp(_MarkerType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Duration(_MarkerType):
+class Duration(_MarkerType["_DivisibleRule[Ticks] | Nullable"]):
     """An elapsed time with an explicit unit."""
 
-    unit: str
+    unit: TimeUnit
     _python = _dt.timedelta
 
     def _marker(self) -> object:
@@ -176,7 +188,7 @@ class Duration(_MarkerType):
 
 
 @dataclass(frozen=True, slots=True, eq=False, init=False)
-class Decimal(_MarkerType):
+class Decimal(_MarkerType["_DivisibleRule[Coefficient] | Nullable"]):
     """Exact decimal values: Decimal128 for precision 1-38, Decimal256 for 39-76."""
 
     precision: int
@@ -195,7 +207,7 @@ class Decimal(_MarkerType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class _StoredDecimal(_MarkerType):
+class _StoredDecimal(_MarkerType["_DivisibleRule[Coefficient] | Nullable"]):
     precision: int
     scale: int
     _python = _decimal.Decimal
@@ -238,7 +250,7 @@ class Decimal256(_StoredDecimal):
         return _Decimal256(self.precision, self.scale)
 
 
-class List(Field):
+class List(Field["_LengthRule | Nullable", JsonFormat]):
     """A list whose items follow ``item``: a type, annotation or declaration."""
 
     __slots__ = ("item",)
@@ -260,7 +272,7 @@ class List(Field):
         return list[item]  # type: ignore[valid-type]
 
 
-class Struct(Field):
+class Struct(Field[Nullable, JsonFormat]):
     """A nested model or required-key TypedDict."""
 
     __slots__ = ("model",)
@@ -298,54 +310,54 @@ class _NumericConstraint:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Gt(_NumericConstraint):
-    value: _OrderedOperand
+class Gt(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Ge(_NumericConstraint):
-    value: _OrderedOperand
+class Ge(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Lt(_NumericConstraint):
-    value: _OrderedOperand
+class Lt(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Le(_NumericConstraint):
-    value: _OrderedOperand
+class Le(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Range(_NumericConstraint):
-    lower: _OrderedOperand
-    upper: _OrderedOperand
+class Range(_NumericConstraint, Generic[_OrderedT]):
+    lower: _OrderedT
+    upper: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Min(_NumericConstraint):
-    value: _OrderedOperand
+class Min(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Max(_NumericConstraint):
-    value: _OrderedOperand
+class Max(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Eq(_NumericConstraint):
-    value: _EqualityOperand | bool
+class Eq(_NumericConstraint, Generic[_EqualityT]):
+    value: _EqualityT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Ne(_NumericConstraint):
-    value: _EqualityOperand | bool
+class Ne(_NumericConstraint, Generic[_EqualityT]):
+    value: _EqualityT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class MultipleOf(_NumericConstraint):
-    value: _OrderedOperand
+class MultipleOf(_NumericConstraint, Generic[_OrderedT]):
+    value: _OrderedT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -437,24 +449,24 @@ class Pattern:
     """Declare a bounded Rust Unicode regex search or full match."""
 
     expr: str
-    mode: str = field(default="search", kw_only=True)
+    mode: Literal["search", "full"] = field(default="search", kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, eq=False, init=False)
-class OneOf:
+class OneOf(Generic[_MemberT]):
     """Declare exact membership in a finite set of canonical scalar values."""
 
     _values: tuple[object, ...]
     _enum_type: object = field(default=None, repr=False)
     _from_enum: bool = field(default=False, repr=False)
 
-    def __init__(self, *values: object):
+    def __init__(self, *values: _MemberT) -> None:
         object.__setattr__(self, "_values", values)
         object.__setattr__(self, "_enum_type", None)
         object.__setattr__(self, "_from_enum", False)
 
     @classmethod
-    def from_enum(cls, enum_type: type) -> "OneOf":
+    def from_enum(cls, enum_type: type[Enum]) -> "OneOf[Any]":
         rule = cls()
         object.__setattr__(rule, "_enum_type", enum_type)
         object.__setattr__(rule, "_from_enum", True)
@@ -474,6 +486,25 @@ class Url:
 @dataclass(frozen=True, slots=True)
 class Uuid:
     """Check the hyphenated hexadecimal UUID spelling."""
+
+
+_ComparisonRule: TypeAlias = (
+    Gt[_OrderedT] | Ge[_OrderedT] | Lt[_OrderedT] | Le[_OrderedT] | Range[_OrderedT]
+    | Min[_OrderedT] | Max[_OrderedT] | Eq[_OrderedT] | Ne[_OrderedT]
+)
+_OrderedRule: TypeAlias = _ComparisonRule[_OrderedT] | OneOf[_OrderedT]
+_DivisibleRule: TypeAlias = _OrderedRule[_OrderedT] | MultipleOf[_OrderedT]
+_LengthRule: TypeAlias = MinLength | MaxLength | ExactLength
+_ByteLengthRule: TypeAlias = MinByteLength | MaxByteLength | ExactByteLength
+_StorageRule: TypeAlias = Dictionary | RunEndEncoded
+_TextRule: TypeAlias = (
+    _LengthRule | _ByteLengthRule | StartsWith | EndsWith | Contains
+    | NotBlank | Pattern | Email | Url | Uuid | OneOf[str] | _StorageRule | Nullable
+)
+_BinaryRule: TypeAlias = _LengthRule | _ByteLengthRule | OneOf[bytes] | _StorageRule | Nullable
+_FieldRule: TypeAlias = (
+    _TextRule | _BinaryRule | _DivisibleRule[_OrderedOperand] | Eq | Ne | OneOf | Component
+)
 
 
 NonEmptyStr = Annotated[Utf8, MinLength(1)]

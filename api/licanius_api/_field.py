@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
-from typing import Annotated, Literal, NamedTuple, Self, cast
+from typing import TYPE_CHECKING, Annotated, Generic, Literal, NamedTuple, Never, Self, cast
+
+from ._canonical import JsonFormat
 
 from ._errors import SchemaError
+
+if sys.version_info >= (3, 13):
+    from typing import TypeVar
+else:
+    from typing_extensions import TypeVar
+
+if TYPE_CHECKING:
+    from ._types import _FieldRule
+
+# Bare Field is the class-body marker. A concrete declaration supplies the
+# rules and decoders it can accept.
+_RuleT = TypeVar("_RuleT", contravariant=True, default=Never)
+_FormatT = TypeVar("_FormatT", bound=JsonFormat, contravariant=True, default=Never)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +91,7 @@ class _Exclude:
     if_present: Literal["forbid", "ignore"] | None
 
 
-def extend(*rules: object, from_: type | None = None) -> _Extend:
+def extend(*rules: _FieldRule, from_: type | None = None) -> _Extend:
     """Append rules to an inherited field or copy it from an explicit ancestor."""
     if not rules and from_ is None:
         raise SchemaError("extend() requires rules, from_= or both")
@@ -114,7 +130,7 @@ def _all_slots(cls: type) -> list[str]:
     return names
 
 
-class Field:
+class Field(Generic[_RuleT, _FormatT]):
     """A field declaration. Annotate assigned declarations with ``lc.Field``.
 
     Constructors take only structural parameters. ``.where()``, ``.alias()``,
@@ -142,7 +158,7 @@ class Field:
         object.__setattr__(new, "_parts", self._declaration_parts()._replace(**changes))  # type: ignore[arg-type]
         return new
 
-    def where(self, *rules: object) -> Self:
+    def where(self, *rules: _RuleT) -> Self:
         """Append constraints in order."""
         parts = self._declaration_parts()
         return self._replace(rules=parts.rules + rules)
@@ -157,7 +173,7 @@ class Field:
         """Require the key while also accepting null."""
         return self._replace(nullable=True)
 
-    def format(self, format: object) -> Self:
+    def format(self, format: _FormatT | None) -> Self:
         """Declare a default decoder for this field. ``None`` declares none."""
         return self._replace(format=format, format_set=True)
 
@@ -173,7 +189,7 @@ class Field:
         return Annotated[(base, *metadata)] if metadata else base
 
 
-class _SimpleType(Field):
+class _SimpleType(Field[_RuleT]):
     __slots__ = ()
 
     def __init__(self) -> None:

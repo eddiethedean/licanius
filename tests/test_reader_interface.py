@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import UserDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Annotated, Generic, Iterable, TypeVar
+from typing import Annotated, Generic, Iterable, TypedDict, TypeVar
 
 import licanius as lc
 import licanius_records as records
@@ -444,6 +445,37 @@ def test_record_factory_preserves_runtime_reader_family() -> None:
     assert isinstance(reader, lc.RecordsReader)
     report, output = reader.normalize(Entry)
     assert report.valid and output == row and output is not row
+
+
+def test_typed_records_still_require_exact_dicts() -> None:
+    class Row(TypedDict):
+        x: int
+
+    row: Row = {"x": 1}
+    report, output = records.record(row).normalize(Entry)
+    assert report.valid and output == row and output is not row
+    report, output = records.records([row]).normalize(Entry)
+    assert report.valid and output == [row] and output[0] is not row
+
+    report, output = records.record(UserDict(row)).normalize(Entry)
+    assert report.status is lc.ValidationStatus.INVALID and output is None
+    assert [issue.code for issue in report.errors] == [lc.DiagnosticCode.INVALID_ROW]
+
+
+def test_single_record_reader_accepts_specialized_settings() -> None:
+    class TenantSettings(records.RecordsSettings):
+        tenant_id: int
+
+    class Single(records.RecordReader[TenantSettings]):
+        settings = TenantSettings(tenant_id=42)
+
+        @contextmanager
+        def open_source(self):
+            yield {"x": self.settings.tenant_id}
+
+    reader = Single()
+    report, output = reader.normalize(Entry)
+    assert report.valid and output == {"x": 42}
 
 
 @pytest.mark.parametrize(
