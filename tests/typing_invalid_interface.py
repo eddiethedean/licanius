@@ -2,7 +2,9 @@
 """Each marked line must be rejected by both type checkers."""
 
 from collections import UserDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
+from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
 import licanius_arrow as arrow
@@ -20,6 +22,39 @@ class BadBatch(records.RecordsReader[lc.RecordsSettings, dict[str, object], list
 
 class BadSingle(records.RecordReader[lc.RecordsSettings, Iterable[dict[str, object]]]):  # error
     pass
+
+
+class BadLegacyBatch(records.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):  # error
+    pass
+
+
+class BatchReader(lc.RecordsReader):
+    def open_source(self) -> AbstractContextManager[Iterable[Mapping[str, object]]]:
+        return nullcontext([{"x": 1}])
+
+
+class SingleReader(lc.RecordReader):
+    def open_source(self) -> AbstractContextManager[Mapping[str, object]]:
+        return nullcontext({"x": 1})
+
+
+class BadMixedReader(SingleReader, BatchReader):  # error
+    pass
+
+
+class BackportRow(BackportTypedDict):
+    x: int
+
+
+def check_remaining_contracts(row: BackportRow) -> None:
+    lc.Struct(row)  # error
+    lc.ValidationError({"x": 1})  # error
+    lc.SchemaMismatchError("broken")  # error
+    lc.UnsupportedOperationError(None)  # error
+    lc.Component("days", lc.Ge(1.5))  # error
+    formats = {("item", 1): json.JsonFormat()}
+    lc.JsonSettings(formats=formats)  # error
+    lc.records([], formats=formats)  # error
 
 
 def check_invalid(report: lc.ValidationReport, issue: lc.ValidationIssue) -> None:

@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
     from ._field import Nullable
-    from ._types import _DivisibleRule, _OrderedRule
+    from ._types import _OrderedRule
 
 
 TimeUnit = Literal["s", "ms", "us", "ns"]
@@ -122,11 +122,3 @@ class Coefficient(_TypedDeclaration):
     """Decimal rule operand at the field's declared scale."""
 
     value: int
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class Component(_TypedDeclaration):
-    """Integer rule for one named component of a calendar interval."""
-
-    name: str
-    rule: "_DivisibleRule[int]"

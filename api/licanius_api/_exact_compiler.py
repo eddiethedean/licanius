@@ -6,10 +6,10 @@ from decimal import Decimal
 from typing import TypeGuard, TypeVar
 
 from ._types import (
-    Column, Eq, Ge, Gt, Le, Lt, Max, Min, MultipleOf, Ne, Nullable, OneOf, Range, SchemaError,
+    Column, Component, Eq, Ge, Gt, Le, Lt, Max, Min, MultipleOf, Ne, Nullable, OneOf, Range, SchemaError,
 )
 from ._exact import (
-    Coefficient, Component, Date32, Date64, DayTimeInterval, Decimal32, Decimal64, Decimal128,
+    Coefficient, Date32, Date64, DayTimeInterval, Decimal32, Decimal64, Decimal128,
     Decimal256, Duration, MonthDayNanoInterval, Ticks, Time32, Time64, Timestamp, YearMonthInterval,
 )
 from ._scalar_compiler import _enum_members

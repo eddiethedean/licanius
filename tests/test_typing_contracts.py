@@ -3,7 +3,7 @@
 import runpy
 from contextlib import nullcontext
 from dataclasses import replace
-from typing import NotRequired, TypedDict, get_overloads, get_type_hints
+from typing import NotRequired, TypedDict, get_origin, get_overloads, get_type_hints
 
 import licanius as lc
 import licanius_arrow as arrow
@@ -119,6 +119,82 @@ def test_public_reader_and_model_type_hints_resolve():
     assert hints["predicates"] == tuple[lc.RowPredicate | lc.ItemPredicate, ...]
     assert get_type_hints(lc.extend)["from_"] == type[lc.ValidationModel] | None
     assert all("from_" in get_type_hints(overload) for overload in get_overloads(lc.extend))
+
+
+def test_multiple_inheritance_requires_one_records_reader_family():
+    class Single(lc.RecordReader):
+        def open_source(self):
+            return nullcontext({"x": 17})
+
+    class Batch(lc.RecordsReader):
+        def open_source(self):
+            return nullcontext([{"x": 19}])
+
+    class Child(Single):
+        pass
+
+    for bases in ((Child, Batch), (Batch, Child)):
+        with pytest.raises(TypeError, match="cannot inherit from both RecordReader and RecordsReader"):
+            type("Mixed", bases, {})
+
+    class Right(Single):
+        pass
+
+    class Diamond(Child, Right):
+        pass
+
+    assert Diamond().normalize(Entry)[1] == {"x": 17}
+    assert Batch().normalize(Entry)[1] == [{"x": 19}]
+
+
+def test_tuple_only_decoder_mapping_works_through_settings_and_factory():
+    decoder = json_reader.JsonFormat()
+    formats = {("outer", "inner"): decoder}
+
+    class Inner(lc.ValidationModel):
+        inner: Entry
+
+    class Envelope(lc.ValidationModel):
+        outer: Inner
+
+    source = {"outer": {"inner": '{"x": 17}'}}
+    expected = {"outer": {"inner": {"x": 17}}}
+    assert lc.record(source, formats=formats).normalize(Envelope)[1] == expected
+    settings = replace(lc.RecordsSettings(), formats=formats)
+    assert settings.formats == formats
+    assert lc.json(b"[]", formats=formats).settings.formats == formats
+
+
+def test_public_component_snapshot_and_report_errors_resolve_type_hints():
+    assert get_type_hints(lc.Component)["rule"] == get_type_hints(lc.Component.__init__)["rule"]
+    assert get_origin(get_type_hints(lc.CompiledSchema)["_fields"]) is tuple
+    for error in (lc.ValidationError, lc.SchemaMismatchError, lc.UnsupportedOperationError):
+        assert get_type_hints(error.__init__)["report"] is lc.ValidationReport
+
+
+def test_backported_typed_dict_declarations_apply_required_keys_and_nested_rules():
+    extension = pytest.importorskip("typing_extensions")
+
+    class Item(extension.TypedDict):
+        x: extension.Required[int]
+
+    class OptionalItem(extension.TypedDict):
+        x: extension.NotRequired[int]
+
+    class Envelope(lc.ValidationModel):
+        direct: Item
+        nested: lc.Field = lc.List(lc.Struct(Item))
+
+    row = {"direct": {"x": 1}, "nested": [{"x": 2}]}
+    assert lc.record(row).normalize(Envelope)[1] == row
+    issue, = lc.record({**row, "nested": [{}]}).validate(Envelope).errors
+    assert (issue.path, issue.code) == (("nested", 0, "x"), lc.DiagnosticCode.MISSING_FIELD)
+
+    class Invalid(lc.ValidationModel):
+        nested = lc.Struct(OptionalItem)
+
+    with pytest.raises(lc.SchemaError, match="must all be required"):
+        Invalid.compile()
 
 
 @pytest.mark.parametrize(("name", "source"), _DOC_EXAMPLES, ids=[name for name, _ in _DOC_EXAMPLES])

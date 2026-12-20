@@ -42,7 +42,8 @@ class CompiledSchema:
 
     _model_name: str
     _fields: tuple[str, ...]
-    _binding: StructBinding
+    if TYPE_CHECKING:
+        _binding: StructBinding
     _predicates: tuple[RowPredicate | ItemPredicate, ...]
     _dataset_rules: tuple[DatasetRule, ...]
     _wires: dict[str, _Wire]

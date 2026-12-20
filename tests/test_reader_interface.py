@@ -479,14 +479,10 @@ def test_single_record_reader_accepts_specialized_settings() -> None:
     assert report.valid and output == {"x": 42}
 
 
-@pytest.mark.parametrize(
-    ("source", "output"),
-    [(list[dict[str, object]], int), (dict[str, object], list[dict[str, object]])],
-)
-def test_records_reader_rejects_incompatible_output_specialization(source, output) -> None:
-    with pytest.raises(TypeError, match="matching batch source and output"):
-        class Invalid(lc.RecordsReader[lc.RecordsSettings, source, output]):
-            pass
+@pytest.mark.parametrize("extra", [(Iterable[dict[str, object]],), (Iterable[dict[str, object]], list[dict[str, object]])])
+def test_records_reader_rejects_legacy_specialization(extra) -> None:
+    with pytest.raises(TypeError, match="Too many arguments"):
+        lc.RecordsReader[(lc.RecordsSettings, *extra)]
 
 
 def test_operation_members_and_report_operations_are_accepted() -> None:
@@ -670,10 +666,10 @@ def test_arrow_metadata_reports_peak_scan_and_schema_reservations(nested, cap) -
     assert exc.value.required_bytes == used
 
 
-def test_records_reader_accepts_typing_iterable_specialization() -> None:
+def test_records_reader_accepts_settings_specialization() -> None:
     from contextlib import nullcontext
 
-    class Batch(lc.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):
+    class Batch(lc.RecordsReader[lc.RecordsSettings]):
         def open_source(self):
             return nullcontext([{"x": 1}])
 

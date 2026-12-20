@@ -3,7 +3,7 @@
 import inspect
 from contextlib import nullcontext
 from dataclasses import replace
-from typing import get_type_hints
+from typing import get_args, get_origin, get_type_hints
 
 import licanius as lc
 import licanius_arrow as arrow
@@ -129,3 +129,64 @@ def test_documented_projection_and_normalization(spelling, note, quantity):
         assert output is None and report.errors[0].code == "lower_bound"
     else:
         assert report.valid and output == {"orderId": 1, "quantity": quantity}
+
+
+@given(st.booleans(), st.integers(0, 4), st.integers(0, 4))
+def test_records_reader_families_cannot_be_mixed_at_any_inheritance_depth(reverse, single_depth, batch_depth):
+    single, batch = lc.RecordReader, lc.RecordsReader
+    for depth in range(single_depth):
+        single = type(f"Single{depth}", (single,), {})
+    for depth in range(batch_depth):
+        batch = type(f"Batch{depth}", (batch,), {})
+    bases = (batch, single) if reverse else (single, batch)
+    with pytest.raises(TypeError, match="cannot inherit from both"):
+        type("MixedReader", bases, {})
+
+
+@given(
+    st.sampled_from((lc.RecordReader, lc.RecordsReader)),
+    st.lists(st.sampled_from((dict[str, object], list[dict[str, object]], str)), min_size=1, max_size=4),
+)
+def test_record_reader_specializations_accept_only_the_settings_parameter(reader, extra_arguments):
+    declared = reader[lc.RecordsSettings]
+    assert get_origin(declared) is reader
+    assert get_args(declared) == (lc.RecordsSettings,)
+    with pytest.raises(TypeError, match="Too many arguments"):
+        reader[(lc.RecordsSettings, *extra_arguments)]
+
+
+@given(st.lists(st.tuples(_path_segment, _path_segment), min_size=1, max_size=8, unique=True))
+def test_tuple_only_format_paths_round_trip_through_configuration(paths):
+    decoder = json_reader.JsonFormat()
+    formats = dict.fromkeys(paths, decoder)
+    for settings in (lc.RecordsSettings(), lc.JsonSettings(), lc.ArrowSettings()):
+        assert replace(settings, formats=formats).formats == formats
+    assert lc.records([], formats=formats).settings.formats == formats
+    assert lc.json(b"[]", formats=formats).settings.formats == formats
+
+
+@given(
+    st.sampled_from((lc.ValidationError, lc.SchemaMismatchError, lc.UnsupportedOperationError)),
+    st.integers(),
+)
+def test_resolved_report_parameter_describes_the_report_carried_by_each_error(exception, value):
+    report = lc.record({"x": value}).validate(Entry)
+    assert isinstance(report, get_type_hints(exception.__init__)["report"])
+    assert exception(report).report is report
+
+
+@given(_path_segment, st.integers(-100, 100), st.booleans(), st.booleans())
+def test_backported_typed_dicts_enforce_required_fields(key, value, use_struct, optional):
+    extension = pytest.importorskip("typing_extensions")
+    member = extension.NotRequired[int] if optional else extension.Required[int]
+    shape = extension.TypedDict("Payload", {key: member}, total=False)
+    namespace = {"payload": lc.Struct(shape)} if use_struct else {"__annotations__": {"payload": shape}}
+    schema = type("BackportEnvelope", (lc.ValidationModel,), namespace)
+    if optional:
+        with pytest.raises(lc.SchemaError, match="must all be required"):
+            schema.compile()
+    else:
+        row = {"payload": {key: value}}
+        assert lc.record(row).normalize(schema)[1] == row
+        issue, = lc.record({"payload": {}}).validate(schema).errors
+        assert (issue.path, issue.code) == (("payload", key), lc.DiagnosticCode.MISSING_FIELD)

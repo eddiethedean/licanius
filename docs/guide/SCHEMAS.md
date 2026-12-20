@@ -149,6 +149,8 @@ Names prefixed `licanius_arrow.` need the Arrow adapter and a model derived from
 
 Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item annotation. Nested declarations can share definitions and use acyclic forward references. A `TypedDict` can inherit required keys or mark keys explicitly with `Required[T]`. Every effective key must be required.
 
+Both `typing.TypedDict` and `typing_extensions.TypedDict` work in annotations and in `lc.Struct()`.
+
 If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns.
 
 Call `super().__init_subclass__()` from custom subclass hooks so Licanius can record where subclasses are declared. For a function-local model declared without that record, Licanius raises `SchemaError` if any annotation still needs resolution. Evaluated field types can compile without a scope record.

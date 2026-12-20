@@ -52,7 +52,7 @@ from ._adapter_protocol import (
     SchemaDescription,
     StructNode,
 )
-from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
+from ._annotations import _check_typed_dict_annotations, _is_typed_dict, _resolved_type_hints
 from ._dataset import _DatasetDeclaration
 from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
 from ._predicates import _PredicateDeclaration
@@ -356,7 +356,7 @@ def describe_model(
         origin = get_origin(primitive)
         if origin is list or (
             isinstance(primitive, type)
-            and (issubclass(primitive, base) or typing.is_typeddict(primitive))
+            and (issubclass(primitive, base) or _is_typed_dict(primitive))
         ):
             nested = True
             break
@@ -466,7 +466,7 @@ class _NestedCompiler:
         if identity in self.memo:
             return self.memo[identity]
         self._charge_node(depth)
-        is_typed_dict = typing.is_typeddict(model)
+        is_typed_dict = _is_typed_dict(model)
         fields = self._typed_dict_fields(model) if is_typed_dict else self.model_fields.fields(model)
         required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None
         self.active.add(identity)
@@ -580,7 +580,7 @@ class _NestedCompiler:
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
-        if isinstance(primitive, type) and typing.is_typeddict(primitive):
+        if isinstance(primitive, type) and _is_typed_dict(primitive):
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)

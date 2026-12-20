@@ -14,6 +14,15 @@ from ._schema import ValidationModel
 from ._schema_cache import _ModelRef
 
 
+def _is_typed_dict(declaration: object) -> bool:
+    if typing.is_typeddict(declaration):
+        return True
+    # A backported declaration brings its implementation with it. Keep the
+    # backport optional on interpreters that provide our typing dependencies.
+    check = getattr(sys.modules.get("typing_extensions"), "is_typeddict", None)
+    return check is not None and bool(check(declaration))
+
+
 _FRAME_TOKEN = "<licanius declaration scope>"
 _CLASS_SCOPE = "<licanius enclosing class scope>"
 
@@ -313,9 +322,9 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
         inherited = reachable - own_fields if own_fields is not None else reachable
         for base in reversed(bases):
             origin = get_origin(base)
-            if isinstance(origin, type) and typing.is_typeddict(origin):
+            if isinstance(origin, type) and _is_typed_dict(origin):
                 raise SchemaError("generic nested TypedDict declarations are not supported")
-            if isinstance(base, type) and typing.is_typeddict(base):
+            if isinstance(base, type) and _is_typed_dict(base):
                 base_fields = inspect.get_annotations(base, eval_str=False)
                 base_reachable = inherited.intersection(base_fields)
                 pending.append((base, base_fields, base_reachable))
@@ -383,7 +392,7 @@ def _resolved_type_hints(
     elif len(class_path) > 1:
         # TypedDict has no declaration hook that can verify enclosing owners.
         enclosing_scope = (
-            None if typing.is_typeddict(model)
+            None if _is_typed_dict(model)
             else _verified_enclosing_bindings(model, globalns, class_path)
         )
         if enclosing_scope is None:

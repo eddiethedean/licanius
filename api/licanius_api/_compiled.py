@@ -7,6 +7,7 @@ import typing
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, get_args, get_origin
 
+from ._annotations import _is_typed_dict
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel
 from ._types import Column
@@ -120,7 +121,7 @@ class _Binder:
             return NodeBinding("list", item=self.node(args[0], depth + 1), nullable=nullable, annotation=annotation)
         if isinstance(primitive, type) and issubclass(primitive, self.resolver.base):
             return NodeBinding("struct", struct=self.model(primitive, depth + 1), nullable=nullable, annotation=annotation)
-        if isinstance(primitive, type) and typing.is_typeddict(primitive):
+        if isinstance(primitive, type) and _is_typed_dict(primitive):
             return NodeBinding("struct", struct=self.typed_dict(primitive, depth + 1), nullable=nullable, annotation=annotation)
         return NodeBinding("scalar", nullable=nullable, annotation=annotation)
 

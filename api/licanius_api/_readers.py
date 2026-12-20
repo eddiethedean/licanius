@@ -423,6 +423,12 @@ class _RecordsBase(BaseReader[SourceT, OutputT], Generic[SourceT, OutputT, Recor
     _settings_type = RecordsSettings
     _single_record: ClassVar[bool] = False
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        shapes = {base._single_record for base in cls.__bases__ if issubclass(base, _RecordsBase)}
+        if len(shapes) > 1:
+            raise TypeError(f"{cls.__name__} cannot inherit from both RecordReader and RecordsReader")
+        super().__init_subclass__(**kwargs)
+
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
         schema = _routes.resolve_model(model)
@@ -438,21 +444,6 @@ class RecordsReader(_RecordsBase[Iterable[_RecordInput], list[_Record], RecordsS
     """Base class for readers yielding batches of Python dictionaries."""
 
     _declares_settings = True
-
-    @classmethod
-    def __class_getitem__(cls, parameters: Any) -> Any:
-        # Keep the older explicit batch pair usable in existing runtime code.
-        if cls is RecordsReader and isinstance(parameters, tuple) and len(parameters) == 3:
-            settings_type, source, output = cast(tuple[object, object, object], parameters)
-            if not (
-                get_origin(source) is Iterable and get_args(source) == (_Record,)
-                and get_origin(output) is list and get_args(output) == (_Record,)
-            ):
-                raise TypeError(
-                    "RecordsReader requires matching batch source and output types. Use RecordReader for one record."
-                )
-            parameters = settings_type
-        return super().__class_getitem__(parameters)  # type: ignore[misc]
 
 
 class RecordReader(_RecordsBase[_RecordInput, _Record, RecordsSettingsT]):

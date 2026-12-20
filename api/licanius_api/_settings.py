@@ -7,8 +7,8 @@ import sys
 import threading
 import types
 import typing
-from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_args, get_origin, overload
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from typing import Annotated, Any, ClassVar, Protocol, TypeVar, dataclass_transform, get_args, get_origin, overload
 
 from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
@@ -335,14 +335,20 @@ def check_text_sources(name: str, value: object) -> object:
 Size = Annotated[int, _Option(check_size)]
 Workers = Annotated[int, _Option(check_workers)]
 Flag = Annotated[bool, _Option(check_bool)]
-_FieldPath = str | tuple[str, ...]
 _Format = JsonFormat | None
-# Mypy can infer Sequence[str] as the common key type of a mixed dictionary.
-# The settings check still requires exact strings and tuples of strings.
-FormatMapping = (
-    Mapping[str, _Format] | Mapping[tuple[str, ...], _Format] | Mapping[_FieldPath, _Format]
-    | Mapping[Sequence[str], _Format]
-)
+
+
+class FormatMapping(Protocol):
+    """Read-only mapping input for formats, with covariant path and value types."""
+
+    def __getitem__(self, key: typing.Never, /) -> _Format: ...
+    def __iter__(self) -> Iterator[Sequence[str]]: ...
+    def __len__(self) -> int: ...
+    # Mypy can infer Sequence[str] for mixed string and tuple keys.
+    # At runtime the keys must be exact str or tuple[str, ...] values.
+    def items(self) -> Iterable[tuple[Sequence[str], _Format]]: ...
+
+
 _FormatSnapshot = Mapping[tuple[str, ...], _Format]
 _TextSourceSnapshot = Mapping[str, type[Utf8]]
 TextSourceMapping = Mapping[str, Utf8 | type[Utf8]]

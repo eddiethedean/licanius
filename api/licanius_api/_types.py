@@ -8,15 +8,16 @@ import sys
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from typing import (
-    TYPE_CHECKING, Annotated, Any, ClassVar, Generic, Literal, Protocol, TypeAlias, cast, is_typeddict, overload,
+    TYPE_CHECKING, Annotated, Any, ClassVar, Generic, Literal, Protocol, TypeAlias, cast, overload,
 )
 
 from ._canonical import JsonFormat
+from ._annotations import _is_typed_dict
 from ._errors import SchemaError as SchemaError
 from ._field import Field, Nullable as Nullable, _EMPTY, _Extend, _RuleT, _SimpleType
 from ._schema import ValidationModel
 from ._exact import (
-    Coefficient, Component as Component, Date32, Date64, DayTimeInterval,
+    Coefficient, Date32, Date64, DayTimeInterval,
     Decimal32 as _Decimal32, Decimal64 as _Decimal64, Decimal128 as _Decimal128,
     Decimal256 as _Decimal256, Duration as _DurationMarker, MonthDayNanoInterval,
     Ticks, Time32 as _Time32Marker, Time64 as _Time64Marker, Timestamp as _TimestampMarker,
@@ -302,7 +303,7 @@ class Struct(Field[Nullable, JsonFormat]):
 
     def _base_annotation(self) -> object:
         model = self.model
-        if not (is_typeddict(model) or isinstance(model, type) and issubclass(model, ValidationModel)):
+        if not (_is_typed_dict(model) or isinstance(model, type) and issubclass(model, ValidationModel)):
             raise SchemaError("Struct requires a ValidationModel subclass or required-key TypedDict")
         return model
 
@@ -521,6 +522,15 @@ _TextRule: TypeAlias = (
     | NotBlank | Pattern | Email | Url | Uuid | OneOf[str] | Nullable
 )
 _BinaryRule: TypeAlias = _LengthRule | _ByteLengthRule | OneOf[bytes] | Nullable
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Component(_TypedDeclaration):
+    """Integer rule for one named component of a calendar interval."""
+
+    name: str
+    rule: _DivisibleRule[int]
+
+
 _FieldRule: TypeAlias = (
     _TextRule | _BinaryRule | _DivisibleRule[_OrderedOperand] | Eq | Ne | OneOf | Component | _StorageRule
 )

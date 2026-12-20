@@ -208,7 +208,7 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 
 All factories return readers derived from `BaseReader`. Subclass `RecordReader` for one record, `RecordsReader` for a batch, `JsonReader` for one JSON document or `ArrowReader` for an Arrow source. Each accepts a single settings type parameter.
 
-Use `isinstance(reader, RecordReader)` for a single record or `isinstance(reader, RecordsReader)` for a batch. Implement `open_source()` before instantiating a custom adapter reader.
+Use `isinstance(reader, RecordReader)` for a single record or `isinstance(reader, RecordsReader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
 
 The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `record` or a fresh list of those dictionaries for `records` and `json`.
 

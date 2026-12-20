@@ -8,8 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Never, NoReturn, cast
 
 from ._errors import (
-    AdapterProtocolError, InvalidOptionError, SchemaMismatchError, UnsupportedOperationError,
-    ValidationError,
+    AdapterProtocolError, InvalidOptionError, LicaniusError, UnsupportedInputError,
 )
 from ._generated import (
     DIAGNOSTIC_USES, PERMITTED_OUTCOMES, SCOPE_STAGES, DiagnosticCode, DiagnosticScope,
@@ -26,6 +25,42 @@ DEFAULT_MAX_WORKSPACE_BYTES = 64 * 1024**2
 DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024**2
 """Default accounted output ceiling for one normalization call."""
 
+
+class ValidationError(LicaniusError):
+    """Raised by ValidationReport.raise_for_errors() for invalid data."""
+
+    def __init__(self, report: ValidationReport):
+        self.report = report
+        super().__init__(f"validation found {report.error_count} issue(s)")
+
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
+
+
+class SchemaMismatchError(ValidationError):
+    """Raised by ValidationReport.raise_for_errors() for incompatible metadata."""
+
+    args: tuple[object, ...]
+
+    def __init__(self, report: ValidationReport):
+        super().__init__(report)
+        self.args = (f"schema check found {report.error_count} issue(s)",)
+
+
+class UnsupportedOperationError(UnsupportedInputError):
+    """Raised by ValidationReport.raise_for_errors() for an unsupported request."""
+
+    def __init__(self, report: ValidationReport):
+        self.report = report
+        reason = report.unsupported
+        super().__init__(
+            "validation unsupported" if reason is None
+            else f"{reason.adapter} does not support {reason.feature}"
+        )
+
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
+        return type(self), (self.report,), {**self.__dict__, "args": self.args}
 
 @dataclass(frozen=True, slots=True)
 class ValidationOptions:

@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Annotated, TypedDict, assert_type, get_type_hints
+from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
 import licanius_api as api
@@ -276,3 +277,44 @@ def check_runtime_signatures_and_optional_output() -> None:
     _, rows = lc.records([{"x": 1, "name": "demo"}]).normalize(Entry)
     if rows is not None:
         assert_type(rows[0]["x"], object)
+
+
+class SingleCursor(lc.RecordReader[lc.RecordsSettings]):
+    def open_source(self) -> AbstractContextManager[Mapping[str, object]]:
+        return nullcontext({"x": 1, "name": "demo"})
+
+
+class LeftCursor(SingleCursor):
+    pass
+
+
+class RightCursor(SingleCursor):
+    pass
+
+
+class DiamondCursor(LeftCursor, RightCursor):
+    pass
+
+
+class BackportRow(BackportTypedDict):
+    x: int
+
+
+class BackportEnvelope(lc.ValidationModel):
+    item = lc.Struct(BackportRow)
+    items: list[BackportRow]
+
+
+def check_remaining_contracts() -> None:
+    assert_type(DiamondCursor().normalize(Entry)[1], dict[str, object] | None)
+    assert_type(BackportEnvelope.compile(), lc.CompiledSchema)
+    formats = {("item", "child"): json.JsonFormat()}
+    settings = lc.JsonSettings(formats=formats)
+    assert_type(replace(settings, formats=formats), lc.JsonSettings)
+    assert_type(lc.json(b"[]", formats=formats), lc.JsonReader)
+    assert "rule" in get_type_hints(lc.Component)
+    assert_type(lc.Component("days", lc.Ge(1)), lc.Component)
+    report = lc.record({}).validate(Entry)
+    for error in (lc.ValidationError, lc.SchemaMismatchError, lc.UnsupportedOperationError):
+        assert get_type_hints(error.__init__)["report"] is lc.ValidationReport
+        assert_type(error(report).report, lc.ValidationReport)
