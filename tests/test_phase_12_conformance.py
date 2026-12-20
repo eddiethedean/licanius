@@ -1,38 +1,21 @@
 """Shared semantic cases for the installed format routes and substitute providers."""
 
-from _legacy import legacy
 import json
 import random
 from typing import Annotated
 
 import licanius as lc
 import pytest
+from _legacy import legacy
+from order_models import RULES, Order
+from order_oracle import order_oracle
 
 CAPS = (0, 1, 100, 1000)
 SEED = 120031
 
 
-class Line(lc.ValidationModel):
-    ordered: Annotated[lc.Int64, lc.Alias("qty.ordered")]
-    shipped: lc.Int64 | None
-    price: Annotated[lc.Int64, lc.Ge(0)]
-
-
-class Order(lc.ValidationModel):
-    lines: list[Line | None] | None
-
-
 class Quantity(lc.ValidationModel):
     qty: Annotated[lc.Int64, lc.Ge(1)]
-
-
-RULES = (
-    lc.ItemPredicate(
-        "shipment",
-        lc.FieldRef("lines"),
-        lc.Compare(lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered")),
-    ),
-)
 
 
 def seeded_orders():
@@ -48,20 +31,6 @@ def seeded_orders():
         ]}
         for i in range(89)
     ]
-
-
-def order_oracle(rows):
-    expected = []
-    for row, order in enumerate(rows):
-        for index, item in enumerate(order["lines"] or []):
-            if item is None:
-                continue
-            path = ("lines", index)
-            if item["shipped"] is not None and item["shipped"] > item["qty.ordered"]:
-                expected.append((row, path, "predicate_failed", "shipment"))
-            if item["price"] < 0:
-                expected.append((row, (*path, "price"), "lower_bound", None))
-    return expected
 
 
 def assert_result(payload, expected, count, cap):

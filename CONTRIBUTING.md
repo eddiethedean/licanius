@@ -60,6 +60,11 @@ python -m pytest -q tests/test_arrow_schema_matching.py tests/test_phase_04.py t
 
 Use `python -m pytest -q` for the full suite when the pinned producer is available. Select the tests closest to your change before running the full suite.
 
+### Property tests
+
+Run `python -m pytest -q tests/properties --hypothesis-show-statistics` in the installed-wheel environment. For the producer-free setup, install `requirements-properties.txt` and run `python -m pytest -q tests/properties --ignore-glob='*arrow*.py'`. The testing guide documents profile selection, the recorded deep-run seed and how to keep a reduced reproduction. [Hypothesis test plan](docs/HYPOTHESIS.md#verification-commands)
+
+
 ### Rust core and binding
 
 ```bash

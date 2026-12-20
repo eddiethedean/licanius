@@ -128,6 +128,7 @@ nav:
           - Contributing: CONTRIBUTING.md
           - Architecture: docs/ARCHITECTURE.md
           - Testing: docs/TESTING.md
+          - Hypothesis test plan: docs/HYPOTHESIS.md
           - Releasing: docs/RELEASING.md
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:

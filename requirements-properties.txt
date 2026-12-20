@@ -1,0 +1,3 @@
+# Property tests only.
+hypothesis==6.151.9
+sortedcontainers==2.4.0

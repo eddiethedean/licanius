@@ -2,6 +2,8 @@
 
 Use the focused commands in [Contributing](../CONTRIBUTING.md#local-setup-and-checks) against a built and installed extension. Current platform and artifact evidence lives in [Releases and publication](releases/index.md).
 
+The [Hypothesis implementation plan for PR #150](HYPOTHESIS.md) describes the property tests for the 0.13 readers and how to reproduce failures alongside the fixed-seed suites.
+
 | Change | Start with |
 |---|---|
 | Markdown, navigation, or homepage | Strict MkDocs build and the rendered-site check. Run `tests/test_readme.py` and `tests/test_prepare_docs.py` for Python examples. |

@@ -1,0 +1,141 @@
+import json
+import struct
+from typing import Annotated
+
+import licanius as lc
+import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
+from order_cases import caps
+from report_checks import check_paths
+from test_phase_06 import _numeric_oracle
+
+TARGETS = (
+    lc.Int8,
+    lc.UInt8,
+    lc.Int16,
+    lc.UInt16,
+    lc.Int32,
+    lc.UInt32,
+    lc.Int64,
+    lc.UInt64,
+    lc.Float32,
+    lc.Float64,
+    lc.Bool,
+)
+DOMAINS = {
+    kind: (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2**bits - 1)
+    for kind, bits, signed in zip(
+        TARGETS, (8, 8, 16, 16, 32, 32, 64, 64), (True, False) * 4
+    )
+}
+MODELS = {
+    kind: type(
+        f"Number{index}", (lc.ValidationModel,), {"__annotations__": {"v": kind | None}}
+    )
+    for index, kind in enumerate(TARGETS)
+}
+
+
+@st.composite
+def tokens(draw, target):
+    pivots = [0, 1, 2**24, 2**53, 2**63, 2**64, *DOMAINS.get(target, ())]
+    integers = st.integers(0, 10**35) | st.tuples(
+        st.sampled_from(pivots), st.integers(-1, 1)
+    ).map(lambda pair: abs(sum(pair)))
+    number = st.tuples(
+        st.sampled_from(("", "-")),
+        integers,
+        st.sampled_from(("", ".0", ".5", ".00000001")),
+        st.sampled_from(("", "e0", "E+3", "e-46", "e-324", "e309", "e9999", "e-9999")),
+    ).map(lambda parts: f"{parts[0]}{parts[1]}{parts[2]}{parts[3]}")
+    return draw(
+        number
+        | number.map(json.dumps)
+        | st.sampled_from(
+            [
+                "null",
+                "true",
+                "false",
+                '"\\u0031"',
+                '"١"',
+                '"1_0"',
+                '"-0.0"',
+                '"-0"',
+                '" 1 "',
+                *(json.dumps("0" * (length - 1) + "1") for length in (127, 128, 129)),
+            ]
+        )
+    )
+
+
+@given(target=st.sampled_from(TARGETS), coerce=st.booleans(), data=st.data())
+def test_numeric_lexemes(target, coerce, data):
+    raw = data.draw(st.lists(tokens(target), min_size=1, max_size=8))
+    encoded = ("[" + ",".join('{"v":' + token + "}" for token in raw) + "]").encode()
+    outcomes = [
+        _numeric_oracle(token, target, DOMAINS.get(target), coerce=coerce)
+        for token in raw
+    ]
+    expected = [(i, ("v",), code, None) for i, (code, _) in enumerate(outcomes) if code]
+    for cap in caps(data, len(expected)):
+        options = lc.ValidationOptions(max_errors=cap)
+        check_paths(
+            lc.json(encoded).validate(MODELS[target], coerce=coerce, options=options),
+            expected,
+            len(raw),
+            cap,
+        )
+        report, output = lc.json(encoded).normalize(
+            MODELS[target], coerce=coerce, options=options
+        )
+        check_paths(report, expected, len(raw), cap, operation="normalize")
+        if expected:
+            assert output is None
+        else:
+            for row, (_, value) in zip(output, outcomes, strict=True):
+                assert type(row["v"]) is type(value) and row["v"] == value
+                if type(value) is float:
+                    assert struct.pack(">d", row["v"]) == struct.pack(">d", value)
+
+
+class Row(lc.ValidationModel, extra="ignore"):
+    v: Annotated[int, lc.Alias("V", accept=("alt",)), lc.Ge(0)]
+
+
+CORRUPT = st.sampled_from(
+    (
+        b'{"V":1,"\\u0056":2}]',
+        b'{"V":1,"skip":{"a":1,"\\u0061":2}}]',
+        b'{"V":1,"skip":[0,]}]',
+        b'{"V":1,"skip":"\\z"}]',
+        b'{"V":1}] trailing',
+        b'{"V":1.}]',
+        b'{"V":01}]',
+    )
+)
+
+
+@given(failures=st.integers(1, 12), suffix=CORRUPT, cap=st.integers(0, 1))
+@example(failures=2, suffix=b'{"V":1,"\\u0056":2}]', cap=1)
+def test_malformed_suffix_outranks_data_findings(failures, suffix, cap):
+    payload = b"[" + b'{"V":-1},' * failures + suffix
+    options = lc.ValidationOptions(max_errors=cap)
+    for method in ("validate", "normalize"):
+        with pytest.raises(lc.JsonDocumentError):
+            getattr(lc.json(payload), method)(Row, options=options)
+
+
+@given(
+    prefix=st.integers(0, 5),
+    surrogate=st.sampled_from((b"\\ud800", b"\\udbff", b"\\udc00", b"\\udfff")),
+    cap=st.integers(0, 2),
+)
+def test_unpaired_surrogate_in_declared_text(prefix, surrogate, cap):
+    class Text(lc.ValidationModel):
+        text: str
+
+    payload = b"[" + b'{"text":"ok"},' * prefix + b'{"text":"a' + surrogate + b'b"}]'
+    options = lc.ValidationOptions(max_errors=cap)
+    report = lc.json(payload).validate(Text, options=options)
+    check_paths(report, [(prefix, ("text",), "invalid_unicode", None)], prefix + 1, cap)
