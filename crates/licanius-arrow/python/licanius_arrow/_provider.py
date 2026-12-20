@@ -10,6 +10,7 @@ build_output = _native.build_output
 check_validation_wire = _native.check_validation_wire
 check_arrow_wire = _native.check_arrow_wire
 bind_protocol = _native.bind_protocol
+schema_preflight_error = _native.schema_preflight_error
 
 
 def _plan(schema):
@@ -108,6 +109,8 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
             return failure
         if operation in ("estimate_workspace", "estimate_arrow_text"):
             return {"kind": "estimate", **_native.workspace_data(result)}
+        if operation == "estimate_metadata":
+            return {"kind": "estimate", **result}
         if operation == "check_schema":
             return _metadata(_native.schema_data(result))
         if operation == "arrow_text" and not output:
@@ -154,6 +157,12 @@ class _Provider:
         return _prepare(schema, options, "arrow_text", self._get_plan, text=True)
 
     def estimate_workspace(self, schema, options):
+        if options["mode"] == "arrow_metadata":
+            layouts = options["text_sources"]
+            return _prepare(
+                schema, {"max_errors": options["max_errors"], "text_sources": layouts},
+                "estimate_metadata", self._get_plan, text=layouts is not None,
+            )
         arrow_options = {key: options[key] for key in ("max_errors", "workers", "summarize")}
         if options["mode"] != "arrow":
             arrow_options.update(mode=options["mode"], text_sources=options["text_sources"])

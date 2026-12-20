@@ -38,7 +38,7 @@ use super::{ArrowRequest, ArrowSchemaState, SchemaRequest, complete_schema_detai
 pub(super) use licanius_core::nested_arrow::WorkspaceEstimate;
 use licanius_core::nested_arrow::{self, ScanError, Workspace};
 
-const SCHEMA_SCRATCH: usize = size_of::<[usize; NESTED_SCHEMA_DEPTH]>();
+pub(super) const SCHEMA_SCRATCH: usize = size_of::<[usize; NESTED_SCHEMA_DEPTH]>();
 
 fn invalid_option_message(message: &'static str) -> PyErr {
     invalid_option(licanius_core::CoreError::InvalidOption(message))
@@ -68,8 +68,12 @@ pub(super) fn check_schema(
 ) -> PyResult<Py<PyDict>> {
     let py = metadata.py();
     validate_count(request.max_errors)?;
-    let scratch = size_of::<[usize; NESTED_SCHEMA_DEPTH]>();
-    let reservation = reserve_issues(py, request.max_errors, request.memory_budget, scratch)?;
+    let reservation = reserve_issues(
+        py,
+        request.max_errors,
+        request.memory_budget,
+        SCHEMA_SCRATCH,
+    )?;
     let method =
         optional_protocol(metadata, pyo3::intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
             NativeUnsupportedInputError::new_err("metadata does not implement __arrow_c_schema__")

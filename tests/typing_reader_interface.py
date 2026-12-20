@@ -609,3 +609,35 @@ def check_path_and_settings_types(issue: lc.ValidationIssue) -> None:
     options = lc.ValidationOptions(summarize=True)
     assert_type(reader.estimate_workspace(Entry, options=options), lc.WorkspaceEstimate | lc.UnsupportedReason)
     assert_type(reader.validate(Entry, options=options).failure_summary, tuple[lc.FailureCount, ...] | None)
+
+
+class OutputInterval(lc.ValidationModel):
+    delta: lc.YearMonthInterval
+
+
+class CheckedMetadataSettings(arrow.Settings):
+    count: Annotated[int, lc.Gt(0)] = 1
+
+
+def check_arrow_schema_contracts(source: object, metadata: object) -> None:
+    reader = arrow.read(source)
+    assert_type(reader.validate(Entry), lc.ValidationReport)
+    assert_type(reader.check_schema(Entry, metadata), lc.ValidationReport)
+    report = reader.check_schema(Entry, metadata, options=lc.ValidationOptions(max_errors=0))
+    assert_type(report.workspace.managed_bytes, int)
+    assert_type(report.errors, tuple[lc.ValidationIssue, ...])
+    try:
+        assert_type(reader.normalize(Entry), tuple[lc.ValidationReport, arrow.ArrowTable | None])
+    except lc.UnsupportedInputError as error:
+        assert_type(error, lc.UnsupportedInputError)
+
+    support = reader.check_support(OutputInterval, operation="normalize")
+    assert_type(support.reason, lc.UnsupportedReason | None)
+    estimate = reader.estimate_workspace(Entry, operation="check_schema")
+    if isinstance(estimate, lc.WorkspaceEstimate):
+        assert_type(estimate.required_bytes, int | None)
+        assert_type(estimate.categories, tuple[tuple[str, int], ...])
+
+    constraint: lc.Gt[int] = lc.Gt(0)
+    assert_type(constraint.value, int)
+    assert_type(CheckedMetadataSettings(count=1).count, int)

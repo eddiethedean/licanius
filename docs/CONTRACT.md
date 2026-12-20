@@ -303,7 +303,7 @@ The [architecture plan](ADAPTERS.md) defines one internal schema description, a 
 
 Use [capability inspection](ADAPTERS.md#typed-adapters-and-capability-checks) to check an operation without reading the source. Reuse its preparation rules at execution. A valid but unsupported combination returns the same bounded reason before reading input. Invalid declarations, missing dependencies and operational failures remain exceptions. A successful check alone never certifies the input.
 
-An embedded NUL in an external field name is valid for Python records and JSON. Arrow C schemas use NUL-terminated names, so Arrow preparation rejects such a declared name with `arrow_field_name` before requesting an export. A PyArrow source or schema whose visible field names contain a NUL raises `UnsupportedInputError` before passing those names through C Data or C Stream.
+An embedded NUL in an external field name is valid for Python records and JSON. Arrow C schemas use NUL-terminated names, so Arrow preparation rejects such a declared name with `arrow_field_name` before requesting an export. For visible PyArrow schemas, check the UTF-8 bytes borrowed from a C Data metadata capsule and compare the round-trip schema in PyArrow. Raise `UnsupportedInputError` for malformed names and names that change on export. The check avoids decoding full names into Python strings. PyArrow can allocate native metadata during the probe. A capsule-only producer supplies names under the C Data contract.
 
 ### Reader-first Python API (0.13)
 

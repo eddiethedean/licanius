@@ -23,6 +23,11 @@ fn require_pyarrow(py: Python<'_>) -> PyResult<()> {
 }
 
 #[pyfunction]
+fn schema_preflight_error(capsule: &Bound<'_, PyAny>) -> Option<String> {
+    arrow::schema_preflight_error(capsule)
+}
+
+#[pyfunction]
 fn bind_protocol<'py>(
     source: &Bound<'py, PyAny>,
     name: &Bound<'py, pyo3::types::PyString>,
@@ -59,6 +64,7 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
+    module.add_function(wrap_pyfunction!(schema_preflight_error, module)?)?;
     module.add_function(wrap_pyfunction!(bind_protocol, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(

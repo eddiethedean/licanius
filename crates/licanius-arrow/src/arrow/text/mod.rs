@@ -109,7 +109,7 @@ impl Selection {
         Ok(Self { fields, scratch })
     }
 
-    pub(super) fn metadata_bytes(&self) -> usize {
+    pub(in crate::arrow) fn metadata_bytes(&self) -> usize {
         self.fields.capacity() * size_of::<Option<PrimitiveType>>()
     }
 

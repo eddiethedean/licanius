@@ -99,6 +99,8 @@ def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[obj
 
 def _is_licanius_rule(item: object) -> bool:
     origin = get_origin(item)
+    if origin is Annotated:
+        return any(_is_licanius_rule(part) for part in get_args(item))
     declaration = origin if isinstance(origin, type) else item if isinstance(item, type) else type(item)
     return any(
         isinstance(base.__module__, str) and base.__module__.startswith("licanius_api.")
@@ -262,7 +264,8 @@ class BaseSettings:
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
         namespace = vars(cls)
-        for reserved in ("__init__", "__post_init__"):
+        hooks = ("__init__", "__post_init__")
+        for reserved in hooks:
             if reserved in namespace:
                 raise TypeError(f"{cls.__name__} cannot define {reserved}; settings own their constructor")
         if inspect.getattr_static(cls, "__post_init__") is not BaseSettings.__post_init__:
@@ -272,6 +275,9 @@ class BaseSettings:
         annotations = cls.__dict__.get("__annotations__", {}) if sys.version_info < (3, 14) else (
             __import__("annotationlib").get_annotations(cls)
         )
+        for reserved in hooks:
+            if reserved in annotations:
+                raise TypeError(f"{cls.__name__} cannot declare {reserved} as a settings field")
         for name, value in namespace.items():
             if isinstance(value, (Field, _Extend, _Exclude)) or (isinstance(value, type) and issubclass(value, Field)):
                 raise TypeError(
@@ -281,6 +287,8 @@ class BaseSettings:
             if annotation is Field or annotation == "lc.Field":
                 raise TypeError(f"{cls.__name__}.{name}: lc.Field applies to validation models, not settings")
         dataclasses.dataclass(cls, frozen=True, kw_only=True)
+        if dataclasses.is_dataclass(cls) and any(field.name in hooks for field in dataclasses.fields(cls)):
+            raise TypeError(f"{cls.__name__} cannot inherit constructor hooks as settings fields")
         parameters = iter(inspect.signature(cls.__init__).parameters.values())
         next(parameters)  # Instance parameter.
         if any(parameter.kind is not inspect.Parameter.KEYWORD_ONLY for parameter in parameters):

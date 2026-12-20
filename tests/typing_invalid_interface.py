@@ -339,3 +339,13 @@ def reject_stream_integrity_types(source: object, metadata: object, issue: lc.Va
     CheckedSettings(2)  # error
     records.read([{"x": 2}]).estimate_workspace(Entry, summarize=True)  # error
     records.read([{"x": 2}]).validate(Entry, summarize=True)  # error
+
+
+def reject_arrow_schema_arguments(reader: arrow.Reader, metadata: object) -> None:
+    reader.validate(metadata)  # error
+    reader.check_schema(Entry, metadata, max_errors=0)  # error
+    failure: lc.UnsupportedInputError = UnicodeDecodeError("utf-8", b"", 0, 0, "invalid")  # error
+    reason: lc.UnsupportedReason = reader.check_support(Entry, operation="normalize")  # error
+    estimate: lc.WorkspaceEstimate = reader.estimate_workspace(Entry, operation="check_schema")  # error
+    constraint: lc.Gt[int] = lc.PositiveInt  # error
+    CheckedSettings(window=1, __post_init__=lambda: None)  # error

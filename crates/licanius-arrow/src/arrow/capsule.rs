@@ -19,6 +19,24 @@ pub(super) fn take_schema_capsule(
     Ok(schema)
 }
 
+pub(super) fn inspect_schema_capsule(
+    capsule: &Bound<'_, PyAny>,
+    inspect: impl FnOnce(&FFI_ArrowSchema) -> PyResult<()>,
+) -> PyResult<()> {
+    let pointer =
+        capsule_pointer(capsule, b"arrow_schema\0", capsule.py())?.cast::<FFI_ArrowSchema>();
+    if !pointer.is_aligned() {
+        return Err(NativeUnsupportedInputError::new_err(
+            "unaligned Arrow schema",
+        ));
+    }
+    // SAFETY: an Arrow schema capsule supplies a live initialized schema.
+    // This synchronous check borrows it and does not call back into Python.
+    let schema = unsafe { &*pointer };
+    ensure_live_schema(schema).map_err(NativeUnsupportedInputError::new_err)?;
+    inspect(schema)
+}
+
 fn ensure_live_schema(schema: &FFI_ArrowSchema) -> Result<(), &'static str> {
     if schema.release().is_none() {
         return Err("Arrow schema capsule does not own a live schema");

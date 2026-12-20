@@ -34,6 +34,14 @@ use dataset::DatasetScan;
 use metadata::RecordSchema;
 use stream::RecordStream;
 
+pub(super) fn schema_preflight_error(capsule: &Bound<'_, PyAny>) -> Option<String> {
+    capsule::inspect_schema_capsule(capsule, |schema| {
+        metadata::preflight_schema(schema).map_err(|error| map_core_error(capsule.py(), error, 0))
+    })
+    .err()
+    .map(|error| error.value(capsule.py()).to_string())
+}
+
 /// Arrow import layout cached independently from Python field-key ownership.
 #[derive(Default)]
 pub(super) struct ArrowSchemaState {
@@ -314,7 +322,7 @@ pub(super) fn validate_many(
     }
 }
 
-fn exact_schema_scratch(schema: &CompiledSchema) -> usize {
+pub(super) fn exact_schema_scratch(schema: &CompiledSchema) -> usize {
     if schema.has_exact_rules() {
         SCHEMA_PREFLIGHT_BYTES
     } else {

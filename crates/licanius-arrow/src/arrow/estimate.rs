@@ -1,10 +1,46 @@
 //! Workspace planning for strict Arrow validation.
-use licanius_core::{CompiledSchema, nested::NestedSchema};
+use licanius_core::{CompiledSchema, CoreError, SchemaPlan, nested::NestedSchema};
 use licanius_pyo3::estimate::EstimateFields;
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyTuple};
 
 use crate::errors::{NativeInvalidOptionError, invalid_option};
 use crate::validate_count;
+
+pub(crate) fn metadata_fields(
+    py: Python<'_>,
+    schema: &CompiledSchema,
+    nested: bool,
+    max_errors: usize,
+    selection: Option<&super::text::Selection>,
+) -> PyResult<Py<PyDict>> {
+    validate_count(max_errors)?;
+    let selection_bytes = selection.map_or(0, super::text::Selection::metadata_bytes);
+    let plan = SchemaPlan::for_cap(max_errors).map_err(invalid_option)?;
+    let scratch = if nested {
+        super::nested::SCHEMA_SCRATCH
+    } else {
+        super::exact_schema_scratch(schema)
+    };
+    let required = plan
+        .required_bytes
+        .checked_add(scratch)
+        .and_then(|bytes| bytes.checked_add(selection_bytes))
+        .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?;
+    let mut categories = vec![
+        ("schema_report", plan.report_bytes + scratch),
+        ("schema_issue_samples", plan.sample_bytes),
+    ];
+    if selection_bytes != 0 {
+        categories.push(("concurrent_workspace", selection_bytes));
+    }
+    let result = PyDict::new(py);
+    result.set_item("required_bytes", required)?;
+    result.set_item("estimate", "exact_for_matching_declared_schemas")?;
+    result.set_item("effective_workers_upper_bound", 1)?;
+    result.set_item("capacities", PyTuple::new(py, categories)?)?;
+    Ok(result.unbind())
+}
 
 pub(crate) fn strict_fields(
     schema: &CompiledSchema,

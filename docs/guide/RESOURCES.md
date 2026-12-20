@@ -36,11 +36,11 @@ Pass a `ValidationOptions` to any reader method:
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
-Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
+Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Set `operation="check_schema"` to estimate the metadata-only capacity. It includes the schema report, its capped samples, and any scratch for the selected layout.
 
 With an embedded JSON decoder, `estimate_workspace()` returns `estimate="unknown"`, `required_bytes=None` and empty `categories`. Set an explicit budget or use the default. Use `report.workspace.managed_bytes` from representative inputs to observe peak reservations, and allow for larger payloads. If the budget runs out during decoding, the call raises `MemoryBudgetError`. Retrying a started one-pass input requires a fresh pass.
 
-Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
+The native matcher compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. For visible PyArrow sources and schemas, PyArrow also exports and compares metadata in native code to detect names that change in C Data. Those PyArrow allocations sit outside managed workspace. When field names or order differ, the matcher reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
 The `text_scratch` category includes reusable regex search state and, on Python record paths, bounded UTF-8 staging for regex or format checks. Compiled patterns and membership tables are part of the schema snapshot. [Scalar workspace accounting](../phases/0.5.md#5-diagnostics-execution-and-workspace)
 

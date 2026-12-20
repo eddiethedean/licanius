@@ -11,6 +11,10 @@ use std::mem::size_of;
 use std::ptr;
 use std::slice;
 
+pub(super) fn preflight_schema(schema: &FFI_ArrowSchema) -> Result<(), CoreError> {
+    SchemaView::new(schema)?.preflight(&mut [0; NESTED_SCHEMA_DEPTH], 0, false)
+}
+
 pub(super) struct RecordSchema<'a>(SchemaView<'a>);
 
 impl<'a> RecordSchema<'a> {
@@ -36,8 +40,7 @@ impl<'a> RecordSchema<'a> {
     }
 
     pub(super) fn preflight_nested(&self) -> Result<(), CoreError> {
-        let mut active = [0; NESTED_SCHEMA_DEPTH];
-        self.0.preflight(&mut active, 0, false)
+        preflight_schema(self.0.schema)
     }
 }
 

@@ -223,6 +223,32 @@ impl ArrowPlan {
         )
     }
 
+    fn estimate_metadata(
+        &self,
+        py: Python<'_>,
+        max_errors: usize,
+        text_sources: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyDict>> {
+        let selection = match text_sources {
+            Some(sources) => {
+                self.require_no_dataset_rules()?;
+                Some(arrow::text::Selection::new(
+                    &self.schema,
+                    self.nested.is_some(),
+                    sources,
+                )?)
+            }
+            None => None,
+        };
+        arrow::estimate::metadata_fields(
+            py,
+            &self.schema,
+            self.nested.is_some(),
+            max_errors,
+            selection.as_ref(),
+        )
+    }
+
     fn estimate_arrow_text(
         &self,
         text_sources: &Bound<'_, PyAny>,
