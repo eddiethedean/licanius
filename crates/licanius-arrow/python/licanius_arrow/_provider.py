@@ -76,8 +76,11 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
         workers = kwargs["workers"]
         summarize = kwargs["summarize"]
 
-        def validate(source):
+        def validate(source, *, after_batch=None):
             try:
+                if after_batch is not None:
+                    return method(source, max_errors, memory_budget, max_batches, workers, summarize,
+                                  after_batch=after_batch)
                 return method(source, max_errors, memory_budget, max_batches, workers, summarize)
             except MemoryError:
                 raise
@@ -88,9 +91,9 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
 
     invoke = partial(method, **kwargs)
 
-    def run(*source):
+    def run(*source, **execution):
         try:
-            result = invoke(*source)
+            result = invoke(*source, **execution)
         except MemoryError:
             raise
         except ImportError as error:
@@ -139,6 +142,9 @@ class _Provider:
 
     def check_schema(self, schema, options):
         return _prepare(schema, options, "check_schema", self._get_plan)
+
+    def check_text_schema(self, schema, options):
+        return _prepare(schema, options, "check_schema", self._get_plan, text=True)
 
     def validate_text(self, schema, options):
         return _prepare(schema, options, "arrow_text", self._get_plan, text=True)

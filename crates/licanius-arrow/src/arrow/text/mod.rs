@@ -109,6 +109,14 @@ impl Selection {
         Ok(Self { fields, scratch })
     }
 
+    pub(super) fn metadata_bytes(&self) -> usize {
+        self.fields.capacity() * size_of::<Option<PrimitiveType>>()
+    }
+
+    pub(super) fn layouts(&self) -> &[Option<PrimitiveType>] {
+        &self.fields
+    }
+
     fn import_schema(&self, schema: &CompiledSchema) -> ImportSchema {
         let logical = schema.arrow_import_schema();
         let fields: Vec<_> = logical
@@ -182,6 +190,9 @@ struct Scan<'a, 'py> {
     reservation: Option<SchemaReservation>,
     output: Option<output::Table<'py>>,
     request: ArrowRequest,
+    full_output_accounting: bool,
+    defer_output_limit: bool,
+    output_error: Option<PyErr>,
 }
 
 impl<'a, 'py> Scan<'a, 'py> {
@@ -208,23 +219,44 @@ impl<'a, 'py> Scan<'a, 'py> {
 
     fn batch(&mut self, py: Python<'py>, batch: &RecordBatch) -> PyResult<()> {
         let budget = self.request.metadata.memory_budget;
-        if let Some(table) = &mut self.output {
+        if !self.full_output_accounting
+            && let Some(table) = &mut self.output
+        {
+            // The older allocation-only ceiling is also used by the native
+            // adapter's legacy entry point.
             py.detach(|| {
                 licanius_core::check_text_buffers(self.schema, batch, &self.selected.fields)
             })
             .map_err(|error| map_core_error(py, error, budget))?;
-            table.charge(py, self.schema, &self.selected.fields, batch.num_rows())?;
+            table.charge_converted(py, self.schema, &self.selected.fields, batch.num_rows())?;
         }
         py.detach(|| self.execution.add_text_batch(batch, &self.selected.fields))
             .map_err(|error| map_core_error(py, error, budget))?;
-        if let Some(table) = &mut self.output {
-            if self.execution.has_findings() {
+        if self.execution.has_findings() {
+            if self.full_output_accounting {
+                self.output = None;
+            } else if let Some(table) = &mut self.output {
                 table.discard()?;
-            } else if batch.num_rows() != 0 {
-                table
-                    .push(py, self.schema, &self.selected.fields, batch)
-                    .map_err(|error| output::construction_error(py, error))?;
             }
+        } else if let Some(table) = &mut self.output
+            && batch.num_rows() != 0
+        {
+            if self.full_output_accounting
+                && let Err(error) =
+                    table.charge_batch(py, self.schema, &self.selected.fields, batch)
+            {
+                if !self.defer_output_limit
+                    || !error.is_instance_of::<crate::errors::NativeLimitExceededError>(py)
+                {
+                    return Err(error);
+                }
+                self.output_error = Some(error);
+                self.output = None;
+                return Ok(());
+            }
+            table
+                .push(py, self.schema, &self.selected.fields, batch)
+                .map_err(|error| output::construction_error(py, error))?;
         }
         Ok(())
     }
@@ -277,7 +309,8 @@ pub(crate) fn run(
     names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
-    max_output_bytes: Option<usize>,
+    limits: Option<(usize, Option<usize>)>,
+    defer_output_limit: bool,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let py = source.py();
     let cap = request.metadata.max_errors;
@@ -300,8 +333,8 @@ pub(crate) fn run(
     execution
         .account_text_workspace(selected.scratch, budget)
         .map_err(|error| map_core_error(py, error, budget))?;
-    let output = max_output_bytes
-        .map(|limit| output::Table::new(py, limit))
+    let output = limits
+        .map(|(limit, schema_bytes)| output::Table::new(py, limit, schema_bytes.unwrap_or(0)))
         .transpose()?;
     let mut call = Scan {
         schema,
@@ -309,6 +342,9 @@ pub(crate) fn run(
         import_schema: std::cell::OnceCell::new(),
         execution,
         output,
+        full_output_accounting: limits.is_some_and(|(_, schema_bytes)| schema_bytes.is_some()),
+        defer_output_limit,
+        output_error: None,
         reservation: Some(SchemaReservation {
             max_errors: cap,
             issues,
@@ -334,6 +370,9 @@ pub(crate) fn run(
         .finish()
         .map_err(|error| map_core_error(py, error, budget))?;
     let typed = if report.error_count == 0 {
+        if let Some(error) = call.output_error {
+            return Err(error);
+        }
         call.output
             .map(|table| {
                 table

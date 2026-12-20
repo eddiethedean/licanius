@@ -77,7 +77,7 @@ impl NestedRows<'_> {
         config: RowValidationConfig<'_>,
         coerce: bool,
     ) -> PyResult<Py<PyTuple>> {
-        self.run(input, config, coerce, None)
+        self.run(input, config, coerce, None, None)
             .map(|(report, _)| report)
     }
 
@@ -95,7 +95,19 @@ impl NestedRows<'_> {
             config,
             true,
             Some(rows),
+            None,
         )
+    }
+
+    pub(crate) fn normalize_stream<'py>(
+        &self,
+        input: RowInput<'_, 'py>,
+        config: RowValidationConfig<'_>,
+        coerce: bool,
+        emit: &Bound<'py, PyAny>,
+    ) -> PyResult<Py<PyTuple>> {
+        self.run(input, config, coerce, None, Some(emit))
+            .map(|(report, _)| report)
     }
 
     pub(crate) fn estimate_workspace(
@@ -175,8 +187,9 @@ impl NestedRows<'_> {
         config: RowValidationConfig<'_>,
         coerce: bool,
         output_source: Option<&Bound<'py, PyList>>,
+        mut emit: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
-        let output = output_source.is_some();
+        let output = output_source.is_some() || (coerce && emit.is_some());
         let py = input.source().py();
         let exact_list = input.preflight()?;
         let plan = self.estimate_workspace(config.schema, config.max_errors, config.summarize)?;
@@ -252,7 +265,18 @@ impl NestedRows<'_> {
                 .rows_examined
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
-            if build_output && workspace.error_count == 0 {
+            if let Some(callback) = emit {
+                if workspace.error_count == 0 {
+                    let value = normalized.as_ref().map_or(&row, |value| value.bind(py));
+                    if !callback.call1((value,))?.is_truthy()? {
+                        emit = None;
+                    }
+                } else {
+                    callback.call1((py.None(),))?;
+                    emit = None;
+                }
+            }
+            if output_source.is_some() && build_output && workspace.error_count == 0 {
                 if let Some(replacement) = normalized {
                     if staged.is_none() {
                         let copy = PyList::empty(py);

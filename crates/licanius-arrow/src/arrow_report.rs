@@ -166,13 +166,23 @@ pub(crate) fn schema_report_to_dict(
     py: Python<'_>,
     mut report: licanius_core::SchemaReport,
     summary_cap: Option<usize>,
+    concurrent_bytes: usize,
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
     output.set_item("issue_count", report.issue_count)?;
     output.set_item("valid", report.issue_count == 0)?;
     let detail_cap = summary_cap.unwrap_or(report.issues.len());
     output.set_item("truncated", report.issue_count > detail_cap as u64)?;
-    output.set_item("managed_bytes", report.managed_bytes)?;
+    let managed = report
+        .managed_bytes
+        .checked_add(concurrent_bytes)
+        .ok_or_else(|| {
+            crate::errors::invalid_option(licanius_core::CoreError::WorkspaceOverflow)
+        })?;
+    output.set_item("managed_bytes", managed)?;
+    if concurrent_bytes != 0 {
+        output.set_item("concurrent_workspace_bytes", concurrent_bytes)?;
+    }
     output.set_item("report_bytes", report.report_bytes)?;
     output.set_item("sample_bytes", report.sample_bytes)?;
     let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
@@ -218,12 +228,13 @@ pub(crate) fn schema_mismatch(
     py: Python<'_>,
     report: licanius_core::SchemaReport,
     summary_cap: Option<usize>,
+    concurrent_bytes: usize,
 ) -> PyErr {
     let error = NativeSchemaMismatchError::new_err(format!(
         "Arrow schema has {} compatibility issue(s)",
         report.issue_count
     ));
-    if let Ok(details) = schema_report_to_dict(py, report, summary_cap) {
+    if let Ok(details) = schema_report_to_dict(py, report, summary_cap, concurrent_bytes) {
         let _ = error.value(py).setattr("report", details);
     }
     error

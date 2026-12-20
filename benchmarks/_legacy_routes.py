@@ -158,9 +158,12 @@ def _mismatch(new: lc.ValidationReport) -> BaseException:
 
 
 def schema_report(new: lc.ValidationReport) -> SchemaReport:
+    # The 0.12 SchemaReport exposed the schema reservation alone, even
+    # when emitted by a scan that also reserved data workspace.
+    categories = tuple((name, size) for name, size in new.workspace.categories if name != "concurrent_workspace")
     return SchemaReport(
         new.error_count or 0, tuple(_schema_issue(item) for item in new.errors), new.valid, new.truncated,
-        new.workspace.managed_bytes, new.workspace.categories,
+        sum(size for _, size in categories), categories,
     )
 
 
@@ -272,12 +275,22 @@ class Legacy:
         # including the minimum table cost checked before reading the source.
         routes = import_module("licanius_api._routes")
         check = routes._check_arrow_output
+        native = routes._native
+
+        def prepare(schema, mode, adapter, operation, options):
+            if adapter == "arrow" and operation == "coerce_text" and "output_schema_bytes" in options:
+                options = dict(options)
+                del options["output_schema_bytes"]
+            return native(schema, mode, adapter, operation, options)
+
         routes._check_arrow_output = lambda table_or_minimum, limit: None
+        routes._native = prepare
         try:
             return self._pair(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
                 self.schema, coerce=True, options=self._options(max_errors, memory_budget, summarize),
                 names="alias", max_output_bytes=max_output_bytes))
         finally:
+            routes._native = native
             routes._check_arrow_output = check
 
     def check_schema(self, metadata: object, *, max_errors: int = 100, memory_budget: int = _BUDGET) -> SchemaReport:

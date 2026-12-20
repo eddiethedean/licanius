@@ -63,6 +63,10 @@ impl<'a> DatasetScan<'a> {
         Ok(required)
     }
 
+    pub(super) fn has_findings(&self) -> bool {
+        self.workspace.error_count != 0
+    }
+
     pub(super) fn bytes(&self) -> usize {
         self.workspace.capacity.total
     }

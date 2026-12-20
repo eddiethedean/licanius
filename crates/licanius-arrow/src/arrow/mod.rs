@@ -69,6 +69,7 @@ pub(super) struct ArrowRequest {
     pub(super) max_batches: Option<usize>,
     pub(super) workers: usize,
     pub(super) summarize: bool,
+    pub(super) after_batch: Option<Py<PyAny>>,
 }
 
 pub(super) use nested::estimate_workspace as estimate_nested_workspace;
@@ -167,7 +168,7 @@ impl SchemaReservation {
                 .compare(py, expected, actual, budget, text)
             },
         )?;
-        Err(schema_mismatch(py, report, summary_cap))
+        Err(schema_mismatch(py, report, summary_cap, budget.other_bytes))
     }
 }
 
@@ -211,6 +212,7 @@ struct ArrowCall<'a> {
     memory_budget: usize,
     dataset: Option<DatasetScan<'a>>,
     requested_workers: usize,
+    after_batch: Option<Py<PyAny>>,
 }
 
 pub(super) fn validate_many(
@@ -289,6 +291,7 @@ pub(super) fn validate_many(
         memory_budget,
         dataset,
         requested_workers: request.workers,
+        after_batch: request.after_batch,
     };
     let work = AssertUnwindSafe(|| {
         if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
@@ -323,6 +326,7 @@ pub(super) fn check_schema(
     schema: &CompiledSchema,
     nested: Option<&licanius_core::nested::NestedSchema>,
     metadata: &Bound<'_, PyAny>,
+    text: Option<&text::Selection>,
     request: SchemaRequest,
 ) -> PyResult<Py<PyDict>> {
     if let Some(nested) = nested {
@@ -335,10 +339,13 @@ pub(super) fn check_schema(
         summarize,
     } = request;
     validate_count(max_errors)?;
+    let selection_bytes = text.map_or(0, text::Selection::metadata_bytes);
+    let layouts = text.map_or(&[][..], text::Selection::layouts);
     let required_for = |cap| {
         SchemaPlan::for_cap(cap)?
             .required_bytes
             .checked_add(exact_schema_scratch(schema))
+            .and_then(|bytes| bytes.checked_add(selection_bytes))
             .ok_or(licanius_core::CoreError::WorkspaceOverflow)
     };
     let required = required_for(max_errors).map_err(invalid_option)?;
@@ -359,10 +366,10 @@ pub(super) fn check_schema(
     let arrow_schema =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
     let budget = SchemaBudget {
-        other_bytes: 0,
+        other_bytes: selection_bytes,
         limit: memory_budget,
     };
-    let report = reservation.compare(py, schema, &arrow_schema, budget, &[])?;
+    let report = reservation.compare(py, schema, &arrow_schema, budget, layouts)?;
     let report = complete_schema_details(
         py,
         report,
@@ -375,10 +382,10 @@ pub(super) fn check_schema(
                 issues,
                 summarize,
             }
-            .compare(py, schema, &arrow_schema, budget, &[])
+            .compare(py, schema, &arrow_schema, budget, layouts)
         },
     )?;
-    schema_report_to_dict(py, report, summarize.then_some(max_errors))
+    schema_report_to_dict(py, report, summarize.then_some(max_errors), selection_bytes)
 }
 
 fn validate_array(
@@ -396,6 +403,7 @@ fn validate_array(
         memory_budget,
         mut dataset,
         requested_workers,
+        after_batch,
     } = call;
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
@@ -415,6 +423,12 @@ fn validate_array(
     if let Some(dataset) = &mut dataset {
         dataset.scan(py, &batch, schema, memory_budget)?;
     }
+    notify_batch(
+        py,
+        after_batch.as_ref(),
+        execution.has_findings(),
+        dataset.as_ref(),
+    )?;
     let mut report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
@@ -447,6 +461,7 @@ fn validate_stream(
         memory_budget,
         mut dataset,
         requested_workers,
+        after_batch,
     } = call;
     let stream = take_stream_capsule(py, capsule)?;
     let mut reader = RecordStream::try_new(stream)?;
@@ -475,6 +490,12 @@ fn validate_stream(
         if let Some(dataset) = &mut dataset {
             dataset.scan(py, &batch, schema, memory_budget)?;
         }
+        notify_batch(
+            py,
+            after_batch.as_ref(),
+            execution.has_findings(),
+            dataset.as_ref(),
+        )?;
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
@@ -495,6 +516,21 @@ fn validate_stream(
         dataset,
         Some(&arrow_schema.report_capacities),
     )
+}
+
+fn notify_batch(
+    py: Python<'_>,
+    callback: Option<&Py<PyAny>>,
+    invalid: bool,
+    dataset: Option<&DatasetScan<'_>>,
+) -> PyResult<()> {
+    if let Some(callback) = callback {
+        callback.call1(
+            py,
+            (invalid || dataset.is_some_and(DatasetScan::has_findings),),
+        )?;
+    }
+    Ok(())
 }
 
 fn scan_arrow_batch(

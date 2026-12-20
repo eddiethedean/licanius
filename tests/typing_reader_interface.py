@@ -1,6 +1,6 @@
 """Public reader typing regressions checked by the CI mypy job."""
 
-from typing import assert_type
+from typing import Iterable, assert_type
 
 import licanius as lc
 
@@ -23,6 +23,10 @@ def check_record_output() -> None:
 
 
 class CustomRecords(lc.RecordsReader):
+    pass
+
+
+class IterableRecords(lc.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):
     pass
 
 

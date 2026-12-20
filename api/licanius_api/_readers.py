@@ -42,6 +42,10 @@ _RecordSourceT = DefaultTypeVar("_RecordSourceT", Iterable[_Record], _Record, co
 _RecordOutputT = DefaultTypeVar("_RecordOutputT", list[_Record], _Record, covariant=True, default=list[_Record])
 Operation = ValidationOperation | _routes.OperationText
 
+
+def _is_record_type(value: object) -> bool:
+    return get_origin(value) is dict and get_args(value) == (str, object)
+
 _INSTALL = threading.Lock()
 _STATE = "_licanius_reader_state"
 
@@ -432,9 +436,12 @@ class RecordsReader(
         for base in vars(cls).get("__orig_bases__", ()):
             if get_origin(base) is RecordsReader:
                 _, source, output = get_args(base)
-                if (source, output) == (_Record, _Record):
+                if _is_record_type(source) and _is_record_type(output):
                     cls._single_record = True
-                elif (source, output) == (Iterable[_Record], list[_Record]):
+                elif (
+                    get_origin(source) is Iterable and _is_record_type(next(iter(get_args(source)), None))
+                    and get_origin(output) is list and _is_record_type(next(iter(get_args(output)), None))
+                ):
                     cls._single_record = False
                 else:
                     raise TypeError("RecordsReader requires matching dictionary or batch source and output types")
@@ -483,8 +490,7 @@ class ArrowReader(BaseReader[object, object], Generic[ArrowSettingsT]):
     ) -> ValidationReport:
         """Check supplied Arrow metadata without acquiring the reader."""
         req = _routes.request("check_schema", coerce, options)
-        settings = self._bound_settings()
-        prepared = _routes.prepare_arrow(_routes.resolve_model(model), settings, req, metadata=True)
+        prepared = self._prepare(model, req)
         if isinstance(prepared, UnsupportedReason):
             return cast(ValidationReport, _routes.unsupported_result(req, prepared, self._workers()))
         return cast(ValidationReport, prepared.run(schema))

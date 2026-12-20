@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Annotated, Generic, TypeVar
+from typing import Annotated, Generic, Iterable, TypeVar
 
 import licanius as lc
 import licanius_records as records
@@ -473,3 +473,225 @@ def test_operation_members_and_report_operations_are_accepted() -> None:
         for bad in (OtherOperation.NORMALIZE, "unknown"):
             with pytest.raises(lc.InvalidOptionError):
                 inspect(Entry, operation=bad)
+
+
+@pytest.mark.parametrize("coerce", [False, True])
+@pytest.mark.parametrize("nested", [False, True])
+def test_records_normalization_keeps_counting_after_invalid_input(coerce, nested) -> None:
+    class Nested(lc.ValidationModel):
+        x: list[int]
+
+    model = Nested if nested else Entry
+    bad = {"x": [None]} if nested else {"x": None}
+    output_limit = 64  # Only an empty output fits.
+    rows = [bad] * 3
+    opts = lc.ValidationOptions(max_errors=0, summarize=True)
+    report, result = lc.records(iter(rows)).normalize(model, coerce=coerce, options=opts, max_output_bytes=output_limit)
+    assert result is None and report.rows_examined == report.error_count == 3
+    assert report.failure_summary[0].count == 3
+    with pytest.raises(lc.LimitExceededError, match="max_rows"):
+        lc.records(iter(rows), max_rows=2).normalize(model, coerce=coerce, max_output_bytes=output_limit)
+
+
+def test_coercing_records_iterator_snapshots_and_charges_each_normalized_row() -> None:
+    def rows():
+        row = {}
+        for value in ("1", "2"):
+            row["x"] = value
+            yield row
+
+    report, output = lc.records(rows()).normalize(Entry, coerce=True, max_output_bytes=370)
+    assert report.valid and output == [{"x": 1}, {"x": 2}]
+    assert output[0] is not output[1]
+
+
+@pytest.mark.parametrize("coerce", [False, True])
+def test_arrow_stream_normalization_keeps_counting_after_invalid_input(coerce) -> None:
+    pa = pytest.importorskip("pyarrow")
+    data = pa.array(["bad"] if coerce else [None], type=pa.string() if coerce else pa.int64())
+    batch = pa.record_batch({"x": data})
+
+    def reader(max_batches=None):
+        source = pa.RecordBatchReader.from_batches(batch.schema, [batch] * 3)
+        return lc.arrow(source, max_batches=max_batches, text_sources={"x": lc.Utf8})
+
+    opts = lc.ValidationOptions(max_errors=0, summarize=True)
+    report, result = reader().normalize(Entry, coerce=coerce, options=opts, max_output_bytes=65)
+    assert result is None and report.rows_examined == report.error_count == 3
+    assert report.failure_summary[0].count == 3
+    with pytest.raises(lc.LimitExceededError, match="max_batches"):
+        reader(2).normalize(Entry, coerce=coerce, max_output_bytes=65)
+
+
+@pytest.mark.parametrize("coerce", [False, True])
+@pytest.mark.parametrize("shared", [False, True])
+def test_arrow_stream_charges_entire_output_before_pulling_another_batch(coerce, shared) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Pair(lc.ValidationModel):
+        x: int
+        y: int
+
+    columns = {"x": ["1"] if coerce else [1]}
+    if shared:
+        columns["y"] = [2]
+    batch = pa.record_batch(columns)
+    model = Pair if shared else Entry
+    exact = 274 if shared else 201
+
+    def reader(batches):
+        return lc.arrow(pa.RecordBatchReader.from_batches(batch.schema, batches), text_sources={"x": lc.Utf8})
+
+    pulls = []
+
+    def source():
+        for _ in range(3):
+            pulls.append(1)
+            yield batch
+
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader(source()).normalize(model, coerce=coerce, max_output_bytes=exact - 1)
+    assert pulls == [1]
+    report, output = reader([batch]).normalize(model, coerce=coerce, max_output_bytes=exact)
+    assert report.valid and output.num_rows == 1
+
+
+@pytest.mark.parametrize("target", [str, list[int]])
+def test_arrow_text_metadata_rejects_unsupported_targets_before_export(target) -> None:
+    model = type("Model", (lc.ValidationModel,), {"__annotations__": {"x": target}})
+
+    class Source:
+        def __arrow_c_schema__(self):
+            pytest.fail("unsupported metadata check tried to export the source")
+
+    reader = lc.arrow(None, text_sources={"x": lc.Utf8})
+    support = reader.check_support(model, operation="check_schema", coerce=True)
+    report = reader.check_schema(model, Source(), coerce=True)
+    assert not support.supported and report.unsupported == support.reason
+
+
+@pytest.mark.parametrize("cap", [0, 1, 4])
+@pytest.mark.parametrize("columns", [("x", "x", "y"), ("y", "x"), ("x", "z", "y")])
+def test_arrow_text_metadata_matches_validation_counts_order_and_source_indices(columns, cap) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Pair(lc.ValidationModel):
+        x: int
+        y: int
+
+    batch = pa.record_batch([pa.array(["1"] if key == "x" else [2]) for key in columns], names=columns)
+    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    metadata = reader.check_schema(Pair, batch.schema, coerce=True, options=options)
+    scan = reader.validate(Pair, coerce=True, options=options)
+    assert metadata.stage == scan.stage == "metadata"
+    assert metadata.error_count == scan.error_count > 0
+    assert metadata.errors == scan.errors and metadata.failure_summary == scan.failure_summary
+
+
+@pytest.mark.parametrize("operation", ["check_schema", "validate", "normalize"])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_arrow_projection_checks_ignored_duplicates_and_keeps_source_positions(operation, coerce) -> None:
+    pa = pytest.importorskip("pyarrow")
+    batch = pa.record_batch([pa.array([1]), pa.array([2]), pa.array([True])], names=["z", "z", "x"])
+    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    options = lc.ValidationOptions(summarize=True)
+    args = (batch.schema,) if operation == "check_schema" else ()
+    report = getattr(reader, operation)(ProjectedEntry, *args, coerce=coerce, options=options)
+    if operation == "normalize":
+        report, result = report
+        assert result is None
+    assert report.status == "invalid" and report.error_count == 2
+    assert [(e.code, e.source_name, e.source_index) for e in report.errors] == [
+        ("duplicate_field", "z", 1), ("physical_type", "x", 2),
+    ]
+    assert [(g.code, g.field, g.count) for g in report.failure_summary] == [
+        ("physical_type", "x", 1), ("duplicate_field", None, 1),
+    ]
+    # A unique ignored column still shifts the original coordinate.
+    unique = pa.record_batch([pa.array([1]), pa.array([True])], names=["z", "x"])
+    scan = lc.arrow(unique, text_sources={"x": lc.Utf8}).validate(ProjectedEntry, coerce=coerce)
+    assert scan.error_count == 1 and scan.errors[0].source_index == 1
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("cap", [0, 1, 12])
+def test_arrow_metadata_reports_peak_scan_and_schema_reservations(nested, cap) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Nested(lc.ValidationModel):
+        x: list[int]
+
+    model = Nested if nested else Entry
+    reader = lc.arrow(pa.record_batch({"y": [1], "z": [2]}))
+    opts = lc.ValidationOptions(max_errors=cap, summarize=True)
+    report = reader.validate(model, options=opts)
+    used = report.workspace.managed_bytes
+    assert used == sum(size for _, size in report.workspace.categories)
+    assert used > reader.estimate_workspace(model, options=opts).required_bytes
+    exact = lc.ValidationOptions(max_errors=cap, summarize=True, max_workspace_bytes=used)
+    assert reader.validate(model, options=exact).workspace.managed_bytes == used
+    short = lc.ValidationOptions(max_errors=cap, summarize=True, max_workspace_bytes=used - 1)
+    with pytest.raises(lc.MemoryBudgetError) as exc:
+        reader.validate(model, options=short)
+    assert exc.value.required_bytes == used
+
+
+def test_records_reader_accepts_typing_iterable_specialization() -> None:
+    from contextlib import nullcontext
+
+    class Batch(lc.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):
+        def open_source(self):
+            return nullcontext([{"x": 1}])
+
+    report, output = Batch().normalize(Entry)
+    assert report.valid and output == [{"x": 1}]
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 8])
+def test_arrow_metadata_merges_rejected_aliases_with_native_summary(cap) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Alias(lc.ValidationModel, extra="ignore"):
+        x: Annotated[int, lc.Alias("X", accept=("XX",))]
+        y: int
+
+    batch = pa.record_batch(
+        [pa.array(["1"]), pa.array([2]), pa.array([3]), pa.array(["4"])],
+        names=["x", "z", "z", "y"],
+    )
+    opts = lc.ValidationOptions(max_errors=cap, summarize=True)
+    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    metadata = reader.check_schema(Alias, batch.schema, coerce=True, options=opts)
+    scan = reader.validate(Alias, coerce=True, options=opts)
+    assert metadata.errors == scan.errors
+    assert [(e.code, e.source_index) for e in metadata.errors] == [
+        ("duplicate_field", 2), ("forbidden_name", 0), ("physical_type", 3),
+    ][:cap]
+    assert metadata.error_count == scan.error_count == 3
+    assert metadata.failure_summary == scan.failure_summary
+    assert [(g.field, g.code, g.count) for g in metadata.failure_summary] == [
+        ("x", "forbidden_name", 1), ("y", "physical_type", 1), (None, "duplicate_field", 1),
+    ]
+
+
+def test_arrow_text_normalization_charges_sliced_shared_and_nullable_buffers() -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        x: int | None
+        y: str
+
+    batch = pa.record_batch({"x": ["1", None], "y": ["first", "last"]}).slice(1, 1)
+    # Table, two names, batch, two array nodes, Int64 plus validity, and
+    # the emitted UTF-8 buffers. The C Data round trip rebases the offsets
+    # buffer to two offsets and keeps all nine bytes of the data buffer.
+    exact = 64 + 2 + 64 + 2 * 64 + 8 + 1 + 8 + 9
+
+    def reader():
+        return lc.arrow(pa.RecordBatchReader.from_batches(batch.schema, [batch]), text_sources={"x": lc.Utf8})
+
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader().normalize(Model, coerce=True, max_output_bytes=exact - 1)
+    report, output = reader().normalize(Model, coerce=True, max_output_bytes=exact)
+    assert report.valid and output.to_pylist() == [{"x": None, "y": "last"}]

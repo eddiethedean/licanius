@@ -62,7 +62,8 @@ impl ArrowPlan {
         })
     }
 
-    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false))]
+    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, *, after_batch=None))]
+    #[allow(clippy::too_many_arguments)]
     fn validate_many(
         &self,
         source: &Bound<'_, PyAny>,
@@ -71,6 +72,7 @@ impl ArrowPlan {
         max_batches: Option<usize>,
         workers: usize,
         summarize: bool,
+        after_batch: Option<Py<PyAny>>,
     ) -> PyResult<Py<PyTuple>> {
         arrow::validate_many(
             &self.schema,
@@ -87,22 +89,30 @@ impl ArrowPlan {
                 max_batches,
                 workers,
                 summarize,
+                after_batch,
             },
         )
     }
 
-    #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=67_108_864, summarize=false))]
+    #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=67_108_864, summarize=false, text_sources=None))]
     fn check_schema(
         &self,
         metadata: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
         summarize: bool,
+        text_sources: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Py<PyDict>> {
+        let selection = text_sources
+            .map(|sources| {
+                arrow::text::Selection::new(&self.schema, self.nested.is_some(), sources)
+            })
+            .transpose()?;
         arrow::check_schema(
             &self.schema,
             self.nested.as_ref(),
             metadata,
+            selection.as_ref(),
             SchemaRequest {
                 max_errors,
                 memory_budget,
@@ -170,7 +180,7 @@ impl ArrowPlan {
         Ok(None)
     }
 
-    #[pyo3(signature = (source, *, text_sources, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, max_output_bytes=None))]
+    #[pyo3(signature = (source, *, text_sources, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, max_output_bytes=None, output_schema_bytes=None, defer_output_limit=false))]
     #[allow(clippy::too_many_arguments)]
     fn arrow_text(
         &self,
@@ -182,6 +192,8 @@ impl ArrowPlan {
         workers: usize,
         summarize: bool,
         max_output_bytes: Option<usize>,
+        output_schema_bytes: Option<usize>,
+        defer_output_limit: bool,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
         self.require_no_dataset_rules()?;
         let selection =
@@ -200,8 +212,10 @@ impl ArrowPlan {
                 max_batches,
                 workers,
                 summarize,
+                after_batch: None,
             },
-            max_output_bytes,
+            max_output_bytes.map(|limit| (limit, output_schema_bytes)),
+            defer_output_limit,
         )
     }
 

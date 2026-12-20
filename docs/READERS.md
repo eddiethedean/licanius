@@ -847,7 +847,7 @@ A schema failure, explicit metadata check, empty scan and unsupported request al
 | `limit_bytes: int` | Effective `ValidationOptions.max_workspace_bytes` |
 | `categories: tuple[tuple[str, int], ...]` | Immutable, deterministic breakdown of the reservation at that peak, using the estimate's category names |
 
-Record one peak reservation breakdown. Do not add separate category maxima from different batches or stages. Require `sum(size for _, size in categories) == managed_bytes <= limit_bytes`. A metadata check can reserve workspace even when no row ran. A request rejected before reservation has `managed_bytes=0` and `categories=()`. Retain the configured limit in either case. Exclude source and producer memory, compiled plans, retained Python diagnostics, normalized output and process RSS. A failed reservation raises without a partial report.
+Record one peak reservation breakdown. Do not add separate category maxima from different batches or stages. Require `sum(size for _, size in categories) == managed_bytes <= limit_bytes`. A metadata check can reserve workspace even when no row ran. When an Arrow scan stops at metadata, the breakdown groups the simultaneously reserved scan workspace under `concurrent_workspace`. A request rejected before reservation has `managed_bytes=0` and `categories=()`. Retain the configured limit in either case. Exclude source and producer memory, compiled plans, retained Python diagnostics, normalized output and process RSS. A failed reservation raises without a partial report.
 
 #### Validation issues
 
@@ -1074,7 +1074,7 @@ The single-record factory always checks one row. Count top-level records and JSO
 
 Count each logical Python occurrence even if immutable objects are reused. Build fresh mutable containers. Count decoded fields recursively. Exclude dropped fields, raw text replaced by decoding, reports and temporary validation storage. For Arrow include the full visible backing buffer where the producer gives its length. For C Data with no allocation length use the span through the last required byte from the exported base pointer, including offsets. Reject unsupported layouts whose required extent cannot be established safely. Hidden producer allocations are outside this measure. Release retained owners when discarding provisional output. Never copy or scan null payloads to compute charges.
 
-For example, `lc.record({"x": 1})` normalized to that single integer field costs `64 + 48 + 1 + 32 = 145` bytes. A records list containing it costs 217 bytes. Test exact fit and one byte less. An empty list costs 64 bytes. A budget failure encountered while output is still provisional raises immediately. After the first definitive invalid finding, stop constructing output and continue validation, input limits and diagnostic accounting.
+For example, `lc.record({"x": 1})` normalized to that single integer field costs `64 + 48 + 1 + 32 = 145` bytes. A records list containing it costs 217 bytes. Test exact fit and one byte less. An empty list costs 64 bytes. For a one-pass source, validate the current row or batch before charging its output. If that charge exceeds the ceiling, raise before the next pull. In-memory inputs can finish validation before reporting an output ceiling failure. After the first definitive invalid finding, discard provisional output and continue validation, input limits and diagnostic accounting.
 
 ## Reader settings
 

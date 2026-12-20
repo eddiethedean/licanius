@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import decimal as _decimal
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import cache
 from sys import modules
 from typing import TYPE_CHECKING, Literal, cast
@@ -95,25 +95,16 @@ def _bounded(primitive: object) -> bool:
     return any(primitive is kind for kind in _bounded_kinds())
 
 
-def _text_target(node: NodeBinding) -> bool:
-    """Whether a scalar position is declared as plain ``str`` or ``bytes``."""
-    from ._compiled import _strip
-
-    primitive, _ = _strip(node.annotation)
-    return primitive is str or primitive is bytes
-
-
 class _Shapes:
     """Derived output shapes, keyed by the immutable binding objects themselves.
 
     Holding the bindings keeps their identities from being reused while cached.
     """
 
-    __slots__ = ("keys", "text", "flat", "native", "identity", "bounds")
+    __slots__ = ("keys", "flat", "native", "identity", "bounds")
 
     def __init__(self) -> None:
         self.keys: dict[StructBinding, tuple[tuple[str, str, NodeBinding], ...]] = {}
-        self.text: dict[NodeBinding, bool] = {}
         self.flat: dict[StructBinding, tuple[tuple[tuple[str, str], ...], int] | None] = {}
         self.native: dict[StructBinding, tuple[object, ...]] = {}
         self.identity: dict[StructBinding, bool] = {}
@@ -129,7 +120,7 @@ class Builder:
     """Copy validated values into fresh containers named for the selected mode."""
 
     __slots__ = (
-        "mode", "names", "budget", "fresh", "sources", "_keys", "_text", "_flat", "_native", "_identity", "_bounds",
+        "mode", "names", "budget", "fresh", "sources", "_keys", "_flat", "_native", "_identity", "_bounds",
     )
 
     def __init__(
@@ -148,7 +139,6 @@ class Builder:
         if shapes is None or len(shapes.keys) > _SHAPE_LIMIT:
             shapes = _SHAPES[mode, names] = _Shapes()
         self._keys = shapes.keys
-        self._text = shapes.text
         self._flat = shapes.flat
         self._native = shapes.native
         self._identity = shapes.identity
@@ -286,50 +276,6 @@ class Builder:
         self.budget.charge(LIST_ITEM)
         return built
 
-    def coerced_growth(self, row: object, root: StructBinding) -> None:
-        """Charge the least one coerced record of a growing list can cost.
-
-        Coercion changes scalars only. Structure, keys and lists cost what the
-        output will. A text or binary target keeps an exact ``str`` or
-        ``bytes``, and other inputs keep their cost class, so those are exact.
-        Text bound for another target becomes a number, temporal or decimal,
-        charged at the smallest of those. The output built after the pass is
-        charged exactly.
-        """
-        self._least_struct(row, root)
-        self.budget.charge(LIST_ITEM)
-
-    def _least_struct(self, value: object, struct: StructBinding) -> None:
-        plan = self._plan(struct)
-        assert type(value) is dict
-        charge = self.budget.charge
-        charge(DICT_BASE)
-        for wire_key, out_key, node in plan:
-            charge(DICT_FIELD + len(out_key.encode("utf-8")))
-            self._least_value(value[wire_key], node)
-
-    def _least_value(self, value: object, node: NodeBinding) -> None:
-        if value is None:
-            self.budget.charge(SMALL_SCALAR)
-        elif node.kind == "struct" and node.struct is not None:
-            self._least_struct(value, node.struct)
-        elif node.kind == "list" and node.item is not None:
-            assert type(value) is list
-            self.budget.charge(LIST_BASE + LIST_ITEM * len(value))
-            item = node.item
-            for element in value:
-                self._least_value(element, item)
-        elif type(value) is str and not self._text_target(node):
-            self.budget.charge(SMALL_SCALAR)
-        else:
-            self.budget.charge(scalar_cost(value))
-
-    def _text_target(self, node: NodeBinding) -> bool:
-        text = self._text.get(node)
-        if text is None:
-            text = self._text[node] = _text_target(node)
-        return text
-
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
         built = self._build(value, struct, True)
         if built is not None:
@@ -419,10 +365,10 @@ def arrow_batch_cost(batch: object) -> int:
     return total
 
 
-def arrow_schema_cost(schema: object) -> int:
+def arrow_schema_cost(fields: Iterable[object]) -> int:
     """Charge the table node and its field names."""
     total = ARROW_TABLE_BASE
-    for field in schema:  # type: ignore[attr-defined]
+    for field in fields:
         total += _arrow_field_name_cost(field)
     return total
 

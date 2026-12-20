@@ -271,16 +271,18 @@ def _bounded_text(text: str) -> str:
 class Translator:
     """Translate wire names, paths and codes into public issues for one binding."""
 
-    __slots__ = ("root", "mode", "describe", "source_names", "_templates")
+    __slots__ = ("root", "mode", "describe", "source_names", "source_indices", "_templates")
 
     def __init__(
         self, root: StructBinding, mode: WireMode,
         describe: object = None, source_names: dict[str, str] | None = None,
+        source_indices: list[int] | None = None,
     ):
         self.root = root
         self.mode = mode
         self.describe = describe
         self.source_names = source_names or {}
+        self.source_indices = source_indices
         # Everything but the row, per distinct wire finding: issues of one rule share it.
         self._templates: dict[tuple[object, ...], tuple[object, ...]] = {}
 
@@ -432,6 +434,10 @@ class Translator:
         index = item["declaration_index"]
         source = item["name"]
         source_index = item["source_index"]
+        if self.source_indices is not None and type(source_index) is int:
+            if source_index >= len(self.source_indices):
+                _invalid("schema issue source index")
+            source_index = self.source_indices[source_index]
         if code is DiagnosticCode.EXTRA_FIELD or (code is DiagnosticCode.DUPLICATE_FIELD and index is None):
             return self._make(
                 DiagnosticScope.SCHEMA, code, None, None, None, (), False,

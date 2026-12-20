@@ -53,16 +53,19 @@ pub(crate) fn import_pyarrow(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
 }
 
 impl<'py> Table<'py> {
-    pub(super) fn new(py: Python<'py>, limit: usize) -> PyResult<Self> {
+    pub(super) fn new(py: Python<'py>, limit: usize, charged: usize) -> PyResult<Self> {
+        if charged > limit {
+            return Err(InputLimit::OutputBytes.exceeded(py, limit));
+        }
         Ok(Self {
             arrow: import_pyarrow(py)?,
             batches: PyList::empty(py),
             limit,
-            charged: 0,
+            charged,
         })
     }
 
-    pub(super) fn charge(
+    pub(super) fn charge_converted(
         &mut self,
         py: Python<'_>,
         schema: &CompiledSchema,
@@ -98,6 +101,54 @@ impl<'py> Table<'py> {
         } else {
             Ok(())
         }
+    }
+
+    /// The text route accepts flat arrays only. Shared columns keep the
+    /// spans exposed by the C Data import, including the slice prefix.
+    pub(super) fn charge_batch(
+        &mut self,
+        py: Python<'_>,
+        schema: &CompiledSchema,
+        mapping: &[Option<PrimitiveType>],
+        batch: &RecordBatch,
+    ) -> PyResult<()> {
+        fn add(left: usize, right: usize) -> PyResult<usize> {
+            left.checked_add(right)
+                .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))
+        }
+
+        let rows = batch.num_rows();
+        let bitmap = rows.div_ceil(8);
+        let mut charged = add(self.charged, 64)?;
+        for (index, layout) in mapping.iter().enumerate() {
+            charged = add(charged, 64)?;
+            let column = batch.column(index);
+            if layout.is_some() {
+                let payload = match width(schema, index) {
+                    0 => bitmap,
+                    stride => rows
+                        .checked_mul(stride)
+                        .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?,
+                };
+                charged = add(charged, payload)?;
+                if column.null_count() != 0 {
+                    charged = add(charged, bitmap)?;
+                }
+            } else {
+                let data = column.to_data();
+                for buffer in data.buffers() {
+                    charged = add(charged, buffer.len())?;
+                }
+                if let Some(nulls) = data.nulls() {
+                    charged = add(charged, nulls.buffer().len())?;
+                }
+            }
+        }
+        if charged > self.limit {
+            return Err(InputLimit::OutputBytes.exceeded(py, self.limit));
+        }
+        self.charged = charged;
+        Ok(())
     }
 
     pub(super) fn discard(&mut self) -> PyResult<()> {
@@ -192,8 +243,7 @@ fn convert_column(schema: &CompiledSchema, index: usize, input: &ArrayRef) -> Py
     let payload = if stride == 0 { bitmap } else { rows * stride };
     // The output charge checked the multiplication before staging.
     let mut values = zeros(payload)?;
-    let mut validity = schema.fields()[index]
-        .nullable
+    let mut validity = (input.null_count() != 0)
         .then(|| zeros(bitmap))
         .transpose()?;
     for row in 0..rows {

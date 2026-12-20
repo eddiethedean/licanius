@@ -706,25 +706,23 @@ def test_validation_findings_take_precedence_over_the_output_limit() -> None:
 
     big = {"s": "a" * 100_000}
 
-    def rows(*items):
-        yield from items
-        raise RuntimeError("pulled past the record that crossed the limit")
+    def over_budget_row():
+        yield {"s": "a" * 20_000}
+        pytest.fail("pulled past a valid record that crossed the output limit")
 
     for coerce in (False, True):
-        for source in ([big], [{"s": "short"}, big], rows(big)):
+        for source, errors in (([big], 1), ([{"s": "short"}, big], 1), (iter([big, big]), 2)):
             report, output = lc.records(source).normalize(Short, coerce=coerce, max_output_bytes=10_000)
-            assert output is None and [e.code for e in report.errors] == ["max_length"]
+            assert output is None and [e.code for e in report.errors] == ["max_length"] * errors
         with pytest.raises(lc.LimitExceededError):
-            lc.records(rows({"s": "a" * 20_000})).normalize(Text13, coerce=coerce, max_output_bytes=10_000)
+            lc.records(over_budget_row()).normalize(Text13, coerce=coerce, max_output_bytes=10_000)
     table = pa.table({"s": ["a" * 100_000]})
     assert lc.arrow(table).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
 
-    def batches():
-        yield table.to_batches()[0]
-        raise RuntimeError("pulled past the batch that crossed the limit")
-
-    stream = pa.RecordBatchReader.from_batches(table.schema, batches())
-    assert lc.arrow(stream).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
+    batch = table.to_batches()[0]
+    stream = pa.RecordBatchReader.from_batches(table.schema, [batch, batch])
+    report, output = lc.arrow(stream).normalize(Short, max_output_bytes=10_000)
+    assert output is None and report.error_count == report.rows_examined == 2
 
 
 class Text13(lc.ValidationModel):

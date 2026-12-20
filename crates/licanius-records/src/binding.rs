@@ -198,6 +198,36 @@ impl RecordPlan {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (rows, *, emit, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false, summarize=false))]
+    fn normalize_stream(
+        &self,
+        rows: &Bound<'_, PyAny>,
+        emit: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        coerce: bool,
+        summarize: bool,
+    ) -> PyResult<Py<PyTuple>> {
+        validate_count(max_errors)?;
+        self.row_schema.require_supported_rows()?;
+        let config = self.config(RowRequest {
+            max_errors,
+            memory_budget,
+            max_rows,
+            coerce,
+            summarize,
+        });
+        let input = rows::RowInput::Many { rows, max_rows };
+        match self.tree() {
+            Some(tree) => {
+                rows::nested::NestedRows(tree).normalize_stream(input, config, coerce, emit)
+            }
+            None => rows::normalize_stream(input, config, coerce, emit),
+        }
+    }
+
     fn estimate_workspace(
         &self,
         py: Python<'_>,

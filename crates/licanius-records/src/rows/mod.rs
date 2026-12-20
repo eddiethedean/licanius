@@ -586,10 +586,10 @@ pub(super) fn validate<'py>(
     coerce: bool,
 ) -> PyResult<Py<PyTuple>> {
     let (report, _) = match (coerce, config.summarize) {
-        (false, false) => run::<false, false, false>(input, config, None, None),
-        (true, false) => run::<true, false, false>(input, config, None, None),
-        (false, true) => run::<false, false, true>(input, config, None, None),
-        (true, true) => run::<true, false, true>(input, config, None, None),
+        (false, false) => run::<false, false, false>(input, config, None, None, None),
+        (true, false) => run::<true, false, false>(input, config, None, None, None),
+        (false, true) => run::<false, false, true>(input, config, None, None, None),
+        (true, true) => run::<true, false, true>(input, config, None, None, None),
     }?;
     Ok(report)
 }
@@ -607,11 +607,26 @@ pub(super) fn normalize<'py>(
     };
     // Strict normalization uses report workspace. It never stages conversions.
     match (coerce, config.summarize) {
-        (false, false) => run::<false, false, false>(input, config, Some(rows), repeat_limit),
-        (false, true) => run::<false, false, true>(input, config, Some(rows), repeat_limit),
-        (true, false) => run::<true, true, false>(input, config, Some(rows), repeat_limit),
-        (true, true) => run::<true, true, true>(input, config, Some(rows), repeat_limit),
+        (false, false) => run::<false, false, false>(input, config, Some(rows), repeat_limit, None),
+        (false, true) => run::<false, false, true>(input, config, Some(rows), repeat_limit, None),
+        (true, false) => run::<true, true, false>(input, config, Some(rows), repeat_limit, None),
+        (true, true) => run::<true, true, true>(input, config, Some(rows), repeat_limit, None),
     }
+}
+
+pub(super) fn normalize_stream<'py>(
+    input: RowInput<'_, 'py>,
+    config: RowValidationConfig<'_>,
+    coerce: bool,
+    emit: &Bound<'py, PyAny>,
+) -> PyResult<Py<PyTuple>> {
+    let (report, _) = match (coerce, config.summarize) {
+        (false, false) => run::<false, false, false>(input, config, None, None, Some(emit)),
+        (false, true) => run::<false, false, true>(input, config, None, None, Some(emit)),
+        (true, false) => run::<true, true, false>(input, config, None, None, Some(emit)),
+        (true, true) => run::<true, true, true>(input, config, None, None, Some(emit)),
+    }?;
+    Ok(report)
 }
 
 enum SingleField<'py> {
@@ -796,6 +811,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
     repeat_limit: Option<u64>,
+    mut emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let source = input.source();
     let py = source.py();
@@ -836,7 +852,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     // Avoid probing every row of a stream that needs the general path.
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
-    let mut probe_list = ordered && list.is_some();
+    let mut probe_list = ordered && list.is_some() && emit.is_none();
     let mut uniform = None;
     loop {
         let row = if probe_list && let Some((rows, length)) = list {
@@ -872,7 +888,10 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-        if ordered && let Some(errors) = ordered_fields::<COERCE>(&config, &row, &mut workspace) {
+        if emit.is_none()
+            && ordered
+            && let Some(errors) = ordered_fields::<COERCE>(&config, &row, &mut workspace)
+        {
             if errors != 0 {
                 workspace.counters.error_count =
                     checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
@@ -889,9 +908,23 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 &config,
                 &row,
                 row_index,
-                output.is_some(),
+                output.is_some() || emit.is_some(),
                 &mut workspace,
             )?;
+            if let Some(callback) = emit {
+                if scanned.valid {
+                    let value = scanned
+                        .changed_row
+                        .as_ref()
+                        .map_or(&row, |value| value.as_any());
+                    if !callback.call1((value,))?.is_truthy()? {
+                        emit = None;
+                    }
+                } else {
+                    callback.call1((py.None(),))?;
+                    emit = None;
+                }
+            }
             if let Some(normalized) = &mut output {
                 if scanned.valid {
                     normalized.push(&row, scanned.changed_row, row_number)?;

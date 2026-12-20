@@ -79,9 +79,9 @@ def _prepare(schema, options, name, get_plan):
 
     invoke = partial(method, **kwargs)
 
-    def run(*source):
+    def run(*source, **execution):
         try:
-            result = invoke(*source)
+            result = invoke(*source, **execution)
         except MemoryError:
             raise
         except Exception as error:
@@ -126,6 +126,9 @@ class _Provider:
 
     def coerce(self, schema, options):
         return _prepare(schema, options, "coerce_rows", self._get_plan)
+
+    def normalize_stream(self, schema, options):
+        return _prepare(schema, options, "normalize_stream", self._get_plan)
 
     def estimate_workspace(self, schema, options):
         row_options = {key: options[key] for key in ("mode", "max_errors", "summarize")}

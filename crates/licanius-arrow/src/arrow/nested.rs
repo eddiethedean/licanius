@@ -32,7 +32,7 @@ use super::capsule::{
 use super::dataset::DatasetScan;
 use super::metadata::{NESTED_SCHEMA_DEPTH, RecordSchema, SchemaView, describe_expected};
 use super::stream::RecordStream;
-use super::{ArrowRequest, ArrowSchemaState, SchemaRequest, complete_schema_details};
+use super::{ArrowRequest, ArrowSchemaState, SchemaRequest, complete_schema_details, notify_batch};
 
 pub(super) use licanius_core::nested_arrow::WorkspaceEstimate;
 use licanius_core::nested_arrow::{self, ScanError, Workspace};
@@ -98,7 +98,12 @@ pub(super) fn check_schema(
         budget,
         |cap, issues| compare_schema(compiled, nested, &actual, issues, cap, py, budget),
     )?;
-    schema_report_to_dict(py, report, request.summarize.then_some(request.max_errors))
+    schema_report_to_dict(
+        py,
+        report,
+        request.summarize.then_some(request.max_errors),
+        0,
+    )
 }
 
 pub(super) fn validate_many(
@@ -234,6 +239,12 @@ fn validate_array(
     if let Some(dataset) = &mut dataset {
         dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
     }
+    notify_batch(
+        py,
+        request.after_batch.as_ref(),
+        workspace.error_count != 0,
+        dataset.as_ref(),
+    )?;
     let dataset = dataset
         .map(|state| state.finish(py, request.metadata.memory_budget))
         .transpose()?;
@@ -307,6 +318,12 @@ fn validate_stream(
         if let Some(dataset) = &mut dataset {
             dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
         }
+        notify_batch(
+            py,
+            request.after_batch.as_ref(),
+            workspace.error_count != 0,
+            dataset.as_ref(),
+        )?;
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
@@ -348,6 +365,7 @@ fn require_schema_match(
             py,
             report,
             request.summarize.then_some(cap),
+            budget.other_bytes,
         ))
     }
 }

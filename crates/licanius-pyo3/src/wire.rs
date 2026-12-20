@@ -267,6 +267,10 @@ pub fn schema_data<'py>(raw: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyDict>
     if lookup != 0 {
         values.push(("schema_name_lookup", lookup));
     }
+    let concurrent = capacity(raw, "concurrent_workspace_bytes")?;
+    if concurrent != 0 {
+        values.push(("concurrent_workspace", concurrent));
+    }
     report.set_item("capacities", PyTuple::new(py, values)?)?;
     Ok(report)
 }
