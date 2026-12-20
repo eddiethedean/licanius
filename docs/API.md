@@ -301,16 +301,16 @@ reader.estimate_workspace(model, *, operation="validate", coerce=False, options=
 import licanius as lc
 
 
-class Reading(lc.ValidationModel):
+class BudgetReading(lc.ValidationModel):
     value: int
 
 
-records = [{"value": 42}]
+budget_records = [{"value": 42}]
 options = lc.ValidationOptions(max_errors=0, summarize=True)
-estimate = lc.records.read(records).estimate_workspace(Reading, options=options)
+estimate = lc.records.read(budget_records).estimate_workspace(BudgetReading, options=options)
 assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
-report = lc.records.read(records).validate(
-    Reading, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes, max_errors=0, summarize=True)
+report = lc.records.read(budget_records).validate(
+    BudgetReading, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes, max_errors=0, summarize=True)
 )
 assert report.workspace.managed_bytes == estimate.required_bytes
 ```

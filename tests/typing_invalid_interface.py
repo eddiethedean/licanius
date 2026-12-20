@@ -298,3 +298,22 @@ def reject_settings_and_diagnostic_types(issue: lc.ValidationIssue, reason: lc.U
     reason.path = ("data",)  # error
     issue.rule_id = 17  # error
     lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)  # error
+
+
+class ArrowReviewSettings(lc.BaseSettings):
+    count: Annotated[int, lc.Gt(0)] = 1
+
+
+def reject_invalid_arrow_review_calls(reader: arrow.Reader, issue: lc.ValidationIssue,
+                                      reason: lc.UnsupportedReason, estimate: lc.WorkspaceEstimate,
+                                      table: arrow.ArrowTable) -> None:
+    ArrowReviewSettings(count=lc.Gt)  # error
+    issue.path[1] = "wrong"  # error
+    alias: str = reason.path  # error
+    issue.source_index = "0"  # error
+    reader.check_support(Entry, operation="coerce_text", coerce=True)  # error
+    issue.path_truncated = "yes"  # error
+    issue.rule_id = ("rule", 0)  # error
+    lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)  # error
+    table.to_pydict()  # error
+    records.read([{"x": 0}]).validate_rows(Entry, summarize=True)  # error

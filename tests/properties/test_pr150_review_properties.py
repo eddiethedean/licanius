@@ -89,14 +89,14 @@ def test_format_rejection_bounds_python_names(width, adapter, ch):
 @given(st.text(alphabet="abc12_-.", min_size=1, max_size=64), st.booleans())
 def test_predicate_wire_rules_and_location_shape_agree(rule, indexed):
     schema = Batch.compile()
-    publish = _execution.prepare_validation_report(
-        _execution.Translator(schema._binding, "canonical"), 1, 1, 1024,
-    )
     valid = indexed and not rule[0].isdigit() and all(ch.isalnum() or ch == "_" for ch in rule)
     native_checker = _providers._native_diagnostic
     assert native_checker("check_validation_wire") is not None
     for checker in (native_checker, lambda name: None):
         with patch.object(_providers, "_native_diagnostic", checker):
+            publish = _execution.prepare_validation_report(
+                _execution.Translator(schema._binding, "canonical"), 1, 1, 1024,
+            )
             if valid:
                 assert publish(predicate_wire(rule, indexed)).errors[0].rule_id == rule
             else:

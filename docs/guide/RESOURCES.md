@@ -85,14 +85,14 @@ assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is
 options = lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
 report, table = reader.normalize(Order, coerce=True, options=options, max_output_bytes=4096)
 assert report.valid and report.workspace.managed_bytes == estimate.required_bytes
-assert table is not None and table.to_pydict() == {"order_id": [42, 43]}
+assert table is not None and table.to_pylist() == [{"order_id": 42}, {"order_id": 43}]
 ```
 
 ## Working with a report
 
 Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `workspace.managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
-For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
+For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. Unexpected keys use a separate `source_name`, which can also be shortened. Treat shortened paths and source names as diagnostic context and skip direct lookup with them. `report.truncated` separately indicates that the report omitted some findings.
 
 Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing. Its source name might be an alias such as `postalCode`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 

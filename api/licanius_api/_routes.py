@@ -1036,12 +1036,31 @@ def _arrow_names_supported(root: StructBinding) -> tuple[str | int, ...] | None:
     return nested(root, ())
 
 
+def _arrow_capability_path(
+    root: StructBinding, positions: tuple[str | int, ...],
+) -> tuple[str, ...]:
+    """Resolve native field positions to Python names before bounding the path."""
+    struct: StructBinding | None = root
+    path: list[str] = []
+    for position in positions:
+        if struct is None or type(position) is not int or not 0 <= position < len(struct.active):
+            raise AdapterProtocolError("invalid Arrow capability field position")
+        field = struct.active[position]
+        path.append(field.name)
+        node: NodeBinding | None = field.node
+        while node is not None and node.kind == "list":
+            node = node.item
+        struct = node.struct if node is not None else None
+    return tuple(path)
+
+
 class _ArrowBinding:
     """Top-level column renaming for one supplied Arrow schema."""
 
-    __slots__ = ("indices", "names", "issues", "source_names")
+    __slots__ = ("indices", "names", "issues", "source_names", "columns")
 
     def __init__(self, root: StructBinding, columns: list[str]):
+        self.columns = columns
         self.indices: list[int] = []
         self.names: list[str] = []
         self.issues: list[tuple[DiagnosticCode, FieldBinding | None, str, int]] = []
@@ -1276,7 +1295,8 @@ def prepare_arrow(
                    "summarize": req.summarize}
         execute = _native(schema, mode, adapter, "validate", options)
     if isinstance(execute, _Rejected):
-        return _reason(adapter, op, execute.feature, execute.path, execute.rule_id)
+        path = _arrow_capability_path(root, execute.path) if execute.path is not None else None
+        return _reason(adapter, op, execute.feature, path, execute.rule_id)
     # An unsupported request is reported without PyArrow; supported work that
     # builds tables or renames columns needs it before touching the source.
     if normalize or rebind:
@@ -1296,7 +1316,7 @@ def prepare_arrow(
     def translator(binding: _ArrowBinding | None = None) -> Translator:
         if binding is None:
             return shared_translator
-        return Translator(root, mode, source_names=binding.source_names, source_indices=binding.indices)
+        return Translator(root, mode, source_columns=binding.columns, source_indices=binding.indices)
 
     aliases = schema._wire(mode).description.annotation_aliases
 

@@ -48,8 +48,6 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
     # Report unsupported requests first so they never depend on PyArrow.
     if text and schema.dataset_rules:
         return _unsupported("ordered_dataset", rule_id=schema.dataset_rules[0][1])
-    if "max_output_bytes" in options:
-        _native.require_pyarrow()
     kwargs = dict(options)
     plan = get_plan(schema)
     if text:
@@ -65,6 +63,8 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
             return _unsupported("arrow_field_name", tuple(path) or None)
     method = getattr(plan, operation)
     output = "max_output_bytes" in kwargs
+    if output:
+        _native.require_pyarrow()
 
     # Bind the validation arguments once. The general keyword call
     # remains available for other operations and option sets.

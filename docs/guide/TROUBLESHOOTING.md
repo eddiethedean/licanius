@@ -74,7 +74,7 @@ Use the [supported input matrix](INPUTS.md) to check Arrow layouts, strict Pytho
 
 ## JSON limits or an unexpected summarize argument
 
-The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. JSON report details can be capped, but grouped summaries are unavailable. Use `validate_rows(..., summarize=True)` when grouped counts on decoded dictionaries are required. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
+The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. JSON report details can be capped, but grouped summaries are unavailable. For grouped counts on decoded dictionaries, call `lc.records.read(rows).validate(Model, options=lc.ValidationOptions(summarize=True))`. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
 
 ## Where should I ask a question?
 

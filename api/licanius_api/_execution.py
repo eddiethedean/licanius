@@ -292,17 +292,17 @@ def _bounded_text(text: str) -> str:
 class Translator:
     """Translate wire names, paths and codes into public issues for one binding."""
 
-    __slots__ = ("root", "mode", "describe", "source_names", "source_indices", "_templates")
+    __slots__ = ("root", "mode", "describe", "source_columns", "source_indices", "_templates")
 
     def __init__(
         self, root: StructBinding, mode: WireMode,
-        describe: object = None, source_names: dict[str, str] | None = None,
+        describe: object = None, source_columns: list[str] | None = None,
         source_indices: list[int] | None = None,
     ):
         self.root = root
         self.mode: WireMode = mode
         self.describe = describe
-        self.source_names = source_names or {}
+        self.source_columns = source_columns
         self.source_indices = source_indices
         # Everything but the row, per distinct wire finding: issues of one rule share it.
         self._templates: dict[tuple[object, ...], tuple[object, ...]] = {}
@@ -457,8 +457,6 @@ class Translator:
                     source = name
                 elif wire_path:
                     container, source = self.path(wire_path[:-1]), wire_path[-1]
-                if wire_path is not None and type(source) is str:
-                    truncated |= not _diagnostics.path_fits((*container, source))
             elif location is not None:
                 container, truncated = logical_path, False
             elif wire_path:
@@ -516,10 +514,12 @@ class Translator:
             if source_index >= len(self.source_indices):
                 _invalid("schema issue source index")
             source_index = self.source_indices[source_index]
+            if self.source_columns is not None:
+                source = self.source_columns[source_index]
         if code is DiagnosticCode.EXTRA_FIELD or (code is DiagnosticCode.DUPLICATE_FIELD and index is None):
             return self._make(
                 DiagnosticScope.SCHEMA, code, None, None, None, (), False,
-                source_name=self.source_names.get(source, source), source_index=source_index,  # type: ignore[call-overload]
+                source_name=source, source_index=source_index,
             )
         python_name = self.field_name(index)
         if python_name is None:
@@ -527,7 +527,7 @@ class Translator:
         alias = aliases[index] if code is DiagnosticCode.PHYSICAL_TYPE and type(index) is int and index < len(aliases) else None
         return self._make(
             DiagnosticScope.SCHEMA, code, None, python_name, index, (python_name,), False,  # type: ignore[arg-type]
-            source_name=None if code is DiagnosticCode.MISSING_FIELD else self.source_names.get(source, source),  # type: ignore[call-overload]
+            source_name=None if code is DiagnosticCode.MISSING_FIELD else source,
             source_index=None if code is DiagnosticCode.MISSING_FIELD else source_index,
             expected_type=item["expected_type"], actual_type=item["actual_type"], annotation_alias=alias,
         )

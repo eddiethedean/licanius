@@ -9,6 +9,7 @@ use licanius_core::{
     BoundedText, CompiledSchema, CoreError, SchemaBudget, SchemaFields, SchemaIssue, SchemaPlan,
     SchemaReport, compare_field_layouts, reserve_schema_issues,
 };
+use licanius_pyo3::report::append_clipped_issue;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
@@ -568,8 +569,22 @@ fn render_report(
             .map(BoundedText::<256>::new);
         let field = field.as_ref().map(BoundedText::as_str);
         let (path, path_truncated) = path_to_tuple(py, issue.path(), |id| nested.name(id), None)?;
-        if let Some(rule) = issue.rule {
-            let rule_id = predicates.expect("compiled predicate plan").id(rule);
+        let rule_id = issue
+            .rule
+            .map(|rule| predicates.expect("compiled predicate plan").id(rule));
+        if path_truncated {
+            append_clipped_issue(
+                &errors,
+                nested.logical(),
+                issue.path(),
+                (issue.row, issue.field_index, field, issue.code),
+                path,
+                issue.component.map(|component| component.as_str()),
+                rule_id,
+            )?;
+            continue;
+        }
+        if let Some(rule_id) = rule_id {
             errors.append((
                 issue.row,
                 issue.field_index,

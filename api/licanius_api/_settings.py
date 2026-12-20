@@ -98,8 +98,11 @@ def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[obj
 
 
 def _is_licanius_rule(item: object) -> bool:
-    module = type(item).__module__
-    return module.startswith("licanius_api.")
+    declaration = item if isinstance(item, type) else type(item)
+    return any(
+        isinstance(base.__module__, str) and base.__module__.startswith("licanius_api.")
+        for base in declaration.__mro__
+    )
 
 
 def _check_rule_support(owner: str, plan: _FieldPlan) -> None:

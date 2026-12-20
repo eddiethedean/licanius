@@ -95,17 +95,20 @@ pub fn render_nested_issues<'py, 'rules>(
             continue;
         }
         if truncated && !flat_host {
-            errors.append((
-                issue.row,
-                issue.field_index,
-                field.as_ref().map(BoundedText::as_str),
-                issue.code.as_str(),
+            append_clipped_issue(
+                &errors,
+                schema,
+                segments,
+                (
+                    issue.row,
+                    issue.field_index,
+                    field.as_ref().map(BoundedText::as_str),
+                    issue.code,
+                ),
                 path,
-                truncated,
                 issue.component.map(|component| component.as_str()),
                 issue.rule.map(&rule_id),
-                PyTuple::new(py, logical_location(schema.root(), segments)?)?,
-            ))?;
+            )?;
             continue;
         }
         if let Some(rule) = issue.rule {
@@ -165,6 +168,29 @@ pub fn render_nested_issues<'py, 'rules>(
         }
     }
     Ok(errors)
+}
+
+/// Attach structural coordinates so a clipped spelling cannot resolve as another field.
+pub fn append_clipped_issue<'py>(
+    errors: &Bound<'py, PyList>,
+    schema: &LogicalSchema,
+    segments: &[Segment],
+    (row, index, field, code): (u64, Option<u32>, Option<&str>, ErrorCode),
+    path: Bound<'py, PyTuple>,
+    component: Option<&str>,
+    rule: Option<&str>,
+) -> PyResult<()> {
+    errors.append((
+        row,
+        index,
+        field,
+        code.as_str(),
+        path,
+        true,
+        component,
+        rule,
+        PyTuple::new(errors.py(), logical_location(schema.root(), segments)?)?,
+    ))
 }
 
 /// Encode list indices as nonnegative values and field positions as -1 - index.

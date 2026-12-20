@@ -533,3 +533,38 @@ def check_settings_and_diagnostic_types() -> None:
     estimate = reader.estimate_workspace(AliasedRuleModel)
     if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
         assert_type(lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes), lc.ValidationOptions)
+
+
+class ReviewSettings(lc.BaseSettings):
+    count: Annotated[int, lc.Gt(0)] = 1
+
+
+def check_arrow_review_interfaces(reader: arrow.Reader) -> None:
+    # Settings declarations are constructed with instantiated constraints.
+    assert_type(ReviewSettings(count=2).count, int)
+
+    report, table = reader.normalize(Entry)
+    if report.errors:
+        issue = report.errors[0]
+        # Clipped nested coordinates and independent unexpected-key names.
+        assert_type(issue.path, tuple[str | int, ...])
+        assert_type(issue.path_truncated, bool)
+        assert_type(issue.source_name, str | None)
+        # Rule identifiers and original Arrow metadata positions.
+        assert_type(issue.rule_id, str | None)
+        assert_type(issue.source_index, int | None)
+
+    support = reader.check_support(Entry, operation="check_schema")
+    if support.reason:
+        assert_type(support.reason.path, tuple[str | int, ...] | None)
+    normalization = reader.check_support(Entry, operation="normalize", coerce=True)
+    assert_type(normalization, lc.SupportResult)
+
+    estimate = reader.estimate_workspace(Entry)
+    if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
+        assert_type(estimate.required_bytes, int)
+
+    if table is not None:
+        assert_type(table.to_pylist(), list[dict[str, object]])
+    summary = records.read([{"x": 0}]).validate(Entry, options=lc.ValidationOptions(summarize=True))
+    assert_type(summary.failure_summary, tuple[lc.FailureCount, ...] | None)

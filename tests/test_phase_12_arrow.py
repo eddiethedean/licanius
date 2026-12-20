@@ -254,16 +254,16 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
     else:
         schema = Order.compile()
     options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
-    if blocker == "ordered_dataset":
-        # 0.13: an unsupported request is reported before PyArrow is required.
+    if blocker is not None:
+        # Unsupported operations are rejected before PyArrow is required.
         support = lc.arrow.read(None, text_sources=options["text_sources"]).check_support(
             schema, operation="normalize", coerce=True
         )
-        assert support.reason.feature == "ordered_dataset"
+        assert support.reason.feature == blocker
         report, output = lc.arrow.read(
             source, text_sources=options["text_sources"], max_batches=options["max_batches"]
         ).normalize(schema, max_output_bytes=options["max_output_bytes"], coerce=True, names="alias")
-        assert output is None and report.unsupported.feature == "ordered_dataset"
+        assert output is None and report.unsupported.feature == blocker
         assert not source.exports and not source.releases
         return
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
@@ -316,9 +316,9 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
         items: list[Item]
 
     record, path, model = {
-        "flat": ({name: 1}, (name,), Item),
-        "struct_field": ({"item": {name: 1}}, ("item", name), Group),
-        "list_item": ({"items": [{name: 1}]}, ("items", name), ItemList),
+        "flat": ({name: 1}, ("qty",), Item),
+        "struct_field": ({"item": {name: 1}}, ("item", "qty"), Group),
+        "list_item": ({"items": [{name: 1}]}, ("items", "qty"), ItemList),
     }[layout]
     schema = model.compile()
     assert lc.records.read_one(record).validate(schema).valid
@@ -356,7 +356,7 @@ def test_arrow_text_rejects_nul_field_names_before_export():
     report = lc.arrow.read(producer, text_sources=options['text_sources']).validate(schema, coerce=True)
     assert not support.supported
     assert support.reason.feature == "arrow_field_name"
-    assert support.reason.path == (name,)
+    assert support.reason.path == ("qty",)
     assert report.unsupported == support.reason
     assert not producer.exports
 
