@@ -5,8 +5,8 @@ from functools import cache, partial
 from . import _json_native as _native
 
 check_schema_description = _native.check_schema_description
-build_output = getattr(_native, "build_output", None)
-check_validation_wire = getattr(_native, "check_validation_wire", None)
+build_output = _native.build_output
+check_validation_wire = _native.check_validation_wire
 
 
 def _rejection(feature, path=None, rule_id=None):
@@ -27,7 +27,7 @@ def _plan(schema):
     return _native.JsonPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None,
-        list(getattr(schema, "rejected_names", ())) or None,
+        list(schema.rejected_names) or None,
     )
 
 

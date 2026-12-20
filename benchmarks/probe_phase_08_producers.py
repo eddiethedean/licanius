@@ -5,16 +5,13 @@ Use the installed Phase 0.8 candidate, PyArrow 23.0.1, pandas 3.0.0 and
 Polars 1.39.3. The probe checks metadata and value addresses outside timing.
 """
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated
 import json
 
 import licanius as lc
+import licanius_arrow as lca
 import pandas as pd
 import polars as pl
 import pyarrow as pa
@@ -32,7 +29,7 @@ fixtures = {
                        pa.array([(1, -2, 3), None], type=pa.month_day_nano_interval())),
 }
 for bits, precision in ((32, 9), (64, 18), (128, 38), (256, 76)):
-    marker = getattr(lc, f"Decimal{bits}")
+    marker = getattr(lca, f"Decimal{bits}")
     constructor = getattr(pa, f"decimal{bits}")
     fixtures[f"decimal{bits}"] = (Annotated[Decimal, marker(precision, 2)],
                                    pa.array([Decimal("1.25"), None], type=constructor(precision, 2)))
@@ -40,10 +37,10 @@ for bits, precision in ((32, 9), (64, 18), (128, 38), (256, 76)):
 results = {}
 for name, (annotation, column) in fixtures.items():
     table = pa.table({"value": column})
-    model = type("Exact", (lc.ValidationModel,), {"__annotations__": {"value": annotation | None}})
+    model = type("Exact", (lca.Model,), {"__annotations__": {"value": annotation | None}})
     schema = model.compile()
     expected_type = str(column.type)
-    assert legacy(schema).validate_many(table).valid
+    assert lc.arrow(table).validate(schema).valid
     evidence = {"pyarrow": {"exported": expected_type, "valid": True}}
     for label, frame in (
         ("pandas", lambda: table.to_pandas(types_mapper=pd.ArrowDtype)),
@@ -59,7 +56,7 @@ for name, (annotation, column) in fixtures.items():
                 "shares_original_values": exported.buffers()[1].address == column.buffers()[1].address,
             }
             try:
-                observed["valid"] = legacy(schema).validate_many(producer).valid
+                observed["valid"] = lc.arrow(producer).validate(schema).valid
             except lc.SchemaMismatchError:
                 observed["valid"] = False
                 observed["outcome"] = "SchemaMismatchError"

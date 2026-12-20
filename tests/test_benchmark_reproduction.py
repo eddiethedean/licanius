@@ -134,20 +134,32 @@ def test_patch_runner_saves_evidence_and_signals_mandatory_gate_failures(
     monkeypatch.syspath_prepend(str(benchmarks))
     import python_record_candidates as patch
 
-    manifest = json.loads((patch.ROOT / "docs/releases/0.5.0-release-manifest.json").read_text())
-    baseline, baseline_sha = next(iter(manifest["files"].items()))
+    baseline = "licanius-0.13.0-py3-none-any.whl"
+    baseline_sha = "b" * 64
+    (tmp_path / "wheel-manifest.json").write_text(json.dumps({
+        "commit": "c" * 40, "distributions": {baseline: baseline_sha},
+    }))
     output = tmp_path / "evidence.json.gz"
     step_summary = tmp_path / "step-summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(step_summary))
     monkeypatch.setattr(sys, "argv", [
         "runner", "--profile", profile, "--rounds", "1",
-        "--build", "published", baseline, "published-site",
-        "--build", "candidate", "licanius-0.5.1-test.whl", "candidate-site",
+        "--build", "published", str(tmp_path / baseline), "published-site",
+        "--build", "candidate", "licanius-0.13.0-test.whl", "candidate-site",
         "--output", str(output),
     ])
-    monkeypatch.setattr(patch, "check_artifact", lambda site, wheel: {
-        "filename": wheel.name, "sha256": baseline_sha if wheel.name == baseline else "candidate-sha",
-    })
+    monkeypatch.setattr(
+        patch,
+        "check_artifact",
+        lambda site, wheel: {
+            "distributions": {
+                "licanius": {
+                    "filename": wheel.name,
+                    "sha256": baseline_sha if wheel.name == baseline else "candidate-sha",
+                }
+            },
+        },
+    )
     monkeypatch.setattr(patch, "version", lambda _: "2.13.4")
     monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(
         virtual_memory=lambda: SimpleNamespace(total=1),

@@ -37,7 +37,7 @@ mod workspace;
 pub use error::CoreError;
 pub use execution::ArrowExecution;
 #[doc(hidden)]
-pub use execution::text::{check_text_buffers, converted_value};
+pub use execution::text::converted_value;
 pub use licanius_engine::numeric::{Bound, BoundValue, FieldRules, ScalarValue, float_is_multiple};
 pub use licanius_engine::{BoundedText, ErrorCode, StringFormat, bounded_text};
 #[doc(hidden)]

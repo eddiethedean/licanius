@@ -1,9 +1,6 @@
-"""Frozen migration cases shared by installed 0.11 and 0.12 runs."""
+"""Reader conformance on installed adapters."""
 
-from _legacy import legacy
-import base64
-import pickle
-from pathlib import Path
+
 from typing import Annotated
 
 import licanius as lc
@@ -33,15 +30,19 @@ def test_flat_cap(route, cap):
     schema = Quantity.compile()
     match route:
         case "records":
-            report = legacy(schema).validate_rows([{"qty": 3}, {"qty": 0}, {"qty": -1}], max_errors=cap)
+            report = lc.records([{"qty": 3}, {"qty": 0}, {"qty": -1}]).validate(
+                schema, options=lc.ValidationOptions(max_errors=cap)
+            )
         case "json":
-            report = legacy(schema).validate_json(b'[{"qty":3},{"qty":0},{"qty":-1}]', max_errors=cap)
+            report = lc.json(b'[{"qty":3},{"qty":0},{"qty":-1}]').validate(
+                schema, options=lc.ValidationOptions(max_errors=cap)
+            )
         case "arrow":
             pa = pytest.importorskip("pyarrow")
             table = pa.table({"qty": pa.array([3, 0, -1], type=pa.int64())})
-            report = legacy(schema).validate_many(table, max_errors=cap)
+            report = lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=cap))
 
-    expected = [(1, 0, "qty", (), "lower_bound", None), (2, 0, "qty", (), "lower_bound", None)]
+    expected = [(1, 0, "qty", ("qty",), "lower_bound", None), (2, 0, "qty", ("qty",), "lower_bound", None)]
     assert (report.rows_examined, report.error_count, report.valid) == (3, 2, False)
     assert report.truncated == (cap < 2)
     assert findings(report) == expected[:cap]
@@ -55,21 +56,19 @@ def test_nested_predicate_and_alias():
     )
     schema = Order.compile(predicates=(rule,))
     source = [{"products": [{"qty.ordered": 4, "shipped": 1}, {"qty.ordered": 1, "shipped": 4}]}]
-    report = legacy(schema).validate_rows(source)
+    report = lc.records(source).validate(schema)
     assert (report.error_count, report.rows_examined) == (1, 1)
     assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == [
         (0, ("products", 1), "predicate_failed", "ship_limit"),
     ]
 
 
-
-
 def test_metadata_mismatch():
     pa = pytest.importorskip("pyarrow")
     schema = Quantity.compile()
-    report = legacy(schema).check_schema(pa.schema([("qty", pa.int32())]))
-    assert report.issue_count == 1 and not report.valid
-    issue, = report.issues
+    report = lc.arrow(None).check_schema(schema, pa.schema([('qty', pa.int32())]))
+    assert report.error_count == 1 and not report.valid
+    issue, = report.errors
     assert (issue.code, issue.expected_type, issue.actual_type) == (
         "physical_type", "Int64", "Int32",
     )
@@ -77,12 +76,12 @@ def test_metadata_mismatch():
 
 def test_conversion_and_late_failure():
     schema = Quantity.compile()
-    report, rows = legacy(schema).coerce_json(b'[{"qty":"3"}]')
+    report, rows = lc.json(b'[{"qty":"3"}]').normalize(schema, coerce=True, names='alias')
     assert report.valid and rows == [{"qty": 3}]
-    report, rows = legacy(schema).coerce_json(b'[{"qty":"3"},{"qty":"0"}]')
+    report, rows = lc.json(b'[{"qty":"3"},{"qty":"0"}]').normalize(schema, coerce=True, names='alias')
     assert report.error_count == 1 and rows is None
     with pytest.raises(lc.JsonDocumentError) as failure:
-        legacy(schema).coerce_json(b'[{"qty":"0"}]x', max_errors=0)
+        lc.json(b'[{"qty":"0"}]x').normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=0)
+        )
     assert (failure.value.code, failure.value.byte_offset) == ("trailing_input", 13)
-
-

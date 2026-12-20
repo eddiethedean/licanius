@@ -190,7 +190,6 @@ struct Scan<'a, 'py> {
     reservation: Option<SchemaReservation>,
     output: Option<output::Table<'py>>,
     request: ArrowRequest,
-    full_output_accounting: bool,
     defer_output_limit: bool,
     output_error: Option<PyErr>,
 }
@@ -219,32 +218,14 @@ impl<'a, 'py> Scan<'a, 'py> {
 
     fn batch(&mut self, py: Python<'py>, batch: &RecordBatch) -> PyResult<()> {
         let budget = self.request.metadata.memory_budget;
-        if !self.full_output_accounting
-            && let Some(table) = &mut self.output
-        {
-            // The older allocation-only ceiling is also used by the native
-            // adapter's legacy entry point.
-            py.detach(|| {
-                licanius_core::check_text_buffers(self.schema, batch, &self.selected.fields)
-            })
-            .map_err(|error| map_core_error(py, error, budget))?;
-            table.charge_converted(py, self.schema, &self.selected.fields, batch.num_rows())?;
-        }
         py.detach(|| self.execution.add_text_batch(batch, &self.selected.fields))
             .map_err(|error| map_core_error(py, error, budget))?;
         if self.execution.has_findings() {
-            if self.full_output_accounting {
-                self.output = None;
-            } else if let Some(table) = &mut self.output {
-                table.discard()?;
-            }
+            self.output = None;
         } else if let Some(table) = &mut self.output
             && batch.num_rows() != 0
         {
-            if self.full_output_accounting
-                && let Err(error) =
-                    table.charge_batch(py, self.schema, &self.selected.fields, batch)
-            {
+            if let Err(error) = table.charge_batch(py, self.schema, &self.selected.fields, batch) {
                 if !self.defer_output_limit
                     || !error.is_instance_of::<crate::errors::NativeLimitExceededError>(py)
                 {
@@ -309,7 +290,7 @@ pub(crate) fn run(
     names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
-    limits: Option<(usize, Option<usize>)>,
+    limits: Option<(usize, usize)>,
     defer_output_limit: bool,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let py = source.py();
@@ -334,7 +315,7 @@ pub(crate) fn run(
         .account_text_workspace(selected.scratch, budget)
         .map_err(|error| map_core_error(py, error, budget))?;
     let output = limits
-        .map(|(limit, schema_bytes)| output::Table::new(py, limit, schema_bytes.unwrap_or(0)))
+        .map(|(limit, schema_bytes)| output::Table::new(py, limit, schema_bytes))
         .transpose()?;
     let mut call = Scan {
         schema,
@@ -342,7 +323,6 @@ pub(crate) fn run(
         import_schema: std::cell::OnceCell::new(),
         execution,
         output,
-        full_output_accounting: limits.is_some_and(|(_, schema_bytes)| schema_bytes.is_some()),
         defer_output_limit,
         output_error: None,
         reservation: Some(SchemaReservation {

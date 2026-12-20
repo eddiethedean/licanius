@@ -12,23 +12,24 @@ from benchmarks import run_phase_06 as runner
 
 @pytest.mark.parametrize("changed_file", ["__init__.py", "_bridge.py"])
 def test_json_benchmark_rejects_mismatched_installed_python_file(tmp_path, changed_file):
-    wheel = tmp_path / "artifact.whl"
+    from benchmarks.benchmark_wheels import PACKAGES
+
+    wheel = tmp_path / "licanius-0.13.0-test.whl"
     site = tmp_path / "site"
-    (site / "licanius").mkdir(parents=True)
-    members = {
-        "licanius/__init__.py": b"from . import _bridge\n",
-        "licanius/_bridge.py": b"# original bridge\n",
-        "licanius/_native.abi3.so": b"native extension placeholder",
-    }
-    with ZipFile(wheel, "w") as archive:
-        for name, content in members.items():
-            archive.writestr(name, content)
-            (site / name).write_bytes(content)
+    members = {}
+    for package in PACKAGES:
+        (site / package).mkdir(parents=True)
+        with ZipFile(tmp_path / f"{package}-0.13.0-test.whl", "w") as archive:
+            for name in ("__init__.py", "_bridge.py"):
+                member = f"{package}/{name}"
+                members[member] = b"# original"
+                archive.writestr(member, members[member])
+                (site / member).write_bytes(members[member])
 
     artifact = runner.installed_wheel(str(site), str(wheel))
     assert artifact.verified_files == {site / name for name in members}
 
-    changed = "licanius/" + changed_file
+    changed = "licanius_json/" + changed_file
     (site / changed).write_bytes(b"# modified Python file\n")
     with pytest.raises(RuntimeError, match="installed file does not match wheel") as error:
         runner.installed_wheel(str(site), str(wheel))
@@ -102,7 +103,7 @@ def test_json_timing_worker_waits_for_start_before_validating(monkeypatch, capsy
 
     monkeypatch.setattr(runner, "expected_result", unexpected_verification)
     monkeypatch.setattr(sys, "stdin", StringIO(""))
-    args = Namespace(input=payload, text_heavy=False, measure_rss=False)
+    args = Namespace(input=payload, text_heavy=False, measure_rss=False, max_errors=100)
 
     with pytest.raises(RuntimeError, match="did not receive a start signal"):
         runner.installed_worker(args)

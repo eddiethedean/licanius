@@ -4,20 +4,14 @@ Uses the same fixed-width employee schema and prepared dictionaries as the
 0.2.0 release benchmark. Exact one-defect-per-bad-row semantics are deliberate.
 """
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import gc
-import hashlib
 import json
 import os
 import platform
 import statistics
 import sys
 import time
-import zipfile
 from pathlib import Path
 import psutil
 
@@ -75,20 +69,20 @@ def worker(a):
         "defect_counts": dict(Counter(e[2] for e in errors)),
     }
     if a.engine == "licanius":
-        import licanius
+        import licanius as lc
         from importlib.metadata import version
 
-        schema = build_licanius_model(licanius, with_active=True)
+        schema = build_licanius_model(lc, with_active=True)
         metadata.update(
             licanius_version=version("licanius"),
-            managed_bytes=legacy(schema).estimate_workspace(
-                max_errors=CAP, mode="rows"
-            ).required_bytes,
+            managed_bytes=lc.records([])
+            .estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
+            .required_bytes,
             contract="full scan; exact failure count; ordered bounded report",
         )
 
         def call():
-            return legacy(schema).validate_rows(rows, max_errors=CAP)
+            return lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
 
         def verify(result):
             assert (
@@ -98,7 +92,7 @@ def worker(a):
             )
             assert [(e.row, e.field, e.code) for e in result.errors] == errors[:CAP]
             assert result.truncated == (expected > CAP)
-            assert result.managed_bytes == metadata["managed_bytes"]
+            assert result.workspace.managed_bytes == metadata["managed_bytes"]
             return {
                 "error_count": result.error_count,
                 "sampled_errors": len(result.errors),
@@ -247,18 +241,8 @@ def main():
         p.error("positive process/repetition counts and nonnegative warmups required")
     # Reject mismatched installed artifacts instead of merely recording a wheel name.
     site = Path(a.package_path)
-    with zipfile.ZipFile(a.wheel) as archive:
-        files = [
-            name
-            for name in archive.namelist()
-            if name.startswith("licanius/") and not name.endswith("/")
-        ]
-        if not files or any(
-            not (site / name).is_file()
-            or archive.read(name) != (site / name).read_bytes()
-            for name in files
-        ):
-            p.error("installed Licanius files do not match the supplied wheel")
+    from benchmark_wheels import check_licanius
+    artifact = check_licanius(site, a.wheel)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["POLARS_MAX_THREADS"] = "1"
@@ -269,7 +253,8 @@ def main():
         "python": platform.python_version(),
         "ram_bytes": psutil.virtual_memory().total,
         "wheel": a.wheel.name,
-        "wheel_sha256": hashlib.sha256(a.wheel.read_bytes()).hexdigest(),
+        "wheel_sha256": artifact["sha256"],
+        "distributions": artifact["distributions"],
         "timing_runs": [],
         "rss_runs": [],
         "processes_per_case": a.processes,

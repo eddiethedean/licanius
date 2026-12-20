@@ -39,7 +39,7 @@ DEFAULT_ROWS = {"records": 100_000, "json": 100_000, "arrow": 1_000_000}
 SCENARIOS = ("valid", "sparse")
 CAP = 100
 PACKAGES = (
-    "licanius", "licanius-records", "licanius-json", "licanius-arrow", "pyarrow",
+    "licanius", "licanius-api", "licanius-records", "licanius-json", "licanius-arrow", "pyarrow",
     "pydantic", "pydantic-core", "msgspec", "fastjsonschema", "polars", "duckdb", "pandera",
 )
 
@@ -142,14 +142,16 @@ def per_record(check, error_type):
 
 
 def build(adapter: str, engine: str, rows: int, scenario: str):
-    """Return (prepared input, callable returning the failed-cell count, expected count, note)."""
+    """Return (prepared input, callable returning the failed-cell count, expected count)."""
     cols, bad = make_columns(rows, scenario)
 
     if adapter == "records":
         data = records(cols)
         if engine == "licanius":
+            import licanius as lc
             schema = licanius_schema()
-            return data, lambda d: schema.records.validate(d, max_errors=CAP).error_count, bad
+            options = lc.ValidationOptions(max_errors=CAP)
+            return data, lambda d: lc.records(d).validate(schema, options=options).error_count, bad
         if engine == "pydantic":
             from pydantic import ValidationError
 
@@ -177,8 +179,10 @@ def build(adapter: str, engine: str, rows: int, scenario: str):
     if adapter == "json":
         data = json.dumps(records(cols), separators=(",", ":")).encode()
         if engine == "licanius":
+            import licanius as lc
             schema = licanius_schema()
-            return data, lambda d: schema.json.validate(d, max_errors=CAP).error_count, bad
+            options = lc.ValidationOptions(max_errors=CAP)
+            return data, lambda d: lc.json(d).validate(schema, options=options).error_count, bad
         if engine == "pydantic":
             from pydantic import ValidationError
 
@@ -231,8 +235,10 @@ def build(adapter: str, engine: str, rows: int, scenario: str):
             }
         )
         if engine == "licanius":
+            import licanius as lc
             schema = licanius_schema()
-            return table, lambda t: schema.arrow.validate(t, max_errors=CAP, workers=1).error_count, bad
+            options = lc.ValidationOptions(max_errors=CAP)
+            return table, lambda t: lc.arrow(t, workers=1).validate(schema, options=options).error_count, bad
         if engine == "pyarrow":
             import pyarrow.compute as pc
 

@@ -3,10 +3,6 @@
 Supply --site NAME=PATH (phase02_before, phase02, poc, optional poc_original and portable) and --wheel NAME=PATH for each.
 """
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import gc
 import hashlib
@@ -47,26 +43,25 @@ CASES = {
 
 
 def worker(a):
-    import licanius as li
+    import licanius as lc
     from typing import Annotated
 
     n, kind = CASES[a.case]
     arrow = a.case.startswith("arrow")
-    poc = a.engine not in ("phase02", "phase02_before")
     cap = 0 if a.case.endswith("cap0") else 100
     fields = {
-        "id": Annotated[li.UInt64, li.Range(1, 1_000_000_000)],
-        "age": Annotated[li.UInt8, li.Range(18, 120)],
-        "salary": Annotated[li.Float64, li.Range(0.0, 1e9)],
+        "id": Annotated[lc.UInt64, lc.Range(1, 1_000_000_000)],
+        "age": Annotated[lc.UInt8, lc.Range(18, 120)],
+        "salary": Annotated[lc.Float64, lc.Range(0.0, 1e9)],
     }
     if kind == "sparse" or kind.startswith("null"):
         fields["salary"] = fields["salary"] | None
     if not arrow:
-        fields["active"] = li.Bool
+        fields["active"] = lc.Bool
     if kind.startswith("wide"):
-        fields.update({f"f{i}": li.UInt64 for i in range(12)})
+        fields.update({f"f{i}": lc.UInt64 for i in range(12)})
     schema = type(
-        "Reading", (li.ValidationModel,), {"__annotations__": fields}
+        "Reading", (lc.ValidationModel,), {"__annotations__": fields}
     ).compile()
     count = 0
     prefix = []
@@ -112,13 +107,8 @@ def worker(a):
                 "salary": pa.array(salary, mask=mask),
             }
         )
-        kwargs = (
-            {"workers": a.workers, "reuse_threads": False, "copy_policy": "never"}
-            if poc
-            else {}
-        )
-        call = lambda: legacy(schema).validate_many(
-            data, max_errors=cap, memory_budget=64 * 1024**2, **kwargs
+        call = lambda: lc.arrow(data, workers=a.workers).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2)
         )
     else:
 
@@ -143,36 +133,35 @@ def worker(a):
         if kind == "late":
             count = 1
             prefix = [(n - 1, "age")]
-        kwargs = {"cache": a.cache} if poc else {}
         call = (
             (
-                lambda: legacy(schema).coerce_rows(
-                    data, max_errors=cap, memory_budget=64 * 1024**2, **kwargs
+                lambda: lc.records(data).normalize(
+                    schema,
+                    coerce=True,
+                    options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2),
                 )
             )
             if output
             else (
-                lambda: legacy(schema).validate_rows(
-                    data,
-                    max_errors=cap,
-                    memory_budget=64 * 1024**2,
+                lambda: lc.records(data).validate(
+                    schema,
                     coerce=coerce,
-                    **kwargs,
+                    options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2),
                 )
             )
         )
 
     def verify(result):
         report, normalized = result if output else (result, None)
-        assert (report.rows if poc else report.rows_examined) == n
+        assert report.rows_examined == n
         assert report.error_count == count, (report.error_count, count)
         assert [(e.row, e.field) for e in report.errors] == prefix
-        if not poc:
-            assert all(e.code == "lower_bound" for e in report.errors)
+        assert all(e.code == "lower_bound" for e in report.errors)
         if output:
             assert normalized is not None and len(normalized) == n
             if kind == "typed":
-                assert normalized is data
+                assert normalized == data and normalized is not data
+                assert all(a is not b for a, b in zip(normalized, data, strict=True))
             else:
                 for i, r in enumerate(normalized):
                     assert r == {
@@ -183,7 +172,8 @@ def worker(a):
                     }
                     assert tuple(map(type, r.values())) == (int, int, float, bool)
         return {
-            "managed_bytes": report.managed_bytes,
+            "managed_bytes": report.workspace.managed_bytes,
+            "backends": report.execution.simd_backends,
             "codes": [e.code for e in report.errors],
             "error_count": count,
         }
@@ -195,8 +185,7 @@ def worker(a):
         json.dumps(
             {
                 "version": importlib.metadata.version("licanius"),
-                "module": li.__file__,
-                "backend": li.simd_backend() if poc else "serial",
+                "module": lc.__file__,
                 "rows": n,
             }
         ),
@@ -222,29 +211,12 @@ def run(a):
 
     sites = dict(s.split("=", 1) for s in a.site)
     wheels = dict(s.split("=", 1) for s in a.wheel)
-    configs = [
-        ("phase02_before", 1, False),
-        ("phase02", 1, False),
-        ("poc", 1, False),
-        ("poc", 4, False),
-        ("portable", 1, False),
-        ("poc", 1, True),
-        ("poc_original", 1, False),
-    ]
+    configs = [(engine, workers) for engine in sites for workers in (1, 4)]
     records = []
     selections = a.cases or list(CASES)
     for case in selections:
-        for engine, workers, cache in configs:
-            if engine not in sites:
-                continue
-            if case.startswith("arrow"):
-                if cache:
-                    continue
-            elif (
-                workers != 1
-                or engine == "portable"
-                or (cache and not ("coerce" in case or "output" in case))
-            ):
+        for engine, workers in configs:
+            if workers != 1 and not case.startswith("arrow"):
                 continue
             for replicate in range(a.processes + 1):
                 memory = replicate == a.processes
@@ -262,7 +234,7 @@ def run(a):
                     "0" if memory else "2",
                     "--repetitions",
                     "1" if memory else "5",
-                ] + (["--cache"] if cache else [])
+                ]
                 p = subprocess.Popen(
                     cmd,
                     stdin=subprocess.PIPE,
@@ -307,7 +279,6 @@ def run(a):
                         "case": case,
                         "engine": engine,
                         "workers_requested": workers,
-                        "cache": cache,
                         "replicate": replicate,
                         "rss_only": memory,
                         **ready,
@@ -327,7 +298,6 @@ def run(a):
                 case,
                 engine,
                 workers,
-                cache,
                 round(
                     statistics.median(
                         statistics.median(r["times_ns"])
@@ -335,7 +305,6 @@ def run(a):
                         if r["case"] == case
                         and r["engine"] == engine
                         and r["workers_requested"] == workers
-                        and r["cache"] == cache
                         and not r["rss_only"]
                     )
                     / 1e6,
@@ -355,7 +324,7 @@ def run(a):
             for k, v in wheels.items()
         },
         "records": records,
-        "protocol": "3 fresh processes by default; 2 warmups 5 calls; separate first-call RSS at 0.5ms; local advisory; POC portable disables explicit SIMD only",
+        "protocol": "3 fresh processes by default; 2 warmups 5 calls; separate first-call RSS at 0.5ms; local advisory",
     }
     Path(a.output).write_text(json.dumps(data, indent=2) + "\n")
 
@@ -366,7 +335,6 @@ if __name__ == "__main__":
     p.add_argument("--case")
     p.add_argument("--engine")
     p.add_argument("--workers", type=int, default=1)
-    p.add_argument("--cache", action="store_true")
     p.add_argument("--warmups", type=int, default=2)
     p.add_argument("--repetitions", type=int, default=5)
     p.add_argument("--site", action="append")

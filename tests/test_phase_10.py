@@ -1,12 +1,11 @@
 """Typed predicates through the public API of the installed native package."""
 
-from _legacy import legacy
+
 import json
 import pickle
 import random
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
-from pathlib import Path
 from typing import Annotated
 
 import licanius as lc
@@ -86,10 +85,14 @@ def test_nested_prefix_against_independent_oracle(cap):
     expected = list(order_oracle(rows))
     json_source = json.dumps(rows).encode()
     for report in (
-        legacy(schema).validate_rows(iter(rows), max_errors=cap, summarize=True),
-        legacy(schema).validate_json(json_source, max_errors=cap),
-        legacy(schema).coerce_rows(rows, max_errors=cap)[0],
-        legacy(schema).coerce_json(json_source, max_errors=cap)[0],
+        lc.records(iter(rows)).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)),
+        lc.json(json_source).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+        lc.records(rows).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap)
+        )[0],
+        lc.json(json_source).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap)
+        )[0],
     ):
         assert report.rows_examined == len(rows)
         assert report.error_count == len(expected)
@@ -98,8 +101,6 @@ def test_nested_prefix_against_independent_oracle(cap):
         if report.failure_summary is not None:
             assert sum(entry.count for entry in report.failure_summary) == len(expected)
         assert pickle.loads(pickle.dumps(report)) == report
-
-
 
 
 @pytest.mark.parametrize("cap", [0, 1, 100, 1025])
@@ -118,7 +119,9 @@ def test_arrow_slices_batches_summaries_and_offsets(cap):
         stream = pa.RecordBatchReader.from_batches(record_schema, [
             batch.slice(0, 0), batch.slice(1, 22), batch.slice(23, len(rows) - 22),
         ])
-        report = legacy(schema).validate_many(stream, max_errors=cap, summarize=True, workers=workers)
+        report = lc.arrow(stream, workers=workers).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
         expected = list(order_oracle(rows))
         assert details(report) == expected[:cap]
         assert report.rows_examined == len(rows)
@@ -141,13 +144,19 @@ def test_flat_arrow_report_prefix_parallel_and_large_caps():
     batch = pa.record_batch([pa.array([0] * count), pa.array([1] * count)], names=["a", "b"])
     for cap, workers in [(0, 4), (3, 4), (100, 4), (1500, 4), (1500, 1)]:
         stream = pa.RecordBatchReader.from_batches(batch.schema, [batch.slice(0, 50_000), batch.slice(50_000)])
-        estimate = legacy(schema).estimate_workspace(mode="arrow", max_errors=cap, workers=workers, summarize=True)
-        report = legacy(schema).validate_many(stream, max_errors=cap, workers=workers,
-                                      summarize=True, memory_budget=estimate.required_bytes)
+        estimate = lc.arrow(None, workers=workers).estimate_workspace(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
+        report = lc.arrow(stream, workers=workers).validate(
+            schema,
+            options=lc.ValidationOptions(
+                max_errors=cap, summarize=True, max_workspace_bytes=estimate.required_bytes
+            ),
+        )
         assert report.error_count == count * 3
-        assert report.managed_bytes == estimate.required_bytes
+        assert report.workspace.managed_bytes == estimate.required_bytes
         assert details(report) == [
-            (i, (), code, rule)
+            (i, ("a",) if rule is None else (), code, rule)
             for i in range(cap // 3 + 1)
             for code, rule in [("predicate_failed", "upper"), ("predicate_failed", "equal"), ("lower_bound", None)]
         ][:cap]
@@ -172,7 +181,7 @@ def test_compound_truth_and_unavailable():
     )
     schema = Values.compile(predicates=rules)
     row = {"left": -1, "right": 2, "optional": None}
-    reports = [legacy(schema).validate_row(row), legacy(schema).validate_json(json.dumps([row]).encode())]
+    reports = [lc.record(row).validate(schema), lc.json(json.dumps([row]).encode()).validate(schema)]
     for report in reports:
         assert [(e.code, e.rule_id) for e in report.errors] == [
             ("predicate_failed", "all"), ("predicate_null", "not"), ("lower_bound", None),
@@ -182,7 +191,7 @@ def test_compound_truth_and_unavailable():
         (row | {"optional": False}, "type_mismatch"),
         (row | {"optional": "bad"}, "invalid_token"),
     ]:
-        report = legacy(schema).validate_row(invalid, coerce=True)
+        report = lc.record(invalid).validate(schema, coerce=True)
         assert [(e.code, e.rule_id) for e in report.errors] == [("lower_bound", None), (code, None)]
 
 
@@ -199,8 +208,8 @@ def test_item_scope_through_nullable_struct():
     item = {"qty.ordered": 3, "shipped": 2, "price": 0}
     data = [{"primary": None, "other": [item, item]}, {"primary": {"items": [item]}, "other": []}]
     expected = [(1, ("primary", "items", 0), "predicate_failed", "primary")]
-    assert details(legacy(schema).validate_rows(data)) == expected
-    assert details(legacy(schema).validate_json(json.dumps(data).encode())) == expected
+    assert details(lc.records(data).validate(schema)) == expected
+    assert details(lc.json(json.dumps(data).encode()).validate(schema)) == expected
     nullable = lc.RowPredicate("parent", lc.Compare(
         lc.FieldRef("primary", "items", "shipped"), "==", lc.FieldRef("other", "shipped")), on_null="fail")
     with pytest.raises(lc.SchemaError):
@@ -221,24 +230,26 @@ def test_explicit_conversion(shipped, finding):
     batch = pa.record_batch([pa.array([2]), pa.array([shipped])], names=["ordered", "shipped"])
     mapping = {"shipped": lc.Utf8}
     for report, normalized in (
-        legacy(schema).coerce_rows(rows),
-        legacy(schema).coerce_json(as_json),
-        legacy(schema).coerce_arrow_text(batch, text_sources=mapping, max_batches=1, max_output_bytes=128),
+        lc.records(rows).normalize(schema, coerce=True, names='alias'),
+        lc.json(as_json).normalize(schema, coerce=True, names='alias'),
+        lc.arrow(batch, text_sources=mapping, max_batches=1).normalize(schema, coerce=True, names='alias'),
     ):
         assert [e.code for e in report.errors] == ([finding] if finding else [])
         assert (normalized is None) == (finding is not None)
         if normalized is not None:
             if type(normalized) is list:
                 assert normalized == [{"ordered": 2, "shipped": 2}]
-                assert legacy(schema).validate_rows(normalized).valid
+                assert lc.records(normalized).validate(schema).valid
             else:
                 assert normalized.to_pylist() == [{"ordered": 2, "shipped": 2}]
-                assert legacy(schema).validate_many(normalized).valid
-    assert legacy(schema).validate_rows(rows).errors[0].code == "type_mismatch"
-    assert legacy(schema).validate_json(as_json).errors[0].code == "type_mismatch"
+                assert lc.arrow(normalized).validate(schema).valid
+    assert lc.records(rows).validate(schema).errors[0].code == "type_mismatch"
+    assert lc.json(as_json).validate(schema).errors[0].code == "type_mismatch"
     with pytest.raises(lc.SchemaMismatchError):
-        legacy(schema).validate_many(batch)
-    report = legacy(schema).validate_arrow_text(batch, text_sources=mapping, max_errors=0)
+        lc.arrow(batch).validate(schema).raise_for_errors()
+    report = lc.arrow(batch, text_sources=mapping).validate(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=0)
+    )
     assert details(report) == [] and report.error_count == bool(finding)
 
 
@@ -263,14 +274,16 @@ def test_exact_operands_use_canonical_storage_not_python_context():
         canonical = [{"a": Decimal(amount), "b": Decimal("0.00"),
                       "c": datetime(1970, 1, 1, tzinfo=UTC),
                       "d": datetime(1970, 1, 1, tzinfo=UTC)}]
-        assert [issue.code for issue in legacy(schema).validate_rows(canonical).errors] == expected
-        assert [issue.code for issue in legacy(schema).validate_rows(original, coerce=True).errors] == expected
-        assert [issue.code for issue in legacy(schema).validate_json(json.dumps(original).encode(), coerce=True).errors] == expected
+        assert [issue.code for issue in lc.records(canonical).validate(schema).errors] == expected
+        assert [issue.code for issue in lc.records(original).validate(schema, coerce=True).errors] == expected
+        assert [
+            issue.code for issue in lc.json(json.dumps(original).encode()).validate(schema, coerce=True).errors
+        ] == expected
     time_type = pa.timestamp("ns", tz="UTC")
     decimals = [pa.array([canonical[0][name]], type=pa.decimal256(76, 2)) for name in ("a", "b")]
     batch = pa.record_batch([*decimals, pa.array([-1]).cast(time_type), pa.array([0]).cast(time_type)],
                             names=["a", "b", "c", "d"])
-    assert [issue.code for issue in legacy(schema).validate_many(batch).errors] == expected
+    assert [issue.code for issue in lc.arrow(batch).validate(schema).errors] == expected
 
 
 def test_json_escaped_text_suppresses_invalid_operand_and_keeps_parsing():
@@ -280,11 +293,15 @@ def test_json_escaped_text_suppresses_invalid_operand_and_keeps_parsing():
 
     schema = Model.compile(predicates=(lc.RowPredicate("eq", compare("a", "==", "b")),))
     equal = b'[{"b":"\\ud83d\\ude00\\u00e9","a":"' + "😀é".encode() + b'"}]'
-    assert legacy(schema).validate_json(equal).valid
-    assert legacy(schema).validate_json(b'[{"a":"\\ud800","b":"x"}]').error_count == 1
-    assert [e.code for e in legacy(schema).validate_json(b'[{"a":"\\u00e9","b":"e\\u0301"}]').errors] == ["predicate_failed"]
+    assert lc.json(equal).validate(schema).valid
+    assert lc.json(b'[{"a":"\\ud800","b":"x"}]').validate(schema).error_count == 1
+    assert [e.code for e in lc.json(b'[{"a":"\\u00e9","b":"e\\u0301"}]').validate(schema).errors] == [
+        "predicate_failed"
+    ]
     with pytest.raises(lc.JsonDocumentError):
-        legacy(schema).coerce_json(b'[{"a":"x","b":"y"},{"a":"z","a":"z","b":"z"}]', max_errors=0)
+        lc.json(b'[{"a":"x","b":"y"},{"a":"z","a":"z","b":"z"}]').normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=0)
+        )
 
 
 def test_compile_limits_and_cache_isolation():
@@ -339,20 +356,28 @@ def test_exact_workspace_budgets_and_preflight():
             raise AssertionError("exported before budgeting")
 
     cases = [
-        ("rows", legacy(schema).validate_rows, [record], Untouched()),
-        ("json", legacy(schema).validate_json, json.dumps([record]).encode(), b"invalid"),
-        ("arrow", legacy(schema).validate_many, batch, Untouched()),
+        ("rows", lc.records, [record], Untouched()),
+        ("json", lc.json, json.dumps([record]).encode(), b"invalid"),
+        ("arrow", lc.arrow, batch, Untouched()),
     ]
     for mode, run, data, sentinel in cases:
         for cap in (0, 100):
-            estimate = legacy(schema).estimate_workspace(mode=mode, max_errors=cap)
-            report = run(data, max_errors=cap, memory_budget=estimate.required_bytes)
+            estimate = run(data).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+            report = run(data).validate(
+                schema,
+                options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes),
+            )
             assert report.valid
-            assert report.managed_bytes == estimate.required_bytes
-            assert sum(size for _, size in report.capacities) == report.managed_bytes
-            assert dict(report.capacities)["predicates"] > 0
+            assert report.workspace.managed_bytes == estimate.required_bytes
+            assert sum(size for _, size in report.workspace.categories) == report.workspace.managed_bytes
+            assert dict(report.workspace.categories)["predicates"] > 0
             with pytest.raises(lc.MemoryBudgetError) as error:
-                run(sentinel, max_errors=cap, memory_budget=estimate.required_bytes - 1)
+                run(sentinel).validate(
+                    schema,
+                    options=lc.ValidationOptions(
+                        max_errors=cap, max_workspace_bytes=estimate.required_bytes - 1
+                    ),
+                )
             assert error.value.required_bytes == estimate.required_bytes
 
 
@@ -373,7 +398,7 @@ def test_nested_arrow_predicate_and_late_storage_failure_release():
     physical = pa.schema([("items", pa.list_(pa.struct([("shipped", pa.int64()), ("qty", pa.int64())])))])
     batch = pa.RecordBatch.from_pylist([{"items": [{"shipped": 2, "qty": 1}]}], schema=physical)
     array = TrackedArray(batch)
-    report = legacy(schema).validate_many(array)
+    report = lc.arrow(array).validate(schema)
     assert details(report) == [(0, ("items", 0), "predicate_failed", "limit")]
     assert array.released == {"schema": 1, "batch": 1}
 
@@ -382,7 +407,7 @@ def test_nested_arrow_predicate_and_late_storage_failure_release():
 
     stream = TrackedStream([batch, batch], patch_batch=short_child, bad_batch=2)
     with pytest.raises(lc.UnsupportedInputError):
-        legacy(schema).validate_many(stream, max_errors=0)
+        lc.arrow(stream).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert stream.released == {"stream": 1, "schema": 1, "batch": 2}
 
 
@@ -398,8 +423,8 @@ def test_arrow_text_late_predicate_discards_shared_batches():
     first = pa.record_batch([pa.array([1]), pa.array(["1"])], names=["a", "b"])
     last = pa.record_batch([pa.array([1]), pa.array(["2"])], names=["a", "b"])
     source = TrackedStream([first, last])
-    report, result = legacy(schema).coerce_arrow_text(
-        source, text_sources={"b": lc.Utf8}, max_batches=2, max_output_bytes=128, max_errors=1,
+    report, result = lc.arrow(source, text_sources={"b": lc.Utf8}, max_batches=2).normalize(
+        schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=1)
     )
     assert result is None
     assert details(report) == [(1, (), "predicate_failed", "eq")]
@@ -424,10 +449,10 @@ def test_float_signed_zero_and_invalid_operand_parity():
         (0, (), "predicate_failed", "ne"),
         (1, (), "predicate_null", "eq"),
         (1, (), "predicate_null", "ne"),
-        (2, (), "non_finite", None),
+        (2, ("a",), "non_finite", None),
     ]
-    assert details(legacy(schema).validate_many(batch)) == expected
-    assert details(legacy(schema).validate_rows([dict(zip(fields, row)) for row in rows])) == expected
+    assert details(lc.arrow(batch).validate(schema)) == expected
+    assert details(lc.records([dict(zip(fields, row)) for row in rows]).validate(schema)) == expected
 
 
 def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
@@ -437,7 +462,7 @@ def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
 
     schema = Model.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
     # In 0.13 large_string_cache is a JSON reader setting; flat output ignores it.
-    assert legacy(schema).coerce_json(b"[]", large_string_cache=True)[0].valid
+    assert lc.json(b'[]', large_string_cache=True).normalize(schema, coerce=True, names='alias')[0].valid
 
     class WithDictionary(lca.Model):
         a: int
@@ -447,12 +472,12 @@ def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
     with pytest.raises(lc.SchemaError, match="unencoded"):
         WithDictionary.compile(predicates=(lc.RowPredicate("bad", compare("a", "==", "extra")),))
     compiled = WithDictionary.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
-    assert legacy(compiled).validate_row({"a": 1, "b": 1, "extra": 2}).valid
-    assert legacy(compiled).validate_json(b"[]").unsupported.feature == "encoded_json_field"
+    assert lc.record({'a': 1, 'b': 1, 'extra': 2}).validate(compiled).valid
+    assert lc.json(b'[]').validate(compiled).unsupported.feature == "encoded_json_field"
     pa = pytest.importorskip("pyarrow")
     extra = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([2]))
     batch = pa.record_batch([pa.array([1]), pa.array([2]), extra], names=["a", "b", "extra"])
-    assert details(legacy(compiled).validate_many(batch)) == [(0, (), "predicate_failed", "same")]
+    assert details(lc.arrow(batch).validate(compiled)) == [(0, (), "predicate_failed", "same")]
 
 
 @pytest.mark.parametrize(
@@ -483,10 +508,10 @@ def test_arrow_text_checks_target_width_before_predicates(descriptor, physical, 
         {"a": "1", "b": None},
     ]
     expected = [
-        (0, (), "out_of_range", None),
-        (1, (), "out_of_range", None),
+        (0, ("a",), "out_of_range", None),
+        (1, ("a",), "out_of_range", None),
         (2, (), "predicate_failed", "equal"),
-        (2, (), "lower_bound", None),
+        (2, ("a",), "lower_bound", None),
         (3, (), "predicate_null", "equal"),
     ]
     batch = pa.record_batch(
@@ -496,18 +521,27 @@ def test_arrow_text_checks_target_width_before_predicates(descriptor, physical, 
     source = json.dumps(rows).encode()
     mapping = {"a": lc.Utf8}
     for cap in (0, 1, 2, 100):
-        arrow_out, output = legacy(schema).coerce_arrow_text(
-            batch, text_sources=mapping, max_batches=1, max_output_bytes=128, max_errors=cap,
-            summarize=True,
+        arrow_out, output = lc.arrow(batch, text_sources=mapping, max_batches=1).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
-        python_out, py_rows = legacy(schema).coerce_rows(rows, max_errors=cap, summarize=True)
-        json_out, json_rows = legacy(schema).coerce_json(source, max_errors=cap)
+        python_out, py_rows = lc.records(rows).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
+        json_out, json_rows = lc.json(source).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap)
+        )
         assert output is py_rows is json_rows is None
         for report in (
-            legacy(schema).validate_arrow_text(batch, text_sources=mapping, max_errors=cap, summarize=True),
-            legacy(schema).validate_rows(rows, coerce=True, max_errors=cap, summarize=True),
-            legacy(schema).validate_json(source, coerce=True, max_errors=cap),
-            arrow_out, python_out, json_out,
+            lc.arrow(batch, text_sources=mapping).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            ),
+            lc.records(rows).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            ),
+            lc.json(source).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            arrow_out,
+            python_out,
+            json_out,
         ):
             assert report.error_count == len(expected)
             assert report.truncated == (cap < len(expected))
@@ -558,7 +592,7 @@ def test_shared_operands_at_nullable_paths_are_isolated_by_scope():
         (0, ("products",), "max_length", None),
         (0, ("products", 0), "predicate_failed", "primary"),
         (0, ("products", 0, "quantity", "shipped"), "lower_bound", None),
-        *((0, ("products", 0, "quantity", key), "extra_field", None) for key in extra),
+        *((0, ("products", 0, "quantity"), "extra_field", None) for key in extra),
         (0, ("products", 1), "predicate_null", "primary"),
         (0, ("products", 2, "quantity", "ordered"), "missing_field", None),
         (0, ("backup", 0), "predicate_failed", "backup"),
@@ -570,12 +604,17 @@ def test_shared_operands_at_nullable_paths_are_isolated_by_scope():
     ]
     source = json.dumps(rows).encode()
     for cap in (0, 1, 4, 2100):
-        py_report, py_output = legacy(schema).coerce_rows(rows, max_errors=cap)
-        json_report, json_output = legacy(schema).coerce_json(source, max_errors=cap)
+        py_report, py_output = lc.records(rows).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap)
+        )
+        json_report, json_output = lc.json(source).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap)
+        )
         assert py_output is json_output is None
         for report in (py_report, json_report):
             assert report.error_count == len(expected)
             assert details(report) == expected[:cap]
+            assert [e.source_name for e in report.errors if e.code == "extra_field"] == list(extra)[:max(0, cap - 4)]
 
 
 def test_wide_json_captures_only_declared_operands_in_schema_order():
@@ -587,12 +626,14 @@ def test_wide_json_captures_only_declared_operands_in_schema_order():
     false = dict(reversed(list((valid | {"f2045": 2}).items())))
     missing = {name: value for name, value in false.items() if name != "f0"}
     source = json.dumps([valid, false, missing, valid]).encode()
-    expected = [(1, (), "predicate_failed", "pairs"), (2, (), "missing_field", None)]
+    expected = [(1, (), "predicate_failed", "pairs"), (2, ("f0",), "missing_field", None)]
     for cap in (0, 1, 2):
-        estimate = legacy(schema).estimate_workspace(mode="json", max_errors=cap)
-        report = legacy(schema).validate_json(source, max_errors=cap, memory_budget=estimate.required_bytes)
+        estimate = lc.json(b"[]").estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+        report = lc.json(source).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
+        )
         assert report.rows_examined == 4
-        assert report.managed_bytes == estimate.required_bytes
+        assert report.workspace.managed_bytes == estimate.required_bytes
         assert report.error_count == 2
         assert details(report) == expected[:cap]
 
@@ -620,12 +661,19 @@ def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
     ]
     for cap in (0, 1, 100, 129, 50_000, len(expected) + 1):
         for mode, call, data, options in (
-            ("rows", legacy(schema).validate_rows, rows, {"summarize": True}),
-            ("json", legacy(schema).validate_json, source, {}),
+            ("rows", lc.records, rows, {"summarize": True}),
+            ("json", lc.json, source, {}),
         ):
-            estimate = legacy(schema).estimate_workspace(mode=mode, max_errors=cap, **options)
-            report = call(data, max_errors=cap, memory_budget=estimate.required_bytes, **options)
-            assert report.managed_bytes == estimate.required_bytes
+            estimate = call(data).estimate_workspace(
+                schema, options=lc.ValidationOptions(max_errors=cap, summarize=options.get("summarize", False))
+            )
+            report = call(data).validate(
+                schema,
+                options=lc.ValidationOptions(
+                    max_errors=cap, max_workspace_bytes=estimate.required_bytes, **options
+                ),
+            )
+            assert report.workspace.managed_bytes == estimate.required_bytes
             assert report.error_count == len(expected)
             assert report.truncated == (cap < len(expected))
             assert details(report) == expected[:cap]

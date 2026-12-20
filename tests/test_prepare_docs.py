@@ -1,4 +1,4 @@
-from _legacy import legacy
+import licanius as lc
 import hashlib
 import html
 import inspect
@@ -377,7 +377,6 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
     ("percent,active\n25,true,false\n", "record ending at line 2"),
 ])
 def test_csv_recipe_rejects_malformed_input(csv_text, message):
-    import licanius as lc
 
     class Reading(lc.ValidationModel):
         percent: lc.UInt8
@@ -389,7 +388,7 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
     with pytest.raises(lc.ProducerError) as error:
-        legacy(Reading.compile()).validate_rows(records, coerce=True)
+        lc.records(records).validate(Reading.compile(), coerce=True)
     cause = error.value.__cause__
     assert isinstance(cause, ValueError)
     assert message in str(cause)

@@ -318,3 +318,21 @@ def check_remaining_contracts() -> None:
     for error in (lc.ValidationError, lc.SchemaMismatchError, lc.UnsupportedOperationError):
         assert get_type_hints(error.__init__)["report"] is lc.ValidationReport
         assert_type(error(report).report, lc.ValidationReport)
+
+
+def check_reader_contract(source: lc.ArrowReader) -> None:
+    from licanius_api._adapter_protocol import ReportPayload
+
+    def accept_report(raw: ReportPayload) -> None:
+        pass
+
+    accept_report(("data", 0, 0, (), 0, (), 1, (), None))
+    accept_report(("metadata", 0, (), 0, (), None))
+    options = lc.ValidationOptions(max_workspace_bytes=1_000_000, max_errors=2)
+    schema = ProjectionSource.compile()
+    report = lc.records([{"qty": 1}]).validate(schema, options=options)
+    assert_type(report.workspace.managed_bytes, int)
+    assert_type(report.execution.effective_workers, int)
+    assert_type(lc.json(b"[]").normalize(schema, names="alias")[1], list[dict[str, object]] | None)
+    assert_type(source.normalize(schema, coerce=True, max_output_bytes=1024)[1], lc.ArrowTable | None)
+    assert_type(source.estimate_workspace(schema, operation="normalize"), lc.WorkspaceEstimate | lc.UnsupportedReason)

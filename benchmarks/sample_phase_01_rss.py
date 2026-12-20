@@ -8,10 +8,6 @@ imports and warmups finish before the parent records the input-ready baseline.
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -33,6 +29,7 @@ from phase_01 import (
 
 
 def worker(args: argparse.Namespace) -> None:
+    import licanius as lc
     import pyarrow as pa
     import platform
 
@@ -41,7 +38,7 @@ def worker(args: argparse.Namespace) -> None:
     compiled_schema = None
     if args.competitor == "licanius":
         compiled_schema = build_licanius_schema(nullable_salary)
-        check = lambda: legacy(compiled_schema).validate_many(table, max_errors=100)
+        check = lambda: lc.arrow(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100))
         effective_threads = 1
     elif args.competitor == "pyarrow":
         pa.set_cpu_count(1)
@@ -84,8 +81,8 @@ def worker(args: argparse.Namespace) -> None:
                 raise AssertionError("valid workload returned diagnostic details")
             diagnostic_prefix_verified = True
         del errors
-    managed_bytes = report.managed_bytes if report else None
-    managed_capacities = dict(report.capacities) if report else None
+    managed_bytes = report.workspace.managed_bytes if report else None
+    managed_capacities = dict(report.workspace.categories) if report else None
     del report
     ready = {
         "phase": "ready",

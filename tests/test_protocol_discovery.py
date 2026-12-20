@@ -1,4 +1,4 @@
-from _legacy import legacy
+import licanius as lc
 import pytest
 
 from licanius import ProducerError, UInt64, UnsupportedInputError, ValidationModel
@@ -26,7 +26,7 @@ class FailingDescriptor:
 
 
 @pytest.mark.parametrize("operation, protocol", [
-    ("validate_many", "__arrow_c_stream__"),
+    ("validate", "__arrow_c_stream__"),
     ("check_schema", "__arrow_c_schema__"),
 ])
 @pytest.mark.parametrize("class_exporter", [False, True], ids=["instance", "class"])
@@ -48,7 +48,11 @@ def test_inherited_arrow_descriptor_failure_preserves_cause(
 
     source = Source if class_exporter else Source()
     with pytest.raises(ProducerError) as error:
-        getattr(legacy(Event.compile()), operation)(source)
+        reader = lc.arrow(source)
+        if operation == "check_schema":
+            reader.check_schema(Event, source)
+        else:
+            reader.validate(Event)
     assert error.value.__cause__ is failure
     assert descriptor.class_accesses == int(class_exporter)
     assert descriptor.instance_accesses == int(not class_exporter)
@@ -56,7 +60,7 @@ def test_inherited_arrow_descriptor_failure_preserves_cause(
 
 
 @pytest.mark.parametrize("operation, protocol", [
-    ("validate_many", "__arrow_c_stream__"),
+    ("validate", "__arrow_c_stream__"),
     ("check_schema", "__arrow_c_schema__"),
 ])
 def test_arrow_descriptor_can_remove_itself_without_hiding_failure(operation, protocol):
@@ -80,7 +84,11 @@ def test_arrow_descriptor_can_remove_itself_without_hiding_failure(operation, pr
     setattr(Source, protocol, SelfRemovingDescriptor())
     source = Source()
     with pytest.raises(ProducerError) as error:
-        getattr(legacy(Event.compile()), operation)(source)
+        reader = lc.arrow(source)
+        if operation == "check_schema":
+            reader.check_schema(Event, source)
+        else:
+            reader.validate(Event)
     assert error.value.__cause__ is failure
     assert accesses == [source]
     assert protocol not in vars(Source)
@@ -106,7 +114,7 @@ def test_arrow_descriptor_installed_during_lookup_keeps_original_failure():
             return batch.__arrow_c_array__()
 
     with pytest.raises(ProducerError) as error:
-        legacy(Event.compile()).validate_many(Source())
+        lc.arrow(Source()).validate(Event.compile())
     assert error.value.__cause__ is failure
     assert not fallback_calls
 
@@ -119,7 +127,7 @@ def test_iterator_descriptor_failure_preserves_cause():
         __iter__ = descriptor
 
     with pytest.raises(ProducerError) as error:
-        legacy(Event.compile()).validate_rows(Source())
+        lc.records(Source()).validate(Event.compile())
     assert error.value.__cause__ is failure
     assert descriptor.class_accesses == 0
     assert descriptor.instance_accesses == 1
@@ -133,4 +141,4 @@ def test_explicitly_disabled_iterator_does_not_fall_back_to_getitem():
             raise AssertionError("disabled iterators cannot use sequence fallback")
 
     with pytest.raises(UnsupportedInputError):
-        legacy(Event.compile()).validate_rows(Source())
+        lc.records(Source()).validate(Event.compile())

@@ -6,10 +6,6 @@ separate site directories. The peer matrix remains run_phase_02.py.
 """
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import gc
 import importlib.metadata
@@ -85,10 +81,10 @@ def report_check(report, n, count, prefix, capacity):
     assert report.rows_examined == n
     assert report.error_count == count and report.valid == (count == 0)
     assert [(e.row, e.field, e.code) for e in report.errors] == prefix
-    assert report.managed_bytes == capacity
-    assert sum(v for _, v in report.capacities) == capacity
+    assert report.workspace.managed_bytes == capacity
+    assert sum(v for _, v in report.workspace.categories) == capacity
     return {"rows_examined": n, "error_count": count, "prefix": prefix,
-            "managed_bytes": capacity, "categories": dict(report.capacities)}
+            "managed_bytes": capacity, "categories": dict(report.workspace.categories)}
 
 
 def model(li, declarations):
@@ -113,8 +109,9 @@ def wide_declarations(li, width, rules):
     return declarations
 
 
-def estimate(schema, mode, cap, li, call, n, baseline=False):
-    e = legacy(schema).estimate_workspace(max_errors=cap, **({} if baseline else {"mode": mode}))
+def estimate(schema, reader, cap, li, call, *, coerce=False, output=False):
+    e = reader.estimate_workspace(schema, operation="normalize" if output else "validate",
+                                  coerce=coerce, options=li.ValidationOptions(max_errors=cap))
     assert sum(v for _, v in e.categories) == e.required_bytes
     try:
         call(e.required_bytes - 1)
@@ -169,8 +166,10 @@ def prepare(case, engine, package_path):
                                 "salary": Annotated[li.Float64, li.Range(0.0, 1e9)] | None}).compile()
         else:
             schema = build_licanius_model(li, with_active=False)
-        run = lambda budget: legacy(schema).validate_many(table, max_errors=cap, memory_budget=budget)
-        e = estimate(schema, "arrow", cap, li, run, n, baseline=engine == "baseline")
+        run = lambda budget: li.arrow(table).validate(
+            schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+        )
+        e = estimate(schema, li.arrow(None), cap, li, run)
         if n in (100_000, 1_000_000, 5_000_000) and cap == 100:
             assert e.required_bytes <= 65536
 
@@ -211,14 +210,18 @@ def prepare(case, engine, package_path):
                 columns[name] = pa.chunked_array([arr.slice(0,n//2), arr.slice(n//2)])
             source = pa.table(columns)
             metadata["layout"] = "offset 7, two chunks; sparse uses nullable fields"
-            mode = "arrow"
-            run = lambda budget: legacy(schema).validate_many(source,max_errors=cap,memory_budget=budget)
+            reader = li.arrow(None)
+            run = lambda budget: li.arrow(source).validate(
+                schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+            )
         else:
             row = {name:value(k) for name,k in zip(names,kinds)}
             source = [dict(row) for _ in range(n)]
-            mode = "rows"
-            run = lambda budget: legacy(schema).validate_rows(source,max_errors=cap,memory_budget=budget)
-        e = estimate(schema, mode, cap, li, run, n)
+            reader = li.records([])
+            run = lambda budget: li.records(source).validate(
+                schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+            )
+        e = estimate(schema, reader, cap, li, run)
 
     elif group == "peer-invalid":
         from run_phase_02 import build_peers
@@ -240,9 +243,10 @@ def prepare(case, engine, package_path):
                   for i in (range(min(n, cap)) if pattern == "dense" else (n-1,))]
         if engine == "current":
             schema = build_licanius_model(li, with_active=True)
-            run = lambda budget: legacy(schema).validate_rows(
-                source, coerce=coerce, max_errors=cap, memory_budget=budget)
-            e = estimate(schema, "rows_coerce" if coerce else "rows", cap, li, run, n)
+            run = lambda budget: li.records(source).validate(
+                schema, coerce=coerce, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+            )
+            e = estimate(schema, li.records([]), cap, li, run, coerce=coerce)
         else:
             peers = build_peers()
             strictness = "lax" if coerce else "strict"
@@ -301,8 +305,10 @@ def prepare(case, engine, package_path):
             source[-1]["extra"] = 4; prefix = [(n-1,"extra","extra_field")]
         elif pattern == "sparse":
             source[-1][names[0]] = 0; prefix = [(n-1,names[0],"lower_bound")]
-        run = lambda budget: legacy(schema).validate_rows(source,max_errors=cap,memory_budget=budget)
-        e = estimate(schema,"rows",cap,li,run,n)
+        run = lambda budget: li.records(source).validate(
+            schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+        )
+        e = estimate(schema, li.records([]), cap, li, run)
 
     elif group in ("typed", "coercion", "memory"):
         schema = build_licanius_model(li, with_active=True)
@@ -334,13 +340,17 @@ def prepare(case, engine, package_path):
         prefix = ([(i,"age",code) for i in range(min(n,cap))] if pattern == "dense"
                   else [(n-1,"age",code)][:cap] if count else [])
         if output:
-            run = lambda budget: legacy(schema).coerce_rows(source,max_errors=cap,memory_budget=budget)
+            run = lambda budget: li.records(source).normalize(
+                schema, coerce=True, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+            )
         else:
-            run = lambda budget: legacy(schema).validate_rows(
-                ((row for row in source) if case.get("source") == "generator" else source),
-                max_errors=cap,coerce=coerce,memory_budget=budget)
-        mode_name = "rows_output" if output else "rows_coerce" if coerce else "rows"
-        e = estimate(schema,mode_name,cap,li,run,n)
+            run = lambda budget: li.records(
+                (row for row in source) if case.get("source") == "generator" else source
+            ).validate(
+                schema, coerce=coerce, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
+            )
+        e = estimate(schema, li.records([]), cap, li, run, coerce=coerce, output=output)
+
         def verify(result):
             r, normalized = result if output else (result,None)
             verified = report_check(r,n,count,prefix,e.required_bytes)
@@ -348,7 +358,8 @@ def prepare(case, engine, package_path):
                 if count:
                     assert normalized is None
                 elif conversion == 0:
-                    assert normalized is source
+                    assert normalized == source and normalized is not source
+                    assert all(a is not b for a, b in zip(normalized, source, strict=True))
                 else:
                     assert normalized is not source and normalized[0] is not source[0]
                     for i in {0,n-1,n*conversion//100-1}:
@@ -356,7 +367,7 @@ def prepare(case, engine, package_path):
                         assert normalized[i]["age"] == 35
                         assert normalized[i]["employee_id"] == (1 if repeated else i+1)
                         if i >= n*conversion//100:
-                            assert normalized[i] is source[i]
+                            assert normalized[i] is not source[i]
                         else:
                             assert isinstance(source[i]["employee_id"],str)
                 verified["output_identity_checked"] = True

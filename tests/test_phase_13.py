@@ -1735,20 +1735,16 @@ def test_ordered_prefix_before_conversion_or_late_failure(cap) -> None:
     assert sum(item.count for item in report.failure_summary) == 2
 
 
-def test_legacy_adapter_keeps_explicit_limits_and_rejects_nonexact_defaults() -> None:
-    from _legacy import legacy
-
+def test_records_reader_honors_explicit_limits_and_exact_option_types() -> None:
+    reader = lc.records([{"orderId": False}])
     schema = Sequenced.compile()
-    adapter = legacy(schema, raw=True)
-    rows = [{"orderId": False}]
-    assert adapter.validate_rows(rows) == lc.records(rows).validate(schema)
-    limited = adapter.validate_rows(rows, max_errors=0, summarize=True)
+    limited = reader.validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
     assert limited.error_count == 1 and not limited.errors and limited.failure_summary[0].count == 1
     with pytest.raises(lc.MemoryBudgetError):
-        adapter.validate_rows(rows, memory_budget=0)
-    for invalid in ({"max_errors": 100.0}, {"memory_budget": float(64 * 1024**2)}, {"summarize": 0}):
+        reader.validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0))
+    for invalid in ({"max_errors": 100.0}, {"max_workspace_bytes": float(64 * 1024**2)}, {"summarize": 0}):
         with pytest.raises(lc.InvalidOptionError):
-            adapter.validate_rows(rows, **invalid)
+            lc.ValidationOptions(**invalid)
 
 
 @pytest.mark.parametrize("use_native", [False, True])

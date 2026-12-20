@@ -7,10 +7,6 @@ the timed calls execute. Results are local evidence for this exact candidate,
 not a release certification.
 """
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -214,13 +210,13 @@ def prepare_case(args):
         invalid = args.scenario.endswith("invalid")
         table = prepare_arrow(rows, invalid)
         expected = rows * 3 if invalid else 0
-        license_module = None
+        lc = None
         schema = None
         frame = None
         if args.engine.startswith("licanius"):
-            license_module = load_licanius(args.package_path)
+            lc = load_licanius(args.package_path)
             started = time.perf_counter_ns()
-            schema = build_licanius_model(license_module, with_active=False)
+            schema = build_licanius_model(lc, with_active=False)
             metadata["schema_compile_ns"] = time.perf_counter_ns() - started
         elif args.engine == "pyarrow":
             pa.set_cpu_count(1)
@@ -231,7 +227,7 @@ def prepare_case(args):
             metadata["polars_version"] = pl.__version__
             metadata["effective_threads"] = pl.thread_pool_size()
         if args.engine in ("licanius_01", "licanius_02"):
-            check = lambda: legacy(schema).validate_many(table, max_errors=100)
+            check = lambda: lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=100))
         elif args.engine == "pyarrow":
             check = lambda: pyarrow_count(table)
         else:
@@ -249,11 +245,11 @@ def prepare_case(args):
                 else "exact count only; no ordered diagnostic samples"
             ),
         )
-        if license_module is not None:
+        if lc is not None:
             from importlib.metadata import version
 
             metadata["licanius_version"] = version("licanius")
-            estimate = legacy(schema).estimate_workspace(mode="arrow", max_errors=100)
+            estimate = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
             metadata["managed_bytes"] = estimate.required_bytes
             metadata["managed_capacities"] = dict(estimate.categories)
         return check, expected, metadata
@@ -274,23 +270,20 @@ def prepare_case(args):
         conversion_percent=conversion,
     )
 
-    licanius = None
     schema = None
     peers = None
     if args.engine.startswith("licanius"):
-        licanius = load_licanius(args.package_path)
+        lc = load_licanius(args.package_path)
         from importlib.metadata import version
 
         metadata["licanius_version"] = version("licanius")
         started = time.perf_counter_ns()
-        schema = build_licanius_model(licanius, with_active=True)
+        schema = build_licanius_model(lc, with_active=True)
         metadata["schema_compile_ns"] = time.perf_counter_ns() - started
-        mode = (
-            "rows_output" if args.engine == "licanius_output"
-            else "rows_coerce" if args.engine == "licanius_report"
-            else "rows"
+        estimate = lc.records(rows).estimate_workspace(
+            schema, operation="normalize" if args.engine == "licanius_output" else "validate",
+            coerce=args.engine in ("licanius_report", "licanius_output"),
         )
-        estimate = legacy(schema).estimate_workspace(max_errors=100, mode=mode)
         metadata["managed_bytes"] = estimate.required_bytes
         metadata["managed_capacities"] = dict(estimate.categories)
     else:
@@ -303,7 +296,7 @@ def prepare_case(args):
 
     if args.scenario in ROW_CASES:
         if args.engine == "licanius_rows":
-            check = lambda: legacy(schema).validate_rows(rows, max_errors=100)
+            check = lambda: lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=100))
         elif args.engine == "pydantic_batch":
             check = lambda: peers["pydantic_strict_adapter"].validate_python(rows, strict=True)
         elif args.engine == "pydantic_discard":
@@ -321,9 +314,13 @@ def prepare_case(args):
         }[args.engine]
     elif kind == "coerce":
         if args.engine == "licanius_report":
-            check = lambda: legacy(schema).validate_rows(rows, max_errors=100, coerce=True)
+            check = lambda: lc.records(rows).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=100)
+            )
         elif args.engine == "licanius_output":
-            check = lambda: legacy(schema).coerce_rows(rows, max_errors=100)
+            check = lambda: lc.records(rows).normalize(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=100)
+            )
         elif args.engine == "pydantic_report":
             check = lambda: sum(1 for row in rows if peers["pydantic_lax_row"].model_validate(row))
         elif args.engine == "pydantic_output":
@@ -334,7 +331,7 @@ def prepare_case(args):
             check = lambda: _msgspec_convert(rows, peers["msgspec_type"], strict=False)
         metadata["representation"] = {
             "licanius_report": "bounded ValidationReport only",
-            "licanius_output": "copy-on-write list of canonical dictionaries, or original list when unchanged",
+            "licanius_output": "fresh list of independently owned canonical dictionaries",
             "pydantic_report": "one lax BaseModel at a time, immediately discarded",
             "pydantic_output": "retained list of lax BaseModel instances until call return",
             "msgspec_report": "one lax Struct at a time, immediately discarded",
@@ -397,10 +394,10 @@ def verify_result(result, engine: str, scenario: str, expected: int, rows_count:
     if engine == "licanius_output" and scenario.startswith("C-"):
         report, output = result
         if output is None or len(output) != rows_count:
-            raise AssertionError("coerce_rows did not return the complete valid output")
+            raise AssertionError("records normalization did not return the complete valid output")
         if scenario.endswith("-0") and output is not None:
-            if output is not _WORKER_ROWS:
-                raise AssertionError("unchanged output should reuse the input list")
+            if output is _WORKER_ROWS or output[0] is _WORKER_ROWS[0] or output != _WORKER_ROWS:
+                raise AssertionError("unchanged output must own its rows and preserve values")
         elif scenario.endswith("-100"):
             if output[0] != {
                 "employee_id": 1,
@@ -742,9 +739,7 @@ def run_matrix(args: argparse.Namespace) -> None:
             "licanius_0_1": {
                 "wheel": args.v01_wheel.name,
                 "sha256": file_sha256(args.v01_wheel),
-                "source_commit": "4944385c137b25579567bb6c5a46fab919194107",
-                "distribution_origin": "published wheel when downloaded from PyPI; otherwise frozen release-tag rebuild",
-                "package_metadata_version": "0.1.0",
+                "package_metadata_version": args.v01_wheel.name.split("-")[1],
             },
             "phase_0_2_candidate": {
                 "wheel": args.current_wheel.name,

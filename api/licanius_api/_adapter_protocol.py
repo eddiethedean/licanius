@@ -14,11 +14,13 @@ from typing import (
     Literal,
     Protocol,
     TypeAlias,
-    TypedDict,
-    TypeVar,
 )
 
 if TYPE_CHECKING:
+    from ._generated import (
+        _DataPayload, _DataTuple, _EstimatePayload, _EstimateTuple, _FailurePayload,
+        _FailureTuple, _MetadataPayload, _MetadataTuple, _UnsupportedPayload, _UnsupportedTuple,
+    )
     from ._dataset import _DatasetDeclaration
     from ._exact_compiler import ExactDeclaration
     from ._predicates import _PredicateDeclaration, _PredicateInstruction
@@ -85,86 +87,19 @@ class SchemaDescription:
 
 
 AdapterName: TypeAlias = Literal["records", "json", "arrow"]
-OperationName: TypeAlias = Literal[
-    "validate", "validate_one", "coerce", "validate_text", "coerce_text", "check_schema",
-    "estimate_workspace",
-]
 OptionValue: TypeAlias = int | bool | str | None | tuple[tuple[str, str], ...]
 
 
-@dataclass(frozen=True, slots=True)
-class Unsupported:
-    feature: str
-    path: Path | None = None
-    rule_id: str | None = None
-
-
-# Most findings carry only row, field index, name and code. Nested details
-# extend that prefix with a path, its truncation flag, component and rule ID.
-# Truncated missing fields and extras can carry their full ordinal location.
-IssueData: TypeAlias = (
-    tuple[int, int | None, str | None, str]
-    | tuple[int, int | None, str | None, str, Path | None, bool]
-    | tuple[int, int | None, str | None, str, Path | None, bool, str | None]
-    | tuple[int, int | None, str | None, str, Path | None, bool, str | None, str]
-    | tuple[int, int | None, str | None, Literal["missing_field", "extra_field"],
-            Path, Literal[True], None, None, tuple[int, ...]]
-)
-
-
-CompactValidationData: TypeAlias = tuple[
-    int, int, tuple[IssueData, ...], int, tuple[tuple[str, int], ...],
-    int, int, tuple[str, ...], tuple[tuple[int | None, str | None, str, int], ...] | None,
-]
-
-class ValidationData(TypedDict):
-    rows_examined: int
-    error_count: int
-    errors: tuple[IssueData, ...]
-    managed_bytes: int
-    capacities: tuple[tuple[str, int], ...]
-    requested_workers: int
-    effective_workers: int
-    simd_backends: tuple[str, ...]
-    failure_summary: tuple[tuple[int | None, str | None, str, int], ...] | None
-
-
-ValidationPayload: TypeAlias = CompactValidationData | ValidationData
-
-
-class SchemaIssueData(TypedDict):
-    name: str
-    code: str
-    declaration_index: int | None
-    source_index: int | None
-    expected_type: str | None
-    actual_type: str | None
-
-
-class SchemaData(TypedDict):
-    issue_count: int
-    issues: tuple[SchemaIssueData, ...]
-    managed_bytes: int
-    capacities: tuple[tuple[str, int], ...]
-
-
-class WorkspaceData(TypedDict):
-    required_bytes: int
-    capacities: tuple[tuple[str, int], ...]
-    estimate: str
-    effective_workers_upper_bound: int
-
-
-class UnsupportedPayload(TypedDict):
-    unsupported: str
-    path: Path | None
-    rule_id: str | None
-
-
-class FailurePayload(TypedDict):
-    failure: str
-    detail: SchemaData | tuple[int | None, int] | tuple[str, int] | str | None
-    cause: BaseException | None
+if TYPE_CHECKING:
+    ReportPayload: TypeAlias = _DataTuple | _DataPayload | _MetadataTuple | _MetadataPayload
+    FailurePayload: TypeAlias = _FailureTuple | _FailurePayload
+    Result: TypeAlias = (
+        ReportPayload | tuple[ReportPayload, object | None] | _EstimatePayload | _EstimateTuple | FailurePayload
+    )
+    Prepare: TypeAlias = Callable[
+        [SchemaDescription, Mapping[str, OptionValue]],
+        Callable[..., Result] | _UnsupportedPayload | _UnsupportedTuple | FailurePayload,
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,7 +107,7 @@ class Failure:
     """An operational failure with typed details, independent of the caller's exceptions."""
 
     code: str
-    detail: SchemaData | tuple[int | None, int] | tuple[str, int] | str | None = None
+    detail: str | None = None
     cause: BaseException | None = None
 
 
@@ -180,28 +115,12 @@ class SchemaChecker(Protocol):
     def __call__(self, schema: SchemaDescription, /) -> Failure | None: ...
 
 
-_Result_co = TypeVar("_Result_co", covariant=True)
-
-
-class Prepare(Protocol[_Result_co]):
-    def __call__(
-        self, schema: SchemaDescription, options: Mapping[str, OptionValue], /
-    ) -> _Result_co | Unsupported | UnsupportedPayload | Failure | FailurePayload: ...
-
-
-@dataclass(frozen=True, slots=True)
-class Adapter:
-    """One versioned provider with independently selectable operations."""
+class Adapter(Protocol):
+    """Protocol 2 providers implement the operations required by their format."""
 
     name: AdapterName
     version: int
-    validate: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]]
-    validate_one: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]] | None = None
-    coerce: Prepare[Callable[[object], tuple[ValidationPayload, object | None] | Failure | FailurePayload]] | None = None
-    validate_text: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]] | None = None
-    coerce_text: Prepare[Callable[[object], tuple[ValidationPayload, object | None] | Failure | FailurePayload]] | None = None
-    check_schema: Prepare[Callable[[object], SchemaData | Failure | FailurePayload]] | None = None
-    estimate_workspace: Prepare[Callable[[], WorkspaceData | Failure | FailurePayload]] | None = None
+    validate: Prepare
 
 
 def incompatible_adapter(adapter: Adapter, expected: AdapterName) -> str | None:

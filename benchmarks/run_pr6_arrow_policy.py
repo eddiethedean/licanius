@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Paired installed-wheel check for the PR 6 Arrow execution refactor."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import hashlib
 import json
@@ -37,28 +33,27 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
 
     site = args.site.resolve()
     licanius, installed_files_checked = _import_verified_wheel(site, args.wheel)
+    from licanius_arrow import Dictionary, Model, RunEndEncoded, _arrow_native
     from licanius import (
-        Dictionary,
         Float64,
         Int16,
         Int32,
         Nullable,
         Range,
-        RunEndEncoded,
         UInt8,
         UInt64,
         ValidationModel,
     )
 
     package_path = Path(licanius.__file__).resolve()
-    native_path = Path(licanius._native.__file__).resolve()
+    native_path = Path(_arrow_native.__file__).resolve()
 
     class Flat(ValidationModel):
         number: Annotated[UInt64, Range(1, 4)]
         age: Annotated[UInt8, Range(2, 8)]
         score: Annotated[Float64, Range(-2.0, 4.0), Nullable()]
 
-    class Mixed(ValidationModel):
+    class Mixed(Model):
         number: Annotated[UInt64, Range(1, 4)]
         age: Annotated[UInt8, Range(2, 8), Dictionary(Int16)]
         score: Annotated[Float64, Range(-2.0, 4.0), RunEndEncoded(Int32), Nullable()]
@@ -101,13 +96,15 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
     observed_workers: set[int] = set()
 
     def call():
-        return legacy(schema).validate_many(batch, workers=args.workers, max_errors=args.cap)
+        return licanius.arrow(batch, workers=args.workers).validate(
+            schema, options=licanius.ValidationOptions(max_errors=args.cap)
+        )
 
     def verify(report) -> None:
         _check_report(report, expected_prefix, expected_count, args.rows)
-        if args.workers > 1 and report.effective_workers <= 1:
+        if args.workers > 1 and report.execution.effective_workers <= 1:
             raise RuntimeError("the workload did not exercise a parallel partition")
-        observed_workers.add(report.effective_workers)
+        observed_workers.add(report.execution.effective_workers)
 
     for _ in range(args.warmups):
         verify(call())

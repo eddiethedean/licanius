@@ -18,7 +18,6 @@ from run_phase_07 import Case, digest, require, run_worker, work_items, write_pa
 
 REPO = Path(__file__).resolve().parent.parent
 ARCHIVE = REPO / "docs/releases/0.7.0-macos-arm64.json.gz"
-MANIFEST = REPO / "docs/releases/0.7.0-pypi-manifest.json"
 ROUTES = ("native_", "decoded_")
 
 
@@ -86,9 +85,8 @@ def run_replay(args, parser, builds, cases, dependencies, directory):
         environments[name] = snapshot_environment(snapshot)
         snapshots[name] = snapshot
     reference = artifacts["reference"]
-    manifest = json.loads(MANIFEST.read_text())["files"]
-    require(manifest.get(reference["filename"]) == reference["sha256"], "published 0.7.0 wheel")
-
+    from benchmark_wheels import verified_revision
+    reference["source_commit"] = verified_revision(Path(args.reference[0]), reference)
     evidence = {
         "complete": False,
         "archive_sha256": digest(ARCHIVE),

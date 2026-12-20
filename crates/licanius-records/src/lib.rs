@@ -89,10 +89,6 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         licanius_pyo3::wire::check_validation_wire,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(
-        licanius_pyo3::wire::check_issue_prefix,
-        module
-    )?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(open_rows, module)?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;

@@ -3,10 +3,6 @@
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from dataclasses import asdict
 import hashlib
@@ -28,6 +24,11 @@ from time import perf_counter_ns
 from types import ModuleType
 from zipfile import ZipFile
 
+if __package__:
+    from .benchmark_wheels import distribution_wheels
+else:
+    from benchmark_wheels import distribution_wheels
+
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -48,13 +49,25 @@ def _tool_version(command: list[str], *, cwd: Path | None = None) -> str | None:
 
 def _issues(report: object) -> list[tuple[int, int | None, str | None, str]]:
     return [
-        (item.row, item.field_index, item.field, item.code)
+        (item.row, item.field_index, item.source_name if item.code == "extra_field" else item.field, item.code)
         for item in report.errors
     ]
 
 
 def _report_behavior(report: object) -> dict[str, object]:
-    return asdict(report)
+    return {
+        "rows_examined": report.rows_examined,
+        "status": report.status,
+        "stage": report.stage,
+        "operation": report.operation,
+        "error_count": report.error_count,
+        "errors": _issues(report),
+        "summary": [asdict(entry) for entry in report.failure_summary]
+        if report.failure_summary is not None
+        else None,
+        "workspace": asdict(report.workspace),
+        "execution": asdict(report.execution),
+    }
 
 
 def _require(condition: bool, message: str) -> None:
@@ -80,7 +93,7 @@ def _check_report(
     _require(report.valid is (expected_count == 0), "unexpected report validity")
     _require(report.truncated is (expected_count > len(report.errors)), "unexpected report truncation")
     _require(
-        report.managed_bytes == sum(size for _, size in report.capacities),
+        report.workspace.managed_bytes == sum(size for _, size in report.workspace.categories),
         "report capacities do not add up to managed bytes",
     )
 
@@ -113,6 +126,13 @@ def _check_normalized_output(output, expected, keys, route: str) -> None:
 def _verify_wheel_files(site: Path, wheel: Path) -> set[Path]:
     site = site.resolve()
     verified_files = set()
+    for path in distribution_wheels(wheel).values():
+        verified_files.update(_verify_distribution(site, path))
+    return verified_files
+
+
+def _verify_distribution(site: Path, wheel: Path) -> set[Path]:
+    verified_files = set()
     with ZipFile(wheel) as archive:
         for member in archive.namelist():
             if member.endswith("/") or member.endswith(".dist-info/RECORD"):
@@ -129,7 +149,9 @@ def _verify_wheel_files(site: Path, wheel: Path) -> set[Path]:
 def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
     verified_files = _verify_wheel_files(site, wheel)
     package = import_module("licanius")
-    for module in (package, import_module("licanius._native")):
+    for name in ("licanius", "licanius_api", "licanius_records", "licanius_json", "licanius_arrow",
+                 "licanius_records._records_native", "licanius_json._json_native", "licanius_arrow._arrow_native"):
+        module = import_module(name)
         source = getattr(module, "__file__", None)
         if source is None or Path(source).resolve() not in verified_files:
             raise RuntimeError(f"{module.__name__} imported outside verified wheel files: {source}")
@@ -137,6 +159,7 @@ def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
 
 
 def _capture(licanius: ModuleType) -> dict[str, object]:
+    import licanius as lc
     import pyarrow as pa
     from typing import Annotated
 
@@ -173,8 +196,8 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         (1, 2, "label", "missing_field"),
     ]
 
-    row_strict = legacy(schema).validate_rows(rows, max_errors=3, summarize=True)
-    json_strict = legacy(schema).validate_json(payload, max_errors=3)
+    row_strict = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=3, summarize=True))
+    json_strict = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=3))
     _check_report(row_strict, strict_issues, 4)
     _check_report(json_strict, strict_issues, 4)
     _check_summary(row_strict, 4)
@@ -183,34 +206,42 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         *strict_issues,
         (1, 2, "label", "missing_field"),
     ]
-    row_strict_full = legacy(schema).validate_rows(rows, max_errors=5, summarize=True)
-    json_strict_full = legacy(schema).validate_json(payload, max_errors=5)
+    row_strict_full = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=5, summarize=True))
+    json_strict_full = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=5))
     _check_report(row_strict_full, strict_full_issues, 4)
     _check_report(json_strict_full, strict_full_issues, 4)
 
-    row_coercion = legacy(schema).validate_rows(rows, max_errors=3, coerce=True, summarize=True)
-    json_coercion = legacy(schema).validate_json(payload, max_errors=3, coerce=True)
+    row_coercion = lc.records(rows).validate(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
+    )
+    json_coercion = lc.json(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=3))
     _check_report(row_coercion, coercion_issues, 3)
     _check_report(json_coercion, coercion_issues, 3)
     _check_summary(row_coercion, 3)
 
-    row_output_report, row_output_failure = legacy(schema).coerce_rows(
-        rows, max_errors=3, summarize=True,
+    row_output_report, row_output_failure = lc.records(rows).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
     )
-    json_output_report, json_output_failure = legacy(schema).coerce_json(payload, max_errors=3)
+    json_output_report, json_output_failure = lc.json(payload).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
+    )
     _check_report(row_output_report, coercion_issues, 3)
     _check_report(json_output_report, coercion_issues, 3)
     _require(row_output_failure is json_output_failure is None, "invalid inputs produced normalized rows")
 
     valid_rows = [{"label": "ready", "quantity": "2", "ident": 9007199254740993}]
     valid_payload = b'[{"label":"ready","quantity":"2","ident":9007199254740993}]'
-    row_success_report, row_success = legacy(schema).coerce_rows(valid_rows, max_errors=3)
-    json_success_report, json_success = legacy(schema).coerce_json(valid_payload, max_errors=3)
+    row_success_report, row_success = lc.records(valid_rows).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
+    )
+    json_success_report, json_success = lc.json(valid_payload).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
+    )
     _check_report(row_success_report, [], 0, expected_rows=1)
     _check_report(json_success_report, [], 0, expected_rows=1)
     expected_output = [{"ident": 9007199254740993, "quantity": 2, "label": "ready"}]
     _check_normalized_output(
-        row_success, expected_output, ["label", "quantity", "ident"], "Python rows",
+        row_success, expected_output, ["ident", "quantity", "label"], "Python rows",
     )
     _check_normalized_output(
         json_success, expected_output, ["ident", "quantity", "label"], "JSON",
@@ -221,34 +252,48 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         "quantity": pa.array([0, 1], type=pa.uint16()),
         "label": pa.array(["ok", "ready"], type=pa.string()),
     })
-    arrow_report = legacy(schema).validate_many(arrow_source, max_errors=3, summarize=True)
+    arrow_report = lc.arrow(arrow_source).validate(
+        schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
+    )
     arrow_issues = [(0, 1, "quantity", "lower_bound")]
     _check_report(arrow_report, arrow_issues, 1)
     _check_summary(arrow_report, 1)
 
-    modes = (
-        "arrow", "rows", "rows_coerce", "rows_output",
-        "json", "json_coerce", "json_output",
+    options = lc.ValidationOptions(max_errors=3)
+    estimates = {"arrow": asdict(lc.arrow(None).estimate_workspace(schema, options=options))}
+    for name, reader in (("rows", lc.records([])), ("json", lc.json(b"[]"))):
+        estimates[name] = asdict(reader.estimate_workspace(schema, options=options))
+        estimates[name + "_coerce"] = asdict(reader.estimate_workspace(schema, coerce=True, options=options))
+        estimates[name + "_output"] = asdict(reader.estimate_workspace(
+            schema, operation="normalize", coerce=True, options=options,
+        ))
+    estimates.update(
+        {
+            "arrow_summarize": asdict(
+                lc.arrow(None).estimate_workspace(
+                    schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
+                )
+            ),
+            "rows_summarize": asdict(
+                lc.records([]).estimate_workspace(
+                    schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
+                )
+            ),
+            "rows_coerce_summarize": asdict(
+                lc.records([]).estimate_workspace(
+                    schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
+                )
+            ),
+            "rows_output_summarize": asdict(
+                lc.records([]).estimate_workspace(
+                    schema,
+                    operation="normalize",
+                    coerce=True,
+                    options=lc.ValidationOptions(max_errors=3, summarize=True),
+                )
+            ),
+        }
     )
-    estimates = {
-        mode: asdict(legacy(schema).estimate_workspace(max_errors=3, mode=mode))
-        for mode in modes
-    }
-
-    estimates.update({
-        "arrow_summarize": asdict(legacy(schema).estimate_workspace(
-            max_errors=3, mode="arrow", summarize=True,
-        )),
-        "rows_summarize": asdict(legacy(schema).estimate_workspace(
-            max_errors=3, mode="rows", summarize=True,
-        )),
-        "rows_coerce_summarize": asdict(legacy(schema).estimate_workspace(
-            max_errors=3, mode="rows_coerce", summarize=True,
-        )),
-        "rows_output_summarize": asdict(legacy(schema).estimate_workspace(
-            max_errors=3, mode="rows_output", summarize=True,
-        )),
-    })
     for mode, estimate in estimates.items():
         _require(
             sum(size for _, size in estimate["categories"]) == estimate["required_bytes"],
@@ -266,20 +311,21 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         (arrow_report, "arrow_summarize"),
     ):
         _require(
-            report.managed_bytes == estimates[mode]["required_bytes"],
+            report.workspace.managed_bytes == estimates[mode]["required_bytes"],
             f"{mode}: report bytes differ from estimate",
         )
         _require(
-            report.capacities == estimates[mode]["categories"],
+            report.workspace.categories == estimates[mode]["categories"],
             f"{mode}: report categories differ from estimate",
         )
 
     json_only_estimate = estimates["json"]
     try:
-        legacy(schema).validate_json(
-            valid_payload,
-            max_errors=3,
-            memory_budget=json_only_estimate["required_bytes"] - 1,
+        lc.json(valid_payload).validate(
+            schema,
+            options=lc.ValidationOptions(
+                max_errors=3, max_workspace_bytes=json_only_estimate["required_bytes"] - 1
+            ),
         )
     except licanius.MemoryBudgetError as error:
         budget_error = {
@@ -297,7 +343,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     )
 
     try:
-        legacy(schema).validate_json(b"[]x")
+        lc.json(b'[]x').validate(schema)
     except licanius.JsonDocumentError as error:
         document_error = {
             "class": type(error).__name__,
@@ -319,11 +365,11 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     )
 
     signatures = {
-        name: str(inspect.signature(getattr(schema, name)))
-        for name in ("estimate_workspace", "validate_json", "coerce_json")
+        name: str(inspect.signature(getattr(licanius.JsonReader, name)))
+        for name in ("estimate_workspace", "validate", "normalize")
     }
-    for name in ("validate_json", "coerce_json"):
-        method = getattr(licanius.CompiledSchema, name)
+    for name in ("validate", "normalize"):
+        method = getattr(licanius.JsonReader, name)
         _require(pickle_round_trip(method) is method, f"{name} did not survive pickle round trip")
 
     return {
@@ -364,7 +410,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         },
         "pickle_checks": {
             "json_document_error_round_trip": True,
-            "json_method_round_trips": ["validate_json", "coerce_json"],
+            "json_method_round_trips": ["validate", "normalize"],
         },
         "producer": {"pyarrow": pa.__version__},
     }
@@ -379,6 +425,7 @@ def pickle_round_trip(value: object) -> object:
 def _dispatch_timings(
     licanius: ModuleType, *, warmups: int = 2, repetitions: int = 5, calls_per_sample: int = 50,
 ) -> dict[str, object]:
+    import licanius as lc
     """Measure schema compilation, cached lookup, and small installed calls."""
     import pyarrow as pa
     from typing import Annotated
@@ -436,35 +483,35 @@ def _dispatch_timings(
         "cached_compile": (model.compile, lambda result: _require(
             result is cached_schema, "cached compile returned a different schema",
         )),
-        "estimate_arrow": (lambda: legacy(schema).estimate_workspace(mode="arrow"), lambda result: _require(
+        "estimate_arrow": (lambda: lc.arrow(None).estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "Arrow estimate was empty",
         )),
-        "estimate_rows": (lambda: legacy(schema).estimate_workspace(mode="rows"), lambda result: _require(
+        "estimate_rows": (lambda: lc.records([]).estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "row estimate was empty",
         )),
-        "estimate_json": (lambda: legacy(schema).estimate_workspace(mode="json"), lambda result: _require(
+        "estimate_json": (lambda: lc.json(b'[]').estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "JSON estimate was empty",
         )),
-        "check_schema": (lambda: legacy(schema).check_schema(metadata), lambda result: _require(
+        "check_schema": (lambda: lc.arrow(None).check_schema(schema, metadata), lambda result: _require(
             result.valid, "schema check rejected the matching schema",
         )),
-        "validate_many": (lambda: legacy(schema).validate_many(table), lambda result: require_report(
+        "arrow_validate": (lambda: lc.arrow(table).validate(schema), lambda result: require_report(
             result, "Arrow validation",
         )),
-        "validate_row": (lambda: legacy(schema).validate_row(row), lambda result: require_report(
+        "validate_row": (lambda: lc.record(row).validate(schema), lambda result: require_report(
             result, "single-row validation",
         )),
-        "validate_rows": (lambda: legacy(schema).validate_rows(strict_rows), lambda result: require_report(
+        "records_validate": (lambda: lc.records(strict_rows).validate(schema), lambda result: require_report(
             result, "row validation",
         )),
-        "coerce_rows": (lambda: legacy(schema).coerce_rows(rows), lambda result: (
+        "records_normalize": (lambda: lc.records(rows).normalize(schema, coerce=True), lambda result: (
             require_report(result[0], "row normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "row normalization"),
         )),
-        "validate_json": (lambda: legacy(schema).validate_json(payload), lambda result: require_report(
+        "json_validate": (lambda: lc.json(payload).validate(schema), lambda result: require_report(
             result, "JSON validation",
         )),
-        "coerce_json": (lambda: legacy(schema).coerce_json(output_payload), lambda result: (
+        "json_normalize": (lambda: lc.json(output_payload).normalize(schema, coerce=True), lambda result: (
             require_report(result[0], "JSON normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "JSON normalization"),
         )),
@@ -503,6 +550,7 @@ def _dispatch_timings(
 def _scalar_batch_timings(
     licanius: ModuleType, *, rows: int = 100_000, warmups: int = 2, repetitions: int = 5,
 ) -> dict[str, object]:
+    import licanius as lc
     """Time public calls on prepared inputs and verify each result outside the timer."""
     from typing import Annotated
 
@@ -529,13 +577,48 @@ def _scalar_batch_timings(
 
     options = {"max_errors": 100}
     cases = {
-        "prepared_rows": (lambda: legacy(schema).validate_rows(canonical, **options), False),
-        "numeric_rows_report": (lambda: legacy(schema).validate_rows(numeric, coerce=True, **options), False),
-        "text_rows_report": (lambda: legacy(schema).validate_rows(strings, coerce=True, **options), False),
-        "numeric_rows_output": (lambda: legacy(schema).coerce_rows(numeric, **options), True),
-        "numeric_json_report": (lambda: legacy(schema).validate_json(numeric_json, coerce=True, **options), False),
-        "text_json_report": (lambda: legacy(schema).validate_json(text_json, coerce=True, **options), False),
-        "numeric_json_output": (lambda: legacy(schema).coerce_json(numeric_json, **options), True),
+        "prepared_rows": (
+            lambda: lc.records(canonical).validate(
+                schema, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            False,
+        ),
+        "numeric_rows_report": (
+            lambda: lc.records(numeric).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            False,
+        ),
+        "text_rows_report": (
+            lambda: lc.records(strings).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            False,
+        ),
+        "numeric_rows_output": (
+            lambda: lc.records(numeric).normalize(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            True,
+        ),
+        "numeric_json_report": (
+            lambda: lc.json(numeric_json).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            False,
+        ),
+        "text_json_report": (
+            lambda: lc.json(text_json).validate(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            False,
+        ),
+        "numeric_json_output": (
+            lambda: lc.json(numeric_json).normalize(
+                schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
+            ),
+            True,
+        ),
     }
     reports = {}
     samples = {}
@@ -678,7 +761,7 @@ def _build_wheel(ref: str, output: Path) -> Path:
             snapshot.extractall(source, filter="data")
         lock_hash = _sha256(source / "Cargo.lock")
         subprocess.run(
-            ["maturin", "build", "--release", "--locked", "--interpreter", sys.executable, "--out", str(output)],
+            [sys.executable, "scripts/build_adapter_wheels.py", "--out", str(output)],
             cwd=source,
             check=True,
         )
@@ -689,12 +772,13 @@ def _build_wheel(ref: str, output: Path) -> Path:
             "python": sys.version,
             "platform": platform.platform(),
         }
-    wheels = list(output.glob("*.whl"))
+    wheels = list(output.glob("licanius-*.whl"))
     _require(len(wheels) == 1, f"expected exactly one wheel in {output}")
     wheel = wheels[0]
     manifest = output / "wheel-manifest.json"
     manifest.write_text(json.dumps({
-        "schema_version": 1,
+        "schema_version": 2,
+        "distributions": _wheel_digests(wheel),
         "commit": commit,
         "cargo_lock_sha256": lock_hash,
         "wheel": wheel.name,
@@ -704,10 +788,14 @@ def _build_wheel(ref: str, output: Path) -> Path:
     return manifest
 
 
+def _wheel_digests(wheel: Path) -> dict[str, str]:
+    return {path.name: _sha256(path) for path in distribution_wheels(wheel).values()}
+
+
 def _verified_manifest(manifest: Path, wheel: Path) -> dict[str, object]:
     data = json.loads(manifest.read_text(encoding="utf-8"))
     _require(
-        isinstance(data, dict) and data.get("schema_version") == 1,
+        isinstance(data, dict) and data.get("schema_version") == 2,
         f"{manifest}: unsupported wheel manifest",
     )
     commit = data.get("commit")
@@ -723,6 +811,7 @@ def _verified_manifest(manifest: Path, wheel: Path) -> dict[str, object]:
     _require(isinstance(data.get("build_environment"), dict), f"{manifest}: missing build environment")
     _require(data.get("wheel") == wheel.name, f"{manifest}: wheel filename does not match")
     _require(data.get("wheel_sha256") == _sha256(wheel), f"{manifest}: wheel SHA-256 does not match")
+    _require(data.get("distributions") == _wheel_digests(wheel), f"{manifest}: distribution SHA-256 mismatch")
     return data
 
 
@@ -741,6 +830,7 @@ def _record(
         "cargo_lock_sha256": provenance["cargo_lock_sha256"],
         "wheel": provenance["wheel"],
         "wheel_sha256": provenance["wheel_sha256"],
+        "distributions": provenance["distributions"],
         "build_environment": provenance["build_environment"],
         "installed_wheel_verified": capture["installed_files_checked"] > 0,
         "installed_files_checked": capture["installed_files_checked"],

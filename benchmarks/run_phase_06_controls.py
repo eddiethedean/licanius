@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Release controls for raw JSON, typed peers, and inherited Python records."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 from functools import partial
@@ -83,7 +79,7 @@ def peer_decoder(engine):
             note: str
 
         adapter = pydantic.TypeAdapter(list[Order])
-        return legacy(adapter).validate_json, pydantic.ValidationError, pydantic.__version__
+        return adapter.validate_json, pydantic.ValidationError, pydantic.__version__
 
     import msgspec
 
@@ -173,18 +169,24 @@ def peer_call(engine, payload, case, expected):
 def inherited_call(args, payload, case, expected):
     sys.path.insert(0, str(args.site))
     wheel = json_bench.installed_wheel(str(args.site), str(args.wheel))
-    import licanius
+    import licanius as lc
+    from licanius_records import _records_native
 
-    for name in (licanius.__file__, licanius._native.__file__):
+    for name in (lc.__file__, _records_native.__file__):
         if Path(name).resolve() not in wheel.verified_files:
             raise RuntimeError("record worker imported outside the verified wheel")
 
     schema = json_bench.compile_schema(case.text_heavy)
     rows = json.loads(payload)
     if case.mode == "output":
-        call = partial(legacy(schema).coerce_rows, rows, max_errors=case.max_errors)
+        call = partial(
+            lc.records(rows).normalize,
+            schema,
+            coerce=True,
+            options=lc.ValidationOptions(max_errors=case.max_errors),
+        )
     else:
-        call = partial(legacy(schema).validate_rows, rows, max_errors=case.max_errors,
+        call = partial(lc.records(rows).validate, schema, options=lc.ValidationOptions(max_errors=case.max_errors),
                        coerce=case.mode == "coerce")
 
     def verify(result, *, full=False):
@@ -197,7 +199,7 @@ def inherited_call(args, payload, case, expected):
                 output is not None and len(output) != case.rows
             ):
                 raise RuntimeError("record output shape differs from oracle")
-        return report.managed_bytes
+        return report.workspace.managed_bytes
 
     return call, verify, {"wheel_sha256": wheel.wheel_hash}
 

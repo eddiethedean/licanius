@@ -34,24 +34,6 @@ pub fn text_at(array: &dyn Array, row: usize) -> Result<&str, CoreError> {
     validate_utf8(data)
 }
 
-/// Run before output quota checks, including unmapped text.
-pub fn check_text_buffers(
-    schema: &CompiledSchema,
-    batch: &RecordBatch,
-    mapped: &[Option<PrimitiveType>],
-) -> Result<(), CoreError> {
-    for (index, array) in batch.columns().iter().enumerate() {
-        if mapped[index].is_some() || schema.fields()[index].primitive.is_text() {
-            for row in 0..array.len() {
-                if !array.is_null(row) {
-                    text_at(array.as_ref(), row)?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 pub fn converted_value(
     schema: &CompiledSchema,
     field: usize,

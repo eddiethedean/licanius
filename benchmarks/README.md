@@ -6,6 +6,17 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Running the current benchmarks
+
+Use the 0.13 reader API for every build under comparison. Put the facade, API, records, JSON and Arrow wheels from one build and platform together in a directory. Pass the facade wheel to runners that take a wheel path. For comparisons that verify a baseline revision, generate the adjacent `wheel-manifest.json` with the build command below.
+
+```bash
+python benchmarks/run_refactor_compatibility.py --build-wheel HEAD --out "$benchmark_run/wheels"
+python -m pip install --no-index --find-links "$benchmark_run/wheels" "licanius[arrow,json]==0.13.0"
+```
+
+The numbered workloads retain their fixture names. Historical releases, charts and their commands refer to the runner at the corresponding Git revision. Run those revisions separately to reproduce earlier measurements.
+
 ## Adapter competitor charts
 
 `run_adapter_competitors.py` compares each adapter with its closest Python peers on one shared five-field workload. The records adapter runs against Pydantic, msgspec and fastjsonschema on 100,000 dictionaries. The JSON adapter runs against the same three on one 100,000-record document, with orjson decoding for fastjsonschema. The Arrow adapter runs against PyArrow compute, Polars expressions, DuckDB SQL and Pandera's Polars backend on a 1,000,000-row table. Each engine counts every failed cell in a valid scenario and in a scenario where 1% of rows break one field. Every measured count is checked against the generator's count.
@@ -13,7 +24,7 @@ benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 Input preparation and validator compilation happen before timing. Each engine runs in its own fresh process with one thread, and the default is three processes with two warm-ups and five measured calls each. The charts in the adapter READMEs use the [published 0.12.2 wheels on Linux x86_64](../docs/benchmark-results/adapter-competitors-linux-x86_64.json).
 
 ```bash
-python -m pip install --only-binary=:all: "licanius[arrow,json]==0.12.2" "pyarrow==23.0.1" \
+python -m pip install --only-binary=:all: "pyarrow==23.0.1" \
   pydantic msgspec fastjsonschema orjson polars duckdb pandera matplotlib
 python benchmarks/run_adapter_competitors.py --output "$benchmark_run/adapter-competitors.json"
 python benchmarks/plot_adapter_competitors.py "$benchmark_run/adapter-competitors.json" "$benchmark_run/charts"
@@ -739,22 +750,22 @@ python benchmarks/run_phase_09.py --suite controls --output phase-0.9-controls.j
 
 Use `--wheel-sha256` to record the exact tested wheel and `--suite primary` to repeat the 1M-row report on the frozen baseline. The count-only PyArrow fixture uses a restricted seven-digit grammar. The retained-output peer measures the matching valid cast.
 
-The mixed-column cases use 50% and 12.5% nulls and share a strict column sliced from a larger source allocation. The JSON results distinguish logical input bytes, buffers held by the source, backing storage pinned by a returned view, managed scratch, the converted-output charge, and retained converted buffers. The RSS sampler stops before the oracle compares results. The PyArrow default pool counters measure allocations observed in that pool during the call. They exclude native Licanius buffers and producer allocation outside the pool.
+The mixed-column cases use 50% and 12.5% nulls and share a strict column sliced from a larger source allocation. The JSON results distinguish logical input bytes, buffers held by the source, backing storage pinned by a returned view, managed scratch, the complete normalized table charge, and retained converted buffers. The RSS sampler stops before the oracle compares results. The PyArrow default pool counters measure allocations observed in that pool during the call. They exclude native Licanius buffers and producer allocation outside the pool.
 
 ## Phase 0.9 Python record normalization
 
-Provide the published 0.8.0 and 0.8.1 wheels and the 0.9.0 candidate wheel for the same platform. Verify the two published wheel hashes against the [0.8.0 manifest](../docs/releases/0.8.0-pypi-manifest.json) and [0.8.1 manifest](../docs/releases/0.8.1-pypi-manifest.json). The harness installs each wheel into a separate directory and records its SHA-256. It starts with prepared dictionaries and a compiled schema. The timed application-parser case includes parsing, constructing typed records, and strict validation.
+Provide one or more coordinated builds. The harness installs each build in a separate directory and records the SHA-256 of each distribution. The timed application-parser case includes parsing, constructing typed records, and strict validation.
 
 ```sh
 python benchmarks/run_phase_09_records.py --output records.json \
-  /path/to/0.8.0-wheel.whl /path/to/0.8.1-wheel.whl /path/to/0.9.0-wheel.whl
+  "$benchmark_run"/wheels/licanius-*.whl
 ```
 
-Each version runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates version and case order and verifies the capped findings, normalized values, and nested copy-on-write behavior. The older wheels reject the new rich-text inputs, so the harness reports them as unsupported on the native path. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)
+Each build runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates build and case order and verifies capped findings, normalized values and independent nested containers. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)
 
 ## Phase 0.13 reader comparison
 
-Use isolated installations of the published 0.12.2 wheels and the candidate wheels with the same CPython and PyArrow versions. Keep the original wheel files in separate directories so the harness can record their hashes.
+Use isolated installations of two reader builds with the same CPython and PyArrow versions. Keep the original wheel files in separate directories so the harness can record their hashes.
 
 ```sh
 python benchmarks/run_phase_12.py --baseline "$baseline_site" --candidate "$candidate_site" \
@@ -762,7 +773,7 @@ python benchmarks/run_phase_12.py --baseline "$baseline_site" --candidate "$cand
   --processes 5 --warmups 7 --out "$results"
 ```
 
-Use `--route records --case normalize_unchanged` or `--case normalize_mixed` with `--rows 4096` and `65536` for the additional controls. The unchanged 0.12.2 path can return the input dictionaries. The 0.13 reader output owns its dictionaries. [Release measurements and raw results](../docs/releases/0.13.0.md#linux-x86_64-benchmarks)
+Use `--route records --case normalize_unchanged` or `--case normalize_mixed` with `--rows 4096` and `65536` for the additional controls. The reader output owns its dictionaries even when the input needs no conversion. [Release measurements and raw results](../docs/releases/0.13.0.md#linux-x86_64-benchmarks)
 
 ## Phase 0.11 ordered Arrow datasets
 

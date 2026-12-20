@@ -21,7 +21,7 @@ These checks contribute to [P07 and P08](phases/0.13.md#p07--independent-conform
 
 ## Shared test design
 
-Generate a small description of the input and operations. Compute the answer from that description in plain Python. Then construct fresh sources for each call to `lc.record`, `lc.records`, `lc.json` or `lc.arrow`. Exercise both model classes and compiled snapshots through public reader methods. Keep `_legacy` confined to the historical suites.
+Generate a small description of the input and operations. Compute the answer from that description in plain Python. Then construct fresh sources for each call to `lc.record`, `lc.records`, `lc.json` or `lc.arrow`. Exercise both model classes and compiled snapshots through public reader methods. Use the same reader calls in seeded tests, generated tests and benchmark checks. Compare logical paths, source names, workspace and execution statistics directly.
 
 - **Independent expectations.** Move reusable pure functions such as `order_oracle` from `tests/test_phase_12_conformance.py` into test helpers that both suites can import. Preserve the seeded inputs and assertions. Keep Hypothesis, PyArrow and production compiler, decoder and report helpers out of the oracle. Use literal field order, paths, type domains, rule precedence and charges. Verify the oracle against hand-written examples before comparing readers.
 - **Comparable inputs.** Start with typed, representable values shared by all readers. Use explicit Arrow schemas even for empty and all-null columns. Generate missing keys, duplicate JSON members, invalid Unicode and metadata mismatches separately wherever the representations differ. Each reader must match an independent answer even when all readers agree.

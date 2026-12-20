@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import TypeGuard, TypeVar
 
 from ._types import (
-    Column, Component, Eq, Ge, Gt, Le, Lt, Max, Min, MultipleOf, Ne, Nullable, OneOf, Range, SchemaError,
+    Component, Eq, Ge, Gt, Le, Lt, Max, Min, MultipleOf, Ne, Nullable, OneOf, Range, SchemaError,
 )
 from ._exact import (
     Coefficient, Date32, Date64, DayTimeInterval, Decimal32, Decimal64, Decimal128,
@@ -184,7 +184,7 @@ def lower_exact(
             raise SchemaError("exact rule declarations exceed the schema size limit")
 
     admit(512)
-    rules = [rule for rule in metadata if not (is_marker(rule) or isinstance(rule, (Column, Nullable)))]
+    rules = [rule for rule in metadata if not (is_marker(rule) or isinstance(rule, Nullable))]
     if is_interval and isinstance(annotation, type):
         format_string, components = _INTERVALS[annotation]
         interval = _interval(annotation, components, rules, admit)

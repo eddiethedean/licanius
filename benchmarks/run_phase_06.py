@@ -3,10 +3,6 @@
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 import hashlib
@@ -210,24 +206,18 @@ def installed_worker(args) -> int:
         flush=True,
     )
 
+    options = licanius.ValidationOptions(max_errors=args.max_errors)
+
     def call():
         if args.engine == "native":
             if args.mode == "output":
-                return legacy(schema).coerce_json(payload, max_errors=args.max_errors)
-            return legacy(schema).validate_json(
-                payload,
-                max_errors=args.max_errors,
-                coerce=args.mode == "coerce",
-            )
+                return licanius.json(payload).normalize(schema, coerce=True, options=options)
+            return licanius.json(payload).validate(schema, coerce=args.mode == 'coerce', options=options)
 
         decoded = json.loads(payload)
         if args.mode == "output":
-            return legacy(schema).coerce_rows(decoded, max_errors=args.max_errors)
-        return legacy(schema).validate_rows(
-            decoded,
-            max_errors=args.max_errors,
-            coerce=args.mode == "coerce",
-        )
+            return licanius.records(decoded).normalize(schema, coerce=True, options=options)
+        return licanius.records(decoded).validate(schema, coerce=args.mode == 'coerce', options=options)
 
     def unpack(result):
         return result if args.mode == "output" else (result, None)
@@ -295,8 +285,8 @@ def installed_worker(args) -> int:
         "rows_examined": report.rows_examined,
         "error_count": report.error_count,
         "retained_errors": len(report.errors),
-        "managed_bytes": report.managed_bytes,
-        "managed_capacities": dict(report.capacities),
+        "managed_bytes": report.workspace.managed_bytes,
+        "managed_capacities": dict(report.workspace.categories),
         "package_file": package_file,
         "extension_file": extension_file,
         "rows_per_second": (

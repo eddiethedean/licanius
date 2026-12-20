@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 import gc
@@ -29,7 +25,6 @@ from run_phase_03 import check_artifact, report_verifier, require, use_verified_
 from run_phase_05 import token_cases
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE_MANIFEST = ROOT / "docs/releases/0.5.0-release-manifest.json"
 CAP = 100
 SEED = 505072
 ARROW_ROWS = 1_000_000
@@ -99,8 +94,12 @@ def licanius_adapter(workload, source, failures, workers):
     verify = report_verifier(len(source), Counter((f, c) for _, f, c in failures),
                              failures, CAP, list(annotations), True)
     if workload == "python":
-        return lambda: legacy(schema).validate_rows(source, max_errors=CAP, summarize=True), verify
-    return lambda: legacy(schema).validate_many(source, max_errors=CAP, summarize=True, workers=workers), verify
+        return lambda: lc.records(source).validate(
+            schema, options=lc.ValidationOptions(max_errors=CAP, summarize=True)
+        ), verify
+    return lambda: lc.arrow(source, workers=workers).validate(
+        schema, options=lc.ValidationOptions(max_errors=CAP, summarize=True)
+    ), verify
 
 
 def arrow_compute(source, failures):
@@ -418,7 +417,7 @@ def format_matrix():
         adapter = TypeAdapter(annotation)
         cases = []
         for value, expected in inputs:
-            valid = legacy(schema).validate_rows([{"text": value}]).valid
+            valid = lc.records([{'text': value}]).validate(schema).valid
             require(valid == expected, f"Licanius format disagrees with documented syntax for {value}")
             try:
                 parsed = adapter.validate_python(value)
@@ -468,11 +467,10 @@ def benchmark(workload, variant, engine, workers, warmups, samples):
 
 
 def verified_release(package_path, wheel_path, manifest_path):
-    manifest = json.loads(manifest_path.read_text())
+    from benchmark_wheels import verified_revision
     wheel = check_artifact(package_path, wheel_path)
-    require(manifest["files"].get(wheel["filename"]) == wheel["sha256"],
-            f"wheel SHA-256 does not match {manifest_path}")
-    return {"release_commit": manifest["commit"], "version": manifest["version"], "wheel": wheel}
+    commit = verified_revision(wheel_path, wheel, manifest_path)
+    return {"release_commit": commit, "version": wheel_path.name.split("-")[1], "wheel": wheel}
 
 
 def measure_case(result, args, workload, variant, engine, threads, name, package_path, round_index):
@@ -498,7 +496,7 @@ def run_matrix(args):
     baseline = None
     if args.baseline:
         baseline_wheel, baseline_path = args.baseline
-        baseline = verified_release(baseline_path, baseline_wheel, BASELINE_MANIFEST)
+        baseline = verified_release(baseline_path, baseline_wheel, None)
     with use_verified_installation(package_path):
         formats = format_matrix()
         packages = dict(sorted((pkg.metadata["Name"], pkg.version) for pkg in distributions()))
@@ -537,9 +535,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--site", type=Path, help="Wheel installation directory, defaulting to the active environment")
-    parser.add_argument("--manifest", type=Path, default=BASELINE_MANIFEST, help="Expected release wheel hashes")
+    parser.add_argument("--manifest", type=Path, help="Expected release wheel hashes")
     parser.add_argument("--baseline", type=Path, nargs=2, metavar=("WHEEL", "SITE"),
-                        help="Alternate the published 0.5.0 wheel with each Licanius timing")
+                        help="Alternate the baseline build with each Licanius timing")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--workloads", nargs="+", choices=CASES, default=list(CASES))
     parser.add_argument("--processes", type=int, default=3)

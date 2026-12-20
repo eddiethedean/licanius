@@ -1,6 +1,6 @@
 """Phase 0.5 Python record semantics with independent predicates."""
 
-from _legacy import legacy
+import licanius as lc
 from collections import Counter
 from enum import Enum, Flag, IntEnum, StrEnum
 import random
@@ -21,7 +21,7 @@ def model(annotation):
 
 
 def code(schema, value, **options):
-    errors = legacy(schema).validate_row({"value": value}, **options).errors
+    errors = lc.record({'value': value}).validate(schema, coerce=options.get('coerce', False)).errors
     return errors[0].code if errors else None
 
 
@@ -50,9 +50,15 @@ def test_reuse_text_scratch_across_fields_and_bulk_read_boundary():
 
     schema = Record.compile()
     for cap in (0, 1, 100):
-        budget = legacy(schema).estimate_workspace(mode="rows", max_errors=cap, summarize=True).required_bytes
-        report = legacy(schema).validate_rows(records, memory_budget=budget, max_errors=cap, summarize=True)
-        assert report.managed_bytes == budget
+        budget = (
+            lc.records([])
+            .estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+            .required_bytes
+        )
+        report = lc.records(records).validate(
+            schema, options=lc.ValidationOptions(max_workspace_bytes=budget, max_errors=cap, summarize=True)
+        )
+        assert report.workspace.managed_bytes == budget
         assert report.error_count == len(expected)
         assert [(issue.row, issue.field, issue.code) for issue in report.errors] == expected[:cap]
         assert {(g.field, g.code): g.count for g in report.failure_summary} == Counter(
@@ -106,17 +112,25 @@ def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
             pytest.fail("workspace rejection must precede iteration")
 
     for cap in (0, 1, 100):
-        estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+        estimate = lc.records([]).estimate_workspace(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
         if not ruled:
             assert dict(estimate.categories).get("text_scratch", 0) == 0
         with pytest.raises(MemoryBudgetError):
-            legacy(schema).validate_rows(
-                NoPull(), max_errors=cap, summarize=True, memory_budget=estimate.required_bytes - 1,
+            lc.records(NoPull()).validate(
+                schema,
+                options=lc.ValidationOptions(
+                    max_errors=cap, summarize=True, max_workspace_bytes=estimate.required_bytes - 1
+                ),
             )
-        report = legacy(schema).validate_rows(
-            rows, max_errors=cap, summarize=True, memory_budget=estimate.required_bytes,
+        report = lc.records(rows).validate(
+            schema,
+            options=lc.ValidationOptions(
+                max_errors=cap, summarize=True, max_workspace_bytes=estimate.required_bytes
+            ),
         )
-        assert report.managed_bytes == estimate.required_bytes
+        assert report.workspace.managed_bytes == estimate.required_bytes
         assert report.error_count == len(expected)
         assert report.truncated == (len(expected) > cap)
         assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
@@ -127,16 +141,24 @@ def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
         ]
 
     valid_rows = [row for row in rows if expected_code(row["value"]) is None]
-    estimate = legacy(schema).estimate_workspace(mode="rows_output", max_errors=1, summarize=True)
+    estimate = lc.records([]).estimate_workspace(
+        schema, operation="normalize", coerce=True, options=lc.ValidationOptions(max_errors=1, summarize=True)
+    )
     with pytest.raises(MemoryBudgetError):
-        legacy(schema).coerce_rows(
-            valid_rows, max_errors=1, summarize=True, memory_budget=estimate.required_bytes - 1,
+        lc.records(valid_rows).normalize(
+            schema,
+            coerce=True,
+            options=lc.ValidationOptions(
+                max_errors=1, summarize=True, max_workspace_bytes=estimate.required_bytes - 1
+            ),
         )
-    report, normalized = legacy(schema).coerce_rows(
-        valid_rows, max_errors=1, summarize=True, memory_budget=estimate.required_bytes,
+    report, normalized = lc.records(valid_rows).normalize(
+        schema,
+        coerce=True,
+        options=lc.ValidationOptions(max_errors=1, summarize=True, max_workspace_bytes=estimate.required_bytes),
     )
     assert report.valid and normalized == valid_rows and normalized is not valid_rows
-    rejected, output = legacy(schema).coerce_rows(rows, max_errors=1)
+    rejected, output = lc.records(rows).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=1))
     assert rejected.error_count == len(expected) and output is None
     assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
 
@@ -165,14 +187,32 @@ def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
             pytest.fail("workspace rejection must precede iteration")
 
     for cap in (0, 1, 100):
-        for coerce, mode in ((False, "rows"), (True, "rows_coerce")):
+        for coerce in (False, True):
             expected = tail_errors if coerce else strict_errors + tail_errors
             options = {"max_errors": cap, "summarize": True, "coerce": coerce}
-            plan = legacy(schema).estimate_workspace(mode=mode, max_errors=cap, summarize=True)
+            plan = lc.records([]).estimate_workspace(
+                schema, coerce=coerce, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            )
             with pytest.raises(MemoryBudgetError):
-                legacy(schema).validate_rows(NoPull(), memory_budget=plan.required_bytes - 1, **options)
-            report = legacy(schema).validate_rows(iter(rows), memory_budget=plan.required_bytes, **options)
-            assert report.managed_bytes == plan.required_bytes
+                lc.records(NoPull()).validate(
+                    schema,
+                    coerce=options["coerce"],
+                    options=lc.ValidationOptions(
+                        max_workspace_bytes=plan.required_bytes - 1,
+                        max_errors=options["max_errors"],
+                        summarize=options["summarize"],
+                    ),
+                )
+            report = lc.records(iter(rows)).validate(
+                schema,
+                coerce=options["coerce"],
+                options=lc.ValidationOptions(
+                    max_workspace_bytes=plan.required_bytes,
+                    max_errors=options["max_errors"],
+                    summarize=options["summarize"],
+                ),
+            )
+            assert report.workspace.managed_bytes == plan.required_bytes
             assert report.error_count == len(expected)
             assert report.truncated == (len(expected) > cap)
             assert [(issue.row, issue.field, issue.code) for issue in report.errors] == expected[:cap]
@@ -180,17 +220,42 @@ def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
             assert {(group.field, group.code): group.count for group in report.failure_summary} == counts
 
     options = {"max_errors": 1, "summarize": True}
-    plan = legacy(schema).estimate_workspace(mode="rows_output", **options)
+    plan = lc.records([]).estimate_workspace(
+        schema,
+        operation="normalize",
+        coerce=True,
+        options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
+    )
     source = rows[:2]
     with pytest.raises(MemoryBudgetError):
-        legacy(schema).coerce_rows(source, memory_budget=plan.required_bytes - 1, **options)
-    report, output = legacy(schema).coerce_rows(source, memory_budget=plan.required_bytes, **options)
-    assert report.valid and report.managed_bytes == plan.required_bytes
+        lc.records(source).normalize(
+            schema,
+            coerce=True,
+            options=lc.ValidationOptions(
+                max_workspace_bytes=plan.required_bytes - 1,
+                max_errors=options["max_errors"],
+                summarize=options["summarize"],
+            ),
+        )
+    report, output = lc.records(source).normalize(
+        schema,
+        coerce=True,
+        options=lc.ValidationOptions(
+            max_workspace_bytes=plan.required_bytes,
+            max_errors=options["max_errors"],
+            summarize=options["summarize"],
+        ),
+    )
+    assert report.valid and report.workspace.managed_bytes == plan.required_bytes
     assert output[0] == source[0] and output[0] is not source[0]
     assert output[1]["count"] == 7 and output[1]["level"] == 4
     assert output[1]["name"] is source[1]["name"] and output[1]["blob"] is raw[1]
     assert source[1]["count"] == "7" and source[1]["level"] == "4"
-    report, output = legacy(schema).coerce_rows(rows, **options)
+    report, output = lc.records(rows).normalize(
+        schema,
+        coerce=True,
+        options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
+    )
     assert report.error_count == len(tail_errors) and output is None
 
 
@@ -213,7 +278,7 @@ def test_exact_row_types_and_no_implicit_conversion(annotation):
     if text:
         assert code(schema, "first\ud800last", coerce=True) == "invalid_unicode"
     rows = [{"value": good}]
-    report, normalized = legacy(schema).coerce_rows(rows)
+    report, normalized = lc.records(rows).normalize(schema, coerce=True)
     assert report.valid and normalized == rows and normalized is not rows
     assert code(schema, None) == "null_not_allowed"
     assert code(model(annotation | None), None) is None
@@ -261,7 +326,7 @@ def test_unicode_composition_and_prefix_against_python_oracle():
     for rules in (declaration, declaration[::-1]):
         schema = model(Annotated[str, *rules])
         for cap in [0, 1, 100, 1000]:
-            report = legacy(schema).validate_rows(rows, max_errors=cap, summarize=True)
+            report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
             assert [(issue.row, issue.code) for issue in report.errors] == expected[:cap]
             assert report.error_count == len(expected)
             assert report.truncated == (cap < len(expected))
@@ -366,19 +431,49 @@ def test_regex_resource_boundary_precedence_and_preflight():
         def __iter__(self):
             pytest.fail("workspace rejection must precede iteration")
 
-    for mode in ("rows", "rows_output"):
-        plan = legacy(schema).estimate_workspace(mode=mode, max_errors=1, summarize=True)
+    for operation, coerce in (("validate", False), ("normalize", True)):
+        plan = lc.records([]).estimate_workspace(
+            schema,
+            operation=operation,
+            coerce=coerce,
+            options=lc.ValidationOptions(max_errors=1, summarize=True),
+        )
         assert dict(plan.categories)["text_scratch"] >= 65536
-        if mode == "rows":
+        if operation == "validate":
             with pytest.raises(MemoryBudgetError):
-                legacy(schema).validate_rows(NoPull(), max_errors=1, summarize=True, memory_budget=plan.required_bytes - 1)
-            report = legacy(schema).validate_rows([{"value": "az"}], max_errors=1, summarize=True, memory_budget=plan.required_bytes)
-            assert report.valid and report.managed_bytes == plan.required_bytes
+                lc.records(NoPull()).validate(
+                    schema,
+                    options=lc.ValidationOptions(
+                        max_errors=1, summarize=True, max_workspace_bytes=plan.required_bytes - 1
+                    ),
+                )
+            report = lc.records([{"value": "az"}]).validate(
+                schema,
+                options=lc.ValidationOptions(
+                    max_errors=1, summarize=True, max_workspace_bytes=plan.required_bytes
+                ),
+            )
+            assert report.valid and report.workspace.managed_bytes == plan.required_bytes
         else:
             rows = [{"value": "az"}]
             with pytest.raises(MemoryBudgetError):
-                legacy(schema).coerce_rows(rows, max_errors=1, summarize=True, memory_budget=plan.required_bytes - 1)
-            assert legacy(schema).coerce_rows(rows, max_errors=1, summarize=True, memory_budget=plan.required_bytes)[1] == rows
+                lc.records(rows).normalize(
+                    schema,
+                    coerce=True,
+                    options=lc.ValidationOptions(
+                        max_errors=1, summarize=True, max_workspace_bytes=plan.required_bytes - 1
+                    ),
+                )
+            assert (
+                lc.records(rows).normalize(
+                    schema,
+                    coerce=True,
+                    options=lc.ValidationOptions(
+                        max_errors=1, summarize=True, max_workspace_bytes=plan.required_bytes
+                    ),
+                )[1]
+                == rows
+            )
 
 
 class State(StrEnum):
@@ -406,11 +501,13 @@ def test_enum_snapshot_numeric_precedence_and_value_sharing():
     text = "".join(["ac", "tive"])
     raw = bytes([97])
     row = {"number": "1", "text": text, "raw": raw}
-    report, output = legacy(schema).coerce_rows([row])
+    report, output = lc.records([row]).normalize(schema, coerce=True)
     assert report.valid and output[0] == {"number": 1, "text": "active", "raw": b"a"}
     assert output[0]["text"] is text and output[0]["raw"] is raw
     invalid = {"number": "0", "text": State.ACTIVE, "raw": b"bad"}
-    report, output = legacy(schema).coerce_rows([row, invalid], summarize=True)
+    report, output = lc.records([row, invalid]).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(summarize=True)
+    )
     assert output is None and row["number"] == "1"
     assert [error.code for error in report.errors] == ["lower_bound", "type_mismatch", "not_in_set"]
     assert code(model(Annotated[UInt8, OneOf.from_enum(Number)]), Number.ONE) == "type_mismatch"
@@ -424,7 +521,6 @@ def test_enum_snapshot_numeric_precedence_and_value_sharing():
     for enum_type in (Bits, Empty, str):
         with pytest.raises(SchemaError):
             model(Annotated[UInt8, OneOf.from_enum(enum_type)])
-
 
 
 def test_enum_members_can_store_values_in_slots():
@@ -480,11 +576,11 @@ def test_offline_format_corpus(rule, accepted, rejected, expected, monkeypatch):
     assert code(schema, None) is None
     for value in accepted:
         rows = [{"value": value}]
-        report, normalized = legacy(schema).coerce_rows(rows)
+        report, normalized = lc.records(rows).normalize(schema, coerce=True)
         assert report.valid and normalized == rows and normalized is not rows
     assert all(code(schema, value) == expected for value in [*rejected, ""])
     with pytest.raises(Exception) as caught:
-        legacy(schema).validate_row({"value": "hidden-input-value"}).raise_for_errors()
+        lc.record({'value': 'hidden-input-value'}).validate(schema).raise_for_errors()
     assert "hidden-input-value" not in str(caught.value)
 
 

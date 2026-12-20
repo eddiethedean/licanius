@@ -1,13 +1,8 @@
 """Check multicore alternatives for the Licanius 0.3.0 Arrow peer workload."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gc
-import hashlib
 from importlib.metadata import distribution, version
 import json
 import os
@@ -19,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from zipfile import ZipFile
 
 FIELDS = ("employee_id", "age", "salary")
 LIMITS = ((1, 1_000_000_000), (18, 120), (0.0, 1_000_000_000.0))
@@ -30,7 +24,6 @@ ENGINES = (
 )
 NATIVE_POLARS_POOL = {"polars-direct", "pandera-polars"}
 RELEASE_COMMIT = "f7aa406ac18495cec4960e126af5653018facd78"
-RELEASE_WHEEL_SHA256 = "0efe9daeb0524bdaf23f92d4046de5931b6aebf495097ca24037376b6bf8bbe9"
 CAP = 100
 PARTITIONS = 4
 ROUNDS = 3
@@ -39,16 +32,11 @@ WARMUPS = 2
 
 
 def verify_installed_wheel(path):
-    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-    if sha256 != RELEASE_WHEEL_SHA256:
-        raise ValueError("Expected the published Licanius 0.3.0 macOS ARM64 wheel")
-    installed = distribution("licanius")
-    with ZipFile(path) as wheel:
-        package_files = [name for name in wheel.namelist() if name.startswith("licanius/")]
-        for name in package_files:
-            if Path(installed.locate_file(name)).read_bytes() != wheel.read(name):
-                raise ValueError(f"Installed Licanius differs from the release wheel at {name}")
-    return {"filename": path.name, "sha256": sha256}
+    if __package__:
+        from .benchmark_wheels import check_licanius
+    else:
+        from benchmark_wheels import check_licanius
+    return check_licanius(Path(distribution("licanius").locate_file("")), path)
 
 
 def run_benchmark_worker(script, fixture_directory, *case, **env_overrides):
@@ -76,6 +64,7 @@ def acero_partitioned_input(table):
 
 
 def run_case(engine, workers, pattern):
+    import licanius as lc
     import licanius
     from pandera.errors import SchemaError
     import pandera.polars as pn
@@ -180,7 +169,9 @@ def run_case(engine, workers, pattern):
         return sum((reduced[name][0].as_py() or 0) for name in FIELDS)
 
     validate = {
-        "licanius-direct": lambda table: legacy(licanius_schema).validate_many(table, workers=workers, max_errors=CAP),
+        "licanius-direct": lambda table: lc.arrow(table, workers=workers).validate(
+            licanius_schema, options=lc.ValidationOptions(max_errors=CAP)
+        ),
         "polars-direct": lambda table: polars_count(pl.from_arrow(table, rechunk=False)),
         "proofframe-partitions": run_proof_partitions,
         "proofframe-external": run_proof_external,
@@ -247,7 +238,7 @@ def run_matrix(output, wheel_path, cpu):
     script = Path(__file__).resolve()
     root = script.parents[1]
     result = {
-        "tag_commit": RELEASE_COMMIT,
+        "fixture_commit": RELEASE_COMMIT,
         "versions": {
             name: version(name) for name in ("licanius", "polars", "pyarrow", "pandera", "proofframe", "numpy", "psutil")
         },
@@ -286,7 +277,7 @@ def run_matrix(output, wheel_path, cpu):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker-case", nargs=3, help=argparse.SUPPRESS)
-    parser.add_argument("--wheel", type=Path, help="Published Licanius 0.3.0 macOS ARM64 wheel")
+    parser.add_argument("--wheel", type=Path, help="Licanius facade wheel")
     parser.add_argument("--output", type=Path, help="Destination for raw JSON")
     parser.add_argument("--cpu", default=platform.processor(), help="CPU model to record")
     args = parser.parse_args()

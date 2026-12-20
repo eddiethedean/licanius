@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 """Expanded Phase 0.2.0 comparison: prepared data, separately sampled RSS, matched layouts."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import contextlib
 import gc
 import importlib.metadata as md
 import importlib.util
-import zipfile
-import hashlib
 import json
 import os
 import platform
@@ -118,6 +112,7 @@ def data(method, n=0, bad=False, row=None):
 
 
 def prepare(method, workers):
+    import licanius as lc
     if method.startswith("licanius"):
         from licanius import (
             ValidationModel,
@@ -144,10 +139,14 @@ def prepare(method, workers):
             salary: Annotated[Float64, Range(0.0, 1e9)]
 
         model = Employee.compile()
-        managed = legacy(model).estimate_workspace(mode="arrow", max_errors=100).required_bytes
+        managed = (
+            lc.arrow(None)
+            .estimate_workspace(model, options=lc.ValidationOptions(max_errors=100))
+            .required_bytes
+        )
 
         def run(x):
-            r = legacy(model).validate_many(x, max_errors=100)
+            r = lc.arrow(x).validate(model, options=lc.ValidationOptions(max_errors=100))
             return r.valid, r.error_count, managed
 
         return run, lambda x: x
@@ -505,19 +504,11 @@ def verify_wheel(wheel):
     if spec is None or spec.origin is None:
         raise ValueError("Install the supplied Licanius wheel before benchmarking")
     root = Path(spec.origin).parent.parent
-    with zipfile.ZipFile(wheel) as archive:
-        files = [
-            name
-            for name in archive.namelist()
-            if name.startswith("licanius/") and not name.endswith("/")
-        ]
-        if not files or any(
-            not (root / name).is_file()
-            or archive.read(name) != (root / name).read_bytes()
-            for name in files
-        ):
-            raise ValueError("Installed Licanius files do not match the supplied wheel")
-    return hashlib.sha256(wheel.read_bytes()).hexdigest()
+    if __package__:
+        from .benchmark_wheels import check_licanius
+    else:
+        from benchmark_wheels import check_licanius
+    return check_licanius(root, wheel)
 
 
 def main():
@@ -543,7 +534,7 @@ def main():
         ap.error("suite, wheel and out required")
     if a.processes < 1 or a.repeats < 1 or a.warmups < 0:
         ap.error("positive processes/repeats and nonnegative warmups required")
-    wheel_hash = verify_wheel(a.wheel)
+    artifact = verify_wheel(a.wheel)
     methods = {
         "polars": ["licanius_polars", "pandera", "licanius_wide", "framelaw"],
         "patito": ["licanius_polars", "patito"],
@@ -558,7 +549,8 @@ def main():
         total_ram_bytes=psutil.virtual_memory().total,
         versions={},
         wheel=a.wheel.name,
-        wheel_sha256=wheel_hash,
+        wheel_sha256=artifact["sha256"],
+        distributions=artifact["distributions"],
         processes=a.processes,
         warmups=a.warmups,
         repetitions=a.repeats,

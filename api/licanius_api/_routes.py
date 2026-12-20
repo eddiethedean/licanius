@@ -163,9 +163,7 @@ def _build_native(
     plans = wire.plans  # type: ignore[attr-defined]
     description = wire.description  # type: ignore[attr-defined]
     provider = plans.bind_adapter(_providers.adapter_for(adapter), description)
-    factory = getattr(provider, operation, None)
-    if factory is None:
-        return _Rejected("operation", None, None)
+    factory = getattr(provider, operation)
     result = factory(description, MappingProxyType(options))
     raise_failure(result)
     rejected = check_unsupported(result)
@@ -562,7 +560,7 @@ def prepare_records(
         return _reason(adapter, op, "check_schema")
     if schema._dataset_rules:
         rule = schema._dataset_rules[0]
-        return _reason(adapter, op, "ordered_dataset", rule_id=getattr(rule, "rule_id", None) or getattr(rule, "id", None))
+        return _reason(adapter, op, "ordered_dataset", rule_id=rule.rule_id)
     formats = effective_formats(schema._binding, getattr(settings, "formats", None))
     if req.summarize and formats:
         return _reason(adapter, op, "embedded_summary")
@@ -791,7 +789,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         return _reason(adapter, op, "check_schema")
     if schema._dataset_rules:
         rule = schema._dataset_rules[0]
-        return _reason(adapter, op, "ordered_dataset", rule_id=getattr(rule, "rule_id", None) or getattr(rule, "id", None))
+        return _reason(adapter, op, "ordered_dataset", rule_id=rule.rule_id)
     if req.summarize:
         return _reason(adapter, op, "json_summary")
     formats = effective_formats(schema._binding, getattr(settings, "formats", None))

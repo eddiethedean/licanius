@@ -3,8 +3,9 @@
 from contextlib import contextmanager
 from email.parser import BytesHeaderParser
 import hashlib
+import json
 from importlib import import_module
-from importlib.machinery import EXTENSION_SUFFIXES, PathFinder
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.util import source_from_cache
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
 
-NATIVE_MODULE_FILES = tuple(f"_native{suffix}" for suffix in EXTENSION_SUFFIXES)
+NATIVE_MODULE_FILES = tuple(f"_arrow_native{suffix}" for suffix in EXTENSION_SUFFIXES)
 
 
 def digest_file(path):
@@ -109,7 +110,11 @@ def copy_wheel_metadata(wheel: Path, snapshot: Path, package: str = "licanius") 
         contents = archive.read(path)
     metadata = BytesHeaderParser().parsebytes(contents)
     versions = metadata.get_all("Version", [])
-    if metadata.get_all("Name") != [package] or len(versions) != 1 or not versions[0].strip():
+    if (
+        [name.replace("-", "_") for name in metadata.get_all("Name", [])] != [package]
+        or len(versions) != 1
+        or not versions[0].strip()
+    ):
         raise ValueError(f"the wheel must declare {package} distribution metadata with a version")
     target = snapshot / path
     target.parent.mkdir()
@@ -176,14 +181,6 @@ def require_loaded_package(package, native, site: Path):
 
 
 def licanius_native_module(adapter):
-    import licanius
-
-    # Published comparison wheels before 0.12 use the combined namespace.
-    loaded = getattr(licanius, "_native", None)
-    if loaded is not None:
-        return loaded
-    if PathFinder.find_spec("licanius._native", licanius.__path__) is not None:
-        return import_module("licanius._native")
     return import_module(f"licanius_{adapter}._{adapter}_native")
 
 
@@ -191,33 +188,60 @@ def require_licanius_installation(site: Path, adapter):
     import licanius
 
     _require_module(licanius, site.resolve() / "licanius", ("__init__.py",))
+    _require_module(import_module("licanius_api"), site.resolve() / "licanius_api", ("__init__.py",))
     native = licanius_native_module(adapter)
     package = import_module(native.__name__.rsplit(".", 1)[0])
     require_loaded_package(package, native, site)
 
 
+def _record_plan(schema):
+    from licanius_records._provider import _plan
+
+    return _plan(schema._wire(schema._preferred_mode).description, None)
+
+
 def prepared_rule_bytes(schema):
-    if hasattr(schema, "_wire"):
-        # 0.13 keeps one lowered description per wire mode.
-        from licanius_records._provider import _plan
-
-        description = schema._wire(schema._preferred_mode).description
-        return _plan(description, None).prepared_scalar_bytes
-    if hasattr(schema, "_description"):
-        from licanius_records import _plan
-
-        return _plan(schema._description, None).prepared_scalar_bytes
-    return schema._native_schema.prepared_scalar_bytes
+    return _record_plan(schema).prepared_scalar_bytes
 
 
 def prepared_predicate_bytes(schema):
-    """Retained predicate bytes for a compiled 0.13 schema, or 0 when absent."""
-    if hasattr(schema, "_wire"):
-        from licanius_records._provider import _plan
+    return _record_plan(schema).prepared_predicate_bytes
 
-        description = schema._wire(schema._preferred_mode).description
-        return _plan(description, None).prepared_predicate_bytes
-    return getattr(schema._native_schema, "prepared_predicate_bytes", 0)
+
+PACKAGES = ("licanius", "licanius_api", "licanius_records", "licanius_json", "licanius_arrow")
+
+
+def distribution_wheels(wheel: Path) -> dict[str, Path]:
+    """Select one coordinated, single-platform build from the facade wheel directory."""
+    if not wheel.is_file():
+        raise FileNotFoundError(wheel)
+    name, separator, tail = wheel.name.partition("-")
+    version, boundary, _ = tail.partition("-")
+    if name != "licanius" or not separator or not boundary or not version or wheel.suffix != ".whl":
+        raise ValueError("supply the licanius facade wheel")
+    wheels = {name: wheel}
+    for package in PACKAGES[1:]:
+        matches = list(wheel.parent.glob(f"{package}-{version}-*.whl"))
+        if len(matches) != 1:
+            raise ValueError(f"expected one {package} wheel at version {version} beside {wheel}")
+        wheels[package] = matches[0]
+    return wheels
+
+
+def check_licanius(site: Path, wheel: Path):
+    artifacts = {package: check_artifact(site, path, package=package)
+                 for package, path in distribution_wheels(wheel).items()}
+    return {**artifacts["licanius"], "distributions": artifacts}
+
+
+def verified_revision(wheel: Path, artifact: dict, manifest: Path | None = None) -> str:
+    """Bind the verified packages to the source revision of the comparison build."""
+    path = manifest or wheel.with_name("wheel-manifest.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    digests = {item["filename"]: item["sha256"] for item in artifact["distributions"].values()}
+    if data["distributions"] != digests:
+        raise ValueError("baseline does not match the coordinated wheel manifest")
+    return data["commit"]
 
 
 def snapshot_licanius(python, wheel: Path, snapshot: Path, *, site: Path | None = None):
@@ -231,17 +255,6 @@ def snapshot_licanius(python, wheel: Path, snapshot: Path, *, site: Path | None 
             text=True,
         ).strip()
         site = Path(origin).parent.parent
-    artifact = snapshot_package(site, wheel, snapshot)
-    # Use the worker interpreter's extension suffixes when reporting the digest.
-    native = Path(subprocess.check_output(
-        [
-            str(python), "-c",
-            "import sys; from importlib.machinery import PathFinder; "
-            "print(PathFinder.find_spec('licanius._native', [sys.argv[1]]).origin)",
-            str(snapshot / "licanius"),
-        ],
-        text=True, env=snapshot_environment(snapshot),
-    ).strip()).resolve()
-    if native.parent != (snapshot / "licanius").resolve() or not native.is_file():
-        raise ValueError(f"expected a native Licanius module in {snapshot}, resolved {native}")
-    return {**artifact, "native_module_sha256": digest_file(native)}
+    artifacts = {package: snapshot_package(site, path, snapshot, package=package)
+                 for package, path in distribution_wheels(wheel).items()}
+    return {**artifacts["licanius"], "distributions": artifacts}

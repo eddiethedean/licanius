@@ -19,7 +19,7 @@ fn public_core_paths_remain_importable() {
 }
 
 #[test]
-fn nested_arrow_schema_accessor_remains_compatible() {
+fn nested_arrow_import_schema_reuses_the_compiled_layout() {
     use licanius_core::nested::{Field, NestedSchema, Node};
     use std::sync::Arc;
 
@@ -43,9 +43,9 @@ fn nested_arrow_schema_accessor_remains_compatible() {
         })
     };
     let nested = NestedSchema::new(root(0), vec!["value".into()], &compiled).unwrap();
-    let legacy = nested.arrow_schema();
-    assert_eq!(legacy, compiled.arrow_schema());
-    assert!(Arc::ptr_eq(&legacy, &nested.arrow_import_schema()));
+    let imported = nested.arrow_import_schema();
+    assert_eq!(imported, compiled.arrow_schema());
+    assert!(Arc::ptr_eq(&imported, &nested.arrow_import_schema()));
     assert!(matches!(
         NestedSchema::new(root(1), vec!["value".into()], &compiled),
         Err(CoreError::InvalidOption(

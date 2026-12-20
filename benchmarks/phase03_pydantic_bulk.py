@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""Compare reusable Pydantic bulk adapters with published Licanius 0.3.0."""
+"""Compare reusable Pydantic bulk adapters with the installed reader build."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import gc
 from importlib.metadata import version
@@ -59,7 +55,7 @@ def run_case(engine, scenario):
         schema = build_licanius_model(licanius, with_active=True)
 
         def validate():
-            return legacy(schema).validate_rows(rows, max_errors=CAP)
+            return licanius.records(rows).validate(schema, options=licanius.ValidationOptions(max_errors=CAP))
     else:
         if engine == "pydantic-model":
             adapter = build_peers()["pydantic_strict_adapter"]
@@ -114,7 +110,7 @@ def run_matrix(args):
     script = Path(__file__).resolve()
     root = script.parents[1]
     record = {
-        "tag_commit": RELEASE_COMMIT,
+        "fixture_commit": RELEASE_COMMIT,
         "wheel": verify_installed_wheel(args.wheel),
         "cpu": args.cpu,
         "platform": platform.platform(),
@@ -146,7 +142,7 @@ def run_matrix(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker-case", nargs=2, help=argparse.SUPPRESS)
-    parser.add_argument("--wheel", type=Path, help="Published Licanius 0.3.0 macOS ARM64 wheel")
+    parser.add_argument("--wheel", type=Path, help="Licanius facade wheel")
     parser.add_argument("--output", type=Path, help="Destination for raw JSON")
     parser.add_argument("--cpu", default=platform.processor(), help="CPU model to record")
     args = parser.parse_args()

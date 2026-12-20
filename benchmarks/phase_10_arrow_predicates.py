@@ -1,10 +1,6 @@
 """Measure the refined Phase 0.10 Arrow workload from a prepared batch to a report."""
 
 try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
-try:
     from benchmarks.benchmark_wheels import prepared_predicate_bytes
 except ImportError:  # Run as a script from the benchmarks directory.
     from benchmark_wheels import prepared_predicate_bytes
@@ -70,7 +66,7 @@ def compile_predicates():
     return Order.compile(predicates=(
         lc.RowPredicate("approval_limit", compare(("approval", "requested"), ("approval", "limit"))),
         lc.ItemPredicate("shipped_within_order", lc.FieldRef("products"),
-                         compare(("shipped",), ("qty.ordered",))),
+                         compare(("shipped",), ("ordered",))),
     ))
 
 
@@ -124,7 +120,9 @@ def main():
             schema = compile_predicates() if args.engine == "predicates" else Order.compile()
 
             def call():
-                return legacy(schema).validate_many(batch, max_errors=args.cap, workers=args.workers)
+                return lc.arrow(batch, workers=args.workers).validate(
+                    schema, options=lc.ValidationOptions(max_errors=args.cap)
+                )
         else:
             class FlatOrder(lc.ValidationModel):
                 ordered: int
@@ -135,7 +133,7 @@ def main():
                 records = [{"ordered": 4, "shipped": index % 5} for index in range(args.rows)]
 
                 def call():
-                    return legacy(schema).validate_rows(records, max_errors=args.cap)
+                    return lc.records(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
             elif args.route == "json":
                 records = json.dumps([
                     {"ordered": 4, "shipped": index % 5} for index in range(args.rows)
@@ -143,7 +141,7 @@ def main():
                 source_bytes = len(records)
 
                 def call():
-                    return legacy(schema).validate_json(records, max_errors=args.cap)
+                    return lc.json(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
             else:
                 batch = pa.record_batch([
                     pa.array(np.full(args.rows, 4, dtype=np.int64)),
@@ -153,8 +151,9 @@ def main():
                 text_sources = {"shipped": lc.Utf8}
 
                 def call():
-                    return legacy(schema).validate_arrow_text(batch, text_sources=text_sources,
-                                                      max_errors=args.cap, workers=args.workers)
+                    return lc.arrow(batch, text_sources=text_sources, workers=args.workers).validate(
+                        schema, coerce=True, options=lc.ValidationOptions(max_errors=args.cap)
+                    )
 
         def verify(report):
             expected_rows = expected if args.engine == "predicates" else range(0)
@@ -192,10 +191,10 @@ def main():
     result["samples_ns"] = samples
     result["median_rows_per_second"] = args.rows * 1e9 / statistics.median(samples)
     if args.engine != "pyarrow-count":
-        result["effective_workers"] = report.effective_workers
-        result["managed_bytes"] = report.managed_bytes
+        result["effective_workers"] = report.execution.effective_workers
+        result["managed_bytes"] = report.workspace.managed_bytes
         result["compiled_predicate_bytes"] = prepared_predicate_bytes(schema)
-        result["reservations"] = dict(report.capacities)
+        result["reservations"] = dict(report.workspace.categories)
     print(json.dumps(result, sort_keys=True))
 
 

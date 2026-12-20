@@ -272,6 +272,9 @@ def render(catalog: dict[str, object]) -> str:
         lines += ["", f"class {class_name}(TypedDict):", f'    kind: Literal["{tag}"]']
         lines += [f"    {name}: {_FIELD_TYPES[field_types[name]]}" for name in names]
         lines.append("")
+        slots = ", ".join(_FIELD_TYPES[field_types[name]] for name in names)
+        lines.append(f'_{tag.capitalize()}Tuple: TypeAlias = tuple[Literal["{tag}"], {slots}]')
+        lines.append("")
     lines += [
         "",
         "# Ordered compact layouts. Slot zero holds the exact tag string.",

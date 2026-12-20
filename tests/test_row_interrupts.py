@@ -1,4 +1,4 @@
-from _legacy import legacy
+import licanius as lc
 import itertools
 import operator
 import signal
@@ -79,7 +79,7 @@ def run_interrupt_check(coerce_output):
         row = {"id": "12345", "unchanged": unchanged}
         row_count = 1_000_000
         rows = [row] * row_count
-        validate = legacy(schema).coerce_rows
+        validate = lc.records(rows).normalize
         original_references = sys.getrefcount(unchanged)
         output_counts = []
     else:
@@ -88,7 +88,7 @@ def run_interrupt_check(coerce_output):
         # A native iterator lets us check how far the scan went without Python
         # bytecode running between rows and handling the signal on its own.
         rows = itertools.repeat(row, row_count)
-        validate = legacy(schema).validate_rows
+        validate = lc.records(rows).validate
 
     def interrupt(signum, frame):
         if coerce_output:
@@ -100,7 +100,7 @@ def run_interrupt_check(coerce_output):
     timer = signal.setitimer(signal.ITIMER_VIRTUAL, 0)
     try:
         signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
-        validate(rows, max_errors=0)
+        validate(schema, coerce=coerce_output, options=lc.ValidationOptions(max_errors=0))
     except KeyboardInterrupt:
         pass
     else:

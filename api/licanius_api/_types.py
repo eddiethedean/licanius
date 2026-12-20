@@ -397,23 +397,6 @@ class RunEndEncoded:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Column:
-    """Private wire name selected for one native compilation."""
-
-    name: str
-
-    def __eq__(self, other: object) -> bool:
-        if type(self) is not type(other) or not isinstance(other, Column):
-            return NotImplemented
-        if type(self.name) is str and type(other.name) is str:
-            return self.name == other.name
-        return self.name is other.name
-
-    def __hash__(self) -> int:
-        return hash(self.name) if type(self.name) is str else id(self.name)
-
-
-@dataclass(frozen=True, slots=True, eq=False)
 class _Length:
     value: int
 

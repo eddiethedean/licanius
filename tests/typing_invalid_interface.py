@@ -166,3 +166,25 @@ def check_settings_and_signatures(settings: lc.ArrowSettings) -> None:
     lc.records([]).normalize({"x": 1})  # error
     _, rows = lc.records([]).normalize(Entry)
     rows[0]  # error
+
+
+def reject_retired_interfaces(reader: lc.ArrowReader, report: lc.ValidationReport) -> None:
+    from licanius_api._adapter_protocol import ReportPayload
+
+    def accept_report(raw: ReportPayload) -> None:
+        pass
+
+    accept_report((0, 0, (), 0, (), 1, 1, (), None))  # error
+    accept_report(("data", 0, 0, (), 0, (), 1, 1, (), None))  # error
+    lc.Column("qty")  # error
+    schema = Entry.compile()
+    schema.records.validate([])  # error
+    schema.arrow.validate(None)  # error
+    schema.json.validate(b"[]")  # error
+    schema.estimate_workspace(mode="rows")  # error
+    reader.normalize(schema, output_schema_bytes=64)  # error
+    reader.validate(schema, max_output_bytes=100)  # error
+    lc.records([]).validate(schema, memory_budget=1024)  # error
+    report.managed_bytes  # error
+    report.capacities  # error
+    report.effective_workers  # error

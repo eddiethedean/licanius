@@ -1,8 +1,4 @@
 """Measure installed Phase 0.9 text routes and the inherited release controls."""
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -140,7 +136,15 @@ def arrow_case(case):
         batch_sizes = (case.rows,)
     producer = ArraySource(batch) if source is batch else source
     column = source.column(0)
-    output_charge = sum(8 * n + ((n + 7) // 8 if case.null_every else 0) for n in batch_sizes)
+    output_charge = 64 + sum(len(name.encode()) for name in batch.schema.names)
+    for chunk in (source.to_batches() if source is not batch else [batch]):
+        n = chunk.num_rows
+        output_charge += 64 + 64 * chunk.num_columns + 8 * n
+        if chunk.column(0).null_count:
+            output_charge += (n + 7) // 8
+        if case.null_every:
+            # C Data retains the complete imported slice prefix.
+            output_charge += (chunk.column(1).offset + n) * 8
     physical_hash = hashlib.sha256()
     for array in batch.columns:
         for buffer in array.buffers():
@@ -155,7 +159,7 @@ def arrow_case(case):
         assert [(e.row, e.field_index, e.code) for e in report.errors] == [
             (int(row), 0, "invalid_token") for row in bad_rows[:cap]
         ]
-        return report.managed_bytes, 0, report.effective_workers
+        return report.workspace.managed_bytes, 0, report.execution.effective_workers
 
     def check_output(result):
         report, output = result if case.route == "output" else (None, result)
@@ -173,18 +177,21 @@ def arrow_case(case):
         return managed, output.column(0).get_total_buffer_size(), workers
 
     if case.route in ("report", "count"):
-        operation = lambda: legacy(schema).validate_arrow_text(producer, text_sources=mapping, workers=case.workers, max_errors=cap)
+        operation = lambda: lc.arrow(producer, text_sources=mapping, workers=case.workers).validate(
+            schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
+        )
         checker = report_check
     elif case.route == "output":
-        operation = lambda: legacy(schema).coerce_arrow_text(
-            producer, text_sources=mapping, workers=case.workers,
-            max_batches=len(batch_sizes), max_output_bytes=output_charge,
-        )
+        operation = lambda: lc.arrow(
+            producer, text_sources=mapping, workers=case.workers, max_batches=len(batch_sizes)
+        ).normalize(schema, coerce=True, max_output_bytes=output_charge)
         checker = check_output
     elif case.route == "peer-count":
         # Seven ASCII digits are sufficient only for this fixture. Compare
         # exact count against a separate cap-zero licanius call, not cap 100.
-        baseline = legacy(schema).validate_arrow_text(producer, text_sources=mapping, max_errors=0)
+        baseline = lc.arrow(producer, text_sources=mapping).validate(
+            schema, coerce=True, options=lc.ValidationOptions(max_errors=0)
+        )
         report_check(baseline)
         operation = lambda: pc.sum(pc.invert(pc.match_substring_regex(column, "^[0-9]{7}$"))).as_py()
         def checker(count):
@@ -199,7 +206,7 @@ def arrow_case(case):
         "source_backing_buffer_bytes": batch.get_total_buffer_size(),
         "source_pinned_buffer_bytes": batch.get_total_buffer_size()
         if measured_output and case.null_every else 0,
-        "converted_output_charge_bytes": output_charge if measured_output else None,
+        "output_charge_bytes": output_charge if measured_output else None,
         "borrowed_value_bytes_copied": 0,
         "transport": "C Array" if source is batch else "C Stream",
     }
@@ -210,7 +217,7 @@ def ledger_case(case):
     if case.rich_field == "all":
         schema = Ledger.compile()
     else:
-        schema = type("RichScalar", (lc.ValidationModel,), {
+        schema = type("RichScalar", (lca.Model,), {
             "__annotations__": {case.rich_field: fields[case.rich_field]},
         }).compile()
     submicro = case.density == "submicro"
@@ -223,8 +230,8 @@ def ledger_case(case):
         })
         def checker(result):
             assert result.valid and result.rows_examined == case.rows
-            return result.managed_bytes, 0, result.effective_workers
-        return lambda: legacy(schema).validate_many(data), checker, data.nbytes, None, {}
+            return result.workspace.managed_bytes, 0, result.execution.effective_workers
+        return lambda: lc.arrow(data).validate(schema), checker, data.nbytes, None, {}
 
     token = "1970-01-01T00:00:00.000000001Z" if submicro else "1970-01-01T00:00:00.000001Z"
     row = {"posted": token, "amount": "1.250", "day": "2000-02-29"}
@@ -237,21 +244,23 @@ def ledger_case(case):
         expected = {case.rich_field: expected[case.rich_field]}
     if case.route.startswith("json-rich"):
         data = json.dumps([row] * case.rows).encode()
-        output_bytes = 0
+        output_bytes = output_charge = 0
         if case.route.endswith("output"):
-            operation = lambda: legacy(schema).coerce_json(data)
+            operation = lambda: lc.json(data).normalize(schema, coerce=True)
         else:
-            operation = lambda: legacy(schema).validate_json(data, coerce=True)
+            operation = lambda: lc.json(data).validate(schema, coerce=True)
     else:
         mapping = {key: lc.Utf8 for key in row}
         data = pa.table({key: [value] * case.rows for key, value in row.items()})
         widths = {"posted": 8, "amount": 32, "day": 4}
         output_bytes = case.rows * sum(widths[key] for key in row)
+        output_charge = 128 + sum(64 + len(key.encode()) for key in row) + output_bytes
         if case.route.endswith("output"):
-            operation = lambda: legacy(schema).coerce_arrow_text(data, text_sources=mapping, max_batches=1,
-                                                         max_output_bytes=output_bytes)
+            operation = lambda: lc.arrow(data, text_sources=mapping, max_batches=1).normalize(
+                schema, coerce=True, max_output_bytes=output_charge
+            )
         else:
-            operation = lambda: legacy(schema).validate_arrow_text(data, text_sources=mapping)
+            operation = lambda: lc.arrow(data, text_sources=mapping).validate(schema, coerce=True)
     host = case.route.startswith("json")
     def checker(result):
         report, output = result if isinstance(result, tuple) else (result, None)
@@ -270,9 +279,14 @@ def ledger_case(case):
                         assert output[key].cast(pa.int64())[-1].as_py() == (1 if submicro else 1000)
                     else:
                         assert output[key][-1].as_py() == value
-        return report.managed_bytes, output.nbytes if isinstance(output, pa.Table) else None, report.effective_workers
+        return (
+            report.workspace.managed_bytes,
+            output.nbytes if isinstance(output, pa.Table) else None,
+            report.execution.effective_workers,
+        )
+
     return operation, checker, len(data) if host else data.nbytes, None, {
-        "converted_output_charge_bytes": output_bytes if case.route == "rich-output" else None,
+        "output_charge_bytes": output_charge if case.route == "rich-output" else None,
     }
 
 
@@ -280,15 +294,15 @@ def control_case(case):
     schema = Order.compile()
     if case.route == "python":
         rows = [{"order_id": str(i)} for i in range(case.rows)]
-        operation = lambda: legacy(schema).validate_rows(rows, coerce=True)
+        operation = lambda: lc.records(rows).validate(schema, coerce=True)
         size = None
     else:
         payload = ("[" + ",".join('{"order_id":%d}' % i for i in range(case.rows)) + "]").encode()
-        operation = lambda: legacy(schema).validate_json(payload)
+        operation = lambda: lc.json(payload).validate(schema)
         size = len(payload)
     def checker(report):
         assert report.valid and report.rows_examined == case.rows
-        return report.managed_bytes, 0, report.effective_workers
+        return report.workspace.managed_bytes, 0, report.execution.effective_workers
     return operation, checker, size, None, {}
 
 

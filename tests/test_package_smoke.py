@@ -1,6 +1,6 @@
 """Wheel smoke tests that do not require an Arrow producer package."""
 
-from _legacy import Issue, legacy
+import licanius as lc
 from importlib.metadata import distribution
 from pathlib import Path
 import re
@@ -8,9 +8,21 @@ from typing import Annotated
 
 import pytest
 
-from typing import Annotated
 
-from licanius import Alias as Column, Ge, Int8, Int64, UInt8, UInt16, UInt32, UInt64, Float32, Float64, Bool, SchemaError, ValidationModel
+from licanius import (
+    Alias,
+    Ge,
+    Int8,
+    Int64,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float32,
+    Bool,
+    SchemaError,
+    ValidationModel,
+)
 
 
 def test_installed_wheel_imports_and_compiles_schema():
@@ -18,13 +30,11 @@ def test_installed_wheel_imports_and_compiles_schema():
         reading: Annotated[float, Ge(0.0)]
 
     compiled = Sample.compile()
-    estimate = legacy(compiled).estimate_workspace(mode="arrow", max_errors=0)
+    estimate = lc.arrow(None).estimate_workspace(compiled, options=lc.ValidationOptions(max_errors=0))
 
     assert compiled.fields == ("reading",)
     assert estimate.required_bytes > 0
     assert estimate.estimate == "exact_for_matching_declared_schemas"
-
-
 
 
 def test_phase_02_fixed_width_schema_and_python_aliases_compile():
@@ -42,7 +52,7 @@ def test_phase_02_fixed_width_schema_and_python_aliases_compile():
     compiled = Numeric.compile()
     assert compiled.fields == ("u8", "u16", "u32", "u64", "i8", "i64", "f32", "f64", "flag")
     assert Numeric.compile() is compiled
-    assert legacy(compiled).estimate_workspace(mode="arrow").required_bytes > 0
+    assert lc.arrow(None).estimate_workspace(compiled).required_bytes > 0
 
 
 def test_schema_cache_can_be_cleared_without_invalidating_snapshot():
@@ -60,13 +70,13 @@ def test_schema_cache_can_be_cleared_without_invalidating_snapshot():
 
 def test_column_mapping_compiles_and_rejects_duplicate_external_names():
     class Mapped(ValidationModel):
-        account_id: Annotated[int, Column("Account ID")]
+        account_id: Annotated[int, Alias("Account ID")]
 
     assert Mapped.compile().fields == ("account_id",)
 
     class Collision(ValidationModel):
-        first: Annotated[int, Column("same")]
-        second: Annotated[bool, Column("same")]
+        first: Annotated[int, Alias("same")]
+        second: Annotated[bool, Alias("same")]
 
     with pytest.raises(SchemaError):
         Collision.compile()
@@ -81,16 +91,16 @@ def test_python_rows_strict_validation_and_limits():
 
     schema = Row.compile()
     good = {"count": 2, "active": True}
-    report = legacy(schema).validate_row(good)
+    report = lc.record(good).validate(schema)
     assert report.valid and report.rows_examined == 1
-    invalid = legacy(schema).validate_rows([{"count": True, "active": 1}, {}], max_errors=10)
+    invalid = lc.records([{"count": True, "active": 1}, {}]).validate(
+        schema, options=lc.ValidationOptions(max_errors=10)
+    )
     assert invalid.error_count == 4
     assert [issue.code for issue in invalid.errors] == ["type_mismatch", "type_mismatch", "missing_field", "missing_field"]
-    assert legacy(schema).validate_rows(iter([good]), max_rows=1).valid
+    assert lc.records(iter([good]), max_rows=1).validate(schema).valid
     with pytest.raises(LimitExceededError):
-        legacy(schema).validate_rows(iter([good, good]), max_rows=1)
-
-
+        lc.records(iter([good, good]), max_rows=1).validate(schema)
 
 
 def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():
@@ -101,12 +111,12 @@ def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution()
         weight: Float32
         active: bool
 
-    report = legacy(Row.compile()).validate_rows(
-        [{"count": "9223372036854775808", "weight": "0.1", "active": 1}], coerce=True
+    report = lc.records([{"count": "9223372036854775808", "weight": "0.1", "active": 1}]).validate(
+        Row.compile(), coerce=True
     )
     assert [issue.code for issue in report.errors] == ["out_of_range", "precision_loss"]
-    report = legacy(Row.compile()).validate_rows(
-        [{"count": True, "weight": float("inf"), "active": "yes"}], coerce=True
+    report = lc.records([{"count": True, "weight": float("inf"), "active": "yes"}]).validate(
+        Row.compile(), coerce=True
     )
     assert [issue.code for issue in report.errors] == ["type_mismatch", "non_finite", "invalid_token"]
 
@@ -117,13 +127,12 @@ def test_row_coercion_uses_stable_source_error_codes_and_token_grammar():
         active: bool
         ratio: float
 
-    report = legacy(Row.compile()).validate_rows(
+    report = lc.records(
         [
             {"count": 1.5, "active": 2, "ratio": "++1"},
             {"count": float("nan"), "active": "true", "ratio": "1e999"},
-        ],
-        coerce=True,
-    )
+        ]
+    ).validate(Row.compile(), coerce=True)
     assert [issue.code for issue in report.errors] == [
         "precision_loss", "out_of_range", "invalid_token", "non_finite", "non_finite"
     ]
@@ -134,12 +143,12 @@ def test_row_extra_key_display_is_bounded_and_surrogate_safe():
         value: int
 
     long_key = "x" * 1000
-    report = legacy(Row.compile()).validate_row({"value": 1, long_key: None, "bad\ud800": None})
+    report = lc.record({'value': 1, long_key: None, 'bad\ud800': None}).validate(Row.compile())
     assert report.error_count == 2
     assert report.errors[0].code == "extra_field"
-    assert len(report.errors[0].field.encode("utf-8")) <= 256
+    assert len(report.errors[0].source_name.encode("utf-8")) <= 256
     assert report.errors[1].code == "extra_field"
-    assert "�" in report.errors[1].field
+    assert "�" in report.errors[1].source_name
 
 
 def test_row_iterator_releases_previous_values_and_preserves_producer_cause():
@@ -167,7 +176,7 @@ def test_row_iterator_releases_previous_values_and_preserves_producer_cause():
         raise LookupError("producer detail")
 
     with pytest.raises(ProducerError) as error:
-        legacy(Row.compile()).validate_rows(rows())
+        lc.records(rows()).validate(Row.compile())
     assert isinstance(error.value.__cause__, LookupError)
 
 
@@ -187,7 +196,7 @@ def test_invalid_row_options_are_rejected_before_iteration():
         value: int
 
     with pytest.raises(InvalidOptionError):
-        legacy(Row.compile()).validate_rows(source, max_errors=-1)
+        lc.records(source).validate(Row.compile(), options=lc.ValidationOptions(max_errors=-1))
     assert not source.called
 
 @pytest.mark.parametrize("cap", [0, 1, 2, 3, 4, 5, 20])
@@ -199,16 +208,18 @@ def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
     schema = Row.compile()
     rows = [{'long-' + 'x' * 1000: 1, 'x': 256, 'extra': 1}, {'y': False, 1: None}, {'x': 1, 'y': True, 'last': 1}]
     expected = [('x', 'out_of_range'), ('y', 'missing_field'), (None, 'extra_field'), ('extra', 'extra_field'), ('x', 'missing_field'), (None, 'invalid_key'), ('last', 'extra_field')]
-    estimate = legacy(schema).estimate_workspace(max_errors=cap, mode='rows')
-    report = legacy(schema).validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
+    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+    report = lc.records(rows).validate(
+        schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
+    )
     assert report.error_count == len(expected)
-    assert report.managed_bytes == estimate.required_bytes
+    assert report.workspace.managed_bytes == estimate.required_bytes
     for actual, (name, code) in zip(report.errors, expected[:cap]):
         assert actual.code == code
         if code == 'extra_field' and name is None:
-            assert actual.field.startswith('long-') and len(actual.field.encode()) <= 256
+            assert actual.source_name.startswith('long-') and len(actual.source_name.encode()) <= 256
         else:
-            assert actual.field == name
+            assert (actual.source_name if code == "extra_field" else actual.field) == name
     assert len(report.errors) == min(cap, len(expected))
 
 
@@ -221,11 +232,13 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
         active: bool
 
     schema = Row.compile()
-    bad = legacy(schema).validate_rows([
-        {'identifier': 256, 'reading': 0.1, 'active': 1},
-        {'identifier': 0, 'reading': -0.0, 'active': False},
-        {'identifier': 10, 'reading': float('inf'), 'active': True},
-    ])
+    bad = lc.records(
+        [
+            {"identifier": 256, "reading": 0.1, "active": 1},
+            {"identifier": 0, "reading": -0.0, "active": False},
+            {"identifier": 10, "reading": float("inf"), "active": True},
+        ]
+    ).validate(schema)
     assert [issue.code for issue in bad.errors] == [
         'out_of_range', 'precision_loss', 'type_mismatch', 'lower_bound', 'lower_bound',
         'upper_bound', 'non_finite',
@@ -235,14 +248,14 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
     ordered = dict(zip(keys, ('3', '1.5', 'true')))
     reversed_row = dict(reversed(list(ordered.items())))
     canonical = {'identifier': 3, 'reading': 1.5, 'active': True}
-    report, output = legacy(schema).coerce_rows([ordered, reversed_row, canonical])
+    report, output = lc.records([ordered, reversed_row, canonical]).normalize(schema, coerce=True, names='alias')
     assert report.valid and output == [canonical, canonical, canonical]
     assert output[2] == canonical and output[2] is not canonical
     for changed in output:
         assert list(changed) == ["identifier", "reading", "active"]  # model order
     assert all(type(value) is str for source in (ordered, reversed_row) for value in source.values())
     literal = {'identifier': '3', 'reading': '1.5', 'active': 'true'}
-    report, output = legacy(schema).coerce_rows([literal])
+    report, output = lc.records([literal]).normalize(schema, coerce=True, names='alias')
     assert report.valid and output == [canonical]
 
 
@@ -265,11 +278,15 @@ def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
             expected.extend(((index, names[0], 'out_of_range'), (index, names[-1], 'missing_field'), (index, 'extra', 'extra_field')))
         rows.append(row)
     for cap in (0, 1, 100):
-        estimate = legacy(schema).estimate_workspace(max_errors=cap, mode='rows')
-        report = legacy(schema).validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
-        assert report.managed_bytes == estimate.required_bytes
+        estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+        report = lc.records(rows).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
+        )
+        assert report.workspace.managed_bytes == estimate.required_bytes
         assert report.error_count == len(expected)
-        assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+        assert [
+            (e.row, e.source_name if e.code == "extra_field" else e.field, e.code) for e in report.errors
+        ] == expected[:cap]
 
 
 @pytest.mark.parametrize("location", ["source", "installed"])

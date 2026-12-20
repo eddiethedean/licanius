@@ -5,13 +5,12 @@ from functools import cache, partial
 from . import _records_native as _native
 
 check_schema_description = _native.check_schema_description
-build_output = getattr(_native, "build_output", None)
+build_output = _native.build_output
 render_issue_path = _native.render_issue_path
 capability_path_fits = _native.capability_path_fits
-check_issue_prefix = _native.check_issue_prefix
-check_validation_wire = getattr(_native, "check_validation_wire", None)
-supports_repeat_output = getattr(_native.RecordPlan, "SUPPORTS_REPEAT_OUTPUT", False)
-supports_strict_output = getattr(_native.RecordPlan, "SUPPORTS_STRICT_OUTPUT", False)
+check_validation_wire = _native.check_validation_wire
+supports_repeat_output = _native.RecordPlan.SUPPORTS_REPEAT_OUTPUT
+supports_strict_output = _native.RecordPlan.SUPPORTS_STRICT_OUTPUT
 
 
 def _rejection(feature, path=None, rule_id=None):
@@ -41,7 +40,7 @@ def _plan(schema, interval_types):
     return _native.RecordPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None, interval_types,
-        list(getattr(schema, "rejected_names", ())) or None,
+        list(schema.rejected_names) or None,
     )
 
 

@@ -1,10 +1,6 @@
 """Supplement the phase 0.10 primary benchmark with route and layout controls."""
 
 try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
-try:
     from benchmarks.benchmark_wheels import prepared_predicate_bytes
 except ImportError:  # Run as a script from the benchmarks directory.
     from benchmark_wheels import prepared_predicate_bytes
@@ -108,7 +104,7 @@ def nested_control(layout):
                     "shipped_within_order",
                     lc.FieldRef("products"),
                     lc.Compare(
-                        lc.FieldRef("shipped"), "<=", lc.FieldRef("qty.ordered")
+                        lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered")
                     ),
                 ),
             )
@@ -121,7 +117,7 @@ def nested_control(layout):
         source = batch
 
     def call():
-        return legacy(schema).validate_many(source, max_errors=100, workers=4)
+        return lc.arrow(source, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=100))
 
     def verify(report):
         assert report.rows_examined == rows and report.error_count == len(expected)
@@ -137,6 +133,7 @@ def nested_control(layout):
 
 
 def host_control(route, shape):
+    import licanius as lc
     schema = Quantities.compile(predicates=(RULE,))
     rows = 32
     normalize = shape != "strict"
@@ -150,23 +147,23 @@ def host_control(route, shape):
     if route == "json":
         data = json.dumps(records).encode()
         call = (
-            (lambda: legacy(schema).coerce_json(data))
+            (lambda: lc.json(data).normalize(schema, coerce=True, names='alias'))
             if normalize
-            else (lambda: legacy(schema).validate_json(data))
+            else (lambda: lc.json(data).validate(schema))
         )
         bytes_in = len(data)
     elif route == "rows":
         call = (
-            (lambda: legacy(schema).coerce_rows(records))
+            (lambda: lc.records(records).normalize(schema, coerce=True, names='alias'))
             if normalize
-            else (lambda: legacy(schema).validate_rows(records))
+            else (lambda: lc.records(records).validate(schema))
         )
         bytes_in = None
     else:
         batch = pa.RecordBatch.from_pylist(records)
         mapping = {"shipped": lc.Utf8}
-        call = lambda: legacy(schema).coerce_arrow_text(
-            batch, text_sources=mapping, max_batches=1, max_output_bytes=4096
+        call = lambda: lc.arrow(batch, text_sources=mapping, max_batches=1).normalize(
+            schema, coerce=True, names="alias"
         )
         bytes_in = batch.get_total_buffer_size()
 
@@ -346,9 +343,9 @@ def main():
         else:
             report = result
         metrics.update(
-            managed_bytes=report.managed_bytes,
-            reservations=dict(report.capacities),
-            effective_workers=report.effective_workers,
+            managed_bytes=report.workspace.managed_bytes,
+            reservations=dict(report.workspace.categories),
+            effective_workers=report.execution.effective_workers,
         )
     print(
         json.dumps(

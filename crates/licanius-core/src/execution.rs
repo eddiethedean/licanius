@@ -195,15 +195,15 @@ impl<'schema> ArrowExecution<'schema> {
 
     /// Scan a C Data batch after its external schema and buffers have been checked.
     /// Text uses borrowed binary buffers and exact scalars use fixed-width byte views.
+    ///
+    /// ```compile_fail,E0599
+    /// fn scan(run: &mut licanius_core::ArrowExecution<'_>, batch: &arrow_array::RecordBatch) {
+    ///     run.add_batch_with_binary_text(batch).unwrap();
+    /// }
+    /// ```
     #[doc(hidden)]
     pub fn add_imported_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
         self.add_batch_with_layout(batch, BatchLayout::Imported)
-    }
-
-    /// Compatibility entry point for bindings that import UTF-8 as binary.
-    #[doc(hidden)]
-    pub fn add_batch_with_binary_text(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
-        self.add_imported_batch(batch)
     }
 
     fn add_batch_with_layout(

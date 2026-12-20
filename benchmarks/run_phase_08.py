@@ -2,10 +2,6 @@
 """Benchmark installed Phase 0.8 wheels with independent exact-value oracles."""
 
 try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
-try:
     from benchmarks.benchmark_wheels import prepared_rule_bytes
 except ImportError:  # Run as a script from the benchmarks directory.
     from benchmark_wheels import prepared_rule_bytes
@@ -30,7 +26,7 @@ from time import perf_counter_ns
 from typing import Annotated
 from zipfile import BadZipFile
 
-from benchmark_wheels import snapshot_package, use_verified_installation
+from benchmark_wheels import snapshot_licanius, use_verified_installation
 
 CAP = 100
 MODES = ("domain", "bounds", "membership", "combined")
@@ -71,7 +67,7 @@ def require(value, context):
 
 def public_result(report):
     return report.rows_examined, report.error_count, [
-        [e.row, e.field_index, e.code, list(e.path), e.component if hasattr(e, "component") else None]
+        [e.row, e.field_index, e.code, list(e.path), e.component]
         for e in report.errors
     ]
 
@@ -82,14 +78,15 @@ def summarize(rows, findings):
 
 def oracle(codes):
     return [
-        [i, column, code, [], None]
+        [i, column, code, ["value"], None]
         for i, row in enumerate(codes) for column, code in enumerate(row) if code is not None
     ]
 
 
-def record_workspace(workspace, schema, mode, max_errors=CAP):
+def record_workspace(workspace, schema, reader, max_errors=CAP):
+    import licanius as lc
     if workspace is not None:
-        estimate = legacy(schema).estimate_workspace(mode=mode, max_errors=max_errors)
+        estimate = reader.estimate_workspace(schema, options=lc.ValidationOptions(max_errors=max_errors))
         workspace.update(
             workspace_estimate_bytes=estimate.required_bytes,
             workspace_estimate_categories=dict(estimate.categories),
@@ -97,17 +94,31 @@ def record_workspace(workspace, schema, mode, max_errors=CAP):
 
 
 def case_control(name, *, workspace=None):
+    import licanius as lc
     if name.startswith("P-"):
         from phase_01 import build_licanius_schema, prepare
 
         rows = 5_000_000 if name == "P-5M-valid" else 1_000_000
         *_inputs, data = prepare(rows, name)
         schema = build_licanius_schema(False)
-        record_workspace(workspace, schema, "arrow")
-        expected = (rows, 0, []) if rows == 5_000_000 else (rows, rows * 3, [
-            [cell // 3, cell % 3, "lower_bound", [], None] for cell in range(CAP)
-        ])
-        return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+        record_workspace(workspace, schema, lc.arrow(None))
+        expected = (
+            (rows, 0, [])
+            if rows == 5_000_000
+            else (
+                rows,
+                rows * 3,
+                [
+                    [cell // 3, cell % 3, "lower_bound", [("employee_id", "age", "salary")[cell % 3]], None]
+                    for cell in range(CAP)
+                ],
+            )
+        )
+        return (
+            lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            expected,
+            data.nbytes,
+        )
 
     from phase_07_models import Order
     from run_phase_07 import Case, arrow_input, expected_findings, write_payload
@@ -115,7 +126,7 @@ def case_control(name, *, workspace=None):
     arrow = name == "nested-arrow-100K"
     case = Case("arrow_full" if arrow else "json_scan", 100_000 if arrow else 500_000, "sparse")
     schema = Order.compile()
-    record_workspace(workspace, schema, "arrow" if arrow else "json")
+    record_workspace(workspace, schema, lc.arrow(None) if arrow else lc.json(b"[]"))
     count, prefix = expected_findings(case)
     field_indexes = {field: index for index, field in enumerate(Order.__annotations__)}
     expected = (case.rows, count, [
@@ -123,12 +134,16 @@ def case_control(name, *, workspace=None):
     ])
     if arrow:
         data = arrow_input(case)
-        return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+        return (
+            lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            expected,
+            data.nbytes,
+        )
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "orders.json"
         write_payload(path, case)
         data = path.read_bytes()
-    return lambda: legacy(schema).validate_json(data, max_errors=CAP), expected, len(data)
+    return lambda: lc.json(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), expected, len(data)
 
 
 def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
@@ -181,16 +196,24 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
             if result:
                 count += 1
                 if len(findings) < CAP:
-                    path = ["entries", 0, "posted" if column == 0 else "amount"] if nested else []
+                    path = (
+                        ["entries", 0, "posted" if column == 0 else "amount"]
+                        if nested
+                        else ["posted" if column == 0 else "amount"]
+                    )
                     findings.append([i, 0 if nested else column, code, path, None])
     expected = (rows, count, findings)
     if name == "ledger-python":
-        record_workspace(workspace, schema, "rows")
+        record_workspace(workspace, schema, lc.records([]))
         epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
         data = [{"posted": epoch + timedelta(microseconds=int(tick) // 1000),
                  "amount": Decimal((0, tuple(map(int, str(amount))), -2))}
                 for tick, amount in zip(ticks, amounts)]
-        return lambda: legacy(schema).validate_rows(data, max_errors=CAP), expected, None
+        return (
+            lambda: lc.records(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            expected,
+            None,
+        )
     offset = int(name == "ledger-sliced")
     if offset:
         ticks = np.insert(ticks, 0, 0)
@@ -204,19 +227,24 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
     if name == "ledger-chunked":
         data = pa.Table.from_batches([data.slice(0, 253), data.slice(253, 0), data.slice(253)])
     if nested:
-        class Journal(lc.ValidationModel):
+        class Journal(lca.Model):
             entries: list[Entry]
 
         entries = pa.ListArray.from_arrays(pa.array(np.arange(rows + 1, dtype=np.int32)), data.to_struct_array())
         data = pa.record_batch([entries], names=["entries"])
         schema = Journal.compile()
-    record_workspace(workspace, schema, "arrow")
+    record_workspace(workspace, schema, lc.arrow(None))
     if profile:
         return memory_profile(pa, schema, data, expected)
-    return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+    return (
+        lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+        expected,
+        data.nbytes,
+    )
 
 
 def memory_profile(pa, schema, batch, expected):
+    import licanius as lc
     def addresses(value):
         return tuple(column.buffers()[1].address for column in value.columns)
 
@@ -224,7 +252,9 @@ def memory_profile(pa, schema, batch, expected):
     array = pa.RecordBatch._import_from_c_capsule(*batch.__arrow_c_array__())
     stream = pa.RecordBatchReader.from_stream(batch).read_next_batch()
     require(addresses(array) == addresses(stream) == original, "ledger exporter value buffers")
-    report, rss = rss_sample(lambda: legacy(schema).validate_many(batch, workers=1, max_errors=CAP))
+    report, rss = rss_sample(
+        lambda: lc.arrow(batch, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
+    )
     require(public_result(report) == expected, "profiled ledger")
 
     visited = set()
@@ -243,7 +273,7 @@ def memory_profile(pa, schema, batch, expected):
 
     return {
         "rows": batch.num_rows,
-        "managed_bytes": report.managed_bytes,
+        "managed_bytes": report.workspace.managed_bytes,
         "producer_array_values_shared": addresses(array) == original,
         "producer_stream_values_shared": addresses(stream) == original,
         "logical_value_bytes": batch.nbytes,
@@ -254,6 +284,8 @@ def memory_profile(pa, schema, batch, expected):
 
 
 def scalar_cases(name, lc, pa, np, *, workspace=None):
+    import licanius_arrow as lca
+
     if name == "interval-component":
         class Window(lc.ValidationModel):
             value: Annotated[lc.MonthDayNanoInterval, lc.Component("days", lc.Ge(0))]
@@ -263,9 +295,13 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
         values = pa.Array.from_buffers(pa.month_day_nano_interval(), ROWS, [None, pa.py_buffer(payload)])
         data = pa.record_batch([values], names=["value"])
         schema = Window.compile()
-        record_workspace(workspace, schema, "arrow")
-        expected = summarize(ROWS, [[i, 0, "lower_bound", [], "days"] for i in range(999, ROWS, 1000)])
-        return lambda: legacy(schema).validate_many(data, max_errors=CAP), expected, data.nbytes
+        record_workspace(workspace, schema, lc.arrow(None))
+        expected = summarize(ROWS, [[i, 0, "lower_bound", ["value"], "days"] for i in range(999, ROWS, 1000)])
+        return (
+            lambda: lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            expected,
+            data.nbytes,
+        )
     kind, *unit, mode = name.split("-")
     if kind.startswith("decimal"):
         bits = int(kind.removeprefix("decimal"))
@@ -278,7 +314,7 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
             "membership": (lc.OneOf(*(literal(base + 5 * i) for i in range(20))),),
             "combined": (lc.Ge(literal(base)), lc.Le(literal(base + 100)), lc.MultipleOf(literal(5))),
         }[mode]
-        annotation = Annotated[Decimal, getattr(lc, f"Decimal{bits}")(precision, 2), *rules]
+        annotation = Annotated[Decimal, getattr(lca, f"Decimal{bits}")(precision, 2), *rules]
         dtype = getattr(pa, f"decimal{bits}")(precision, 2)
         buffers = allocate_values(pa, values, bits // 8)
         codes = [
@@ -305,9 +341,13 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
         codes = ["lower_bound" if mode == "bounds" and value < 1 else None for value in values]
     values = pa.Array.from_buffers(dtype, ROWS, buffers)
     data = pa.record_batch([values], names=["value"])
-    schema = type("ExactColumn", (lc.ValidationModel,), {"__annotations__": {"value": annotation}}).compile()
-    record_workspace(workspace, schema, "arrow")
-    return lambda: legacy(schema).validate_many(data, max_errors=CAP), summarize(ROWS, oracle((code,) for code in codes)), data.nbytes
+    schema = type("ExactColumn", (lca.Model,), {"__annotations__": {"value": annotation}}).compile()
+    record_workspace(workspace, schema, lc.arrow(None))
+    return (
+        lambda: lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+        summarize(ROWS, oracle((code,) for code in codes)),
+        data.nbytes,
+    )
 
 
 def rss_sample(call):
@@ -393,12 +433,13 @@ def worker(name, calls, *, profile=False):
         samples.append(perf_counter_ns() - start)
         check(report)
         del report
+    report = rss_report if isinstance(rss_report, lc.ValidationReport) else None
     return {
         "case": name, "samples_ns": samples, "rss": rss, "expected": expected,
         "logical_input_bytes": input_bytes,
-        "managed_bytes": getattr(rss_report, "managed_bytes", None),
-        "capacity_bytes": dict(getattr(rss_report, "capacities", ())),
-        "effective_workers": getattr(rss_report, "effective_workers", None),
+        "managed_bytes": report.workspace.managed_bytes if report else None,
+        "capacity_bytes": dict(report.workspace.categories) if report else {},
+        "effective_workers": report.execution.effective_workers if report else None,
         "versions": {package: version(package) for package in ("licanius", "pyarrow", "numpy", "psutil")},
     }
 
@@ -437,7 +478,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="licanius-phase-08-") as directory:
         snapshot = Path(directory) / "site"
         try:
-            artifact = snapshot_package(site, args.wheel, snapshot)
+            artifact = snapshot_licanius(sys.executable, args.wheel, snapshot, site=site)
         except (OSError, ValueError, BadZipFile) as error:
             parser.error(str(error))
         if args.profile_ledger:

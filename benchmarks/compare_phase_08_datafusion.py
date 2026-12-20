@@ -1,10 +1,6 @@
 """Match the Phase 0.8 ledger report with a DataFusion query."""
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from datetime import datetime
 from decimal import Decimal
@@ -19,7 +15,6 @@ import platform
 import random
 import selectors
 import resource
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -31,7 +26,13 @@ import numpy as np
 import psutil
 import pyarrow as pa
 
-from benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_package
+from benchmark_wheels import (
+    require_licanius_installation,
+    require_loaded_package,
+    snapshot_environment,
+    snapshot_licanius,
+    snapshot_package,
+)
 
 ROWS = 1_000_000
 CAP = 100
@@ -101,7 +102,7 @@ def fixture():
 def oracle():
     failures = range(999, ROWS, 1000)
     details = tuple(
-        (row, field_index, field, code, (), False, None)
+        (row, field_index, field, code, (field,), False, None)
         for row in failures[:CAP // 2]
         for field_index, (field, code) in enumerate(
             (("posted", "lower_bound"), ("amount", "not_multiple_of"))
@@ -123,10 +124,18 @@ def make_licanius(batch):
     stats = {}
 
     def call():
-        report = legacy(schema).validate_many(batch, workers=1, max_errors=CAP, summarize=False)
+        import licanius as lc
+
+        report = lc.arrow(batch, workers=1).validate(
+            schema, options=lc.ValidationOptions(max_errors=CAP, summarize=False)
+        )
         assert report.failure_summary is None
-        stats.update(managed_bytes=report.managed_bytes, capacities=dict(report.capacities),
-                     requested_workers=report.requested_workers, effective_workers=report.effective_workers)
+        stats.update(
+            managed_bytes=report.workspace.managed_bytes,
+            capacities=dict(report.workspace.categories),
+            requested_workers=report.execution.requested_workers,
+            effective_workers=report.execution.effective_workers,
+        )
         return Report(report.rows_examined, report.error_count, report.valid, report.truncated, tuple(
             (e.row, e.field_index, e.field, e.code, e.path, e.path_truncated, e.component)
             for e in report.errors
@@ -169,7 +178,7 @@ def make_datafusion(batch, mode):
         for row_id, posted, amount in zip(rows["row_id"], rows["posted_code"], rows["amount_code"]):
             for field_index, (field, rule_id) in enumerate((("posted", posted), ("amount", amount))):
                 if rule_id:
-                    details.append((row_id, field_index, field, CODES[field][rule_id], (), False, None))
+                    details.append((row_id, field_index, field, CODES[field][rule_id], (field,), False, None))
                     if len(details) == CAP:
                         return Report(len(batch), total, False, total > CAP, tuple(details))
         return Report(len(batch), total, False, total > len(details), tuple(details))
@@ -201,9 +210,8 @@ def report_digest(report):
 
 def worker(engine, rss, package_path):
     if engine == "licanius":
-        import licanius
 
-        require_loaded_package(licanius, licanius._native, package_path)
+        require_licanius_installation(package_path, "arrow")
     else:
         import datafusion
         from datafusion import _internal
@@ -353,7 +361,9 @@ def main():
             if spec is None or spec.origin is None:
                 parser.error(f"install the supplied {package} wheel before benchmarking")
             try:
-                artifact = snapshot_package(Path(spec.origin).parent.parent, wheel, snapshot, package=package)
+                site = Path(spec.origin).parent.parent
+                artifact = (snapshot_licanius(sys.executable, wheel, snapshot, site=site)
+                            if package == "licanius" else snapshot_package(site, wheel, snapshot, package=package))
             except (OSError, ValueError, BadZipFile) as error:
                 parser.error(str(error))
             artifacts[package] = {

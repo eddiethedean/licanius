@@ -1,10 +1,6 @@
 """Frozen 0.5.1 workloads and independent result oracles."""
 
 try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
-try:
     from benchmarks.benchmark_wheels import prepared_rule_bytes
 except ImportError:  # Run as a script from the benchmarks directory.
     from benchmark_wheels import prepared_rule_bytes
@@ -85,24 +81,33 @@ def text_rules(minimum, maximum, pattern):
 
 
 def record_report(annotations, rows, failures, *, cap=CAP, mode="list"):
+    import licanius as lc
     schema = build_model(annotations)
     verify = report_verifier(
         len(rows), Counter((f, code) for _, f, code in failures), failures, cap, list(annotations), True,
     )
-    estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+    estimate = lc.records([]).estimate_workspace(
+        schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+    )
     options = {"max_errors": cap, "summarize": True}
     metadata = {"rows": len(rows), "max_errors": cap, "summarize": True, "input": mode}
     if mode == "row":
         metadata["timing_batch_size"] = 512
-        call = lambda: legacy(schema).validate_row(rows[0], **options)
+        call = lambda: lc.record(rows[0]).validate(
+            schema,
+            options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
+        )
     else:
         if len(rows) == 1:
             metadata["timing_batch_size"] = 512
-        call = lambda: legacy(schema).validate_rows(rows, **options)
+        call = lambda: lc.records(rows).validate(
+            schema,
+            options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
+        )
 
     def check(report):
         observation = verify(report)
-        require(report.managed_bytes == estimate.required_bytes, "row workspace estimate differs")
+        require(report.workspace.managed_bytes == estimate.required_bytes, "row workspace estimate differs")
         return observation
 
     return call, check, metadata, None
@@ -240,6 +245,7 @@ def wide_peer_case(variant, engine):
 
 
 def mixed_case(mode):
+    import licanius as lc
     rows = wide_rows("valid")
     converts = mode in ("coerce", "output")
     original = tuple(rows)
@@ -251,9 +257,17 @@ def mixed_case(mode):
     opts = {"max_errors": CAP, "summarize": True}
     verify = report_verifier(len(rows), {}, [], CAP, WIDE_FIELDS, True)
     if mode == "output":
-        call = lambda: legacy(schema).coerce_rows(rows, **opts)
+        call = lambda: lc.records(rows).normalize(
+            schema,
+            coerce=True,
+            options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"]),
+        )
     else:
-        call = lambda: legacy(schema).validate_rows(iter(rows) if mode == "iterator" else rows, coerce=converts, **opts)
+        call = lambda: lc.records(iter(rows) if mode == "iterator" else rows).validate(
+            schema,
+            coerce=converts,
+            options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"]),
+        )
 
     def check(result):
         require(all(row is source for row, source in zip(rows, original, strict=True)) and rows == snapshot,
@@ -263,13 +277,9 @@ def mixed_case(mode):
         report, output = result
         require(output is not rows and output is not None and len(output) == len(rows), "wrong normalized list")
         for i, (before, after) in enumerate(zip(rows, output, strict=True)):
-            if i % 10 == 0:
-                require(after is not before and type(after["age"]) is int and after["age"] == 18 + i % 101
-                        and tuple(after) == tuple(before)
-                        and all(after[k] is before[k] for k in WIDE_FIELDS if k != "age"),
-                        "wrong normalized row")
-            else:
-                require(after is before, "normalization replaced an unchanged row")
+            require(after is not before and tuple(after) == WIDE_FIELDS, "normalized row ownership or order")
+            require(type(after["age"]) is int and after == {**before, "age": 18 + i % 101},
+                    "wrong normalized row")
         return {**verify(report), "output_rows": len(output), "converted_rows": len(rows) // 10}
 
     return call, check, {"rows": len(rows), "max_errors": CAP, "summarize": True, "input": mode}, None
@@ -381,7 +391,14 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
     metadata = {"rows": n, "max_errors": cap, "summarize": True, "requested_workers": workers,
                 "input": layout, "producer_buffer_bytes": data.get_total_buffer_size(),
                 "input_logical_bytes": data.nbytes}
-    return lambda: legacy(schema).validate_many(data, max_errors=cap, summarize=True, workers=workers), check, metadata, None
+    return (
+        lambda: lc.arrow(data, workers=workers).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        ),
+        check,
+        metadata,
+        None,
+    )
 
 
 def compile_case(kind):
@@ -402,7 +419,8 @@ def compile_case(kind):
         row = {key: allowed[0] if key.startswith("member") else "token42" for key in annotations}
 
     def verify(schema):
-        require(legacy(schema).validate_row(row).valid, "cold compile produced an invalid schema")
+        import licanius as lc
+        require(lc.record(row).validate(schema).valid, "cold compile produced an invalid schema")
         return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
 
     metadata = {"rows": 0, "schema_fields": len(annotations)}

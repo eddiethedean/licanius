@@ -8,10 +8,12 @@ import typing
 from datetime import date
 from typing import Annotated, Any, ClassVar, TypeGuard, cast, get_args, get_origin
 
+if typing.TYPE_CHECKING:
+    from ._compiled import _WireFields
+
 from ._types import (
     Binary,
     Bool,
-    Column,
     Component,
     Dictionary,
     Eq,
@@ -96,7 +98,7 @@ def _bound_items(
             args = get_args(annotation)
             non_null = tuple(arg for arg in args if arg is not type(None))
             if len(non_null) != 1 or len(args) != 2:
-                raise SchemaError("only T | None / Optional[T] unions are supported in 0.1")
+                raise SchemaError("only T | None / Optional[T] unions are supported")
             annotation = non_null[0]
             nullable = True
             continue
@@ -106,7 +108,7 @@ def _bound_items(
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) not in (Column, Component) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) is not Component and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -306,12 +308,6 @@ def _scalar_alias(primitive: object) -> str | None:
     return next((alias.__name__ for alias, _ in _PYTHON_TYPE_ALIASES if primitive is alias), None)
 
 
-def _is_class_variable(annotation: object) -> bool:
-    if get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    return annotation is ClassVar or get_origin(annotation) is ClassVar
-
-
 def _own_model_annotations(model: type) -> dict[str, object]:
     try:
         declared = inspect.get_annotations(model, eval_str=False)
@@ -329,8 +325,17 @@ def _own_model_annotations(model: type) -> dict[str, object]:
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
 
 
+def _validate_key(key: str) -> None:
+    if type(key) is not str or not key:
+        raise SchemaError("field name must be a nonempty exact str")
+    try:
+        key.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise SchemaError("field name must be valid UTF-8") from error
+
+
 def compile_model(
-    model: type, model_fields: typing.Any, predicates: list[_PredicateDeclaration] | None = None,
+    model: type, model_fields: _WireFields, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
 ) -> SchemaDescription:
     from . import _providers
@@ -343,7 +348,7 @@ def compile_model(
 
 
 def describe_model(
-    model: type, model_fields: typing.Any, predicates: list[_PredicateDeclaration] | None = None,
+    model: type, model_fields: _WireFields, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
 ) -> SchemaDescription:
     base = model_fields.base
@@ -351,7 +356,7 @@ def describe_model(
     if not resolved:
         raise SchemaError("a ValidationModel must declare at least one supported field")
     nested = False
-    for annotation in resolved.values():
+    for _, annotation in resolved.values():
         primitive, _nullable, _metadata = _bound_items(annotation)
         origin = get_origin(primitive)
         if origin is list or (
@@ -365,7 +370,7 @@ def describe_model(
         tree = compiler.model_node(model)
         aliases = tuple(
             _scalar_alias(_bound_items(annotation)[0])
-            for annotation in resolved.values()
+            for _, annotation in resolved.values()
         )
         return SchemaDescription.from_lowered(
             compiler.leaf_fields, compiler.leaf_storage, compiler.leaf_rules, tree,
@@ -377,7 +382,7 @@ def describe_model(
     exact_rules: list[ExactDeclaration | None] = []
     remaining = BUDGET
     annotation_aliases = []
-    for name, annotation in resolved.items():
+    for name, (external, annotation) in resolved.items():
         primitive, nullable, metadata = _bound_items(annotation)
         alias = _scalar_alias(primitive)
         for python_type, descriptor in _PYTHON_TYPE_ALIASES:
@@ -385,17 +390,7 @@ def describe_model(
                 primitive = descriptor
                 alias = python_type.__name__
                 break
-        mapped = [item.name for item in metadata if type(item) is Column] or [name]
-        for mapped_name in mapped:
-            if type(mapped_name) is not str or not mapped_name:
-                raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
-            try:
-                mapped_name.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
-        external = mapped[0]
-        if any(item != external for item in mapped[1:]):
-            raise SchemaError(f"field {name!r} has conflicting Column mappings")
+        _validate_key(external)
         exact, remaining = lower_exact(primitive, metadata, remaining)
         layout = _arrow_storage(name, metadata)
         if exact is not None:
@@ -424,7 +419,7 @@ class _NestedCompiler:
     MAX_DEPTH = 16
     MAX_NODES = 4096
 
-    def __init__(self, model_fields: typing.Any):
+    def __init__(self, model_fields: _WireFields):
         self.model_fields = model_fields
         self.nodes = 0
         self.active: set[int] = set()
@@ -467,18 +462,22 @@ class _NestedCompiler:
             return self.memo[identity]
         self._charge_node(depth)
         is_typed_dict = _is_typed_dict(model)
-        fields = self._typed_dict_fields(model) if is_typed_dict else self.model_fields.fields(model)
+        fields = (
+            {key: (key, value) for key, value in self._typed_dict_fields(model).items()}
+            if is_typed_dict else self.model_fields.fields(model)
+        )
         required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None
         self.active.add(identity)
         output: list[tuple[str, NullableNode]] = []
         external_seen: set[str] = set()
         try:
-            for name, annotation in fields.items():
+            for name, (external, annotation) in fields.items():
                 if is_typed_dict and get_origin(annotation) is ClassVar:
                     continue
                 self._charge_node(depth)
                 required = name in required_keys if required_keys is not None else None
-                external, child = self.field_node(name, annotation, depth=depth, typed_dict_required=required)
+                _validate_key(external)
+                child = self.annotation_node(*_bound_items(annotation, typed_dict_required=required), depth)
                 if external in external_seen:
                     raise SchemaError(f"duplicate nested field name: {external!r}")
                 external_seen.add(external)
@@ -492,26 +491,6 @@ class _NestedCompiler:
         # The root descriptor carries nullable=False because the public row
         # API itself requires a record. Nested uses wrap this node at the use site.
         return result
-
-    def field_node(
-        self, name: str, annotation: object, *, depth: int, typed_dict_required: bool | None,
-    ) -> tuple[str, NullableNode]:
-        primitive, nullable, metadata = _bound_items(annotation, typed_dict_required=typed_dict_required)
-        columns = [item for item in metadata if type(item) is Column]
-        if len(columns) > 1:
-            mapped = [item.name for item in columns]
-            if any(value != mapped[0] for value in mapped[1:]):
-                raise SchemaError(f"field {name!r} has conflicting Column mappings")
-        external = columns[0].name if columns else name
-        if type(external) is not str or not external:
-            raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
-        try:
-            external.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
-        if typed_dict_required is not None and external != name:
-            raise SchemaError("Column aliases are not supported for TypedDict keys")
-        return external, self.annotation_node(primitive, nullable, metadata, depth, field_level=True)
 
     def _scalar_node(
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
@@ -541,15 +520,14 @@ class _NestedCompiler:
         return ("nullable", nullable, ("scalar", leaf_index))
 
     @staticmethod
-    def _validate_struct_metadata(metadata: list[object], *, field_level: bool) -> None:
+    def _validate_struct_metadata(metadata: list[object]) -> None:
         for rule in metadata:
-            if (field_level and type(rule) is Column) or isinstance(rule, Nullable):
+            if isinstance(rule, Nullable):
                 continue
-            raise SchemaError("only Column and Nullable metadata apply to nested structs")
+            raise SchemaError("only Nullable metadata apply to nested structs")
 
     def annotation_node(
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
-        *, field_level: bool = False,
     ) -> NullableNode:
         if get_origin(primitive) is list:
             self._charge_node(parent_depth + 1, count=2)
@@ -568,22 +546,18 @@ class _NestedCompiler:
                         maximum = length if maximum is None else min(maximum, length)
                 elif type(rule) in (MinByteLength, MaxByteLength, ExactByteLength):
                     raise SchemaError("byte-length constraints do not apply to lists")
-                elif type(rule) is Column and not field_level:
-                    raise SchemaError("Column mappings apply only to declared struct fields")
-                elif type(rule) is not Column and not isinstance(rule, Nullable):
+                elif not isinstance(rule, Nullable):
                     raise SchemaError("unsupported list constraint")
             if minimum is not None and maximum is not None and minimum > maximum:
                 raise SchemaError("list length constraints are contradictory")
             child = self.annotation_node(*_bound_items(args[0]), parent_depth + 1)
             return ("nullable", nullable, ("list", minimum, maximum, child))
         if isinstance(primitive, type) and issubclass(primitive, self.model_fields.base):
-            self._validate_struct_metadata(metadata, field_level=field_level)
+            self._validate_struct_metadata(metadata)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
         if isinstance(primitive, type) and _is_typed_dict(primitive):
-            self._validate_struct_metadata(metadata, field_level=field_level)
+            self._validate_struct_metadata(metadata)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
-        if not field_level and any(type(rule) is Column for rule in metadata):
-            raise SchemaError("Column mappings apply only to declared struct fields")
         return self._scalar_node(primitive, nullable, metadata, parent_depth)

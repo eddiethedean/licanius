@@ -3,10 +3,6 @@
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 import ctypes
@@ -228,6 +224,7 @@ def prepare(scenario, engine):
 
     from typing import Annotated
     import licanius as lc
+    import licanius_arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -236,12 +233,12 @@ def prepare(scenario, engine):
     if category == "ree":
         columns, fields, groups, prefix, physical = ree_case(pa, np, pattern, rows, cap, encoded)
         scalar = lc.Float64
-        annotations = {"score": Annotated[scalar, lc.Range(-10, 10), lc.RunEndEncoded(lc.Int32)] if encoded
+        annotations = {"score": Annotated[scalar, lc.Range(-10, 10), lca.RunEndEncoded(lc.Int32)] if encoded
                        else Annotated[scalar, lc.Range(-10, 10)]}
     elif category == "dict":
         columns, fields, groups, prefix, physical = dictionary_case(pa, np, pattern, rows, cap, encoded)
         width = {"int16": lc.Int16, "int32": lc.Int32}[physical["key_type"]]
-        annotations = {"age": Annotated[lc.Float64, lc.Range(1, 8), lc.Dictionary(width)] if encoded
+        annotations = {"age": Annotated[lc.Float64, lc.Range(1, 8), lca.Dictionary(width)] if encoded
                        else Annotated[lc.Float64, lc.Range(1, 8)]}
     elif pattern in ("isolated", "isolated-late"):
         columns, fields, groups, prefix, physical = report_case(pa, np, pattern, rows, cap, encoded)
@@ -250,11 +247,15 @@ def prepare(scenario, engine):
         columns, fields, groups, prefix, physical = report_case(pa, np, pattern, rows, cap, encoded)
         annotations = {
             FIELDS[0]: Annotated[lc.UInt64, lc.Range(1, 1_000_000_000)],
-            FIELDS[1]: Annotated[lc.UInt8, lc.Range(18, 120), lc.Dictionary(lc.Int16)] if encoded else Annotated[lc.UInt8, lc.Range(18, 120)],
-            FIELDS[2]: Annotated[lc.Float64, lc.Range(0, 1e9), lc.RunEndEncoded(lc.Int32)] if encoded else Annotated[lc.Float64, lc.Range(0, 1e9)],
+            FIELDS[1]: Annotated[lc.UInt8, lc.Range(18, 120), lca.Dictionary(lc.Int16)]
+            if encoded
+            else Annotated[lc.UInt8, lc.Range(18, 120)],
+            FIELDS[2]: Annotated[lc.Float64, lc.Range(0, 1e9), lca.RunEndEncoded(lc.Int32)]
+            if encoded
+            else Annotated[lc.Float64, lc.Range(0, 1e9)],
         }
     data = pa.record_batch(columns, names=fields)
-    schema = type("Measurement", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
+    schema = type("Measurement", (lca.Model,), {"__annotations__": annotations}).compile()
     opts = dict(workers=workers, max_errors=cap, summarize=summary, memory_budget=1024**3)
     reported = {key: value for key, value in groups.items() if value}
     verify_report = report_verifier(rows, reported, prefix, cap, fields, summary)
@@ -271,7 +272,14 @@ def prepare(scenario, engine):
         stride = 400_003 if category == "ree" else 170_003
         batches = [data.slice(start, stride) for start in range(0, rows, stride)]
         source = lambda: pa.RecordBatchReader.from_batches(data.schema, batches)
-    call = lambda: legacy(schema).validate_many(source(), **opts)
+    call = lambda: lc.arrow(source(), workers=opts["workers"]).validate(
+        schema,
+        options=lc.ValidationOptions(
+            max_errors=opts["max_errors"],
+            summarize=opts["summarize"],
+            max_workspace_bytes=opts["memory_budget"],
+        ),
+    )
     if layout == "export":
         call, verify = stream_export_control(data)
     metadata = {"rows": rows, "requested_workers": workers, "max_errors": cap, "summarize": summary,
@@ -307,12 +315,13 @@ def main():
         if site is None or wheel is None:
             parser.error(f"--{variant}-site and --{variant}-wheel must be supplied together")
         sites[variant], artifacts[variant] = str(site.resolve()), check_artifact(site, wheel)
-    manifest = ROOT / "docs/releases/0.3.0-release-manifest.json"
-    release_hashes = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    from benchmark_wheels import verified_revision
     baseline = artifacts["published"]
-    if not baseline["filename"].endswith(".whl") or release_hashes.get(baseline["filename"]) != baseline["sha256"]:
-        parser.error("the baseline does not match the published 0.3.0 wheel")
-    if baseline["sha256"] == artifacts["candidate"]["sha256"]:
+    try:
+        baseline["source_commit"] = verified_revision(args.published_wheel, baseline)
+    except (OSError, KeyError, ValueError) as error:
+        parser.error(str(error))
+    if baseline["distributions"] == artifacts["candidate"]["distributions"]:
         parser.error("the candidate and published baseline must be different wheels")
     import psutil
 

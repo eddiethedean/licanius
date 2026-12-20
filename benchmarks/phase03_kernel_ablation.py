@@ -71,8 +71,7 @@ def source_variant(source, variant):
 
 def variant_source(source_dir, variant):
     module = "report.rs" if variant == "linear-prefix" else "arrow_kernels.rs"
-    source = source_dir / CORE_SOURCE / module
-    return source if source.is_file() else source_dir / CORE_SOURCE / "lib.rs"
+    return source_dir / CORE_SOURCE / module
 
 
 def build(root, workdir, ref, variant):
@@ -86,17 +85,30 @@ def build(root, workdir, ref, variant):
     core.write_text(changed, encoding="utf-8")
     destination = workdir / variant / "dist"
     site = workdir / variant / "site"
-    command = ["maturin", "build", "--release", "--locked", "--out", str(destination)]
-    features = "pyo3/abi3-py311"
+    command = [sys.executable, "scripts/build_adapter_wheels.py", "--out", str(destination)]
+    features = []
     if variant in ("portable", "split-integer-bounds"):
-        features += ",licanius-core/portable-only"
-    command += ["--features", features]
+        features.append("licanius-core/portable-only")
+        manifest = source_dir / "crates/licanius-arrow/Cargo.toml"
+        manifest.write_text(replace_once(
+            manifest.read_text(), "licanius-core = {", 'licanius-core = { features = ["portable-only"],'
+        ))
     env = {**os.environ, "CARGO_TARGET_DIR": str(workdir / "target"), "PYO3_PYTHON": sys.executable}
     print(f"Building {variant}", flush=True)
     subprocess.run(command, cwd=source_dir, env=env, check=True)
-    wheel, = destination.glob("*.whl")
+    wheel, = destination.glob("licanius-*.whl")
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", "--target", str(site), str(wheel)],
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--no-index",
+            "--no-deps",
+            "--target",
+            str(site),
+            *map(str, destination.glob("*.whl")),
+        ],
         check=True,
     )
     return site, {

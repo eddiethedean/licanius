@@ -11,7 +11,6 @@ import platform
 import random
 import re
 from statistics import median
-import sys
 from tempfile import NamedTemporaryFile
 
 from phase051_cases import (
@@ -146,18 +145,17 @@ def main():
 
     sites = {name: str(Path(site).resolve()) for name, _, site in builds}
     artifacts = {name: check_artifact(Path(site), Path(wheel)) for name, wheel, site in builds}
-    manifest = json.loads((ROOT / "docs/releases/0.5.0-release-manifest.json").read_text())
+    from benchmark_wheels import verified_revision
     release = artifacts["published"]
-    require(manifest["files"].get(release["filename"]) == release["sha256"], "unknown baseline wheel")
-    release["source_commit"] = manifest["commit"]
+    baseline = next(Path(wheel) for name, wheel, site in builds if name == "published")
+    release["source_commit"] = verified_revision(baseline, release)
     if args.candidate_commit:
         artifacts["candidate"]["source_commit"] = args.candidate_commit
     if args.profile != "historical":
-        require(artifacts["candidate"]["filename"].startswith("licanius-0.5.1-"), "expected a 0.5.1 wheel")
         require(version("pydantic") == "2.13.4", "the patch gates pin Pydantic 2.13.4")
     result = {
         "profile": args.profile, "complete": False, "full_run": full_run,
-        "timing_cases": timing_cases, "memory_cases": memory_cases, "release_commit": manifest["commit"],
+        "timing_cases": timing_cases, "memory_cases": memory_cases, "release_commit": release["source_commit"],
         "artifacts": artifacts, "cpu": cpu_model(), "platform": platform.platform(),
         "ram_bytes": psutil.virtual_memory().total, "python": platform.python_version(),
         "rustc": command_version(["rustc", "-Vv"]),

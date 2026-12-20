@@ -1,10 +1,9 @@
 """Installed tests for ordered Arrow datasets."""
 
-from _legacy import legacy
+
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from itertools import groupby
-from pathlib import Path
 import pickle
 import random
 from typing import Annotated
@@ -102,22 +101,35 @@ def test_seeded_oracle_across_transports(cap, workers):
     expected = oracle(rows)
     schema = Event.compile(dataset_rules=RULES)
     opts = dict(max_errors=cap, workers=workers, summarize=True)
-    estimate = legacy(schema).estimate_workspace(mode="arrow", **opts)
+    estimate = lc.arrow(None, workers=opts["workers"]).estimate_workspace(
+        schema, options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"])
+    )
     whole = batch([(0, 0, 0), *rows]).slice(1)
     parts = [whole.slice(i, 17) for i in range(0, len(rows), 17)]
     parts.insert(2, batch([]))
     for source in (ArrayOnly(whole), pa.Table.from_batches(parts),
                    StreamOnly(pa.RecordBatchReader.from_batches(LAYOUT, parts))):
-        report = legacy(schema).validate_many(source, memory_budget=estimate.required_bytes, **opts)
+        report = lc.arrow(source, workers=opts["workers"]).validate(
+            schema,
+            options=lc.ValidationOptions(
+                max_workspace_bytes=estimate.required_bytes,
+                max_errors=opts["max_errors"],
+                summarize=opts["summarize"],
+            ),
+        )
         assert report.rows_examined == len(rows)
         assert report.error_count == len(expected)
         assert observed(report) == expected[:cap]
         assert report.truncated == (cap < len(expected))
-        assert report.requested_workers == workers and report.effective_workers == 1
-        assert report.managed_bytes == estimate.required_bytes
-        assert dict(report.capacities) == dict(estimate.categories)
-        assert dict(report.capacities)["dataset_rules"] > 0
-        assert all(issue.path == () and not issue.path_truncated for issue in report.errors)
+        assert report.execution.requested_workers == workers and report.execution.effective_workers == 1
+        assert report.workspace.managed_bytes == estimate.required_bytes
+        assert dict(report.workspace.categories) == dict(estimate.categories)
+        assert dict(report.workspace.categories)["dataset_rules"] > 0
+        assert all(
+            issue.path == (() if issue.field_index is None else (schema.fields[issue.field_index],))
+            and not issue.path_truncated
+            for issue in report.errors
+        )
         keys = {(field, code) for _, field, code, _ in expected}
         summary = [(field, code, sum(item[1:3] == (field, code) for item in expected))
                    for field, code in sorted(keys, key=lambda key: (key[0] is None, key[0], key[1]))]
@@ -130,7 +142,7 @@ def test_seeded_oracle_across_transports(cap, workers):
 def test_invalid_same_row_key_precedes_null_sum(key, code):
     schema = Event.compile(dataset_rules=RULES)
     rows = [(2, 0, None), (key, 1, None), (3, 2, None)]
-    report = legacy(schema).validate_many(batch(rows))
+    report = lc.arrow(batch(rows)).validate(schema)
     assert observed(report) == oracle(rows)
     assert [e.code for e in report.errors] == ["dataset_null", code] + (
         ["group_key_order"] if key is not None else []
@@ -145,10 +157,10 @@ def test_wide_integer_differences_and_totals():
         lc.GroupSum("sum", ref("seq"), by=KEY, lower=2 * maximum, upper=2 * maximum),
     ))
     batches = [batch([(1, maximum, 0), (1, maximum, 0)]), batch([(1, 0, 0)])]
-    report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(LAYOUT, batches))
+    report = lc.arrow(pa.RecordBatchReader.from_batches(LAYOUT, batches)).validate(schema)
     assert [(e.row, e.rule_id) for e in report.errors] == [(1, "negative"), (1, "plus"), (2, "plus")]
     below = Event.compile(dataset_rules=(lc.GroupSum("sum", ref("seq"), by=KEY, upper=2 * maximum - 1),))
-    assert observed(legacy(below).validate_many(batches[0])) == [(1, None, "group_sum_bounds", "sum")]
+    assert observed(lc.arrow(batches[0]).validate(below)) == [(1, None, "group_sum_bounds", "sum")]
 
 
 @pytest.mark.parametrize("scale", [2, -2])
@@ -172,12 +184,12 @@ def test_decimal256_widening_and_cancellation(scale, sign):
             lc.GroupSum("total", ref("amount"), by=(ref("key"),), lower=bound, upper=bound),
         ))
 
-    assert legacy(schema(coefficient)).validate_many(arrow).valid
-    assert legacy(schema(2 * coefficient)).validate_many(arrow.slice(0, 2)).valid
-    assert observed(legacy(schema(2 * coefficient - 1)).validate_many(arrow.slice(0, 2))) == [
+    assert lc.arrow(arrow).validate(schema(coefficient)).valid
+    assert lc.arrow(arrow.slice(0, 2)).validate(schema(2 * coefficient)).valid
+    assert observed(lc.arrow(arrow.slice(0, 2)).validate(schema(2 * coefficient - 1))) == [
         (1, None, "group_sum_bounds", "total"),
     ]
-    assert observed(legacy(schema(coefficient + 1)).validate_many(arrow)) == [(2, None, "group_sum_bounds", "total")]
+    assert observed(lc.arrow(arrow).validate(schema(coefficient + 1))) == [(2, None, "group_sum_bounds", "total")]
 
 
 def test_mixed_scopes_and_closure_order():
@@ -217,14 +229,26 @@ def test_mixed_scopes_and_closure_order():
         (1, 1, "not_monotonic", "sorted"), (1, None, "group_count_bounds", "count"),
         (1, None, "group_sum_bounds", "sum"),
     ]
-    report = legacy(schema).validate_many(first)
+    report = lc.arrow(first).validate(schema)
     assert observed(report) == expected
-    assert [e.path for e in report.errors] == [(), ("products", 0), ("products", 0, "price"), (), (), (), ()]
+    assert [e.path for e in report.errors] == [
+        (),
+        ("products", 0),
+        ("products", 0, "price"),
+        ("seq",),
+        ("seq",),
+        (),
+        (),
+    ]
     passing = pa.RecordBatch.from_pylist([dict(key=2, seq=10, limit=10, products=[])], schema=layout)
-    assert observed(legacy(schema).validate_many(pa.RecordBatchReader.from_batches(layout, [first, passing]))) == expected
+    assert (
+        observed(lc.arrow(pa.RecordBatchReader.from_batches(layout, [first, passing])).validate(schema))
+        == expected
+    )
     for cap in (0, 1, 7, 8, 100):
-        report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(layout, [first, next_batch]),
-                                      max_errors=cap, summarize=True)
+        report = lc.arrow(pa.RecordBatchReader.from_batches(layout, [first, next_batch])).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
         assert report.error_count == 8 and report.truncated == (cap < 8)
         assert observed(report) == (expected + [(2, None, "predicate_failed", "limit")])[:cap]
         assert sum(f.count for f in report.failure_summary) == 8
@@ -241,41 +265,50 @@ def test_preflight_limits_and_concurrent_reuse():
         def __arrow_c_stream__(self):
             pytest.fail("exported source during preflight")
 
-    estimate = legacy(schema).estimate_workspace(mode="arrow", max_errors=0)
+    estimate = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0))
     with pytest.raises(lc.MemoryBudgetError) as err:
-        legacy(schema).validate_many(Untouched(), max_errors=0, memory_budget=estimate.required_bytes - 1)
+        lc.arrow(Untouched()).validate(
+            schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=estimate.required_bytes - 1)
+        )
     assert (err.value.required_bytes, err.value.budget_bytes) == (
         estimate.required_bytes, estimate.required_bytes - 1,
     )
-    for method, source, opts in (
-        (legacy(schema).validate_rows, Untouched(), {}), (legacy(schema).validate_row, {}, {}),
-        (legacy(schema).coerce_rows, [], {}), (legacy(schema).validate_json, b"", {}),
-        (legacy(schema).coerce_json, b"", {}), (legacy(schema).validate_arrow_text, Untouched(), {"text_sources": {"seq": lc.Utf8}}),
-        (legacy(schema).coerce_arrow_text, Untouched(), {"text_sources": {"seq": lc.Utf8}, "max_output_bytes": 0, "max_batches": 1}),
+    text = lc.arrow(Untouched(), text_sources={"seq": lc.Utf8}, max_batches=1)
+    for result in (
+        lc.record({}).validate(schema),
+        lc.records(Untouched()).validate(schema, coerce=True),
+        lc.records(Untouched()).normalize(schema, coerce=True),
+        lc.json(b"malformed").validate(schema, coerce=True),
+        lc.json(b"malformed").normalize(schema, coerce=True),
+        text.validate(schema, coerce=True),
+        text.normalize(schema, coerce=True, max_output_bytes=0),
     ):
-        result = method(source, **opts)
         if isinstance(result, tuple):
             report, output = result
             assert output is None
         else:
             report = result
         assert report.unsupported.feature == "ordered_dataset"
-    with pytest.raises(lc.UnsupportedOperationError):
-        legacy(schema).estimate_workspace(mode="rows")
-    assert legacy(schema).check_schema(LAYOUT).valid
+    assert lc.records([]).estimate_workspace(schema).feature == "ordered_dataset"
+    assert lc.arrow(None).check_schema(schema, LAYOUT).valid
     with pytest.raises(lc.SchemaMismatchError):
-        legacy(schema).validate_many(pa.record_batch([pa.array([], type=pa.int64())], names=["other"]))
+        lc.arrow(pa.record_batch([pa.array([], type=pa.int64())], names=["other"])).validate(
+            schema
+        ).raise_for_errors()
     rows = [(1, 1, 1), (1, 3, 2)]
     def reader():
         return pa.RecordBatchReader.from_batches(LAYOUT, [batch(rows), batch([])])
 
     with pytest.raises(lc.LimitExceededError):
-        legacy(schema).validate_many(reader(), max_errors=0, max_batches=1)
-    assert observed(legacy(schema).validate_many(reader(), max_batches=2)) == oracle(rows)
+        lc.arrow(reader(), max_batches=1).validate(schema, options=lc.ValidationOptions(max_errors=0))
+    assert observed(lc.arrow(reader(), max_batches=2).validate(schema)) == oracle(rows)
     with ThreadPoolExecutor(max_workers=4) as executor:
-        assert list(executor.map(lambda _: observed(legacy(schema).validate_many(reader())), range(12))) == [oracle(rows)] * 12
+        assert (
+            list(executor.map(lambda _: observed(lc.arrow(reader()).validate(schema)), range(12)))
+            == [oracle(rows)] * 12
+        )
     assert Event.compile() is Event.compile(dataset_rules=())
-    assert legacy(Event.compile()).validate_many(batch(rows)).valid
+    assert lc.arrow(batch(rows)).validate(Event.compile()).valid
 
 
 @pytest.mark.parametrize("rule", [
@@ -302,7 +335,9 @@ def test_256_distinct_rule_ids():
     predicates = tuple(lc.RowPredicate(f"p{i}", lc.Compare(ref("key"), ">", ref("key"))) for i in range(128))
     datasets = tuple(lc.SequenceStep(f"d{i}", ref("seq"), on_null="fail") for i in range(128))
     schema = Event.compile(predicates=predicates, dataset_rules=datasets)
-    report = legacy(schema).validate_many(batch([(1, None, 0)]), max_errors=256, summarize=True)
+    report = lc.arrow(batch([(1, None, 0)])).validate(
+        schema, options=lc.ValidationOptions(max_errors=256, summarize=True)
+    )
     assert report.error_count == 256
     assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
     assert [e.field_index for e in report.errors] == [None] * 128 + [1] * 128
@@ -314,8 +349,6 @@ def test_256_distinct_rule_ids():
         Event.compile(predicates=predicates, dataset_rules=(lc.SequenceStep("p0", ref("seq")),))
     with pytest.raises(lc.SchemaError):
         Event.compile(dataset_rules=datasets + (lc.SequenceStep("last", ref("seq")),))
-
-
 
 
 @pytest.mark.parametrize("second", [None, 9])
@@ -339,7 +372,7 @@ def test_composite_keys_validate_every_component_and_keep_other_tuples(second):
     key_errors = [(2, 1, "null_not_allowed", None)] if second is None else [
         (2, None, "group_key_order", "first"), (2, None, "group_key_order", "total"),
     ]
-    assert observed(legacy(schema).validate_many(data)) == [
+    assert observed(lc.arrow(data).validate(schema)) == [
         (0, None, "group_count_bounds", "first"),
         (0, None, "group_sum_bounds", "total"),
         *key_errors,
@@ -365,7 +398,7 @@ def test_native_temporal_ticks_and_float_zero(float_type, dtype):
          pa.array([-0.0, 0.0, float("nan"), -5.0, None], type=dtype)],
         names=["time", "degree"],
     )
-    assert observed(legacy(schema).validate_many(data)) == [
+    assert observed(lc.arrow(data).validate(schema)) == [
         (1, 1, "not_monotonic", "degree"), (2, 1, "non_finite", None),
         (3, 0, "not_monotonic", "time"), (4, 0, "not_monotonic", "time"),
         (4, 1, "dataset_null", "degree"),
@@ -381,7 +414,7 @@ def test_encoded_sibling_uses_inherited_validation():
     dictionary = pa.DictionaryArray.from_arrays(pa.array([0, 1], type=pa.int16()),
                                                 pa.array([1, 0], type=pa.uint8()))
     data = pa.record_batch([pa.array([2, 4]), dictionary], names=["seq", "data"])
-    assert observed(legacy(schema).validate_many(data)) == [
+    assert observed(lc.arrow(data).validate(schema)) == [
         (1, 1, "lower_bound", None), (1, 0, "sequence_step", "step"),
     ]
     with pytest.raises(lc.SchemaError):
@@ -417,10 +450,10 @@ def test_batch_owners_released_on_success_failure_and_limit():
 
         raw.get_next = c.cast(next_batch, c.c_void_p).value
         if exception is None:
-            assert legacy(schema).validate_many(source, max_errors=0).error_count == 1
+            assert lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 1
         else:
             with pytest.raises(exception):
-                legacy(schema).validate_many(source, max_errors=0, max_batches=limit)
+                lc.arrow(source, max_batches=limit).validate(schema, options=lc.ValidationOptions(max_errors=0))
         assert releases_before_requests == list(range(len(releases_before_requests)))
         assert source.released == {"schema": 1, "batch": 3, "stream": 1}
 
@@ -435,7 +468,7 @@ def test_late_producer_failure_even_after_sample_cap_and_at_limit():
     for limit in (None, 1):
         reader = pa.RecordBatchReader.from_batches(LAYOUT, fail_after_one())
         with pytest.raises(lc.ProducerError):
-            legacy(schema).validate_many(reader, max_errors=0, max_batches=limit)
+            lc.arrow(reader, max_batches=limit).validate(schema, options=lc.ValidationOptions(max_errors=0))
 
 
 def test_predecessor_is_owned_when_producer_reuses_buffer():
@@ -459,7 +492,7 @@ def test_predecessor_is_owned_when_producer_reuses_buffer():
 
     raw.get_next = c.cast(next_batch, c.c_void_p).value
     schema = Event.compile(dataset_rules=(lc.SequenceStep("step", ref("seq")),))
-    assert legacy(schema).validate_many(source).valid
+    assert lc.arrow(source).validate(schema).valid
     assert source.released == {"schema": 1, "batch": 2, "stream": 1}
 
 
@@ -470,7 +503,9 @@ def test_dense_prefix_puts_previous_group_closure_before_next_batch(cap):
         lc.GroupCount("count", by=KEY, upper=1),
     ))
     parts = [batch([(1, None, 0)] * 1024), batch([(2, None, 0)])]
-    report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(LAYOUT, parts), max_errors=cap)
+    report = lc.arrow(pa.RecordBatchReader.from_batches(LAYOUT, parts)).validate(
+        schema, options=lc.ValidationOptions(max_errors=cap)
+    )
     assert report.error_count == 1026
     expected = [(i, 1, "dataset_null", "step") for i in range(1024)]
     expected += [(1023, None, "group_count_bounds", "count"), (1024, 1, "dataset_null", "step")]
@@ -505,7 +540,7 @@ def test_simultaneous_group_closures_follow_rule_declaration_order():
         lc.GroupCount("a_third", by=(ref("a"),), lower=2),
     ))
     arrow = pa.record_batch([pa.array([1, 2]), pa.array([3, 4])], names=["a", "b"])
-    report = legacy(schema).validate_many(arrow, max_errors=4, summarize=True)
+    report = lc.arrow(arrow).validate(schema, options=lc.ValidationOptions(max_errors=4, summarize=True))
     assert [(e.row, e.rule_id) for e in report.errors] == [
         (0, "a_first"), (0, "b_second"), (0, "a_third"), (1, "a_first"),
     ]
@@ -529,7 +564,7 @@ def test_valid_endpoint_steps_and_mathematical_wraparound(dtype, descriptor, low
     ))
     head = pa.record_batch([pa.array([high - 1, high], type=dtype)], names=["value"])
     tail = pa.record_batch([pa.array([low, low + 1], type=dtype)], names=["value"])
-    report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(head.schema, [head, tail]))
+    report = lc.arrow(pa.RecordBatchReader.from_batches(head.schema, [head, tail])).validate(schema)
     assert observed(report) == [
         (1, 0, "sequence_step", "wide"), (2, 0, "sequence_step", "plus"),
         (3, 0, "sequence_step", "wide"),
@@ -551,11 +586,11 @@ def test_256_rule_ids_on_the_nested_route():
     layout = pa.schema([("seq", pa.int64()), ("a", pa.int64()),
                         ("items", pa.list_(pa.struct([("count", pa.int64())])))])
     batch = pa.RecordBatch.from_pylist([dict(seq=None, a=1, items=[])], schema=layout)
-    report = legacy(schema).validate_many(batch, max_errors=256, summarize=True)
+    report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=256, summarize=True))
     assert report.error_count == 256
     assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
     assert [e.field_index for e in report.errors] == [None] * 128 + [0] * 128
-    assert all(e.path == () for e in report.errors)
+    assert [e.path for e in report.errors] == [()] * 128 + [("seq",)] * 128
     assert [(f.field_index, f.code, f.count) for f in report.failure_summary] == [
         (0, "dataset_null", 128), (None, "predicate_failed", 128),
     ]
@@ -610,8 +645,18 @@ def test_decimal_keys_and_sums_against_seeded_integer_oracle(width, precision):
         for workers, source in ((1, ArrayOnly(whole)), (64, StreamOnly(
                 pa.RecordBatchReader.from_batches(whole.schema, parts)))):
             options = dict(workers=workers, max_errors=cap, summarize=True)
-            estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
-            report = legacy(schema).validate_many(source, memory_budget=estimate.required_bytes, **options)
+            estimate = lc.arrow(None, workers=options["workers"]).estimate_workspace(
+                schema,
+                options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
+            )
+            report = lc.arrow(source, workers=options["workers"]).validate(
+                schema,
+                options=lc.ValidationOptions(
+                    max_workspace_bytes=estimate.required_bytes,
+                    max_errors=options["max_errors"],
+                    summarize=options["summarize"],
+                ),
+            )
             assert report.rows_examined == len(keys) and report.error_count == len(expected)
             assert not report.valid and report.truncated == (cap < len(expected))
             assert observed(report) == expected[:cap]
@@ -619,8 +664,8 @@ def test_decimal_keys_and_sums_against_seeded_integer_oracle(width, precision):
                 (1, "not_monotonic", counts[1, "not_monotonic"]),
                 (None, "group_sum_bounds", counts[None, "group_sum_bounds"]),
             ]
-            assert report.managed_bytes == estimate.required_bytes
-            assert report.requested_workers == workers and report.effective_workers == 1
+            assert report.workspace.managed_bytes == estimate.required_bytes
+            assert report.execution.requested_workers == workers and report.execution.effective_workers == 1
 
 
 def test_unavailable_exact_values_break_adjacency_and_invalidate_only_affected_totals():
@@ -645,7 +690,7 @@ def test_unavailable_exact_values_break_adjacency_and_invalidate_only_affected_t
         arrow_bytes(pa.decimal32(2, 0), [9, 100, 1, 2], 4),
         pa.array([1, 1, 1, 2]),
     ], names=["clock", "amount", "key"])
-    assert observed(legacy(schema).validate_many(record)) == [
+    assert observed(lc.arrow(record).validate(schema)) == [
         (1, 0, "out_of_range", None), (1, 1, "out_of_range", None),
         (2, None, "group_count_bounds", "count"),
         (3, None, "group_sum_bounds", "sum"), (3, None, "group_count_bounds", "count"),
@@ -666,7 +711,7 @@ def test_shared_key_null_policies_and_required_sum_reset_at_closure():
         lc.GroupSum("other", ref("other"), by=keys, lower=2, on_null="fail"),
     ))
     record = pa.record_batch([[1, 1, 2], [None, None, 1], [None, 1, 1]], names=["key", "amount", "other"])
-    assert observed(legacy(schema).validate_many(record)) == [
+    assert observed(lc.arrow(record).validate(schema)) == [
         (0, 2, "null_not_allowed", None), (0, 1, "dataset_null", "fail"),
         (1, 1, "dataset_null", "fail"), (1, None, "group_sum_bounds", "skip"),
         (2, None, "group_count_bounds", "count"), (2, None, "group_sum_bounds", "skip"),
@@ -684,7 +729,7 @@ def test_leaf_constraint_failure_participates_in_adjacent_and_group_checks():
         lc.SequenceStep("step", ref("value"), step=4),
     ))
     record = pa.record_batch([[1, 1, 1], [5, -2, 2]], names=["key", "value"])
-    assert observed(legacy(schema).validate_many(record)) == [
+    assert observed(lc.arrow(record).validate(schema)) == [
         (1, 1, "lower_bound", None), (1, 1, "sequence_step", "step"),
     ]
 
@@ -696,7 +741,7 @@ def test_ties_and_failed_comparisons_update_the_predecessor():
         lc.SequenceStep("step", ref("seq")),
     ))
     parts = [batch([(1, value, 0)]) for value in (1, 1, 0, 2)]
-    report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(LAYOUT, parts))
+    report = lc.arrow(pa.RecordBatchReader.from_batches(LAYOUT, parts)).validate(schema)
     assert [(e.row, e.rule_id) for e in report.errors] == [
         (1, "strict"), (1, "step"), (2, "ascending"), (2, "strict"), (2, "step"), (3, "step"),
     ]
@@ -721,9 +766,9 @@ def test_terminal_probe_closes_group_only_on_clean_exhaustion():
         raw.get_next = c.cast(probe, c.c_void_p).value
         if failed:
             with pytest.raises(lc.ProducerError):
-                legacy(schema).validate_many(source, max_errors=1, max_batches=2)
+                lc.arrow(source, max_batches=2).validate(schema, options=lc.ValidationOptions(max_errors=1))
         else:
-            report = legacy(schema).validate_many(source, max_errors=1, max_batches=2)
+            report = lc.arrow(source, max_batches=2).validate(schema, options=lc.ValidationOptions(max_errors=1))
             assert report.error_count == 2 and report.truncated
             assert observed(report) == [(0, 1, "dataset_null", "step")]
         assert source.released == {"schema": 1, "batch": 2, "stream": 1}

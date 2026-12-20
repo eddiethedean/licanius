@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare installed Licanius and prototype wheels on matched public calls."""
+"""Compare installed reader builds on matched public calls."""
 
 import argparse
 import hashlib
@@ -13,7 +13,7 @@ import random
 from typing import Annotated
 
 from run_phase_02 import command_version, cpu_model, make_rows, parent_run
-from run_phase_03 import FIELDS, ROWS_FIELDS, arrow_input, check_artifact, report_verifier, require, worker
+from run_phase_03 import FIELDS, ROWS_FIELDS, arrow_input, check_artifact, report_verifier, worker
 from run_phase_04 import dictionary_case, ree_case, report_case
 
 SEED = 40624
@@ -75,8 +75,7 @@ PHASE_08_CASES = (
     ("json:500000:sparse:100", "bytes", 1),
     ("json:500000:coerce:100", "bytes", 1),
 )
-PROTOTYPE_VARIANTS = ("poc", "poc_original")
-VARIANTS = ("candidate", *PROTOTYPE_VARIANTS, "baseline", "names", "dense")
+VARIANTS = ("candidate", "poc", "poc_original", "baseline", "names", "dense")
 
 
 GROUPS = {
@@ -85,29 +84,6 @@ GROUPS = {
     "catch-up": CATCH_UP_CASES,
     "report-catch-up": tuple(case for case in CATCH_UP_CASES if case[0].startswith("report:")),
 }
-PROTOTYPE_CODES = {
-    "lower_bound": "range",
-    "upper_bound": "range",
-    "null_not_allowed": "null",
-    "non_finite": "nonfinite",
-}
-
-
-def prototype_verifier(rows, groups, prefix, cap, fields, backend):
-    count = sum(groups.values())
-    expected = [(row, fields[field], PROTOTYPE_CODES[code]) for row, field, code in prefix[:cap]]
-
-    def verify(report):
-        require(report.rows == rows and report.error_count == count, "prototype count differs from oracle")
-        require(report.valid == (count == 0) and report.truncated == (count > cap),
-                "prototype report flags differ from oracle")
-        require([(issue.row, issue.field, issue.code) for issue in report.errors] == expected,
-                "prototype detail prefix differs from oracle")
-        return {
-            "error_count": count, "samples": len(report.errors), "managed_bytes": report.managed_bytes,
-            "effective_workers": None, "backends": backend,
-        }
-    return verify
 
 
 def scalar_fields(lc):
@@ -118,7 +94,8 @@ def scalar_fields(lc):
     }
 
 
-def prepare_arrow(lc, family, pattern, rows, cap, encoded, prototype):
+def prepare_arrow(lc, family, pattern, rows, cap, encoded):
+    import licanius_arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -126,14 +103,14 @@ def prepare_arrow(lc, family, pattern, rows, cap, encoded, prototype):
         columns, fields, groups, prefix, _ = ree_case(pa, np, pattern, rows, cap, encoded)
         rules = [lc.Range(-10, 10)]
         if encoded:
-            rules.append(lc.Encoded("run_end") if prototype else lc.RunEndEncoded(lc.Int32))
+            rules.append(lca.RunEndEncoded(lc.Int32))
         annotations = {fields[0]: Annotated[lc.Float64, *rules]}
     elif family == "dict":
         columns, fields, groups, prefix, physical = dictionary_case(pa, np, pattern, rows, cap, encoded)
         rules = [lc.Range(1, 8)]
         if encoded:
             key_type = {"int16": lc.Int16, "int32": lc.Int32}[physical["key_type"]]
-            rules.append(lc.Encoded("dictionary") if prototype else lc.Dictionary(key_type))
+            rules.append(lca.Dictionary(key_type))
         annotations = {fields[0]: Annotated[lc.Float64, *rules]}
     elif family == "report":
         columns, fields, groups, prefix, _ = report_case(pa, np, pattern, rows, cap, encoded=False)
@@ -152,8 +129,7 @@ def prepare(scenario, engine):
     family, rows, pattern, cap = scenario.split(":")
     variant, layout, workers = engine.split("/")
     rows, cap, workers = int(rows), int(cap), int(workers)
-    prototype = variant in PROTOTYPE_VARIANTS
-    options = {"max_errors": cap, "memory_budget": BUDGET}
+    options = lc.ValidationOptions(max_errors=cap, max_workspace_bytes=BUDGET)
     metadata = {"rows": rows, "max_errors": cap, "requested_workers": workers,
                 "layout": layout, "summarize": False}
     if family in ("rows", "json"):
@@ -177,26 +153,24 @@ def prepare(scenario, engine):
             data = json.dumps(data, separators=(",", ":")).encode("utf-8")
             metadata["input_bytes"] = len(data)
             metadata["input_sha256"] = hashlib.sha256(data).hexdigest()
-        else:
-            options.update({"cache": False} if prototype else {"summarize": False})
-        options["coerce"] = pattern == "coerce"
+        base = lc.ValidationModel
+        factory = lc.json if family == "json" else lc.records
+        def call():
+            return factory(data).validate(schema, coerce=pattern == "coerce", options=options)
     else:
+        import licanius_arrow as lca
         data, fields, annotations, groups, prefix = prepare_arrow(
-            lc, family, pattern, rows, cap, layout == "encoded", prototype,
+            lc, family, pattern, rows, cap, layout == "encoded",
         )
-        options["workers"] = workers
-        options.update({"reuse_threads": False, "copy_policy": "never"} if prototype
-                       else {"summarize": False})
         metadata["producer_buffer_bytes"] = data.get_total_buffer_size()
-    schema = type("PrototypeComparison", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
-    method = {"rows": "validate_rows", "json": "validate_json"}.get(family, "validate_many")
-    call = getattr(schema, method)
+        base = lca.Model
+        def call():
+            return lc.arrow(data, workers=workers).validate(schema, options=options)
+
+    schema = type("Comparison", (base,), {"__annotations__": annotations}).compile()
     groups = {key: value for key, value in groups.items() if value}
-    if prototype:
-        verify = prototype_verifier(rows, groups, prefix, cap, fields, lc.simd_backend())
-    else:
-        verify = report_verifier(rows, groups, prefix, cap, fields, summarize=False)
-    return lambda: call(data, **options), verify, metadata, None
+    verify = report_verifier(rows, groups, prefix, cap, fields, summarize=False)
+    return call, verify, metadata, None
 
 
 def main():

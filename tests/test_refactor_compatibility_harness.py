@@ -1,4 +1,3 @@
-from dataclasses import replace
 import json
 from pathlib import Path
 import shutil
@@ -6,6 +5,8 @@ import subprocess
 import sys
 from types import ModuleType
 from zipfile import ZipFile
+
+from benchmarks.benchmark_wheels import PACKAGES
 
 import pytest
 
@@ -39,28 +40,42 @@ _check_report(report, [], 4)
 
 
 @pytest.mark.parametrize("worker", [harness._capture_worker, harness._measurement_worker])
-@pytest.mark.parametrize("mismatched_module", ["licanius", "licanius._native"])
+@pytest.mark.parametrize(
+    "mismatched_module",
+    [
+        "licanius",
+        "licanius_api",
+        "licanius_arrow._arrow_native",
+        "licanius_records._records_native",
+        "licanius_json._json_native",
+    ],
+)
 def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, worker, mismatched_module):
     site = tmp_path / "site"
-    wheel = tmp_path / "licanius.whl"
+    wheel = tmp_path / "licanius-0.13.0-test.whl"
     modules = {}
-    with ZipFile(wheel, "w") as archive:
-        for name, filename in (("licanius", "__init__.py"), ("licanius._native", "_native.so")):
-            member = f"licanius/{filename}"
-            installed = site / member
-            installed.parent.mkdir(parents=True, exist_ok=True)
-            installed.write_bytes(b"verified file")
-            archive.write(installed, member)
-            module = ModuleType(name)
-            module.__file__ = str(installed)
-            modules[name] = module
+    for package in PACKAGES:
+        with ZipFile(tmp_path / f"{package}-0.13.0-test.whl", "w") as archive:
+            files = {package: "__init__.py"}
+            if package in PACKAGES[2:]:
+                native = f"_{package.split('_')[1]}_native"
+                files[f"{package}.{native}"] = native + ".so"
+            for name, filename in files.items():
+                member = f"{package}/{filename}"
+                installed = site / member
+                installed.parent.mkdir(parents=True, exist_ok=True)
+                installed.write_bytes(b"verified file")
+                archive.write(installed, member)
+                module = ModuleType(name)
+                module.__file__ = str(installed)
+                modules[name] = module
 
     # Exercise both a package from another site and an extra extension inside
     # the right site whose filename was absent from the wheel.
     wrong_file = (
         tmp_path / "other-site" / "licanius" / "__init__.py"
         if mismatched_module == "licanius"
-        else site / "licanius" / "_native.other.so"
+        else site / mismatched_module.split(".")[0] / "other.so"
     )
     wrong_file.parent.mkdir(parents=True, exist_ok=True)
     wrong_file.write_bytes(b"different file")
@@ -73,33 +88,46 @@ def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, w
 
 @pytest.mark.parametrize("bad_call", [2, 5], ids=["warmup", "timed"])
 def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_call):
-    pytest.importorskip("pyarrow")
+    pa = pytest.importorskip("pyarrow")
     import licanius
-    from benchmarks._legacy_routes import Legacy
 
-    # The harness times the 0.12-shaped calls, which run through 0.13 readers.
-    original = Legacy.validate_many
+    original = licanius.ArrowReader.validate
     calls = 0
 
-    def validate_many(self, source, **options):
+    def validate_arrow_reader(self, source, **options):
         nonlocal calls
         calls += 1
         report = original(self, source, **options)
-        return replace(report, rows_examined=0) if calls == bad_call else report
+        return (
+            original(
+                licanius.arrow(
+                    pa.table(
+                        {
+                            "ident": pa.array([], pa.uint64()),
+                            "quantity": pa.array([], pa.uint16()),
+                            "label": pa.array([], pa.string()),
+                        }
+                    )
+                ),
+                source,
+                **options,
+            )
+            if calls == bad_call
+            else report
+        )
 
-    monkeypatch.setattr(Legacy, "validate_many", validate_many)
+    monkeypatch.setattr(licanius.ArrowReader, "validate", validate_arrow_reader)
     with pytest.raises(RuntimeError, match="Arrow validation: expected 1 rows, got 0"):
         harness._dispatch_timings(licanius, warmups=1, repetitions=2, calls_per_sample=2)
 
 
 def test_scalar_batch_checks_later_numeric_output(monkeypatch):
     import licanius
-    from benchmarks._legacy_routes import Legacy
 
-    original = Legacy.coerce_json
+    original = licanius.JsonReader.normalize
     calls = 0
 
-    def coerce_json(self, source, **options):
+    def normalize_json_reader(self, source, **options):
         nonlocal calls
         calls += 1
         report, rows = original(self, source, **options)
@@ -107,17 +135,19 @@ def test_scalar_batch_checks_later_numeric_output(monkeypatch):
             rows[1]["wide"] = int(rows[1]["wide"])
         return report, rows
 
-    monkeypatch.setattr(Legacy, "coerce_json", coerce_json)
+    monkeypatch.setattr(licanius.JsonReader, "normalize", normalize_json_reader)
     with pytest.raises(RuntimeError, match="numeric_json_output, call 3: .*field wide"):
         harness._scalar_batch_timings(licanius, rows=4, warmups=1, repetitions=2)
 
 
 def test_manifest_binds_the_wheel_digest(tmp_path):
-    wheel = tmp_path / "licanius.whl"
-    wheel.write_bytes(b"wheel bytes")
+    wheel = tmp_path / "licanius-0.13.0-test.whl"
+    for package in PACKAGES:
+        (tmp_path / f"{package}-0.13.0-test.whl").write_bytes(b"wheel bytes")
     manifest = tmp_path / "wheel-manifest.json"
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "distributions": harness._wheel_digests(wheel),
         "commit": "a" * 40,
         "cargo_lock_sha256": "b" * 64,
         "wheel": wheel.name,
@@ -151,16 +181,17 @@ def test_build_manifest_uses_the_requested_commit(monkeypatch, tmp_path):
     lockfile.write_bytes(b"modified lockfile\n")
     (repo / "untracked").touch()
 
-    wheel = tmp_path / "dist" / "licanius.whl"
+    wheel = tmp_path / "dist" / "licanius-0.13.0-test.whl"
     run = subprocess.run
 
     def run_build(command, **kwargs):
-        if command[:2] != ["maturin", "build"]:
+        if command[:2] != [sys.executable, "scripts/build_adapter_wheels.py"]:
             return run(command, **kwargs)
         source = kwargs["cwd"]
         assert source.joinpath("Cargo.lock").read_bytes() == b"committed lockfile\n"
         assert not source.joinpath("untracked").exists()
-        wheel.write_bytes(b"stub wheel")
+        for package in PACKAGES:
+            (wheel.parent / f"{package}-0.13.0-test.whl").write_bytes(b"stub wheel")
 
     monkeypatch.setattr(harness.subprocess, "run", run_build)
     monkeypatch.setattr(harness, "_tool_version", lambda *args, **kwargs: "test")

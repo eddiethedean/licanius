@@ -65,44 +65,6 @@ impl<'py> Table<'py> {
         })
     }
 
-    pub(super) fn charge_converted(
-        &mut self,
-        py: Python<'_>,
-        schema: &CompiledSchema,
-        mapping: &[Option<PrimitiveType>],
-        rows: usize,
-    ) -> PyResult<()> {
-        let bitmap = rows.div_ceil(8);
-        for (index, _) in mapping
-            .iter()
-            .enumerate()
-            .filter(|(_, layout)| layout.is_some())
-        {
-            let payload = match width(schema, index) {
-                0 => Some(bitmap),
-                stride => rows.checked_mul(stride),
-            };
-            let Some(bytes) = payload.and_then(|bytes| {
-                bytes.checked_add(if schema.fields()[index].nullable {
-                    bitmap
-                } else {
-                    0
-                })
-            }) else {
-                return Err(invalid_option(CoreError::WorkspaceOverflow));
-            };
-            self.charged = self
-                .charged
-                .checked_add(bytes)
-                .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?;
-        }
-        if self.charged > self.limit {
-            Err(InputLimit::OutputBytes.exceeded(py, self.limit))
-        } else {
-            Ok(())
-        }
-    }
-
     /// The text route accepts flat arrays only. Shared columns keep the
     /// spans exposed by the C Data import, including the slice prefix.
     pub(super) fn charge_batch(
@@ -148,13 +110,6 @@ impl<'py> Table<'py> {
             return Err(InputLimit::OutputBytes.exceeded(py, self.limit));
         }
         self.charged = charged;
-        Ok(())
-    }
-
-    pub(super) fn discard(&mut self) -> PyResult<()> {
-        if !self.batches.is_empty() {
-            self.batches = PyList::empty(self.arrow.py());
-        }
         Ok(())
     }
 

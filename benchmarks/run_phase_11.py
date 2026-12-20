@@ -1,9 +1,5 @@
 """Run installed ordered Arrow benchmarks and sample worker RSS externally."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -196,14 +192,16 @@ def measure(args):
             return elapsed, None
         source = pa.RecordBatchReader.from_batches(records.schema, parts)
         start = time.perf_counter_ns()
-        report = legacy(schema).validate_many(source, max_errors=args.cap, workers=args.workers)
+        report = lc.arrow(source, workers=args.workers).validate(
+            schema, options=lc.ValidationOptions(max_errors=args.cap)
+        )
         elapsed = time.perf_counter_ns() - start
         assert report.rows_examined == args.rows and report.error_count == expected_count
         assert report.valid == (expected_count == 0)
         assert report.truncated == (expected_count > args.cap)
-        assert report.requested_workers == args.workers and report.failure_summary is None
+        assert report.execution.requested_workers == args.workers and report.failure_summary is None
         if args.variant not in {"plain", "nested", "predicate"}:
-            assert report.effective_workers == 1
+            assert report.execution.effective_workers == 1
         assert [(e.row, e.code, e.rule_id) for e in report.errors] == expected
         return elapsed, report
 
@@ -218,19 +216,31 @@ def measure(args):
         report = None
         elapsed, report = run()
         times.append(elapsed)
-    print(json.dumps({
-        "times_ns": times,
-        "rows": args.rows, "groups": (args.rows + group_size - 1) // group_size,
-        "batch_count": len(parts), "batch_size": args.batch,
-        "managed_bytes": report.managed_bytes if report is not None else None,
-        "capacities": dict(report.capacities) if report is not None else {},
-        "dataset_plan_bytes": getattr(schema._native_schema, "prepared_dataset_bytes", 0) if schema is not None else None,
-        "effective_workers": report.effective_workers if report is not None else 1,
-        "requested_workers": args.workers,
-        "duckdb": peer_version if peer is not None else None,
-        "prepared_arrow_bytes": records.nbytes, "error_count": expected_count,
-        "cap": args.cap, "pyarrow": pa.__version__, "numpy": np.__version__,
-    }), flush=True)
+    print(
+        json.dumps(
+            {
+                "times_ns": times,
+                "rows": args.rows,
+                "groups": (args.rows + group_size - 1) // group_size,
+                "batch_count": len(parts),
+                "batch_size": args.batch,
+                "managed_bytes": report.workspace.managed_bytes if report is not None else None,
+                "capacities": dict(report.workspace.categories) if report is not None else {},
+                "retained_native_rule_bytes": schema._wire(schema._preferred_mode).plans.retained_rule_bytes()
+                if schema is not None
+                else None,
+                "effective_workers": report.execution.effective_workers if report is not None else 1,
+                "requested_workers": args.workers,
+                "duckdb": peer_version if peer is not None else None,
+                "prepared_arrow_bytes": records.nbytes,
+                "error_count": expected_count,
+                "cap": args.cap,
+                "pyarrow": pa.__version__,
+                "numpy": np.__version__,
+            }
+        ),
+        flush=True,
+    )
 
 
 def sample(args):

@@ -214,7 +214,15 @@ impl ArrowPlan {
                 summarize,
                 after_batch: None,
             },
-            max_output_bytes.map(|limit| (limit, output_schema_bytes)),
+            match (max_output_bytes, output_schema_bytes) {
+                (Some(limit), Some(bytes)) => Some((limit, bytes)),
+                (None, None) => None,
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "Arrow normalization requires both table and schema byte limits",
+                    ));
+                }
+            },
             defer_output_limit,
         )
     }

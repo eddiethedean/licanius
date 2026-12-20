@@ -1,6 +1,6 @@
 """Conformance cases at the installed records boundary."""
 
-from _legacy import legacy
+
 from typing import Annotated
 
 import pytest
@@ -29,17 +29,23 @@ def test_records_budget_one_extra_pull_and_producer_failure():
         yield {"qty": 0}
         pytest.fail("probed more than one row beyond the limit")
 
-    required = legacy(schema).estimate_workspace(mode="rows", max_errors=0).required_bytes
+    required = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0)).required_bytes
     with pytest.raises(lc.MemoryBudgetError) as error:
-        legacy(schema).records.validate(rows(), memory_budget=required - 1, max_errors=0, max_rows=1)
+        lc.records(rows(), max_rows=1).validate(
+            schema, options=lc.ValidationOptions(max_workspace_bytes=required - 1, max_errors=0)
+        )
     assert error.value.required_bytes == required
     assert not calls
     with pytest.raises(lc.LimitExceededError) as error:
-        legacy(schema).records.validate(rows(), memory_budget=required, max_errors=0, max_rows=1)
+        lc.records(rows(), max_rows=1).validate(
+            schema, options=lc.ValidationOptions(max_workspace_bytes=required, max_errors=0)
+        )
     assert calls == [1, 2] and error.value.limit_name == "max_rows"
     calls.clear()
     with pytest.raises(lc.ProducerError) as error:
-        legacy(schema).records.validate(rows(fail=True), memory_budget=required, max_errors=0, max_rows=1)
+        lc.records(rows(fail=True), max_rows=1).validate(
+            schema, options=lc.ValidationOptions(max_workspace_bytes=required, max_errors=0)
+        )
     assert calls == [1, 2] and isinstance(error.value.__cause__, RuntimeError)
 
 
@@ -47,16 +53,18 @@ def test_records_single_nested_reports_and_path_copying_are_atomic():
     schema = NestedOrder.compile()
     good, convertible = {"qty": 2}, {"qty": "3"}
     row = {"records": [good, convertible]}
-    strict = legacy(schema).records.validate_one(row, summarize=True)
-    assert legacy(schema).records.validate([row], summarize=True) == strict
+    strict = lc.record(row).validate(schema, options=lc.ValidationOptions(summarize=True))
+    assert lc.records([row]).validate(schema, options=lc.ValidationOptions(summarize=True)) == strict
     assert strict.errors[0].path == ("records", 1, "qty")
     assert strict.errors[0].render_path() == "records[1].qty"
-    assert legacy(schema).records.validate_one(row, coerce=True).valid
-    report, output = legacy(schema).records.coerce([row])
+    assert lc.record(row).validate(schema, coerce=True).valid
+    report, output = lc.records([row]).normalize(schema, coerce=True)
     assert report.valid and output == [{"records": [{"qty": 2}, {"qty": 3}]}]
     assert output[0]["records"][0] == good and output[0]["records"][0] is not good
     assert row["records"][1] is convertible and convertible["qty"] == "3"
-    report, output = legacy(schema).records.coerce([row, {"records": [{"qty": "0"}]}], max_errors=0)
+    report, output = lc.records([row, {"records": [{"qty": "0"}]}]).normalize(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=0)
+    )
     assert report.status == "invalid" and report.error_count == 1 and output is None
     assert row["records"][0] is good
 
@@ -68,7 +76,7 @@ def test_records_ordered_preparation_never_observes_an_iterable():
         def __iter__(self):
             pytest.fail("iterated an unsupported source")
 
-    report = legacy(schema).records.validate(Unread(), max_errors=0)
-    assert report.unsupported == legacy(schema).check_support(adapter="records").reason
+    report = lc.records(Unread()).validate(schema, options=lc.ValidationOptions(max_errors=0))
+    assert report.unsupported == lc.records([]).check_support(schema).reason
     assert report.unsupported.rule_id == "declared_order"
     assert report.status == "unsupported" and report.error_count is None

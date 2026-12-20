@@ -96,10 +96,13 @@ impl NestedSchema {
         self.logical.root_field_index(name)
     }
 
-    /// Compatibility accessor for the nested Arrow schema.
-    pub fn arrow_schema(&self) -> Arc<ArrowSchema> {
-        self.arrow_import_schema()
-    }
+    /// Returns the shared layout used for Arrow C Data imports.
+    ///
+    /// ```compile_fail,E0599
+    /// fn layout(schema: &licanius_core::nested::NestedSchema) {
+    ///     schema.arrow_schema();
+    /// }
+    /// ```
     pub fn arrow_import_schema(&self) -> Arc<ArrowSchema> {
         Arc::clone(
             self.arrow_import_schema

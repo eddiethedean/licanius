@@ -1,6 +1,6 @@
 """Python-only Phase 0.8 acceptance, also run on wheels without PyArrow."""
 
-from _legacy import Issue, legacy
+
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from decimal import Decimal, Inexact, InvalidOperation, localcontext
@@ -26,16 +26,16 @@ def codes(report):
 def test_exact_rule_inputs_share_the_native_schema_budget():
     # Include unruled slots in both declaration tables. With 20,000 fields
     # each table fits separately, but the two together exceed 8 MiB.
-    def wide(count, exact, legacy=int):
+    def wide(count, exact, scalar=int):
         annotations = {f"field_{i}": int for i in range(count - 2)}
-        annotations.update(exact=exact, legacy=legacy)
+        annotations.update(exact=exact, scalar=scalar)
         return type("Wide", (lca.Model,), {"__annotations__": annotations})
 
-    legacy = Annotated[int, lc.OneOf(1)]
+    scalar = Annotated[int, lc.OneOf(1)]
     wide(20_000, date).compile()
-    wide(20_000, int, legacy).compile()
+    wide(20_000, int, scalar).compile()
     with pytest.raises(lc.SchemaError, match="declarations exceed the schema size limit"):
-        wide(20_000, date, legacy).compile()
+        wide(20_000, date, scalar).compile()
     with pytest.raises(lc.SchemaError, match="declarations exceed the schema size limit"):
         wide(60_001, Annotated[date, lc.OneOf(lc.Ticks(1))]).compile()
 
@@ -126,7 +126,7 @@ def test_unsupported_rules_and_empty_lattice(annotation):
 ])
 def test_exact_singleton_must_be_in_one_of(base, constraint, member_rule, other, admitted, value):
     accepted = schema_for(Annotated[base, constraint, member_rule(other, admitted)])
-    assert legacy(accepted).validate_row({"value": value}).valid
+    assert lc.record({'value': value}).validate(accepted).valid
     excludes = member_rule(other)
     for metadata in ((constraint, excludes), (excludes, constraint)):
         with pytest.raises(lc.SchemaError, match="conflicts with OneOf"):
@@ -150,7 +150,7 @@ def test_exact_singleton_must_be_in_one_of(base, constraint, member_rule, other,
 ])
 def test_whole_interval_rules_exclude_fixed_components(kind, singleton, other, constraints):
     schema = schema_for(Annotated[kind, *constraints, lc.OneOf(other, singleton)])
-    assert legacy(schema).validate_row({"value": singleton}).valid
+    assert lc.record({'value': singleton}).validate(schema).valid
     for rule, label in ((lc.Ne(singleton), "Ne"), (lc.OneOf(other), "OneOf")):
         for metadata in ((*constraints, rule), (rule, *constraints)):
             with pytest.raises(lc.SchemaError, match=f"whole-interval {label} excludes the only tuple"):
@@ -188,8 +188,15 @@ def test_interval_component_types_take_precedence_over_overflow(interval, compon
                 ]
 
         for cap in (0, 1, 10):
-            check(legacy(schema).validate_rows(batch, max_errors=cap, summarize=True), cap)
-            report, output = legacy(schema).coerce_rows(batch, max_errors=cap, summarize=True)
+            check(
+                lc.records(batch).validate(
+                    schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+                ),
+                cap,
+            )
+            report, output = lc.records(batch).normalize(
+                schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            )
             check(report, cap)
             assert output is None
 
@@ -199,7 +206,7 @@ def test_whole_interval_ne_with_unconstrained_component():
     schema = schema_for(Annotated[
         lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.Ne(excluded),
     ])
-    report = legacy(schema).validate_rows([{"value": excluded}, {"value": lc.DayTimeInterval(5, 1)}])
+    report = lc.records([{'value': excluded}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
     assert codes(report) == [(0, "forbidden_value", None)]
 
 
@@ -207,7 +214,7 @@ def test_whole_interval_one_of_with_unconstrained_component():
     schema = schema_for(Annotated[
         lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.OneOf(lc.DayTimeInterval(5, 1)),
     ])
-    report = legacy(schema).validate_rows([{"value": lc.DayTimeInterval(5, 0)}, {"value": lc.DayTimeInterval(5, 1)}])
+    report = lc.records([{'value': lc.DayTimeInterval(5, 0)}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
     assert codes(report) == [(0, "not_in_set", None)]
 
 
@@ -220,8 +227,8 @@ def test_date_calendar_and_representations():
         days = value.toordinal() - 719163
         for dtype, factor in ((date, 1), (lc.Date32, 1), (lc.Date64, 86_400_000)):
             schema = schema_for(Annotated[dtype, lc.Eq(lc.Ticks(days * factor))])
-            assert legacy(schema).validate_row({"value": value}).valid
-            assert codes(legacy(schema).validate_row({"value": datetime.combine(value, time())})) == [
+            assert lc.record({'value': value}).validate(schema).valid
+            assert codes(lc.record({'value': datetime.combine(value, time())}).validate(schema)) == [
                 (0, "type_mismatch", None),
             ]
     with pytest.raises(ValueError):
@@ -249,8 +256,8 @@ def test_temporal_components_from_serialized_state(annotation, constructor, stat
     row = {"value": value}
     schema = schema_for(annotation)
     expected = [(0, "out_of_range", None)]
-    assert codes(legacy(schema).validate_row(row)) == expected
-    report, output = legacy(schema).coerce_rows([row])
+    assert codes(lc.record(row).validate(schema)) == expected
+    report, output = lc.records([row]).normalize(schema, coerce=True, names='alias')
     assert codes(report) == expected and output is None
 
 
@@ -266,17 +273,25 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
     epoch = datetime(1970, 1, 1)
     prior = epoch - timedelta(microseconds=1)
     nano = schema_for(Annotated[datetime, lc.Timestamp("ns"), lc.Eq(lc.Ticks(-1000))])
-    assert legacy(nano).validate_row({"value": prior}).valid
-    assert codes(legacy(nano).validate_rows([
-        {"value": datetime.min}, {"value": datetime.max},
-        {"value": prior.replace(tzinfo=ExplodingZone())}, {"value": prior.replace(fold=1)},
-    ])) == [
-        (0, "out_of_range", None), (1, "out_of_range", None),
-        (2, "type_mismatch", None), (3, "type_mismatch", None),
+    assert lc.record({"value": prior}).validate(nano).valid
+    assert codes(
+        lc.records(
+            [
+                {"value": datetime.min},
+                {"value": datetime.max},
+                {"value": prior.replace(tzinfo=ExplodingZone())},
+                {"value": prior.replace(fold=1)},
+            ]
+        ).validate(nano)
+    ) == [
+        (0, "out_of_range", None),
+        (1, "out_of_range", None),
+        (2, "type_mismatch", None),
+        (3, "type_mismatch", None),
     ]
     utc = schema_for(Annotated[datetime, lc.Timestamp("ns", timezone="UTC")])
-    assert legacy(utc).validate_row({"value": prior.replace(tzinfo=timezone.utc)}).valid
-    assert codes(legacy(utc).validate_row({"value": prior})) == [(0, "type_mismatch", None)]
+    assert lc.record({'value': prior.replace(tzinfo=timezone.utc)}).validate(utc).valid
+    assert codes(lc.record({'value': prior}).validate(utc)) == [(0, "type_mismatch", None)]
 
     for unit, expected in (("s", "precision_loss"), ("ms", "precision_loss"), ("us", None), ("ns", None)):
         marker = lc.Time32(unit) if unit in ("s", "ms") else lc.Time64(unit)
@@ -286,21 +301,21 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
             (timedelta, lc.Duration(unit), timedelta(microseconds=-1)),
         ):
             schema = schema_for(Annotated[representation, declaration])
-            report = legacy(schema).validate_row({"value": value}, coerce=True)
+            report = lc.record({'value': value}).validate(schema, coerce=True)
             assert codes(report) == ([] if expected is None else [(0, expected, None)])
-            assert codes(legacy(schema).validate_rows([{"value": "0"}, {"value": 0}], coerce=True)) == [
+            assert codes(lc.records([{'value': '0'}, {'value': 0}]).validate(schema, coerce=True)) == [
                 (0, "invalid_token" if representation is datetime else "type_mismatch", None),
                 (1, "type_mismatch", None),
             ]
     duration = schema_for(Annotated[timedelta, lc.Duration("us"), lc.MultipleOf(lc.Ticks(5))])
-    assert legacy(duration).validate_rows([{"value": timedelta(microseconds=i)} for i in (-5, 0, 5)]).valid
-    assert codes(legacy(duration).validate_row({"value": timedelta(microseconds=-6)})) == [
+    assert lc.records([{'value': timedelta(microseconds=i)} for i in (-5, 0, 5)]).validate(duration).valid
+    assert codes(lc.record({'value': timedelta(microseconds=-6)}).validate(duration)) == [
         (0, "not_multiple_of", None),
     ]
-    assert codes(legacy(duration).validate_row({"value": timedelta.max})) == [(0, "out_of_range", None)]
+    assert codes(lc.record({'value': timedelta.max}).validate(duration)) == [(0, "out_of_range", None)]
     clock = schema_for(Annotated[time, lc.Time64("ns")])
     for value in (time(tzinfo=ExplodingZone()), time(fold=1)):
-        assert codes(legacy(clock).validate_row({"value": value})) == [(0, "type_mismatch", None)]
+        assert codes(lc.record({'value': value}).validate(clock)) == [(0, "type_mismatch", None)]
 
 
 @pytest.mark.parametrize("scale", [-(1 << 31), -129, -2, 0, 2, 3, 128, (1 << 31) - 1])
@@ -318,7 +333,7 @@ def test_decimal_quantum_and_precision_ignore_context(scale):
             Decimal("NaN"), Decimal("sNaN"), Decimal("-Infinity"),
             Decimal((0, (7,) * 20_000, -scale)),
         )]
-        assert codes(legacy(schema).validate_rows(rows, coerce=True)) == [
+        assert codes(lc.records(rows).validate(schema, coerce=True)) == [
             (3, "not_multiple_of", None), (4, "out_of_range", None), (5, "type_mismatch", None),
             (6, "non_finite", None), (7, "non_finite", None), (8, "non_finite", None),
             (9, "out_of_range", None),
@@ -336,25 +351,33 @@ def test_component_precedence_path_summary_and_pickle():
                 (2, "lower_bound", "days")]
     schema = Period.compile()
     for cap in (0, 1, 100, 200):
-        report = legacy(schema).validate_rows(iter(rows), max_errors=cap, summarize=True)
+        report = lc.records(iter(rows)).validate(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
         assert report.error_count == 3 and codes(report) == expected[:cap]
         assert [(count.code, count.count) for count in report.failure_summary] == [("lower_bound", 3)]
-        plan = legacy(schema).estimate_workspace(mode="rows", max_errors=cap, summarize=True)
-        assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
+        plan = lc.records([]).estimate_workspace(
+            schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+        )
+        assert (
+            report.workspace.managed_bytes
+            == plan.required_bytes
+            == sum(dict(report.workspace.categories).values())
+        )
         assert pickle.loads(pickle.dumps(report)) == report
 
     class Calendar(lca.Model):
         periods: list[Period]
 
-    issue, = legacy(Calendar.compile()).validate_row({"periods": [rows[1]]}).errors
+    issue, = lc.record({'periods': [rows[1]]}).validate(Calendar.compile()).errors
     assert (issue.path, issue.component) == (("periods", 0, "value"), "milliseconds")
     assert pickle.loads(pickle.dumps(issue)) == issue
 
     whole = schema_for(Annotated[
         lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 86_399_999)), lc.Component("days", lc.Le(0)),
     ])
-    assert legacy(whole).validate_row({"value": lc.DayTimeInterval(0, 86_399_999)}).valid
-    assert codes(legacy(whole).validate_row({"value": lc.DayTimeInterval(1, -1)})) == [
+    assert lc.record({'value': lc.DayTimeInterval(0, 86399999)}).validate(whole).valid
+    assert codes(lc.record({'value': lc.DayTimeInterval(1, -1)}).validate(whole)) == [
         (0, "not_equal", None),
     ]
 
@@ -374,43 +397,58 @@ def test_routes_preflight_and_normalization_is_atomic():
         value: Annotated[datetime, lc.Timestamp("s", timezone="+00:00")]
 
     for exact in (schema, ArrowOnly.compile()):
-        assert legacy(exact).validate_json(b"[]").unsupported.feature == "json_exact_conversion"
-        with pytest.raises(lc.UnsupportedOperationError):
-            legacy(exact).estimate_workspace(mode="json")
+        assert lc.json(b'[]').validate(exact).unsupported.feature == "json_exact_conversion"
+        assert lc.json(b"[]").estimate_workspace(exact).feature == "json_exact_conversion"
     arrow_only = ArrowOnly.compile()
-    report, output = legacy(arrow_only).coerce_json(b"[]")
+    report, output = lc.json(b'[]').normalize(arrow_only, coerce=True, names='alias')
     assert report.status == "unsupported" and output is None
-    assert legacy(schema).coerce_json(b"[]")[1] == []
-    assert legacy(arrow_only).validate_rows(Untouched()).unsupported.feature == "record_timestamp_timezone"
-    report, output = legacy(arrow_only).coerce_rows([])
+    assert lc.json(b'[]').normalize(schema, coerce=True, names='alias')[1] == []
+    assert lc.records(Untouched()).validate(arrow_only).unsupported.feature == "record_timestamp_timezone"
+    report, output = lc.records([]).normalize(arrow_only, coerce=True, names='alias')
     assert report.status == "unsupported" and output is None
-    plan = legacy(schema).estimate_workspace(mode="rows_output")
+    plan = lc.records([]).estimate_workspace(schema, operation='normalize', coerce=True)
     with pytest.raises(lc.MemoryBudgetError) as short:
-        legacy(schema).coerce_rows([], memory_budget=plan.required_bytes - 1)
+        lc.records([]).normalize(
+            schema,
+            coerce=True,
+            names="alias",
+            options=lc.ValidationOptions(max_workspace_bytes=plan.required_bytes - 1),
+        )
     assert short.value.required_bytes == plan.required_bytes
     first = {"posted at": date(2020, 1, 1), "amount": Decimal("1.20"), "count": "4"}
     rows = [first, {**first, "count": 4}]
-    report, output = legacy(schema).coerce_rows(rows, memory_budget=plan.required_bytes)
+    report, output = lc.records(rows).normalize(
+        schema,
+        coerce=True,
+        names="alias",
+        options=lc.ValidationOptions(max_workspace_bytes=plan.required_bytes),
+    )
     assert report.valid and output[0]["count"] == 4
     assert output[0]["posted at"] == first["posted at"]
     assert output[0]["amount"] == first["amount"]
     assert output[1] == rows[1] and output[1] is not rows[1] and first["count"] == "4"
-    report, output = legacy(schema).coerce_rows([first, {**first, "amount": Decimal("1.2")}])
+    report, output = lc.records([first, {**first, "amount": Decimal("1.2")}]).normalize(
+        schema, coerce=True, names="alias"
+    )
     assert output is None and codes(report) == [(1, "type_mismatch", None)]
 
 
-def test_wide_legacy_row_uses_single_byte_finding_slots():
+def test_wide_scalar_row_uses_single_byte_finding_slots():
     fields = {f"col_{i}": int for i in range(128)}
     model = type("WideLegacyRow", (lca.Model,), {"__annotations__": fields})
     schema = model.compile()
     row = dict.fromkeys(fields, 0)
     row["col_50"] = "invalid"
     del row["col_100"]
-    estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=2, summarize=True)
-    report = legacy(schema).validate_rows([row], max_errors=2, summarize=True,
-                                  memory_budget=estimate.required_bytes)
-    assert dict(report.capacities)["row_field_slots"] == len(fields)
-    assert report.managed_bytes == estimate.required_bytes
+    estimate = lc.records([]).estimate_workspace(
+        schema, options=lc.ValidationOptions(max_errors=2, summarize=True)
+    )
+    report = lc.records([row]).validate(
+        schema,
+        options=lc.ValidationOptions(max_errors=2, summarize=True, max_workspace_bytes=estimate.required_bytes),
+    )
+    assert dict(report.workspace.categories)["row_field_slots"] == len(fields)
+    assert report.workspace.managed_bytes == estimate.required_bytes
     assert [(error.field, error.code) for error in report.errors] == [
         ("col_50", "type_mismatch"), ("col_100", "missing_field"),
     ]
@@ -471,7 +509,9 @@ def test_decimal_row_predicates_match_integer_oracle(layout, maximum, scale, ste
             flags = context.flags.copy()
             for cap in (0, 1, 100, len(expected) + 1):
                 for summarize in (False, True):
-                    report = legacy(schema).validate_rows(iter(rows), max_errors=cap, summarize=summarize)
+                    report = lc.records(iter(rows)).validate(
+                        schema, options=lc.ValidationOptions(max_errors=cap, summarize=summarize)
+                    )
                     assert report.rows_examined == len(rows)
                     assert report.error_count == len(expected)
                     assert report.truncated == (cap < len(expected))
@@ -500,7 +540,7 @@ def test_decimal_fallback_preserves_rule_order(layout):
     )
     for rules, coefficient, code in predicates:
         schema = schema_for(Annotated[Decimal, marker, *rules])
-        assert codes(legacy(schema).validate_row({"value": decimal_value(coefficient, 2)})) == [(0, code, None)]
+        assert codes(lc.record({'value': decimal_value(coefficient, 2)}).validate(schema)) == [(0, code, None)]
 
 
 def test_decimal_shortcuts_nested_report_coercion_and_budgets():
@@ -520,18 +560,21 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
         {"amount": decimal_value(-(10**75 + 1), 2), "tax": decimal_value(10**38, 2)},
         {"tax": None, "unexpected": 1},
     ], "count": "5"}
-    report = legacy(schema).validate_rows(iter((good, bad)), coerce=True, summarize=True)
+    report = lc.records(iter((good, bad))).validate(
+        schema, coerce=True, options=lc.ValidationOptions(summarize=True)
+    )
     assert [(issue.row, issue.path, issue.code) for issue in report.errors] == [
         (1, ("entries", 0, "amount"), "not_multiple_of"),
         (1, ("entries", 0, "tax"), "out_of_range"),
         (1, ("entries", 1, "amount"), "missing_field"),
-        (1, ("entries", 1, "unexpected"), "extra_field"),
+        (1, ("entries", 1), "extra_field"),
     ]
-    report, normalized = legacy(schema).coerce_rows([good])
+    assert report.errors[-1].source_name == "unexpected"
+    report, normalized = lc.records([good]).normalize(schema, coerce=True, names='alias')
     assert report.valid and normalized == [{"entries": [good_entry], "count": 4}]
     assert normalized[0]["entries"] == good["entries"] and normalized[0]["entries"] is not good["entries"]
     assert good_entry["amount"] is amount and good["count"] == "4"
-    report, normalized = legacy(schema).coerce_rows([good, bad])
+    report, normalized = lc.records([good, bad]).normalize(schema, coerce=True, names='alias')
     assert report.error_count == 4 and normalized is None
 
     class Uniterated:
@@ -539,22 +582,46 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
             pytest.fail("workspace preflight must run before iteration")
 
     for coerce, valid in ((False, {**good, "count": 4}), (True, good)):
-        mode = "rows_coerce" if coerce else "rows"
-        budget = legacy(schema).estimate_workspace(mode=mode, summarize=True).required_bytes
-        report = legacy(schema).validate_rows(iter((valid,)), memory_budget=budget, coerce=coerce, summarize=True)
-        assert report.valid and report.managed_bytes == budget
+        budget = (
+            lc.records([])
+            .estimate_workspace(schema, coerce=coerce, options=lc.ValidationOptions(summarize=True))
+            .required_bytes
+        )
+        report = lc.records(iter((valid,))).validate(
+            schema, coerce=coerce, options=lc.ValidationOptions(max_workspace_bytes=budget, summarize=True)
+        )
+        assert report.valid and report.workspace.managed_bytes == budget
         with pytest.raises(lc.MemoryBudgetError):
-            legacy(schema).validate_rows(Uniterated(), memory_budget=budget - 1, coerce=coerce, summarize=True)
-    budget = legacy(schema).estimate_workspace(mode="rows_output", summarize=True).required_bytes
-    report, normalized = legacy(schema).coerce_rows([good], memory_budget=budget, summarize=True)
-    assert report.valid and report.managed_bytes == budget and normalized is not None
+            lc.records(Uniterated()).validate(
+                schema,
+                coerce=coerce,
+                options=lc.ValidationOptions(max_workspace_bytes=budget - 1, summarize=True),
+            )
+    budget = (
+        lc.records([])
+        .estimate_workspace(
+            schema, operation="normalize", coerce=True, options=lc.ValidationOptions(summarize=True)
+        )
+        .required_bytes
+    )
+    report, normalized = lc.records([good]).normalize(
+        schema,
+        coerce=True,
+        names="alias",
+        options=lc.ValidationOptions(max_workspace_bytes=budget, summarize=True),
+    )
+    assert report.valid and report.workspace.managed_bytes == budget and normalized is not None
     with pytest.raises(lc.MemoryBudgetError):
-        legacy(schema).coerce_rows([good], memory_budget=budget - 1, summarize=True)
-
+        lc.records([good]).normalize(
+            schema,
+            coerce=True,
+            names="alias",
+            options=lc.ValidationOptions(max_workspace_bytes=budget - 1, summarize=True),
+        )
 
 
 @pytest.mark.parametrize("layout", [lca.Decimal32, lca.Decimal64, lca.Decimal128, lca.Decimal256])
 def test_decimal_nonnegative_includes_both_signed_zeros(layout):
     schema = schema_for(Annotated[Decimal, layout(2, 2), lc.Ge(lc.Coefficient(0))])
     rows = [{"value": Decimal(value)} for value in ("0.00", "-0.00", "-0.05", "0.05")]
-    assert codes(legacy(schema).validate_rows(rows)) == [(2, "lower_bound", None)]
+    assert codes(lc.records(rows).validate(schema)) == [(2, "lower_bound", None)]

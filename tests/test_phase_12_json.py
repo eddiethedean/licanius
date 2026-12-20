@@ -1,6 +1,6 @@
 """Capability and parser regressions for the installed JSON route."""
 
-from _legacy import legacy
+
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -22,13 +22,16 @@ class Nested(lca.Model):
 
 def test_json_picks_first_declared_blocker_before_reading_source():
     schema = Nested.compile()
-    report = legacy(schema).json.validate(b"malformed input", max_errors=0)
-    assert report.unsupported == legacy(schema).check_support(adapter="json", max_errors=0).reason
+    report = lc.json(b"malformed input").validate(schema, options=lc.ValidationOptions(max_errors=0))
+    assert (
+        report.unsupported
+        == lc.json(b"[]").check_support(schema, options=lc.ValidationOptions(max_errors=0)).reason
+    )
     assert report.unsupported.feature == "json_exact_conversion"
     assert report.unsupported.path == ("items", "day")
-    assert report.status == "unsupported" and report.managed_bytes == 0
+    assert report.status == "unsupported" and report.workspace.managed_bytes == 0
     assert report.error_count is None and report.failure_summary is None
-    report, output = legacy(schema).json.coerce(b"malformed input")
+    report, output = lc.json(b'malformed input').normalize(schema, coerce=True)
     assert report.unsupported.feature == "binary_json_field"
     assert report.unsupported.path == ("items", "binary")
     assert output is None
@@ -40,14 +43,10 @@ def test_json_can_report_precision_loss_and_preserve_a_late_document_error():
 
     schema = Line.compile()
     rows = b'[{"amount":"1.234"}]'
-    report = legacy(schema).json.validate(rows, coerce=True)
+    report = lc.json(rows).validate(schema, coerce=True)
     assert report.status == "invalid" and report.errors[0].code == "precision_loss"
     assert report.failure_summary is None
     with pytest.raises(lc.JsonDocumentError) as error:
-        legacy(schema).json.coerce(rows + b"x", max_errors=0)
+        lc.json(rows + b'x').normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=0))
     assert error.value.code == "trailing_input" and error.value.byte_offset == len(rows)
     assert error.value.__cause__ is not None
-
-
-
-

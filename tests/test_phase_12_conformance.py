@@ -6,7 +6,7 @@ from typing import Annotated
 
 import licanius as lc
 import pytest
-from _legacy import legacy
+
 from order_models import RULES, Order
 from order_oracle import order_oracle
 
@@ -49,9 +49,13 @@ def test_shared_nested_conformance(cap, route):
     expected = order_oracle(rows)
     match route:
         case "records":
-            report = legacy(schema).validate_rows(iter(rows), max_errors=cap, summarize=True)
+            report = lc.records(iter(rows)).validate(
+                schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            )
         case "json":
-            report = legacy(schema).validate_json(json.dumps(rows).encode(), max_errors=cap)
+            report = lc.json(json.dumps(rows).encode()).validate(
+                schema, options=lc.ValidationOptions(max_errors=cap)
+            )
         case "arrow":
             pa = pytest.importorskip("pyarrow")
             fields = [("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64())]
@@ -59,7 +63,9 @@ def test_shared_nested_conformance(cap, route):
             batch = pa.record_batch([column], names=["lines"])
             batches = [batch.slice(0, 17), batch.slice(17, 0), batch.slice(17)]
             reader = pa.RecordBatchReader.from_batches(batch.schema, batches)
-            report = legacy(schema).validate_many(reader, max_errors=cap, workers=4, summarize=True)
+            report = lc.arrow(reader, workers=4).validate(
+                schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+            )
     assert report.valid == (not expected)
     assert report.truncated == (len(expected) > cap)
     errors = [
@@ -90,9 +96,9 @@ class Untouchable:
 @pytest.mark.parametrize("adapter", ["records", "arrow"])
 def test_no_source_access_on_known_budget_failure(adapter):
     schema = Quantity.compile()
-    validate = legacy(schema).validate_rows if adapter == "records" else legacy(schema).validate_many
+    validate = lc.records if adapter == "records" else lc.arrow
     with pytest.raises(lc.MemoryBudgetError):
-        validate(Untouchable(), memory_budget=0)
+        validate(Untouchable()).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0))
 
 
 def test_records_extra_pull_is_bounded():
@@ -104,17 +110,6 @@ def test_records_extra_pull_is_bounded():
             yield {"qty": qty}
 
     with pytest.raises(lc.LimitExceededError) as error:
-        legacy(Quantity.compile()).validate_rows(source(), max_rows=1, max_errors=0)
+        lc.records(source(), max_rows=1).validate(Quantity.compile(), options=lc.ValidationOptions(max_errors=0))
     assert error.value.limit_name == "max_rows"
     assert observed == [3, 0]
-
-
-def run_prepared_case(adapter, schema, source, expected, *, supported):
-    from licanius_api._adapter_protocol import Unsupported
-
-    plan = adapter.validate(schema, {"max_errors": 100})
-    assert isinstance(plan, Unsupported) == (not supported)
-    if callable(plan):
-        assert_result(plan(source), expected, 1, 100)
-
-

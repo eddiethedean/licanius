@@ -136,11 +136,7 @@ def _checked_adapter(provider: object, expected: AdapterName) -> Adapter:
     if (
         type(route) is not str
         or not hasattr(provider, "version")
-        or not callable(getattr(provider, "validate", None))
-        or any(
-            operation is not None and not callable(operation)
-            for operation in (getattr(provider, name, None) for name in OPERATIONS)
-        )
+        or any(not callable(getattr(provider, name, None)) for name in OPERATIONS[expected])
         or any(
             hook is not None and not callable(hook)
             for hook in (getattr(provider, name, None) for name in
@@ -231,21 +227,20 @@ def _schema_description_checker() -> Callable[..., object]:
         except ImportError as error:
             missing = missing or error
             continue
-        checker = getattr(module, "check_schema_description", None)
-        if checker is not None:
-            return cast(Callable[..., object], checker)
-        # An installed adapter without the checker is from another release: name it.
         try:
             _checked_adapter(getattr(module, "ADAPTER", None), name)
         except ImportError as error:
             incompatible = incompatible or _IncompatibleAdapter(
                 f"{error}; install matching versions of licanius-api and the adapters"
             )
-        else:
-            incompatible = incompatible or _IncompatibleAdapter(
-                f"Licanius {name} adapter does not provide the schema checker; "
-                "install matching versions of licanius-api and the adapters"
-            )
+            continue
+        checker = getattr(module, "check_schema_description", None)
+        if callable(checker):
+            return cast(Callable[..., object], checker)
+        incompatible = incompatible or _IncompatibleAdapter(
+            f"Licanius {name} adapter does not provide the schema checker; "
+            "install matching versions of licanius-api and the adapters"
+        )
     if incompatible is not None:
         raise incompatible
     raise ImportError("no Licanius adapter is installed; install licanius") from missing

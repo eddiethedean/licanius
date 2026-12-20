@@ -429,16 +429,6 @@ fn check_wire(
     Ok(None)
 }
 
-/// Check a diagnostic payload as plain Python values. The interface keeps
-/// ownership of its public issue types and constructs them after this check.
-#[pyfunction]
-pub fn check_issue_prefix(
-    issues: &Bound<'_, PyTuple>,
-    rows: u64,
-) -> PyResult<Option<&'static str>> {
-    check_prefix(issues, rows, &mut false)
-}
-
 fn check_prefix(
     issues: &Bound<'_, PyTuple>,
     rows: u64,

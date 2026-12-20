@@ -1,6 +1,6 @@
 """Phase 0.11 compilation and preflight work without an Arrow producer."""
 
-from _legacy import legacy
+
 from datetime import datetime
 from decimal import Decimal
 import sys
@@ -108,11 +108,11 @@ def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested,
             pytest.fail("iterated an unsupported dataset input")
 
     model = NestedEvent if nested else Event
-    assert legacy(model.compile()).validate_row({}).unsupported.feature == "record_timestamp_timezone"
+    assert lc.record({}).validate(model.compile()).unsupported.feature == "record_timestamp_timezone"
 
     schema = model.compile(dataset_rules=(lc.Monotonic("clock", ref("time")),))
-    for method, source in ((legacy(schema).validate_row, {}), (legacy(schema).validate_rows, Untouched())):
-        report = method(source, coerce=coerce)
+    for method, source in ((lc.record, {}), (lc.records, Untouched())):
+        report = method(source).validate(schema, coerce=coerce)
         assert report.unsupported.feature == "ordered_dataset"
         assert report.unsupported.rule_id == "clock"
 
@@ -131,22 +131,30 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
 
     schema = Record.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
     options = dict(workers=64, max_errors=cap, summarize=True)
-    estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
+    estimate = lc.arrow(None, workers=options["workers"]).estimate_workspace(
+        schema, options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"])
+    )
     assert estimate.requested_workers == 64 and estimate.effective_workers_upper_bound == 1
     assert "serial" in " ".join(estimate.worker_assumptions)
     assert sum(dict(estimate.categories).values()) == estimate.required_bytes
     for budget in (0, estimate.required_bytes - 1):
         with pytest.raises(lc.MemoryBudgetError) as err:
-            legacy(schema).validate_many(Untouched(), memory_budget=budget, **options)
+            lc.arrow(Untouched(), workers=options["workers"]).validate(
+                schema,
+                options=lc.ValidationOptions(
+                    max_workspace_bytes=budget, max_errors=options["max_errors"], summarize=options["summarize"]
+                ),
+            )
         assert (err.value.required_bytes, err.value.budget_bytes) == (estimate.required_bytes, budget)
     with pytest.raises(lc.InvalidOptionError):
-        legacy(schema).validate_many(Untouched(), max_errors=sys.maxsize, memory_budget=0)
-    for mode in ("rows", "rows_coerce", "rows_output", "json", "json_coerce", "json_output",
-                 "arrow_text", "arrow_text_output"):
-        kwargs = {"text_sources": {"key": lc.Utf8}} if mode.startswith("arrow") else {}
-        with pytest.raises(lc.UnsupportedOperationError) as error:
-            legacy(schema).estimate_workspace(mode=mode, **kwargs)
-        assert error.value.report.unsupported.feature == "ordered_dataset"
-    for method, source in ((legacy(schema).validate_row, {}), (legacy(schema).validate_rows, []),
-                           (legacy(schema).validate_json, b"malformed")):
-        assert method(source, coerce=True).unsupported.feature == "ordered_dataset"
+        lc.arrow(Untouched()).validate(
+            schema, options=lc.ValidationOptions(max_errors=sys.maxsize, max_workspace_bytes=0)
+        )
+    for reader in (lc.records([]), lc.json(b"[]"), lc.arrow(None, text_sources={"key": lc.Utf8})):
+        for operation in ("validate", "normalize"):
+            reason = reader.estimate_workspace(schema, operation=operation, coerce=True)
+            assert reason.feature == "ordered_dataset"
+        if not isinstance(reader, lc.ArrowReader):
+            assert reader.estimate_workspace(schema).feature == "ordered_dataset"
+    for method, source in ((lc.record, {}), (lc.records, []), (lc.json, b"malformed")):
+        assert method(source).validate(schema, coerce=True).unsupported.feature == "ordered_dataset"

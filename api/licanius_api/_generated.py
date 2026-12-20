@@ -231,6 +231,8 @@ class _UnsupportedPayload(TypedDict):
     path: tuple[str | int, ...] | None
     rule_id: str | None
 
+_UnsupportedTuple: TypeAlias = tuple[Literal["unsupported"], str, tuple[str | int, ...] | None, str | None]
+
 
 class _MetadataPayload(TypedDict):
     kind: Literal["metadata"]
@@ -239,6 +241,8 @@ class _MetadataPayload(TypedDict):
     managed_bytes: int
     capacities: tuple[tuple[str, int], ...]
     failure_summary: tuple[SummaryData, ...] | None
+
+_MetadataTuple: TypeAlias = tuple[Literal["metadata"], int, tuple[IssueData, ...], int, tuple[tuple[str, int], ...], tuple[SummaryData, ...] | None]
 
 
 class _DataPayload(TypedDict):
@@ -252,6 +256,8 @@ class _DataPayload(TypedDict):
     simd_backends: tuple[str, ...]
     failure_summary: tuple[SummaryData, ...] | None
 
+_DataTuple: TypeAlias = tuple[Literal["data"], int, int, tuple[IssueData, ...], int, tuple[tuple[str, int], ...], int, tuple[str, ...], tuple[SummaryData, ...] | None]
+
 
 class _EstimatePayload(TypedDict):
     kind: Literal["estimate"]
@@ -260,12 +266,16 @@ class _EstimatePayload(TypedDict):
     estimate: str
     effective_workers_upper_bound: int
 
+_EstimateTuple: TypeAlias = tuple[Literal["estimate"], int | None, tuple[tuple[str, int], ...], str, int]
+
 
 class _FailurePayload(TypedDict):
     kind: Literal["failure"]
     code: str
     detail: object
     cause: BaseException | None
+
+_FailureTuple: TypeAlias = tuple[Literal["failure"], str, object, BaseException | None]
 
 
 # Ordered compact layouts. Slot zero holds the exact tag string.

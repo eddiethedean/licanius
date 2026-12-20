@@ -1,6 +1,6 @@
 """Phase 0.6 native JSON contract and boundary tests."""
 
-from _legacy import legacy
+import licanius as lc
 import json
 import math
 import pickle
@@ -14,7 +14,27 @@ from typing import Annotated
 import pytest
 
 from licanius import (
-    Bool, Alias as Column, Contains, Float32, Float64, Ge, Int8, Int16, Int32, Int64, InvalidOptionError, JsonDocumentError, LimitExceededError, MemoryBudgetError, MinLength, Pattern, SchemaError, UnsupportedOperationError, UnsupportedInputError, UInt8, UInt16, UInt32, UInt64,
+    Bool,
+    Alias,
+    Contains,
+    Float32,
+    Float64,
+    Ge,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    InvalidOptionError,
+    JsonDocumentError,
+    LimitExceededError,
+    MemoryBudgetError,
+    MinLength,
+    Pattern,
+    UnsupportedInputError,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
 )
 from licanius_arrow import Dictionary, LargeUtf8, RunEndEncoded, Model as ValidationModel
 
@@ -29,13 +49,16 @@ def test_order_workflow_preserves_integer_lexemes_and_normalizes_explicitly():
     schema = Order.compile()
     payload = b'[{"order_id":9007199254740993,"quantity":"3","expedited":false}]'
 
-    strict = legacy(schema).validate_json(payload)
-    assert [(issue.field, issue.code) for issue in strict.errors] == [
+    strict = lc.json(payload).validate(schema)
+    assert [
+        (issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in strict.errors
+    ] == [
         ("quantity", "type_mismatch"),
     ]
-    assert legacy(schema).validate_json(payload, coerce=True).valid
+    assert lc.json(payload).validate(schema, coerce=True).valid
 
-    report, normalized = legacy(schema).coerce_json(payload, max_rows=1)
+    report, normalized = lc.json(payload, max_rows=1).normalize(schema, coerce=True, names='alias')
     assert report.valid
     assert normalized == [
         {"order_id": 9007199254740993, "quantity": 3, "expedited": False},
@@ -45,13 +68,16 @@ def test_order_workflow_preserves_integer_lexemes_and_normalizes_explicitly():
         b'[{"order_id":9007199254740993,"quantity":3,"expedited":false},'
         b'{"order_id":9007199254740994,"quantity":0,"expedited":true}]'
     )
-    report, normalized = legacy(schema).coerce_json(late_failure, max_rows=2)
+    report, normalized = lc.json(late_failure, max_rows=2).normalize(schema, coerce=True, names='alias')
     assert report.rows_examined == 2 and report.error_count == 1
     assert normalized is None
-    assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
+    assert [
+        (issue.row, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in report.errors
+    ] == [
         (1, "quantity", "lower_bound"),
     ]
-    capped = legacy(schema).validate_json(late_failure, max_errors=0)
+    capped = lc.json(late_failure).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert capped.rows_examined == 2 and capped.error_count == 1
     assert capped.errors == () and capped.truncated
 
@@ -62,17 +88,20 @@ def test_json_numeric_token_kinds_and_cross_kind_conversions():
         real: float
 
     schema = Numeric.compile()
-    assert legacy(schema).validate_json(b'[{"whole":1,"real":1e0}]').valid
+    assert lc.json(b'[{"whole":1,"real":1e0}]').validate(schema).valid
 
-    report = legacy(schema).validate_json(b'[{"whole":1e0,"real":1}]')
-    assert [(issue.field, issue.code) for issue in report.errors] == [
+    report = lc.json(b'[{"whole":1e0,"real":1}]').validate(schema)
+    assert [
+        (issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in report.errors
+    ] == [
         ("whole", "type_mismatch"),
         ("real", "type_mismatch"),
     ]
-    assert legacy(schema).validate_json(b'[{"whole":1.0,"real":1}]').error_count == 2
-    assert legacy(schema).validate_json(b'[{"whole":1e0,"real":1}]', coerce=True).valid
+    assert lc.json(b'[{"whole":1.0,"real":1}]').validate(schema).error_count == 2
+    assert lc.json(b'[{"whole":1e0,"real":1}]').validate(schema, coerce=True).valid
 
-    report, normalized = legacy(schema).coerce_json(b'[{"whole":1e0,"real":1}]')
+    report, normalized = lc.json(b'[{"whole":1e0,"real":1}]').normalize(schema, coerce=True, names='alias')
     assert report.valid
     assert normalized == [{"whole": 1, "real": 1.0}]
 
@@ -86,15 +115,15 @@ def test_row_shape_diagnostics_are_exact_and_ordered_at_zero_cap():
         b'[null,{"label":false,"rogue":{"nested":1}},'
         b'{"id":-1,"rogue":0}]'
     )
-    report = legacy(Record.compile()).validate_json(payload, max_errors=0)
+    report = lc.json(payload).validate(Record.compile(), options=lc.ValidationOptions(max_errors=0))
     assert report.rows_examined == 3
     assert report.error_count == 7
     assert report.errors == ()
     assert report.truncated
 
-    report = legacy(Record.compile()).validate_json(payload, max_errors=10)
+    report = lc.json(payload).validate(Record.compile(), options=lc.ValidationOptions(max_errors=10))
     assert [
-        (issue.row, issue.field_index, issue.field, issue.code)
+        (issue.row, issue.field_index, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
         for issue in report.errors
     ] == [
         (0, None, None, "invalid_row"),
@@ -112,12 +141,12 @@ def test_nullability_requires_a_present_key():
         value: str | None
 
     schema = Maybe.compile()
-    report = legacy(schema).validate_json(b'[{}, {"value":null}]')
+    report = lc.json(b'[{}, {"value":null}]').validate(schema)
     assert report.rows_examined == 2
     assert [(issue.row, issue.code) for issue in report.errors] == [
         (0, "missing_field"),
     ]
-    report, normalized = legacy(schema).coerce_json(b'[{"value":null}]')
+    report, normalized = lc.json(b'[{"value":null}]').normalize(schema, coerce=True, names='alias')
     assert report.valid and normalized == [{"value": None}]
 
 
@@ -126,8 +155,8 @@ def test_key_order_is_immaterial_and_output_uses_schema_order():
         id: UInt8
         label: str
 
-    report, normalized = legacy(Record.compile()).coerce_json(
-        b'[{"label":"ready","id":7}]'
+    report, normalized = lc.json(b'[{"label":"ready","id":7}]').normalize(
+        Record.compile(), coerce=True, names="alias"
     )
     assert report.valid
     assert list(normalized[0]) == ["id", "label"]
@@ -136,15 +165,18 @@ def test_key_order_is_immaterial_and_output_uses_schema_order():
 
 def test_column_aliases_are_matched_and_preserved_in_normalized_rows():
     class Aliased(ValidationModel):
-        internal: Annotated[UInt8, Column("external")]
+        internal: Annotated[UInt8, Alias("external")]
 
     schema = Aliased.compile()
-    report, normalized = legacy(schema).coerce_json(b'[{"external":3}]')
+    report, normalized = lc.json(b'[{"external":3}]').normalize(schema, coerce=True, names='alias')
     assert report.valid
     assert normalized == [{"external": 3}]
-    report = legacy(schema).validate_json(b'[{"internal":3}]')
+    report = lc.json(b'[{"internal":3}]').validate(schema)
     # 0.13 reports the rejected Python name once instead of missing plus extra.
-    assert [(issue.field, issue.code) for issue in report.errors] == [
+    assert [
+        (issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in report.errors
+    ] == [
         ("internal", "forbidden_name"),
     ]
 
@@ -154,19 +186,15 @@ def test_compiled_text_rules_and_bounded_extra_key_names_are_reused():
         value: Annotated[str, MinLength(2), Contains("x")]
 
     schema = Text.compile()
-    report = legacy(schema).validate_json(
-        b'[{"value":"a"},{"value":"ab"},{"value":"xx"}]'
-    )
+    report = lc.json(b'[{"value":"a"},{"value":"ab"},{"value":"xx"}]').validate(schema)
     assert [(issue.row, issue.code) for issue in report.errors] == [
         (0, "min_length"),
         (1, "substring_missing"),
     ]
 
     long_name = "k" * 300
-    report = legacy(schema).validate_json(
-        b'[ {"value":"xx","' + long_name.encode() + b'":0}]'
-    )
-    rendered = report.errors[0].field
+    report = lc.json(b'[ {"value":"xx","' + long_name.encode() + b'":0}]').validate(schema)
+    rendered = report.errors[0].source_name
     assert report.error_count == 1
     assert rendered.endswith("…")
     assert len(rendered.encode()) == 256
@@ -178,21 +206,24 @@ def test_unpaired_surrogates_and_decoded_extra_names_follow_row_order():
 
     schema = Text.compile()
     payload = b'[{"extr\\u0061":0,"value":"\\ud800"},{"value":false}]'
-    report = legacy(schema).validate_json(payload)
+    report = lc.json(payload).validate(schema)
     assert [
-        (issue.row, issue.field, issue.code)
+        (issue.row, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
         for issue in report.errors
     ] == [
         (0, "value", "invalid_unicode"),
         (0, "extra", "extra_field"),
         (1, "value", "type_mismatch"),
     ]
-    capped = legacy(schema).validate_json(payload, max_errors=1)
+    capped = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
     assert capped.error_count == 3 and capped.truncated
-    assert [(issue.row, issue.field, issue.code) for issue in capped.errors] == [
+    assert [
+        (issue.row, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in capped.errors
+    ] == [
         (0, "value", "invalid_unicode"),
     ]
-    report, normalized = legacy(schema).coerce_json(b'[{"value":"\\ud83d\\ude00"}]')
+    report, normalized = lc.json(b'[{"value":"\\ud83d\\ude00"}]').normalize(schema, coerce=True, names='alias')
     assert report.valid and normalized == [{"value": "😀"}]
 
 
@@ -213,7 +244,7 @@ def test_document_failures_have_stable_codes_and_byte_offsets(payload, code, off
         value: str
 
     with pytest.raises(JsonDocumentError) as error:
-        legacy(Text.compile()).validate_json(payload, max_errors=0)
+        lc.json(payload).validate(Text.compile(), options=lc.ValidationOptions(max_errors=0))
     assert (error.value.code, error.value.byte_offset) == (code, offset)
     assert code in str(error.value)
 
@@ -224,7 +255,7 @@ def test_unpaired_surrogate_in_any_object_key_is_a_document_error():
 
     payload = b'[{"value":"x","\\ud800":0}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(Text.compile()).validate_json(payload)
+        lc.json(payload).validate(Text.compile())
     assert error.value.code == "invalid_key_unicode"
     assert error.value.byte_offset == payload.index(b"\\ud800")
 
@@ -236,20 +267,18 @@ def test_duplicate_keys_are_decoded_and_checked_inside_ignored_values():
     schema = Text.compile()
     escaped = b'[{"value":"x","\\u0076alue":"y"}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(escaped, max_errors=0)
+        lc.json(escaped).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert error.value.code == "duplicate_key"
     assert error.value.byte_offset == escaped.index(b'"\\u0076alue"')
 
     nested = b'[{"value":"x","ignored":{"key":1,"\\u006bey":2}}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(nested)
+        lc.json(nested).validate(schema)
     assert error.value.code == "duplicate_key"
     assert error.value.byte_offset == nested.index(b'"\\u006bey"')
 
     # Identical keys in separate objects are valid.
-    report = legacy(schema).validate_json(
-        b'[{"value":"x","ignored":{"key":1}},{"value":"y","ignored":{"key":2}}]'
-    )
+    report = lc.json(b'[{"value":"x","ignored":{"key":1}},{"value":"y","ignored":{"key":2}}]').validate(schema)
     assert report.rows_examined == 2
     assert report.error_count == 2
     assert all(issue.code == "extra_field" for issue in report.errors)
@@ -261,7 +290,9 @@ def test_document_errors_override_prior_row_findings_and_discard_output():
 
     payload = b'[{"value":false},{"value":"bad\\q"}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(Text.compile()).coerce_json(payload, max_errors=1)
+        lc.json(payload).normalize(
+            Text.compile(), coerce=True, names="alias", options=lc.ValidationOptions(max_errors=1)
+        )
     assert error.value.code == "invalid_json"
     restored = pickle.loads(pickle.dumps(error.value))
     assert (restored.code, restored.byte_offset) == (
@@ -277,20 +308,22 @@ def test_json_requires_exact_immutable_bytes_and_exact_options():
     schema = Text.compile()
     for source in ("[]", bytearray(b"[]"), memoryview(b"[]")):
         with pytest.raises(UnsupportedInputError):
-            legacy(schema).validate_json(source, memory_budget=0)
+            lc.json(source).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0))
         with pytest.raises(UnsupportedInputError):
-            legacy(schema).coerce_json(source, memory_budget=0)
+            lc.json(source).normalize(
+                schema, coerce=True, names="alias", options=lc.ValidationOptions(max_workspace_bytes=0)
+            )
 
     class BytesSubclass(bytes):
         pass
 
     with pytest.raises(UnsupportedInputError):
-        legacy(schema).validate_json(BytesSubclass(b"[]"))
+        lc.json(BytesSubclass(b'[]')).validate(schema)
 
     with pytest.raises(InvalidOptionError):
-        legacy(schema).validate_json(b"[]", coerce=1)
+        lc.json(b'[]').validate(schema, coerce=1)
     with pytest.raises(InvalidOptionError):
-        legacy(schema).validate_json(b"[]", max_rows=True)
+        lc.json(b'[]', max_rows=True).validate(schema)
 
 
 def test_max_rows_accepts_exact_end_and_rejects_an_additional_value():
@@ -299,22 +332,22 @@ def test_max_rows_accepts_exact_end_and_rejects_an_additional_value():
 
     schema = Record.compile()
     exact = b'[{"id":1}]'
-    assert legacy(schema).validate_json(exact, max_rows=1).valid
-    assert legacy(schema).coerce_json(exact, max_rows=1)[1] == [{"id": 1}]
-    assert legacy(schema).validate_json(b"[]", max_rows=0).valid
+    assert lc.json(exact, max_rows=1).validate(schema).valid
+    assert lc.json(exact, max_rows=1).normalize(schema, coerce=True, names='alias')[1] == [{"id": 1}]
+    assert lc.json(b'[]', max_rows=0).validate(schema).valid
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b'[{"id":1},{"id":2}]', max_rows=1)
+        lc.json(b'[{"id":1},{"id":2}]', max_rows=1).validate(schema)
     assert (error.value.limit_name, error.value.limit) == ("max_rows", 1)
     with pytest.raises(LimitExceededError):
-        legacy(schema).coerce_json(b'[{"id":1},{"id":2}]', max_rows=1)
+        lc.json(b'[{"id":1},{"id":2}]', max_rows=1).normalize(schema, coerce=True, names='alias')
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(b'[{"id":1},]', max_rows=1)
+        lc.json(b'[{"id":1},]', max_rows=1).validate(schema)
     assert error.value.code == "invalid_json"
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b'[{"id":1},n]', max_rows=1)
+        lc.json(b'[{"id":1},n]', max_rows=1).validate(schema)
     assert (error.value.limit_name, error.value.limit) == ("max_rows", 1)
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(b'[{"id":1}]x', max_rows=1)
+        lc.json(b'[{"id":1}]x', max_rows=1).validate(schema)
     assert (error.value.code, error.value.byte_offset) == ("trailing_input", 10)
 
 
@@ -325,14 +358,14 @@ def test_parser_string_and_number_limits_are_inclusive():
     schema = Text.compile()
     max_string = 262_144
     value = b"a" * (max_string - 2)
-    assert legacy(schema).validate_json(b'[{"value":"' + value + b'"}]').valid
+    assert lc.json(b'[{"value":"' + value + b'"}]').validate(schema).valid
     multibyte = "é".encode() * ((max_string - 2) // 2)
-    assert legacy(schema).validate_json(b'[{"value":"' + multibyte + b'"}]').valid
+    assert lc.json(b'[{"value":"' + multibyte + b'"}]').validate(schema).valid
     escaped = b"\\u0061" * 43_690 + b"aa"
     assert len(escaped) + 2 == max_string
-    assert legacy(schema).validate_json(b'[{"value":"' + escaped + b'"}]').valid
+    assert lc.json(b'[{"value":"' + escaped + b'"}]').validate(schema).valid
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b'[{"value":"' + value + b'a"}]')
+        lc.json(b'[{"value":"' + value + b'a"}]').validate(schema)
     assert (error.value.limit_name, error.value.limit) == (
         "max_string_token_bytes",
         max_string,
@@ -343,14 +376,10 @@ def test_parser_string_and_number_limits_are_inclusive():
 
     number_schema = Number.compile()
     max_number = 1_024
-    report = legacy(number_schema).validate_json(
-        b'[{"value":' + b"1" + b"0" * (max_number - 1) + b"}]"
-    )
+    report = lc.json(b'[{"value":' + b'1' + b'0' * (max_number - 1) + b'}]').validate(number_schema)
     assert report.error_count == 1 and report.errors[0].code == "out_of_range"
     with pytest.raises(LimitExceededError) as error:
-        legacy(number_schema).validate_json(
-            b'[{"value":' + b"1" + b"0" * max_number + b"}]"
-        )
+        lc.json(b'[{"value":' + b'1' + b'0' * max_number + b'}]').validate(number_schema)
     assert error.value.limit_name == "max_number_token_bytes"
 
 
@@ -369,22 +398,25 @@ def test_parser_depth_member_and_record_limits_include_the_boundary():
             + b"}]"
         )
 
-    report = legacy(schema).validate_json(nested_arrays(31))
+    report = lc.json(nested_arrays(31)).validate(schema)
     assert report.error_count == 1 and report.errors[0].code == "extra_field"
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(nested_arrays(32))
+        lc.json(nested_arrays(32)).validate(schema)
     assert error.value.limit_name == "max_depth"
 
     members = 4_096
     at_limit = b'{"value":"x",' + b",".join(
         f'"x{index}":0'.encode() for index in range(members - 1)
     ) + b"}]"
-    assert legacy(schema).validate_json(b"[" + at_limit, max_errors=0).error_count == members - 1
+    assert (
+        lc.json(b"[" + at_limit).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count
+        == members - 1
+    )
     over_limit = b'{"value":"x",' + b",".join(
         f'"x{index}":0'.encode() for index in range(members)
     ) + b"}]"
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b"[" + over_limit, max_errors=0)
+        lc.json(b'[' + over_limit).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert error.value.limit_name == "max_record_members"
 
     maximum_record = 1_048_576
@@ -395,10 +427,15 @@ def test_parser_depth_member_and_record_limits_include_the_boundary():
     padding = content_length - (pair_count * 2 + 1)
     exact_record = prefix + b"0," * pair_count + b"0" + b" " * padding + suffix
     assert len(exact_record) == maximum_record
-    assert legacy(schema).validate_json(b"[" + exact_record + b"]", max_errors=0).error_count == 1
+    assert (
+        lc.json(b"[" + exact_record + b"]")
+        .validate(schema, options=lc.ValidationOptions(max_errors=0))
+        .error_count
+        == 1
+    )
     over_record = exact_record[:-2] + b" " + suffix
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b"[" + over_record + b"]", max_errors=0)
+        lc.json(b'[' + over_record + b']').validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert error.value.limit_name == "max_record_bytes"
 
 
@@ -408,60 +445,65 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 
     schema = Record.compile()
     payload = b'[{"id":1}]'
-    for mode in ("json", "json_coerce", "json_output"):
-        estimate = legacy(schema).estimate_workspace(max_errors=3, mode=mode)
+    for operation, coerce in (("validate", False), ("validate", True), ("normalize", True)):
+        estimate = lc.json(b"[]").estimate_workspace(
+            schema, operation=operation, coerce=coerce, options=lc.ValidationOptions(max_errors=3)
+        )
         assert sum(size for _, size in estimate.categories) == estimate.required_bytes
         assert estimate.categories[1][0] == "json_field_state"
         assert estimate.worker_assumptions == ("Native JSON scanning is serial",)
-    with pytest.raises(UnsupportedOperationError):
-        legacy(schema).estimate_workspace(mode="json", summarize=True)
+    assert isinstance(
+        lc.json(b"[]").estimate_workspace(schema, options=lc.ValidationOptions(summarize=True)),
+        lc.UnsupportedReason,
+    )
 
-    report_estimate = legacy(schema).estimate_workspace(max_errors=3, mode="json")
+    report_estimate = lc.json(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=3))
     with pytest.raises(MemoryBudgetError) as error:
-        legacy(schema).validate_json(
-            payload,
-            max_errors=3,
-            memory_budget=report_estimate.required_bytes - 1,
+        lc.json(payload).validate(
+            schema,
+            options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=report_estimate.required_bytes - 1),
         )
     assert error.value.required_bytes == report_estimate.required_bytes
-    report = legacy(schema).validate_json(
-        payload,
-        max_errors=3,
-        memory_budget=report_estimate.required_bytes,
+    report = lc.json(payload).validate(
+        schema, options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=report_estimate.required_bytes)
     )
-    assert report.managed_bytes == report_estimate.required_bytes
+    assert report.workspace.managed_bytes == report_estimate.required_bytes
 
-    coerce_estimate = legacy(schema).estimate_workspace(max_errors=3, mode="json_coerce")
+    coerce_estimate = lc.json(b"[]").estimate_workspace(
+        schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
+    )
     with pytest.raises(MemoryBudgetError) as error:
-        legacy(schema).validate_json(
-            payload,
-            max_errors=3,
-            memory_budget=coerce_estimate.required_bytes - 1,
+        lc.json(payload).validate(
+            schema,
             coerce=True,
+            options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=coerce_estimate.required_bytes - 1),
         )
     assert error.value.required_bytes == coerce_estimate.required_bytes
-    report = legacy(schema).validate_json(
-        payload,
-        max_errors=3,
-        memory_budget=coerce_estimate.required_bytes,
+    report = lc.json(payload).validate(
+        schema,
         coerce=True,
+        options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=coerce_estimate.required_bytes),
     )
-    assert report.managed_bytes == coerce_estimate.required_bytes
+    assert report.workspace.managed_bytes == coerce_estimate.required_bytes
 
-    output_estimate = legacy(schema).estimate_workspace(max_errors=3, mode="json_output")
+    output_estimate = lc.json(b"[]").estimate_workspace(
+        schema, operation="normalize", coerce=True, options=lc.ValidationOptions(max_errors=3)
+    )
     with pytest.raises(MemoryBudgetError) as error:
-        legacy(schema).coerce_json(
-            payload,
-            max_errors=3,
-            memory_budget=output_estimate.required_bytes - 1,
+        lc.json(payload).normalize(
+            schema,
+            coerce=True,
+            names="alias",
+            options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=output_estimate.required_bytes - 1),
         )
     assert error.value.required_bytes == output_estimate.required_bytes
-    report, normalized = legacy(schema).coerce_json(
-        payload,
-        max_errors=3,
-        memory_budget=output_estimate.required_bytes,
+    report, normalized = lc.json(payload).normalize(
+        schema,
+        coerce=True,
+        names="alias",
+        options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=output_estimate.required_bytes),
     )
-    assert report.managed_bytes == output_estimate.required_bytes
+    assert report.workspace.managed_bytes == output_estimate.required_bytes
     assert normalized == [{"id": 1}]
     assert output_estimate.required_bytes > report_estimate.required_bytes
 
@@ -472,13 +514,24 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 def test_unsupported_descriptors_fail_before_parsing(descriptor):
     schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
     for payload in (b"[]", b'[{"value":1}]', b"not JSON"):
-        assert legacy(schema).validate_json(payload, memory_budget=0).status == "unsupported"
-        assert legacy(schema).validate_json(payload, coerce=True, memory_budget=0).status == "unsupported"
-        report, output = legacy(schema).coerce_json(payload, memory_budget=0)
+        assert (
+            lc.json(payload).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0)).status
+            == "unsupported"
+        )
+        assert (
+            lc.json(payload)
+            .validate(schema, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=0))
+            .status
+            == "unsupported"
+        )
+        report, output = lc.json(payload).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_workspace_bytes=0)
+        )
         assert report.status == "unsupported" and output is None
-    for mode in ("json", "json_coerce", "json_output"):
-        with pytest.raises(UnsupportedOperationError):
-            legacy(schema).estimate_workspace(mode=mode)
+    for operation, coerce in (("validate", False), ("validate", True), ("normalize", True)):
+        assert isinstance(
+            lc.json(b"[]").estimate_workspace(schema, operation=operation, coerce=coerce), lc.UnsupportedReason
+        )
 
 
 def test_json_numeric_boundaries_and_float_bits():
@@ -487,8 +540,8 @@ def test_json_numeric_boundaries_and_float_bits():
         real: float
 
     schema = Numbers.compile()
-    report, rows = legacy(schema).coerce_json(
-        b'[{"unsigned":18446744073709551615,"real":-1e-1000}]'
+    report, rows = lc.json(b'[{"unsigned":18446744073709551615,"real":-1e-1000}]').normalize(
+        schema, coerce=True, names="alias"
     )
     assert report.valid
     assert rows[0]["unsigned"] == (1 << 64) - 1
@@ -497,12 +550,9 @@ def test_json_numeric_boundaries_and_float_bits():
     class Real(ValidationModel):
         value: float
 
-    report = legacy(Real.compile()).validate_json(b'[{"value":1e9999}]')
+    report = lc.json(b'[{"value":1e9999}]').validate(Real.compile())
     assert report.errors[0].code == "non_finite"
-    report = legacy(Real.compile()).validate_json(
-        b'[{"value":9007199254740993}]',
-        coerce=True,
-    )
+    report = lc.json(b'[{"value":9007199254740993}]').validate(Real.compile(), coerce=True)
     assert report.errors[0].code == "precision_loss"
 
 
@@ -621,9 +671,9 @@ def test_deterministic_randomized_json_matches_independent_lexeme_oracle():
         whole: UInt16
         real: float
 
-    report = legacy(Numeric.compile()).validate_json(payload, max_errors=17)
+    report = lc.json(payload).validate(Numeric.compile(), options=lc.ValidationOptions(max_errors=17))
     actual = [
-        (issue.row, issue.field_index, issue.field, issue.code)
+        (issue.row, issue.field_index, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
         for issue in report.errors
     ]
     assert report.rows_examined == len(oracle_rows) == 200
@@ -640,7 +690,7 @@ def test_invalid_utf8_in_escapes_reports_the_first_byte(escape, bad):
 
     start = b'[{"v":"' + escape
     with pytest.raises(JsonDocumentError) as error:
-        legacy(Text.compile()).validate_json(start + bad + b'"}]')
+        lc.json(start + bad + b'"}]').validate(Text.compile())
     assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(start))
 
 
@@ -659,13 +709,13 @@ def test_multibyte_lookahead_does_not_override_token_or_record_limit(suffix):
         (field_start.ljust(record_limit - token_limit, b" "), "max_record_bytes"),
     ):
         with pytest.raises(LimitExceededError) as error:
-            legacy(schema).validate_json(b"[" + prefix + token + suffix + b'"}]')
+            lc.json(b'[' + prefix + token + suffix + b'"}]').validate(schema)
         assert error.value.limit_name == limit
 
     # This sequence starts inside the token and fails before the later limit byte.
     prefix = b"[" + field_start + token[:-3]
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(prefix + b'\xf0 bad"}]')
+        lc.json(prefix + b'\xf0 bad"}]').validate(schema)
     assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix))
 
 
@@ -674,7 +724,9 @@ def test_record_limit_wins_at_the_object_member_limit():
     prefix = b"{" + b",".join(f'"k{i}":0'.encode() for i in range(4096)) + b","
     at_record_limit = prefix.ljust(1_048_576, b" ")
     with pytest.raises(LimitExceededError) as error:
-        legacy(schema).validate_json(b"[" + at_record_limit + b'"overflow":0}]', max_errors=0)
+        lc.json(b"[" + at_record_limit + b'"overflow":0}]').validate(
+            schema, options=lc.ValidationOptions(max_errors=0)
+        )
     assert error.value.limit_name == "max_record_bytes"
 
 
@@ -684,12 +736,14 @@ def test_payload_ownership_on_success_and_late_exits():
     bad = good.replace(b'"quantity":3', b'"quantity":0')
     source = b"[" + good + b"]"
     references = sys.getrefcount(source)
-    report, normalized = legacy(schema).coerce_json(source)
+    report, normalized = lc.json(source).normalize(schema, coerce=True, names='alias')
     assert report.valid and normalized[0]["order_id"] == 9007199254740993
     assert sys.getrefcount(source) == references
     source = b"[" + good + b"," + bad + b"," + good + b"]"
     references = sys.getrefcount(source)
-    report, normalized = legacy(schema).coerce_json(source, max_errors=0)
+    report, normalized = lc.json(source).normalize(
+        schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=0)
+    )
     assert (report.rows_examined, report.error_count, normalized) == (3, 1, None)
     assert sys.getrefcount(source) == references
 
@@ -700,7 +754,7 @@ def test_payload_ownership_on_success_and_late_exits():
     ):
         references = sys.getrefcount(payload)
         try:
-            legacy(schema).coerce_json(payload, **options)
+            lc.json(payload, **options).normalize(schema, coerce=True, names='alias')
         except error_type as error:
             # Tracebacks legitimately retain the argument while they are live.
             for exception in (error, error.__cause__):
@@ -815,12 +869,12 @@ def test_numeric_conformance_against_independent_oracle(target, bits, signed):
         payload = ('[{"v":' + token + '}]').encode()
         for coerce in (False, True):
             code, value = _numeric_oracle(token, target, domain, coerce=coerce)
-            report = legacy(schema).validate_json(payload, coerce=coerce)
+            report = lc.json(payload).validate(schema, coerce=coerce)
             expected_codes = [code] if code else []
             assert report.rows_examined == 1
             assert report.error_count == len(expected_codes)
             assert [issue.code for issue in report.errors] == expected_codes, (target, token, coerce)
-        normalized_report, rows = legacy(schema).coerce_json(payload)
+        normalized_report, rows = lc.json(payload).normalize(schema, coerce=True, names='alias')
         assert (
             normalized_report.rows_examined, normalized_report.error_count, normalized_report.errors
         ) == (report.rows_examined, report.error_count, report.errors)
@@ -855,7 +909,9 @@ def test_failed_output_scan_does_not_materialize_later_string_values(prefix, row
     # tracemalloc and already checked by the workspace budget tests.
     tracemalloc.start()
     try:
-        report, output = legacy(schema).coerce_json(payload, max_errors=0)
+        report, output = lc.json(payload).normalize(
+            schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=0)
+        )
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -872,7 +928,7 @@ def test_large_utf8_decoded_text_runs_compiled_pattern_rules():
     for value in ("é1📦", "é123📦", "é📦", "e1📦", "é١📦"):
         for escaped in (False, True):
             payload = json.dumps([{"value": value}], ensure_ascii=escaped).encode()
-            report, rows = legacy(schema).coerce_json(payload)
+            report, rows = lc.json(payload).normalize(schema, coerce=True, names='alias')
             if pattern.fullmatch(value):
                 assert report.valid and rows == [{"value": value}]
             else:
@@ -882,7 +938,7 @@ def test_large_utf8_decoded_text_runs_compiled_pattern_rules():
 
 def test_learned_key_positions_preserve_decoded_duplicate_scope():
     class Aliased(ValidationModel):
-        order_id: Annotated[UInt64, Column('order"id')]
+        order_id: Annotated[UInt64, Alias('order"id')]
         enabled: Bool
 
     schema = Aliased.compile()
@@ -890,7 +946,7 @@ def test_learned_key_positions_preserve_decoded_duplicate_scope():
         br'{"order\"id":18446744073709551615,"enabled":true}',
         br'{"enabled":false,"order\u0022id":9007199254740993}',
     ] * 3
-    report, normalized = legacy(schema).coerce_json(b"[" + b",".join(rows) + b"]")
+    report, normalized = lc.json(b'[' + b','.join(rows) + b']').normalize(schema, coerce=True, names='alias')
     assert report.valid
     assert normalized == [
         {'order"id': 2**64 - 1, "enabled": True},
@@ -901,12 +957,12 @@ def test_learned_key_positions_preserve_decoded_duplicate_scope():
     prefix = b"[" + b",".join(rows) + b',' + br'{"order\"id":1,"enabled":true,'
     duplicate = prefix + br'"order\u0022id"}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(duplicate)
+        lc.json(duplicate).validate(schema)
     assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(prefix))
 
     nested = br'[{"order\"id":1,"enabled":true,"extra":{"enabled":true,"\u0065nabled":false}}]'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(nested, max_errors=0)
+        lc.json(nested).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert (error.value.code, error.value.byte_offset) == (
         "duplicate_key", nested.index(br'"\u0065nabled"'),
     )
@@ -922,7 +978,9 @@ def test_fast_paths_keep_ordered_errors_and_match_bounded_text_rules():
         '[{"note":"é🙂","value":255},{"value":256,"note":"a"},'
         '{"note":"café","value":23},{"value":1,"note":"\\u00e9"}]'
     ).encode()
-    report, rows = legacy(schema).coerce_json(payload, max_errors=2)
+    report, rows = lc.json(payload).normalize(
+        schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=2)
+    )
     assert rows is None and report.rows_examined == 4 and report.error_count == 3
     assert [(issue.row, issue.field) for issue in report.errors] == [(1, "value"), (1, "note")]
 
@@ -936,33 +994,48 @@ def test_json_presence_tracks_last_field_and_resets_between_rows(width):
     bad = dict(values, field_0=256)
     del bad[last]
     bad["extra"] = True
-    report, rows = legacy(schema).coerce_json(json.dumps([values, bad, {}, values]).encode(), max_errors=4)
+    report, rows = lc.json(json.dumps([values, bad, {}, values]).encode()).normalize(
+        schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=4)
+    )
     assert rows is None
     assert report.rows_examined == 4
     assert report.error_count == width + 3
-    assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
-        (1, "field_0", "out_of_range"), (1, last, "missing_field"),
-        (1, "extra", "extra_field"), (2, "field_0", "missing_field"),
+    assert [
+        (issue.row, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in report.errors
+    ] == [
+        (1, "field_0", "out_of_range"),
+        (1, last, "missing_field"),
+        (1, "extra", "extra_field"),
+        (2, "field_0", "missing_field"),
     ]
-    report, rows = legacy(schema).coerce_json(json.dumps([dict(reversed(list(values.items())))]).encode())
+    report, rows = lc.json(json.dumps([dict(reversed(list(values.items())))]).encode()).normalize(
+        schema, coerce=True, names="alias"
+    )
     assert report.valid and rows == [values] and list(rows[0]) == list(values)
 
 
 def test_json_adaptive_lookup_checks_full_keys_and_decoded_duplicates():
     class Aliases(ValidationModel):
-        first: Annotated[UInt8, Column("ab")]
-        second: Annotated[UInt8, Column("ac")]
-        third: Annotated[UInt8, Column("ad")]
+        first: Annotated[UInt8, Alias("ab")]
+        second: Annotated[UInt8, Alias("ac")]
+        third: Annotated[UInt8, Alias("ad")]
 
     schema = Aliases.compile()
     prefix = br'[{"ab":1,"ac":2,"ad":3},{"ac":2,"ad":3,"ab":1},{"ad":3,"ab":1,"ac":2},'
-    report, rows = legacy(schema).coerce_json(prefix + br'{"a\u0064":3,"a\u0063":2,"ab":1}]')
+    report, rows = lc.json(prefix + b'{"a\\u0064":3,"a\\u0063":2,"ab":1}]').normalize(
+        schema, coerce=True, names="alias"
+    )
     assert report.valid and rows == [{"ab": 1, "ac": 2, "ad": 3}] * 4
-    report = legacy(schema).validate_json(prefix + br'{"ab":1,"ac":2,"ud":3}]')
-    assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
-        (3, "third", "missing_field"), (3, "ud", "extra_field"),
+    report = lc.json(prefix + b'{"ab":1,"ac":2,"ud":3}]').validate(schema)
+    assert [
+        (issue.row, issue.source_name if issue.code == "extra_field" else issue.field, issue.code)
+        for issue in report.errors
+    ] == [
+        (3, "third", "missing_field"),
+        (3, "ud", "extra_field"),
     ]
     before_duplicate = prefix + br'{"ab":1,"ac":2,"ad":3,'
     with pytest.raises(JsonDocumentError) as error:
-        legacy(schema).validate_json(before_duplicate + br'"a\u0064":4}]')
+        lc.json(before_duplicate + b'"a\\u0064":4}]').validate(schema)
     assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(before_duplicate))

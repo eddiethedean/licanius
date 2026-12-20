@@ -1,9 +1,5 @@
 """Measure the installed Phase 0.7 candidate on deterministic nested workloads."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 import hashlib
 import importlib.metadata
@@ -25,9 +21,19 @@ from typing import Annotated, NamedTuple
 from zipfile import BadZipFile
 
 if __package__:
-    from .benchmark_wheels import require_licanius_installation, snapshot_environment, snapshot_licanius
+    from .benchmark_wheels import (
+        require_licanius_installation,
+        snapshot_environment,
+        snapshot_licanius,
+        verified_revision,
+    )
 else:
-    from benchmark_wheels import require_licanius_installation, snapshot_environment, snapshot_licanius
+    from benchmark_wheels import (
+        require_licanius_installation,
+        snapshot_environment,
+        snapshot_licanius,
+        verified_revision,
+    )
 
 CAP = 100
 FIRST_ID = 9007199254740993
@@ -259,7 +265,7 @@ def expected_findings(case):
                     return count, prefix[:cap]
         return count, prefix
     if case.workload == "json_wide" and case.variant == "unknown":
-        return case.rows, [(i, ("unknown",), "extra_field") for i in range(min(case.rows, cap))]
+        return case.rows, [(i, (), "extra_field") for i in range(min(case.rows, cap))]
     if case.variant not in {"sparse", "all_invalid", "mixed"}:
         return 0, []
     failures = (
@@ -581,7 +587,7 @@ def typed_peer(engine):
     return (
         row_adapter.validate_python,
         lambda rows, strict: bulk_adapter.validate_python(rows, strict=strict),
-        lambda payload, strict: legacy(bulk_adapter).validate_json(payload, strict=strict),
+        lambda payload, strict: bulk_adapter.validate_json(payload, strict=strict),
         ValidationError,
         to_row,
     )
@@ -658,14 +664,10 @@ def check_result(case, engine, result, to_row, full):
         if report is None:
             return {"output_rows": len(output)}
     if case.workload == "flat":
-        for item in report.errors:
-            require(
-                item.field_index == 1 and not getattr(item, "path", ()),
-                "flat field index and path",
-            )
-        observed = [(item.row, (item.field,), item.code) for item in report.errors]
-    else:
-        observed = [(item.row, item.path, item.code) for item in report.errors]
+        require(all(item.field_index == 1 for item in report.errors), "flat field index")
+    if case.workload == "json_wide" and case.variant == "unknown":
+        require(all(item.source_name == "unknown" for item in report.errors), "unknown source name")
+    observed = [(item.row, item.path, item.code) for item in report.errors]
     require(
         report.rows_examined == case.rows and report.error_count == count,
         "row/finding totals",
@@ -678,8 +680,8 @@ def check_result(case, engine, result, to_row, full):
     checked = {
         "findings": count,
         "retained_findings": observed,
-        "managed_bytes": report.managed_bytes,
-        "capacities": dict(report.capacities),
+        "managed_bytes": report.workspace.managed_bytes,
+        "capacities": dict(report.workspace.categories),
     }
     if output_case:
         checked["output_rows"] = None if output is None else len(output)
@@ -766,6 +768,7 @@ def prepare(case, engine, path, *, large_string_cache=False):
             def call():
                 return json_call(source, strict)
     else:
+        import licanius as lc
         if __package__:
             from . import phase_07_models as models
         else:
@@ -788,48 +791,60 @@ def prepare(case, engine, path, *, large_string_cache=False):
         if engine == "native_arrow":
 
             def call():
-                return legacy(schema).validate_many(source, max_errors=cap, workers=1)
+                return lc.arrow(source, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         elif engine == "msgspec_decoded_rows":
             from msgspec.json import decode
 
             def call():
-                return legacy(schema).validate_rows(decode(source), max_errors=cap)
+                return lc.records(decode(source)).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         elif engine == "decoded_rows":
 
             def call():
                 if case.workload == "json_coerce":
-                    return legacy(schema).validate_rows(json.loads(source), max_errors=cap, coerce=True)
-                return legacy(schema).validate_rows(json.loads(source), max_errors=cap)
+                    return lc.records(json.loads(source)).validate(
+                        schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
+                    )
+                return lc.records(json.loads(source)).validate(
+                    schema, options=lc.ValidationOptions(max_errors=cap)
+                )
         elif engine == "decoded_output":
 
             def call():
-                return legacy(schema).coerce_rows(json.loads(source), max_errors=cap)
+                return lc.records(json.loads(source)).normalize(
+                    schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
+                )
         elif case.workload in ACCEPTANCE_WORKLOADS:
             validate = (
-                legacy(schema).validate_json if case.workload == "json_accept" else legacy(schema).validate_rows
+                lc.json if case.workload == "json_accept" else lc.records
             )
 
             def call():
-                return validate(source, max_errors=0).valid
+                return validate(source).validate(schema, options=lc.ValidationOptions(max_errors=0)).valid
         elif case.workload == "json_output":
             cache_options = {"large_string_cache": True} if large_string_cache else {}
 
             def call():
-                return legacy(schema).coerce_json(source, max_errors=cap, **cache_options)
+                return lc.json(source, **cache_options).normalize(
+                    schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
+                )
         elif case.workload == "python_output":
 
             def call():
-                return legacy(schema).coerce_rows(source, max_errors=cap)
+                return lc.records(source).normalize(
+                    schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
+                )
         elif engine == "native_json":
 
             def call():
                 if case.workload == "json_coerce":
-                    return legacy(schema).validate_json(source, max_errors=cap, coerce=True)
-                return legacy(schema).validate_json(source, max_errors=cap)
+                    return lc.json(source).validate(
+                        schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
+                    )
+                return lc.json(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         else:
 
             def call():
-                return legacy(schema).validate_rows(source, max_errors=cap)
+                return lc.records(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
 
     setup_ns = time.perf_counter_ns() - started
     if case.workload in {"flat", "compact"}:
@@ -846,6 +861,7 @@ def prepare(case, engine, path, *, large_string_cache=False):
 
 
 def preflight():
+    import licanius as lc
     from licanius import JsonDocumentError, LimitExceededError
 
     if __package__:
@@ -861,18 +877,18 @@ def preflight():
         (b"[" + valid + b"]", LimitExceededError, {"max_rows": 0}),
     ):
         try:
-            legacy(schema).validate_json(payload, **options)
+            lc.json(payload, **options).validate(schema)
         except error:
             continue
         raise RuntimeError(f"expected {error.__name__} before timing")
     row = order(0, "strings")
     source = [row, order(1, "valid")]
-    report, output = legacy(schema).coerce_rows(source)
-    require(report.valid and output is not None, "copy-on-write preflight")
-    require(output[1] is source[1] and output[0] is not row, "unchanged row identity")
+    report, output = lc.records(source).normalize(schema, names="alias", coerce=True)
+    require(report.valid and output is not None, "normalization preflight")
+    require(output[1] is not source[1] and output[0] is not row, "independent row identity")
     require(
-        output[0]["shipping_address"] is row["shipping_address"],
-        "unchanged subtree identity",
+        output[0]["shipping_address"] is not row["shipping_address"],
+        "independent subtree identity",
     )
     require(row["products"][-1]["quantity"] == "1", "input quantity preserved")
     for case, issue in (
@@ -882,7 +898,7 @@ def preflight():
                 row=999,
                 field_index=1,
                 field="quantity",
-                path=(),
+                path=("quantity",),
                 code="lower_bound",
             ),
         ),
@@ -903,8 +919,7 @@ def preflight():
             error_count=1,
             truncated=False,
             valid=False,
-            managed_bytes=0,
-            capacities=(),
+            workspace=SimpleNamespace(managed_bytes=0, categories=()),
         )
         check_result(case, "native_rows", report, None, full=True)
 
@@ -1205,7 +1220,7 @@ def main():
     )
     parser.add_argument("--wheel-source-revision")
     parser.add_argument("--wheel-source-patch-sha256", type=parse_sha256)
-    parser.add_argument("--build-flags", default="maturin build --release --locked")
+    parser.add_argument("--build-flags", default="python scripts/build_adapter_wheels.py")
     parser.add_argument(
         "--large-string-cache",
         action="store_true",
@@ -1231,7 +1246,6 @@ def main():
     if args.worker or args.preflight:
         if args.package_path is None:
             parser.error("benchmark workers require a verified installation path")
-        import licanius
 
         require_licanius_installation(args.package_path, "json")
         if args.preflight:
@@ -1280,8 +1294,8 @@ def run_cases(args, parser, selected, directory):
             "--binary",
             "HEAD",
             "--",
-            "crates/licanius-core/src",
-            "crates/licanius-python/src",
+            "crates",
+            "api",
             "python",
         ],
         cwd=repo,
@@ -1290,7 +1304,7 @@ def run_cases(args, parser, selected, directory):
     for label, python, wheel in (
         ("candidate", sys.executable, args.wheel),
         ("previous_phase_0_7_candidate", args.previous_python, args.previous_wheel),
-        ("published_0_6_0", args.baseline_python, args.baseline_wheel),
+        ("baseline", args.baseline_python, args.baseline_wheel),
     ):
         if wheel is not None:
             snapshot = directory / label / "site"
@@ -1318,14 +1332,8 @@ def run_cases(args, parser, selected, directory):
         }
     baseline = None
     if args.baseline_wheel:
-        baseline = installations["published_0_6_0"][2]
-        manifest = json.loads(
-            (repo / "docs/releases/0.6.0-pypi-manifest.json").read_text()
-        )
-        require(
-            baseline["sha256"] == manifest["files"][baseline["filename"]],
-            "published wheel hash",
-        )
+        baseline = installations["baseline"][2]
+        baseline["source_commit"] = verified_revision(args.baseline_wheel, baseline)
     snapshot, env, _ = installations["candidate"]
     subprocess.run(
         [sys.executable, __file__, "--preflight", "--package-path", str(snapshot)],
@@ -1343,7 +1351,7 @@ def run_cases(args, parser, selected, directory):
         "runner_sha256": digest(Path(__file__)),
         "candidate": candidate,
         "previous_phase_0_7_candidate": previous,
-        "published_0_6_0": baseline,
+        "baseline": baseline,
         "host": {
             "platform": platform.platform(),
             "cpu": platform.processor(),
@@ -1420,7 +1428,7 @@ def run_cases(args, parser, selected, directory):
             if previous:
                 source.append(("previous_phase_0_7_candidate", args.previous_python))
             if baseline and case.workload == "flat":
-                source.append(("published_0_6_0", args.baseline_python))
+                source.append(("baseline", args.baseline_python))
             tasks = [
                 (label, python, engine)
                 for label, python in source

@@ -1,9 +1,5 @@
 """Record validation differences for the Phase 0.7 msgspec peers."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import json
 import sys
 from pathlib import Path
@@ -85,6 +81,7 @@ def fixtures():
 
 
 def main():
+    import licanius as lc
     struct_peer = typed_peer("msgspec")
     typed_dict_peer = typed_peer("msgspec_typed_dict")
     schema = Order.compile()
@@ -92,7 +89,7 @@ def main():
     for name, payload in fixtures().items():
         case = {"payload_bytes": len(payload)}
         case["licanius_native_json"] = outcome(
-            lambda: legacy(schema).validate_json(payload, max_errors=100)
+            lambda: lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=100))
         )
         case["msgspec_struct_json"] = outcome(
             lambda: struct_peer[2](payload, True)
@@ -101,12 +98,12 @@ def main():
             lambda: typed_dict_peer[2](payload, True)
         )
         case["msgspec_decode_plus_licanius_rows"] = outcome(
-            lambda: legacy(schema).validate_rows(decode(payload), max_errors=100)
+            lambda: lc.records(decode(payload)).validate(schema, options=lc.ValidationOptions(max_errors=100))
         )
         if name != "malformed_tail":
             decoded = json.loads(payload)
             case["stdlib_decode_plus_licanius_rows"] = outcome(
-                lambda: legacy(schema).validate_rows(decoded, max_errors=100)
+                lambda: lc.records(decoded).validate(schema, options=lc.ValidationOptions(max_errors=100))
             )
         else:
             try:

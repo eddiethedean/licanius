@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal, get_args, get_origin
 from ._annotations import _is_typed_dict
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel
-from ._types import Column
 
 WireMode = Literal["direct", "canonical"]
 _MAX_DEPTH = 16
@@ -263,18 +262,13 @@ class _WireFields:
         self.binder = binder
         self.mode: WireMode = mode
 
-    def fields(self, model: type) -> dict[str, object]:
+    def fields(self, model: type) -> dict[str, tuple[str, object]]:
         binding = self.binder.model(model)
-        resolved = self.resolver.resolve(model)
-        definitions = {item.name: item.definition for item in resolved.fields}
-        output: dict[str, object] = {}
-        for item in binding.active:
-            annotation = definitions[item.name].annotation
-            key = item.key(self.mode)
-            if key != item.name:
-                annotation = Annotated[annotation, Column(key)]
-            output[item.name] = annotation
-        return output
+        definitions = {item.name: item.definition for item in self.resolver.resolve(model).fields}
+        return {
+            item.name: (item.key(self.mode), definitions[item.name].annotation)
+            for item in binding.active
+        }
 
 
 def translate_reference(root: StructBinding, segments: tuple[str, ...], mode: WireMode) -> tuple[str, ...]:

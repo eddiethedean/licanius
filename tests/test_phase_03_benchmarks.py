@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
+from benchmarks.benchmark_wheels import check_artifact
 
 import licanius
 
@@ -42,16 +43,9 @@ def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_pat
     import run_phase_08
 
     site = tmp_path / "installed"
-    package = site / "licanius"
-    package.mkdir(parents=True)
-    source = package / "__init__.py"
+    wheel = benchmark_install(site, "licanius")
+    source = site / "licanius" / "__init__.py"
     source.write_text("modified = True\n", encoding="utf-8")
-    native = package / benchmark.NATIVE_MODULE_FILES[0]
-    native.write_bytes(b"unchanged extension")
-    wheel = tmp_path / "candidate.whl"
-    with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/__init__.py", "original = True\n")
-        archive.write(native, f"licanius/{native.name}")
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
     monkeypatch.setattr(sys, "argv", [
@@ -89,21 +83,8 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
     import run_phase_08
 
     site = tmp_path / "installed"
-    package = site / "licanius"
-    package.mkdir(parents=True)
-    source = package / "__init__.py"
-    original = "modified = False\n"
-    source.write_text(original, encoding="utf-8")
-    native = package / benchmark.NATIVE_MODULE_FILES[0]
-    native.write_bytes(b"extension")
-    metadata = site / "licanius-0.7.0.dist-info"
-    metadata.mkdir()
-    (metadata / "METADATA").write_text("Name: licanius\nVersion: 0.7.0\n", encoding="utf-8")
-    wheel = tmp_path / "candidate.whl"
-    with ZipFile(wheel, "w") as archive:
-        archive.write(source, "licanius/__init__.py")
-        archive.write(native, f"licanius/{native.name}")
-        archive.writestr("licanius-0.8.0.dist-info/METADATA", "Name: licanius\nVersion: 0.8.0\n")
+    wheel = benchmark_install(site, "licanius")
+    source = site / "licanius" / "__init__.py"
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
     mode = ["--profile-ledger", "100000"] if profile else ["--case", "compile-fresh"]
@@ -111,6 +92,7 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
         "run_phase_08.py", *mode, "--wheel", str(wheel),
         "--revision", "test", "--output", str(output),
     ])
+    original = "pass\n"
     worker_sites = []
     real_check_output = subprocess.check_output
 
@@ -122,7 +104,7 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
         worker_site = Path(command[command.index("--package-path") + 1])
         assert (worker_site / "licanius" / source.name).read_text(encoding="utf-8") == original
         distributions = importlib.metadata.distributions(name="licanius", path=[str(worker_site)])
-        assert [dist.version for dist in distributions] == ["0.8.0"]
+        assert [dist.version for dist in distributions] == ["0.13.0"]
         worker_sites.append(worker_site)
         if len(worker_sites) == 1:
             source.write_text("modified = True\n", encoding="utf-8")
@@ -145,20 +127,40 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
     assert not worker_sites[0].exists()
 
 
-def benchmark_install(site, name, module):
+@pytest.mark.parametrize("alternate", [None, "0.12.2", "0.13.0"])
+def test_assembly_requires_exactly_one_matching_adapter(tmp_path, alternate):
+    from benchmarks.benchmark_wheels import distribution_wheels
+
+    wheel = benchmark_install(tmp_path / "site", "licanius")
+    paths = distribution_wheels(wheel)
+    adapter = paths["licanius_arrow"]
+    if alternate == "0.13.0":
+        adapter.with_name("licanius_arrow-0.13.0-other.whl").write_bytes(adapter.read_bytes())
+    else:
+        adapter.rename(adapter.with_name(f"licanius_arrow-{alternate}-test.whl"))
+    with pytest.raises(ValueError, match="expected one licanius_arrow wheel"):
+        distribution_wheels(wheel)
+
+
+def benchmark_install(site, name, module=None):
+    if name == "licanius":
+        benchmark_install(site, "licanius_api")
+        for adapter in ("records", "arrow", "json"):
+            benchmark_install(site, f"licanius_{adapter}", f"_{adapter}_native")
     package = site / name
     package.mkdir(parents=True)
-    wheel = site.parent / f"{name}-{site.name}.whl"
+    wheel = site / f"{name}-0.13.0-test.whl"
     members = {
         "__init__.py": "pass\n",
         "_bridge.py": "original = True\n",
-        f"{module}.abi3.so": "original extension",
     }
+    if module:
+        members[f"{module}.abi3.so"] = "original extension"
     with ZipFile(wheel, "w") as archive:
         for filename, content in members.items():
             (package / filename).write_text(content, encoding="utf-8")
             archive.writestr(f"{name}/{filename}", content)
-        archive.writestr(f"{name}-0.8.0.dist-info/METADATA", f"Name: {name}\nVersion: 0.8.0\n")
+        archive.writestr(f"{name}-0.13.0.dist-info/METADATA", f"Name: {name}\nVersion: 0.13.0\n")
     return wheel
 
 
@@ -167,7 +169,7 @@ def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark
     from benchmark_wheels import snapshot_environment, snapshot_package
 
     site = tmp_path / "installed"
-    wheel = benchmark_install(site, "licanius", "_native")
+    wheel = benchmark_install(site, "licanius")
     module = site / "licanius/_bridge.py"
     original = module.read_text(encoding="utf-8")
     module.write_text("original = False\n", encoding="utf-8")
@@ -191,8 +193,8 @@ def test_phase_07_replay_rejects_modified_bridge(benchmark, monkeypatch, tmp_pat
 
     reference = tmp_path / "reference"
     candidate = tmp_path / "candidate"
-    reference_wheel = benchmark_install(reference, "licanius", "_native")
-    candidate_wheel = benchmark_install(candidate, "licanius", "_native")
+    reference_wheel = benchmark_install(reference, "licanius")
+    candidate_wheel = benchmark_install(candidate, "licanius")
     (candidate / "licanius/_bridge.py").write_text("original = False\n", encoding="utf-8")
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(sys, "argv", [
@@ -209,7 +211,7 @@ def test_phase_07_replay_rejects_modified_bridge(benchmark, monkeypatch, tmp_pat
     assert not output.exists()
 
 
-@pytest.mark.parametrize("package,module", [("licanius", "_native"), ("datafusion", "_internal")])
+@pytest.mark.parametrize("package,module", [("licanius_arrow", "_arrow_native"), ("datafusion", "_internal")])
 def test_datafusion_comparison_rejects_shadow_extension(
     benchmark, monkeypatch, tmp_path, capsys, package, module,
 ):
@@ -219,7 +221,7 @@ def test_datafusion_comparison_rejects_shadow_extension(
     import compare_phase_08_datafusion as comparison
 
     site = tmp_path / "installed"
-    licanius_wheel = benchmark_install(site, "licanius", "_native")
+    licanius_wheel = benchmark_install(site, "licanius")
     datafusion_wheel = benchmark_install(site, "datafusion", "_internal")
     extension_suffix = next(suffix for suffix in EXTENSION_SUFFIXES if suffix != ".abi3.so")
     shadow = site / package / (module + extension_suffix)
@@ -244,7 +246,7 @@ def test_original_phase_07_rejects_modified_bridge(benchmark, tmp_path, monkeypa
     import run_phase_07
 
     site = tmp_path / "installed"
-    wheel = benchmark_install(site, "licanius", "_native")
+    wheel = benchmark_install(site, "licanius")
     (site / "licanius/_bridge.py").write_text("modified = True\n", encoding="utf-8")
     monkeypatch.setenv("PYTHONPATH", str(site))
     output = tmp_path / "evidence.json"
@@ -364,8 +366,11 @@ def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monke
     import run_phase_05
 
     root = run_phase_05.ROOT
-    manifest = json.loads((root / "docs/releases/0.4.0-release-manifest.json").read_text())
-    published_name, published_hash = next(iter(manifest["files"].items()))
+    published_name = "licanius-0.13.0-py3-none-any.whl"
+    published_hash = "b" * 64
+    (tmp_path / "wheel-manifest.json").write_text(json.dumps({
+        "commit": "c" * 40, "distributions": {published_name: published_hash},
+    }))
     candidate_commit = "a" * 40
     output = tmp_path / "evidence.json"
     monkeypatch.chdir(tmp_path)
@@ -374,9 +379,18 @@ def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monke
         "--candidate-commit", candidate_commit, "--published-site", "published",
         "--published-wheel", published_name, "--output", str(output),
     ])
-    monkeypatch.setattr(run_phase_05, "check_artifact", lambda site, wheel: {
-        "filename": wheel.name, "sha256": published_hash if site.name == "published" else "candidate-hash",
-    })
+    monkeypatch.setattr(
+        run_phase_05,
+        "check_artifact",
+        lambda site, wheel: {
+            "distributions": {
+                "licanius": {
+                    "filename": wheel.name,
+                    "sha256": published_hash if site.name == "published" else "candidate-hash",
+                }
+            },
+        },
+    )
     monkeypatch.setattr(run_phase_05, "cases", lambda groups: [("test", ("candidate",))])
     monkeypatch.setattr(run_phase_05, "parent_run", lambda *args, **kwargs: {})
     monkeypatch.setattr(importlib.metadata, "version", lambda name: "test")
@@ -401,12 +415,13 @@ def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, pa
     previous_write = sys.dont_write_bytecode
     if package_matches:
         monkeypatch.setattr(licanius, "__file__", str(tmp_path / "licanius" / "__init__.py"))
-    module = "licanius._native" if package_matches else "licanius"
+    module = "licanius_arrow._arrow_native" if package_matches else "licanius"
     if package_matches:
-        from types import SimpleNamespace
+        import licanius_api
+        import licanius_arrow
 
-        legacy = SimpleNamespace(__name__="licanius._native", __file__=str(tmp_path / "other_install" / "_native.abi3.so"))
-        monkeypatch.setattr(licanius, "_native", legacy, raising=False)
+        for package in (licanius_api, licanius_arrow):
+            monkeypatch.setattr(package, "__file__", str(tmp_path / package.__name__ / "__init__.py"))
     with pytest.raises(RuntimeError, match=f"expected {module} in"):
         benchmark.worker(Namespace(package_path=str(tmp_path)))
     assert sys.pycache_prefix == previous_cache
@@ -416,10 +431,15 @@ def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, pa
 def test_worker_reads_verified_source_with_an_empty_bytecode_cache(benchmark, monkeypatch, tmp_path):
     package = tmp_path / "licanius"
     monkeypatch.setattr(licanius, "__file__", str(package / "__init__.py"))
-    from types import SimpleNamespace
+    import licanius_api
+    import licanius_arrow
+    from licanius_arrow import _arrow_native
 
-    legacy = SimpleNamespace(__name__="licanius._native", __file__=str(package / benchmark.NATIVE_MODULE_FILES[0]))
-    monkeypatch.setattr(licanius, "_native", legacy, raising=False)
+    for package in (licanius_api, licanius_arrow):
+        monkeypatch.setattr(package, "__file__", str(tmp_path / package.__name__ / "__init__.py"))
+    monkeypatch.setattr(
+        _arrow_native, "__file__", str(tmp_path / "licanius_arrow" / benchmark.NATIVE_MODULE_FILES[0])
+    )
     previous_cache = sys.pycache_prefix
 
     class ReachedPreparation(Exception):
@@ -447,7 +467,7 @@ def test_wheel_check_rejects_an_extra_native_module(benchmark, tmp_path):
         archive.write(package / expected, f"licanius/{expected}")
 
     with pytest.raises(ValueError, match="contains a package path absent from"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 @pytest.mark.parametrize(
@@ -466,19 +486,19 @@ def test_wheel_check_rejects_extra_files_in_the_package(benchmark, tmp_path, ext
     cache = Path(cache_from_source(str(source)))
     cache.parent.mkdir(exist_ok=True)
     cache.touch()
-    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
 
     stale = package / extra
     stale.parent.mkdir(exist_ok=True)
     stale.touch()
     with pytest.raises(ValueError, match="contains a package path absent from"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 @pytest.mark.parametrize(
     ("known_baseline", "same_artifact", "message"),
     [
-        (False, True, "baseline does not match the published 0.3.0 wheel"),
+        (False, True, "baseline does not match the coordinated wheel manifest"),
         (True, True, "candidate and published baseline must be different wheels"),
         (True, False, None),
     ],
@@ -489,8 +509,11 @@ def test_phase04_cli_checks_published_baseline(
 ):
     import run_phase_04
 
-    filename = "licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl"
-    published = "0efe9daeb0524bdaf23f92d4046de5931b6aebf495097ca24037376b6bf8bbe9"
+    filename = "licanius-0.13.0-py3-none-any.whl"
+    published = "b" * 64
+    (tmp_path / "wheel-manifest.json").write_text(json.dumps({
+        "commit": "c" * 40, "distributions": {filename: published},
+    }))
     local = "a" * 64
     artifacts = {
         "published": published if known_baseline else local,
@@ -499,7 +522,7 @@ def test_phase04_cli_checks_published_baseline(
 
     def check_artifact(site, wheel):
         assert wheel.name == filename
-        return {"filename": wheel.name, "sha256": artifacts[site.name]}
+        return {"distributions": {"licanius": {"filename": wheel.name, "sha256": artifacts[site.name]}}}
 
     class ReadyToRun(Exception):
         pass
@@ -514,7 +537,7 @@ def test_phase04_cli_checks_published_baseline(
     monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace())
     args = ["run_phase_04.py", "--output", str(tmp_path / "output.json")]
     for variant in artifacts:
-        args.extend((f"--{variant}-site", variant, f"--{variant}-wheel", filename))
+        args.extend((f"--{variant}-site", variant, f"--{variant}-wheel", str(tmp_path / filename)))
     monkeypatch.setattr(sys, "argv", args)
 
     if message is None:
@@ -539,10 +562,10 @@ def test_wheel_check_compares_contents_across_chunks(benchmark, tmp_path, matchi
         archive.writestr("licanius/data.bin", payload)
 
     if matching:
-        assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+        assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
     else:
         with pytest.raises(ValueError, match="differs from"):
-            benchmark.check_artifact(package.parent, wheel)
+            check_artifact(package.parent, wheel)
 
 
 @pytest.mark.parametrize("scheme", ["purelib", "platlib"])
@@ -557,10 +580,10 @@ def test_wheel_check_compares_relocated_package_files(benchmark, tmp_path, schem
         archive.writestr("licanius/__init__.py", b"")
         archive.writestr(f"licanius-0.0.0.data/{scheme}/licanius/data.bin", b"original fixture")
 
-    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
     installed.write_bytes(b"modified fixture")
     with pytest.raises(ValueError, match="differs from.*data[.]bin"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 def test_wheel_check_rejects_duplicate_installed_paths(benchmark, tmp_path):
@@ -573,7 +596,7 @@ def test_wheel_check_rejects_duplicate_installed_paths(benchmark, tmp_path):
         archive.writestr("licanius-0.0.0.data/platlib/licanius/data.bin", b"fixture")
 
     with pytest.raises(ValueError, match="duplicate installed wheel member path.*licanius/data[.]bin"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 def test_wheel_check_detects_relocated_native_module(benchmark, tmp_path):
@@ -585,7 +608,7 @@ def test_wheel_check_detects_relocated_native_module(benchmark, tmp_path):
     with ZipFile(wheel, "w") as archive:
         archive.writestr(f"licanius-0.0.0.data/platlib/licanius/{extension}", b"packaged extension")
 
-    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
 
 
 def test_wheel_check_rejects_package_files_in_another_install_scheme(benchmark, tmp_path):
@@ -598,7 +621,7 @@ def test_wheel_check_rejects_package_files_in_another_install_scheme(benchmark, 
         archive.writestr("licanius-0.0.0.data/data/licanius/fixture.bin", b"fixture")
 
     with pytest.raises(ValueError, match="installation scheme outside the supplied site"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
@@ -610,7 +633,7 @@ def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
         archive.writestr("licanius/../../outside.bin", b"fixture")
 
     with pytest.raises(ValueError, match="invalid wheel member path"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 @pytest.mark.parametrize("prefix", ["", "licanius-0.0.0.data/purelib/"], ids=["root", "relocated"])
@@ -630,7 +653,7 @@ def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path, pre
         archive.writestr(f"{prefix}licanius/data.bin", b"fixture")
 
     with pytest.raises(ValueError, match="resolves outside the installation"):
-        benchmark.check_artifact(package.parent, wheel)
+        check_artifact(package.parent, wheel)
 
 
 @pytest.mark.parametrize(
@@ -857,9 +880,15 @@ def test_phase_081_worker_checks_each_workspace(benchmark, monkeypatch, bad_inde
 
     fields = {"errors": (), "managed_bytes": 10, "capacities": (("report", 5), ("scratch", 5)),
               "effective_workers": 1}
-    first = SimpleNamespace(**fields)
+    def report(values):
+        return SimpleNamespace(
+            errors=values["errors"],
+            workspace=SimpleNamespace(managed_bytes=values["managed_bytes"], categories=values["capacities"]),
+            execution=SimpleNamespace(effective_workers=values["effective_workers"]),
+        )
+    first = report(fields)
     reports = [first] * 8
-    reports[bad_index] = SimpleNamespace(**(fields | change))
+    reports[bad_index] = report(fields | change)
     calls = iter(reports)
     monkeypatch.setattr(runner, "use_verified_installation", lambda package: nullcontext())
     monkeypatch.setattr(runner, "prepare", lambda *args: (calls.__next__, lambda report: None, (), {}))

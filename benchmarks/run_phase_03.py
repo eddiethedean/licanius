@@ -3,10 +3,6 @@
 
 from __future__ import annotations
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +18,7 @@ import sys
 import time
 
 from benchmark_wheels import NATIVE_MODULE_FILES as NATIVE_MODULE_FILES
-from benchmark_wheels import check_artifact as check_artifact
+from benchmark_wheels import check_licanius as check_artifact
 from benchmark_wheels import use_verified_installation as use_verified_installation
 
 from run_phase_02 import (
@@ -238,26 +234,32 @@ def report_verifier(n, groups, prefix, cap, fields, summarize):
                 "validation report flags differ from the oracle")
         details = [(e.row, e.field_index, e.field, e.code) for e in report.errors]
         require(details == expected_prefix, "validation report detail prefix differs from the oracle")
-        summary = getattr(report, "failure_summary", None)
+        summary = report.failure_summary
         if summarize:
             require(summary is not None, "validation report omitted the requested summary")
             entries = [(g.field_index, g.field, g.code, g.count) for g in summary]
             require(entries == expected_summary, "validation report summary differs from the oracle")
         else:
             require(summary is None, "validation report returned an unrequested summary")
-        capacities = dict(report.capacities)
-        require(report.managed_bytes == sum(capacities.values()), "managed bytes differ from workspace categories")
+        capacities = dict(report.workspace.categories)
+        require(
+            report.workspace.managed_bytes == sum(capacities.values()),
+            "managed bytes differ from workspace categories",
+        )
         return {
-            "error_count": report.error_count, "samples": len(report.errors), "managed_bytes": report.managed_bytes,
-            "capacities": capacities, "effective_workers": getattr(report, "effective_workers", 1 if n else 0),
-            "backends": getattr(report, "simd_backends", None),
+            "error_count": report.error_count,
+            "samples": len(report.errors),
+            "managed_bytes": report.workspace.managed_bytes,
+            "capacities": capacities,
+            "effective_workers": report.execution.effective_workers,
+            "backends": report.execution.simd_backends,
         }
 
     return verify
 
 
 def arrow_case(n, pattern, cap, engine):
-    import licanius
+    import licanius as lc
     import pyarrow as pa
 
     arrays, mask, groups, prefix = arrow_input(n, pattern, cap)
@@ -304,14 +306,12 @@ def arrow_case(n, pattern, cap, engine):
         return call, verify_count, metadata, None
 
     if pattern == "full-domain":
-        declarations = dict(zip(FIELDS, (licanius.UInt64, licanius.UInt8, licanius.Float64)))
-        model = type("FullDomain", (licanius.ValidationModel,), {"__annotations__": declarations})
+        declarations = dict(zip(FIELDS, (lc.UInt64, lc.UInt8, lc.Float64)))
+        model = type("FullDomain", (lc.ValidationModel,), {"__annotations__": declarations})
         schema = model.compile()
     else:
-        schema = build_licanius_model(licanius, with_active=False)
-    options = {"max_errors": cap}
-    if engine != "published":
-        options.update(workers=requested, summarize=summarize)
+        schema = build_licanius_model(lc, with_active=False)
+    options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
     executor = None
     verify = report_verifier(n, groups, prefix, cap, FIELDS, summarize)
     if engine.endswith("-chunked"):
@@ -321,14 +321,16 @@ def arrow_case(n, pattern, cap, engine):
             stride = 5_000 if n < 1_000_000 else 350_003
         chunks = [batch.slice(0, 0), *(batch.slice(i, stride) for i in range(0, n, stride))]
         metadata["layout"] = f"{len(chunks)} streamed batches including an empty batch"
-        call = lambda: legacy(schema).validate_many(pa.RecordBatchReader.from_batches(batch.schema, chunks), **options)
+        call = lambda: lc.arrow(
+            pa.RecordBatchReader.from_batches(batch.schema, chunks), workers=requested
+        ).validate(schema, options=options)
     elif engine.endswith("-concurrent"):
         executor = ThreadPoolExecutor(2)
         verify_report = verify
 
         def validate(_):
             started = time.perf_counter_ns()
-            report = legacy(schema).validate_many(batch, **options)
+            report = lc.arrow(batch, workers=requested).validate(schema, options=options)
             return report, time.perf_counter_ns() - started
 
         def verify_pair(pair):
@@ -340,21 +342,21 @@ def arrow_case(n, pattern, cap, engine):
         verify = verify_pair
     elif frame is not None:
         if hasattr(frame, "__arrow_c_stream__") or hasattr(frame, "__arrow_c_array__"):
-            call = lambda: legacy(schema).validate_many(frame, **options)
+            call = lambda: lc.arrow(frame, workers=requested).validate(schema, options=options)
         else:
             metadata["layout"] += ", to_arrow export inside timer"
-            call = lambda: legacy(schema).validate_many(frame.to_arrow(), **options)
+            call = lambda: lc.arrow(frame.to_arrow(), workers=requested).validate(schema, options=options)
     else:
-        call = lambda: legacy(schema).validate_many(batch, **options)
+        call = lambda: lc.arrow(batch, workers=requested).validate(schema, options=options)
     return call, verify, metadata, executor
 
 
 def rows_case(n, case, cap, engine):
+    import licanius as lc
     pattern, key_layout, iterable = row_case_options(case)
     if iterable and engine.startswith(("pydantic", "msgspec")):
         raise ValueError("iterable scenarios require a Licanius report-only call")
 
-    import licanius
 
     input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
     groups = Counter()
@@ -399,31 +401,29 @@ def rows_case(n, case, cap, engine):
     if engine.startswith(("pydantic", "msgspec")):
         return rows_peer(input_rows, engine, sum(groups.values()), prefix, metadata)
 
-    schema = build_licanius_model(licanius, with_active=True)
-    options = {"max_errors": cap}
-    if engine != "published":
-        options["summarize"] = summarize
+    schema = build_licanius_model(lc, with_active=True)
+    options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
     verify_report = report_verifier(n, groups, prefix, cap, ROWS_FIELDS, summarize)
     if pattern == "output":
         metadata["contract"] += "; retained normalized dictionaries"
-        call = lambda: legacy(schema).coerce_rows(input_rows, **options)
+        call = lambda: lc.records(input_rows).normalize(schema, coerce=True, options=options)
 
         def verify(result):
             report, output = result
             require(output is not None and len(output) == n, "normalized output length differs from input")
-            require((output is input_rows) == (n == 0), "normalized output uses the wrong list identity")
+            require(output is not input_rows, "normalized output uses the wrong list identity")
             if not n:
                 return verify_report(report)
             for index in {0, n // 2, n - 1}:
                 expected = {"employee_id": index + 1, "age": 35, "salary": 1000.0, "active": True}
                 require(output[index] == expected, "normalized record differs from the oracle")
                 require(input_rows[index]["age"] == "35", "normalization mutated the source record")
-                require(all(a is b for a, b in zip(output[index], input_rows[index], strict=True)),
-                        "normalization changed original key identities")
+                require(tuple(output[index]) == ROWS_FIELDS, "normalized keys differ from model order")
+                require(output[index] is not input_rows[index], "normalization reused a source row")
             return verify_report(report)
     else:
-        call = lambda: legacy(schema).validate_rows(
-            iter(input_rows) if iterable else input_rows, coerce=pattern == "coerce", **options,
+        call = lambda: lc.records(iter(input_rows) if iterable else input_rows).validate(
+            schema, coerce=pattern == "coerce", options=options
         )
         verify = verify_report
     return call, verify, metadata, None
@@ -489,19 +489,19 @@ def rows_peer(rows, engine, expected, prefix, metadata):
 
 
 def prepare(scenario, engine):
+    import licanius as lc
     category, size, shape, option = parse_scenario(scenario)
     if category == "arrow":
         return arrow_case(size, shape, option, engine)
     if category == "rows":
         return rows_case(size, shape, option, engine)
 
-    import licanius
     import numpy as np
     import pyarrow as pa
     from phase02_release_matrix import WIDTHS, model, wide_declarations
 
     rows, width, rules = size, shape, option
-    declarations = wide_declarations(licanius, width, rules)
+    declarations = wide_declarations(lc, width, rules)
     columns = []
     for i in range(width):
         kind = WIDTHS[i % len(WIDTHS)]
@@ -509,10 +509,9 @@ def prepare(scenario, engine):
         columns.append(pa.array(np.full(rows + 7, True if kind == "Bool" else 4, dtype=dtype)).slice(7))
     names = list(declarations)
     batch = pa.RecordBatch.from_arrays(columns, names)
-    schema = model(licanius, declarations).compile()
+    schema = model(lc, declarations).compile()
     requested = 1 if engine == "published" else int(engine.split("-")[1])
-    options = {} if engine == "published" else {"workers": requested}
-    return (lambda: legacy(schema).validate_many(batch, **options),
+    return (lambda: lc.arrow(batch, workers=requested).validate(schema),
             report_verifier(rows, {}, [], 100, names, False),
             {"rows": rows, "width": width, "rules": rules, "requested_workers": requested,
              "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)
@@ -620,11 +619,14 @@ def main():
         if site is None or wheel is None:
             parser.error(f"--{variant}-site and --{variant}-wheel must be supplied together")
         artifacts[variant] = check_artifact(site, wheel)
-    published_manifest = Path(__file__).resolve().parents[1] / "docs/releases/0.2.0-pypi-verification.json"
-    verified_hashes = json.loads(published_manifest.read_text(encoding="utf-8"))["published_artifact_hashes"]
+    from benchmark_wheels import verified_revision
     baseline = artifacts["published"]
-    if verified_hashes.get(baseline["filename"]) != baseline["sha256"]:
-        parser.error("the baseline does not match an independently verified 0.2.0 release wheel")
+    try:
+        baseline["source_commit"] = verified_revision(args.published_wheel, baseline)
+    except (OSError, KeyError, ValueError) as error:
+        parser.error(str(error))
+    if baseline["distributions"] == artifacts["candidate"]["distributions"]:
+        parser.error("the candidate and published baseline must be different wheels")
     if args.output is None:
         parser.error("--output is required")
     import psutil

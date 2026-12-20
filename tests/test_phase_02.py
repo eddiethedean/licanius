@@ -1,6 +1,6 @@
 """Initial fixed-width Arrow coverage for phase 0.2."""
 
-from _legacy import legacy
+import licanius as lc
 import traceback
 from typing import Annotated
 
@@ -9,7 +9,7 @@ import pytest
 
 from licanius import (
     Bool, Eq, Float32, Float64, Int8, Int16, Int32, Int64, Le, LimitExceededError,
-    MultipleOf, Ne, SchemaError, UInt8, UInt16, UInt32, UInt64, ValidationModel,
+    MultipleOf, Ne, UInt8, UInt16, UInt32, UInt64, ValidationModel,
 )
 
 
@@ -37,7 +37,7 @@ def test_each_fixed_width_uses_exact_arrow_physical_type():
         pa.array([True], type=pa.bool_()),
     ]
     source = pa.Table.from_arrays(arrays, names=AllWidths.compile().fields)
-    report = legacy(AllWidths.compile()).validate_many(source)
+    report = lc.arrow(source).validate(AllWidths.compile())
     assert report.valid
 
 
@@ -46,7 +46,7 @@ def test_signed_bounds_preserve_int64_extrema():
         value: Int64
 
     schema = Signed.compile()
-    report = legacy(schema).validate_many(pa.table({"value": pa.array([-(1 << 63), (1 << 63) - 1], type=pa.int64())}))
+    report = lc.arrow(pa.table({'value': pa.array([-(1 << 63), (1 << 63) - 1], type=pa.int64())})).validate(schema)
     assert report.valid
 
 
@@ -57,9 +57,9 @@ def test_arrow_batch_limit_probes_once_and_rejects_extra_batch():
     schema = Single.compile()
     batch = pa.record_batch([pa.array([1], type=pa.uint64())], names=["value"])
     reader = pa.RecordBatchReader.from_batches(batch.schema, [batch])
-    assert legacy(schema).validate_many(reader, max_batches=1).valid
+    assert lc.arrow(reader, max_batches=1).validate(schema).valid
     with pytest.raises(LimitExceededError):
-        legacy(schema).validate_many(pa.table({"value": pa.array([1], type=pa.uint64())}), max_batches=0)
+        lc.arrow(pa.table({'value': pa.array([1], type=pa.uint64())}), max_batches=0).validate(schema)
 
 
 def test_numeric_rules_match_exact_arrow_and_row_semantics():
@@ -76,22 +76,22 @@ def test_numeric_rules_match_exact_arrow_and_row_semantics():
         "fraction": pa.array([0.5], type=pa.float64()),
         "active": pa.array([True], type=pa.bool_()),
     })
-    assert legacy(schema).validate_many(good).valid
+    assert lc.arrow(good).validate(schema).valid
     bad = pa.table({
         "count": pa.array([11], type=pa.uint8()),
         "signed": pa.array([-1], type=pa.int64()),
         "fraction": pa.array([0.3], type=pa.float64()),
         "active": pa.array([False], type=pa.bool_()),
     })
-    report = legacy(schema).validate_many(bad, max_errors=0)
+    report = lc.arrow(bad).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert report.error_count == 4
     assert report.errors == ()
     assert report.truncated
-    detailed = legacy(schema).validate_many(bad)
+    detailed = lc.arrow(bad).validate(schema)
     assert [issue.code for issue in detailed.errors] == [
         "not_multiple_of", "not_equal", "not_multiple_of", "forbidden_value"
     ]
-    row_report = legacy(schema).validate_row({"count": 11, "signed": -1, "fraction": 0.3, "active": False})
+    row_report = lc.record({'count': 11, 'signed': -1, 'fraction': 0.3, 'active': False}).validate(schema)
     assert [issue.code for issue in row_report.errors] == [
         "not_multiple_of", "not_equal", "not_multiple_of", "forbidden_value"
     ]
@@ -165,8 +165,8 @@ def test_seeded_eleven_type_arrow_and_row_oracle_match_counts_and_prefix():
     )
     cap = 37
     expected_prefix = expected[:cap]
-    row_report = legacy(schema).validate_rows(rows, max_errors=cap)
-    arrow_report = legacy(schema).validate_many(table, max_errors=cap)
+    row_report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+    arrow_report = lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     assert row_report.error_count == arrow_report.error_count == len(expected)
     assert [(issue.row, issue.field, issue.code) for issue in row_report.errors] == expected_prefix
     assert [(issue.row, issue.field, issue.code) for issue in arrow_report.errors] == expected_prefix
@@ -212,7 +212,7 @@ def test_portable_range_reductions_preserve_prefix_across_tiles_and_slices(cap, 
         )
         expected.extend((i-offset, name, code) for name, code in zip(Kernel.compile().fields, codes) if code)
     schema = Kernel.compile()
-    report = legacy(schema).validate_many(source, max_errors=cap)
+    report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     assert report.error_count == len(expected)
     assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
 
@@ -248,7 +248,7 @@ def test_adaptive_validity_words_match_independent_oracle(density, offset, fragm
         elif not flags[i]:
             expected.append((row, 'flag', 'not_equal'))
     for cap in (0, 1, 17, 10000):
-        report = legacy(Row.compile()).validate_many(table, max_errors=cap)
+        report = lc.arrow(table).validate(Row.compile(), options=lc.ValidationOptions(max_errors=cap))
         assert report.error_count == len(expected)
         assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
 
@@ -271,9 +271,9 @@ def test_alternating_valid_word_count_preserves_null_and_value_precedence(offset
     source = pa.table({name: pa.array([row[name] for row in rows], type=dtype) for name, dtype in
                        [('required', pa.uint8()), ('nullable', pa.float64()), ('composite', pa.int16())]}).slice(offset)
     schema = Alternating.compile()
-    reference = legacy(schema).validate_rows(rows[offset:], max_errors=10000)
+    reference = lc.records(rows[offset:]).validate(schema, options=lc.ValidationOptions(max_errors=10000))
     for cap in (0, 1, 17, 10000):
-        report = legacy(schema).validate_many(source, max_errors=cap)
+        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         assert report.error_count == reference.error_count
         assert report.errors == reference.errors[:cap]
 
@@ -283,13 +283,19 @@ def test_matching_schema_fast_path_keeps_extension_rejection_and_budget():
     model = type('WideArrow', (ValidationModel,), {'__annotations__': dict.fromkeys(names, UInt64)})
     schema = model.compile()
     source = pa.table({name: pa.array([1], type=pa.uint64()) for name in names})
-    estimate = legacy(schema).estimate_workspace(mode="arrow", max_errors=3)
-    assert legacy(schema).validate_many(source, max_errors=3, memory_budget=estimate.required_bytes).valid
-    assert legacy(schema).check_schema(source.schema).valid
+    estimate = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=3))
+    assert (
+        lc.arrow(source)
+        .validate(
+            schema, options=lc.ValidationOptions(max_errors=3, max_workspace_bytes=estimate.required_bytes)
+        )
+        .valid
+    )
+    assert lc.arrow(None).check_schema(schema, source.schema).valid
     extended = source.schema.set(4, pa.field(names[4], pa.uint64(), metadata={b'ARROW:extension:name': b'test.extension'}))
-    report = legacy(schema).check_schema(extended)
-    assert not report.valid and report.issue_count == 1
-    assert report.issues[0].code == 'physical_type'
+    report = lc.arrow(None).check_schema(schema, extended)
+    assert not report.valid and report.error_count == 1
+    assert report.errors[0].code == 'physical_type'
 
 
 def test_metadata_budget_and_producer_errors_are_distinct():
@@ -308,19 +314,31 @@ def test_metadata_budget_and_producer_errors_are_distinct():
             return actual.__arrow_c_schema__()
 
     metadata = Metadata()
-    expected = legacy(schema).check_schema(metadata, max_errors=2).managed_bytes
+    expected = (
+        lc.arrow(None)
+        .check_schema(schema, metadata, options=lc.ValidationOptions(max_errors=2))
+        .workspace.managed_bytes
+    )
     with pytest.raises(MemoryBudgetError) as error:
-        legacy(schema).check_schema(metadata, max_errors=2, memory_budget=expected - 1)
+        lc.arrow(None).check_schema(
+            schema, metadata, options=lc.ValidationOptions(max_errors=2, max_workspace_bytes=expected - 1)
+        )
     assert metadata.calls == 1 and error.value.required_bytes == expected
-    assert legacy(schema).check_schema(metadata, max_errors=2, memory_budget=expected).valid
+    assert (
+        lc.arrow(None)
+        .check_schema(
+            schema, metadata, options=lc.ValidationOptions(max_errors=2, max_workspace_bytes=expected)
+        )
+        .valid
+    )
     with pytest.raises(UnsupportedInputError):
-        legacy(schema).check_schema(object())
+        lc.arrow(None).check_schema(schema, object())
 
     class FailedMetadata:
         def __arrow_c_schema__(self):
             raise RuntimeError("metadata producer failed")
     with pytest.raises(ProducerError) as error:
-        legacy(schema).check_schema(FailedMetadata())
+        lc.arrow(None).check_schema(schema, FailedMetadata())
     assert isinstance(error.value.__cause__, RuntimeError)
 
 
@@ -349,15 +367,15 @@ def test_arrow_protocol_lookup_failure_does_not_fall_back():
             raise KeyboardInterrupt()
     source = Both()
     with pytest.raises(ProducerError) as error:
-        legacy(One.compile()).validate_many(source)
+        lc.arrow(source).validate(One.compile())
     assert isinstance(error.value.__cause__, RuntimeError) and source.array_calls == 0
     source = MissingInsideDescriptor()
     with pytest.raises(ProducerError) as error:
-        legacy(One.compile()).validate_many(source)
+        lc.arrow(source).validate(One.compile())
     assert isinstance(error.value.__cause__, AttributeError) and source.array_calls == 0
     source = Interrupted()
     with pytest.raises(KeyboardInterrupt):
-        legacy(One.compile()).validate_many(source)
+        lc.arrow(source).validate(One.compile())
     assert source.array_calls == 0
 
 
@@ -379,7 +397,7 @@ def test_native_producer_error_text_and_cause_are_bounded(truncated):
 
     reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
     with pytest.raises(ProducerError) as error:
-        legacy(One.compile()).validate_many(reader)
+        lc.arrow(reader).validate(One.compile())
     cause = error.value.__cause__
     assert cause is not None
     message = str(error.value)

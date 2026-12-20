@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
 """Paired end-to-end benchmarks of installed Licanius Python record APIs."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from datetime import date, datetime, timedelta, timezone
 from decimal import Context, Decimal, Inexact
-from hashlib import sha256
-from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -23,7 +17,11 @@ from typing import Annotated
 
 
 CAP = 100
-VERSIONS = ("0.8.0", "0.8.1", "0.9.0")
+if __package__:
+    from .benchmark_wheels import check_licanius, distribution_wheels, require_licanius_installation
+else:
+    from benchmark_wheels import check_licanius, distribution_wheels, require_licanius_installation
+
 CASES = (
     ("typed-ledger", 100_000, "valid", "report"),
     ("typed-ledger", 1_000_000, "valid", "report"),
@@ -71,6 +69,7 @@ def payload(i, fields, text, bad=False):
 
 
 def parse_host(rows, schema):
+    import licanius as lc
     """Valid-fixture application parser with an independently checked output."""
     normalized = [
         {
@@ -80,7 +79,7 @@ def parse_host(rows, schema):
         }
         for row in rows
     ]
-    return legacy(schema).validate_rows(normalized, max_errors=CAP), normalized
+    return lc.records(normalized).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), normalized
 
 
 def setup_case(lc, case):
@@ -134,9 +133,11 @@ def setup_case(lc, case):
     if external:
         call = lambda: parse_host(rows, schema)
     elif returns_rows:
-        call = lambda: legacy(schema).coerce_rows(rows, max_errors=CAP)
+        call = lambda: lc.records(rows).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=CAP))
     else:
-        call = lambda: legacy(schema).validate_rows(rows, max_errors=CAP, coerce=not typed)
+        call = lambda: lc.records(rows).validate(
+            schema, coerce=not typed, options=lc.ValidationOptions(max_errors=CAP)
+        )
 
     def check(result, *, all_values=False):
         report, normalized = result if returns_rows else (result, None)
@@ -147,7 +148,8 @@ def setup_case(lc, case):
         if returns_rows and not findings:
             assert len(normalized) == count
             if typed:
-                assert normalized is rows
+                assert normalized == rows and normalized is not rows
+                assert all(a is not b for a, b in zip(normalized, rows, strict=True))
             else:
                 indices = range(count) if all_values else (0, count // 2, count - 2, count - 1)
                 for i in indices:
@@ -162,40 +164,26 @@ def setup_case(lc, case):
                         if "day" in record:
                             assert type(record["day"]) is date
                     if nested:
-                        assert (normalized[i] is rows[i]) == (i % 10 != 0)
+                        assert normalized[i]["entries"] is not rows[i]["entries"]
+                        assert normalized[i]["entries"][0] is not rows[i]["entries"][0]
         else:
             assert normalized is None
-        return report.managed_bytes, len(normalized) if normalized is not None else 0
+        return report.workspace.managed_bytes, len(normalized) if normalized is not None else 0
 
     return call, check
 
 
-def run_worker(installed, round_index, repeats):
+def run_worker(round_index, repeats):
     import licanius as lc
-    import licanius_arrow as lca
 
-    assert version("licanius") == installed
-    assert Path(lc.__file__).is_relative_to(Path(os.environ["PYTHONPATH"]))
-
-    class Probe(lca.Model):
-        day: date
-        posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC")]
-        amount: Annotated[Decimal, lca.Decimal256(76, 2)]
-
-    probe_schema = Probe.compile()
-    probe_report = legacy(probe_schema).validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)
-    assert probe_report.valid == (installed == "0.9.0")
-    if installed != "0.9.0":
-        assert [entry.code for entry in probe_report.errors] == ["type_mismatch"] * 3
-
+    site = Path(os.environ["PYTHONPATH"])
+    require_licanius_installation(site, "records")
+    require_licanius_installation(site, "arrow")
     selected = CASES[round_index * 6:] + CASES[:round_index * 6]
     result = {}
     for case in selected:
         route, count, density, operation = case
         key = f"{route}:{count}:{density}:{operation}"
-        if route.startswith("rich-text") and installed != "0.9.0":
-            result[key] = {"status": "unsupported", "probe_codes": [e.code for e in probe_report.errors]}
-            continue
         call, check = setup_case(lc, case)
         capacity, returned = check(call(), all_values=True)
         assert check(call()) == (capacity, returned)
@@ -221,14 +209,14 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--worker", nargs=2, metavar=("VERSION", "ROUND"))
+    parser.add_argument("--worker", type=int, metavar="ROUND")
     parser.add_argument("wheels", nargs="*", type=Path)
     args = parser.parse_args()
-    if args.worker:
-        print(json.dumps(run_worker(args.worker[0], int(args.worker[1]), args.repeats)))
+    if args.worker is not None:
+        print(json.dumps(run_worker(args.worker, args.repeats)))
         return
-    if args.output is None or len(args.wheels) != len(VERSIONS) or min(args.rounds, args.repeats) < 1:
-        parser.error("give --output and paths to the 0.8.0, 0.8.1 and 0.9.0 wheels in that order")
+    if args.output is None or not args.wheels or min(args.rounds, args.repeats) < 1:
+        parser.error("give --output and at least one facade wheel beside its matching distributions")
     metadata = {
         "platform": platform.platform(), "python": sys.version, "error_cap": CAP,
         "rounds": args.rounds, "timed_calls_per_case_each_process": args.repeats,
@@ -236,27 +224,26 @@ def main():
     }
     with tempfile.TemporaryDirectory(prefix="licanius-records-") as directory:
         installations = {}
-        for ver, wheel in zip(VERSIONS, args.wheels, strict=True):
-            assert wheel.name.startswith(f"licanius-{ver}-")
+        builds = [f"build-{index}" for index in range(len(args.wheels))]
+        for ver, wheel in zip(builds, args.wheels, strict=True):
+            paths = distribution_wheels(wheel).values()
             install = Path(directory) / ver
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir", "--no-index",
-                 "--no-deps", "--target", str(install), str(wheel.resolve())], check=True,
+                 "--no-deps", "--target", str(install), *(str(path.resolve()) for path in paths)], check=True,
             )
             installations[ver] = install
-            metadata["wheel_installations"][ver] = {
-                "filename": wheel.name, "sha256": sha256(wheel.read_bytes()).hexdigest(),
-            }
-        trials = {ver: [] for ver in VERSIONS}
+            metadata["wheel_installations"][ver] = check_licanius(install, wheel)
+        trials = {ver: [] for ver in builds}
         order = []
         for round_index in range(args.rounds):
-            rotation = round_index % len(VERSIONS)
-            sequence = VERSIONS[rotation:] + VERSIONS[:rotation]
+            rotation = round_index % len(builds)
+            sequence = builds[rotation:] + builds[:rotation]
             order.append(sequence)
             for ver in sequence:
                 print(f"round {round_index + 1}/{args.rounds}, {ver}", file=sys.stderr, flush=True)
                 output = subprocess.check_output(
-                    [sys.executable, __file__, "--worker", ver, str(round_index), "--repeats", str(args.repeats)],
+                    [sys.executable, __file__, "--worker", str(round_index), "--repeats", str(args.repeats)],
                     env=os.environ | {"PYTHONPATH": str(installations[ver]), "PYTHONHASHSEED": "0"},
                 )
                 trials[ver].append(json.loads(output))

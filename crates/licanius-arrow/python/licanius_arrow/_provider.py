@@ -5,9 +5,9 @@ from functools import cache, partial
 from . import _arrow_native as _native
 
 check_schema_description = _native.check_schema_description
-build_output = getattr(_native, "build_output", None)
-check_validation_wire = getattr(_native, "check_validation_wire", None)
-check_arrow_wire = getattr(_native, "check_arrow_wire", None)
+build_output = _native.build_output
+check_validation_wire = _native.check_validation_wire
+check_arrow_wire = _native.check_arrow_wire
 bind_protocol = _native.bind_protocol
 
 
@@ -20,7 +20,7 @@ def _plan(schema):
     return _native.ArrowPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None,
-        list(schema.dataset_rules) or None, list(getattr(schema, "rejected_names", ())) or None,
+        list(schema.dataset_rules) or None, list(schema.rejected_names) or None,
     )
 
 

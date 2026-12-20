@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Benchmark Phase 0.6 validation from one UTF-8 JSON byte payload."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import partial
 from importlib.metadata import version
 from hashlib import sha256
 from io import BytesIO
@@ -17,7 +12,6 @@ import os
 from pathlib import Path
 import platform
 import random
-import re
 import statistics
 import subprocess
 import sys
@@ -138,8 +132,8 @@ def expected_findings(case):
 
 
 def report_route(engine, case, payload):
+    import licanius as lc
     if getattr(case, "wide", False):
-        import licanius as lc
 
         fields = {
             "order_id": lc.UInt64, "quantity": Annotated[lc.UInt16, lc.Ge(1)],
@@ -152,19 +146,18 @@ def report_route(engine, case, payload):
         schema = common.compile_schema(case.text_heavy)
     coerce = case.mode != "strict"
     output = case.mode == "output"
-    if engine == "native":
-        call = legacy(schema).coerce_json if output else partial(legacy(schema).validate_json, coerce=coerce)
-        run = partial(call, payload, max_errors=CAP)
+    options = lc.ValidationOptions(max_errors=CAP)
+    if engine == "orjson-rows":
+        import orjson
+        decode = orjson.loads
     else:
-        if engine == "orjson-rows":
-            import orjson
-            decode = orjson.loads
-        else:
-            decode = json.loads
-        call = legacy(schema).coerce_rows if output else partial(legacy(schema).validate_rows, coerce=coerce)
+        decode = json.loads
 
-        def run():
-            return call(decode(payload), max_errors=CAP)
+    def run():
+        reader = lc.json(payload) if engine == "native" else lc.records(decode(payload))
+        if output:
+            return reader.normalize(schema, coerce=True, options=options)
+        return reader.validate(schema, coerce=coerce, options=options)
 
     expected = common.expected_result(case)
 
@@ -179,7 +172,7 @@ def report_route(engine, case, payload):
             else:
                 verify_output_shape(rows, case, expected[0])
         return {"findings": report.error_count, "samples": len(report.errors),
-                "managed_bytes": report.managed_bytes}
+                "managed_bytes": report.workspace.managed_bytes}
 
     return Route(run, verify, "bounded report with canonical dicts" if output else "bounded report",
                  (lambda result: result[1]) if output else (lambda result: None))
@@ -485,7 +478,9 @@ def worker(args):
     paths = []
     if args.engine[0] in BASE:
         import licanius
-        paths = [licanius.__file__, licanius._native.__file__]
+        from licanius_json import _json_native
+        from licanius_records import _records_native
+        paths = [licanius.__file__, _json_native.__file__, _records_native.__file__]
     if args.rss:
         # Load the high-water counter before the parent samples baseline RSS.
         process_high_water_bytes()
@@ -552,7 +547,7 @@ def run_process(args, artifact, case, engine, path, psutil, rss=False):
 
 
 def native_fingerprint(artifact):
-    paths = [path for path in artifact.verified_files if path.name.startswith("_native.")]
+    paths = [path for path in artifact.verified_files if path.name.startswith("_json_native.")]
     if len(paths) != 1:
         raise SystemExit(f"expected one verified native extension in {artifact.site}")
     return sha256(paths[0].read_bytes()).hexdigest()

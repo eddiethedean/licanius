@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Compare an installed Licanius wheel with JavaScript validators on prepared records and Arrow."""
 
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -22,7 +18,7 @@ import time
 from typing import Annotated
 
 from run_phase_02 import command_version, cpu_model, file_sha256
-from run_phase_03 import NATIVE_MODULE_FILES, check_artifact
+from benchmark_wheels import check_licanius, require_licanius_installation
 
 
 HERE = Path(__file__).resolve().parent
@@ -155,16 +151,12 @@ def verify(case, engine, result):
 def licanius_worker(args):
     site = args.site.resolve()
     sys.path.insert(0, str(site))
-    import licanius
+    import licanius as lc
     from licanius import Ge, Range, UInt32, UInt64, ValidationModel
-    from licanius import _native
-
-    package = site / "licanius"
-    for module, files in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
-        if Path(module.__file__).resolve() not in {package / name for name in files}:
-            raise RuntimeError(f"expected {module.__name__} in {package}, loaded from {module.__file__}")
-
     case = args.case[0]
+    require_licanius_installation(
+        site, "records" if case.layout == "rows" else "json" if case.layout == "json" else "arrow"
+    )
     id_type = UInt64 if case.layout == "arrow-u64" else UInt32
 
     class Record(ValidationModel):
@@ -176,7 +168,7 @@ def licanius_worker(args):
     if case.layout == "rows":
         with args.fixture.open(encoding="utf-8") as data:
             records = json.load(data)
-        validate = legacy(schema).validate_rows
+        validate = lc.records
     else:
         import numpy as np
         import pyarrow as pa
@@ -186,17 +178,17 @@ def licanius_worker(args):
         np.frombuffer(buffer, dtype=np.uint8)[::4096].sum()
         source.seek(0)
         records = pa.ipc.open_stream(source).read_all()
-        validate = legacy(schema).validate_many
+        validate = lc.arrow
 
     for _ in range(args.warmups):
-        validate(records, max_errors=case.cap)
+        validate(records).validate(schema, options=lc.ValidationOptions(max_errors=case.cap))
     print(json.dumps({"phase": "ready"}), flush=True)
     if sys.stdin.readline().strip() != "START":
         raise RuntimeError("missing start signal")
     times, outputs = [], []
     for _ in range(args.repetitions):
         start = time.perf_counter_ns()
-        report = validate(records, max_errors=case.cap)
+        report = validate(records).validate(schema, options=lc.ValidationOptions(max_errors=case.cap))
         times.append(time.perf_counter_ns() - start)
         if report.rows_examined != case.rows or report.truncated != (report.error_count > case.cap):
             raise ValueError("inconsistent Licanius report")
@@ -204,8 +196,8 @@ def licanius_worker(args):
             "valid": report.valid,
             "count": report.error_count,
             "details": [[error.row, error.field_index, error.code] for error in report.errors],
-            "managed_bytes": report.managed_bytes,
-            "effective_workers": report.effective_workers,
+            "managed_bytes": report.workspace.managed_bytes,
+            "effective_workers": report.execution.effective_workers,
         })
     print(json.dumps({"phase": "result", "timings_ns": times, "outputs": outputs}), flush=True)
 
@@ -322,7 +314,7 @@ def main():
     payload = {
         "evidence_status": "synthetic research comparison using an installed release-profile wheel",
         "source_commit": command_version(["git", "rev-parse", "HEAD"]),
-        "artifact": check_artifact(args.site, args.wheel),
+        "artifact": check_licanius(args.site, args.wheel),
         "harness_files_sha256": {path.name: file_sha256(path) for path in (
             Path(__file__), NODE / "peers.mjs", NODE / "typia.ts", NODE / "tsconfig.json", lockfile,
         )},

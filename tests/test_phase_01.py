@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from _legacy import legacy
+import licanius as lc
 import gc
 import math
 import random
@@ -19,9 +19,7 @@ from arrow_ffi import (
     _count_arrow_stream_batch_releases,
 )
 
-import licanius
 from licanius import (
-    CountOverflowError,
     Float64,
     Ge,
     Gt,
@@ -71,16 +69,16 @@ def employee_table(ids=None, ages=None, salaries=None):
 def test_declarative_schema_aliases_rules_and_good_arrow_input(employee_schema):
     table = employee_table()
     before = table.to_pydict()
-    schema_report = legacy(employee_schema).check_schema(table.schema)
-    report = legacy(employee_schema).validate_many(table)
+    schema_report = lc.arrow(None).check_schema(employee_schema, table.schema)
+    report = lc.arrow(table).validate(employee_schema)
 
     assert schema_report.valid
-    assert schema_report.issue_count == 0
+    assert schema_report.error_count == 0
     assert report.valid
     assert report.rows_examined == 3
     assert report.error_count == 0
     assert report.errors == ()
-    assert report.managed_bytes == legacy(employee_schema).estimate_workspace(mode="arrow").required_bytes
+    assert report.workspace.managed_bytes == lc.arrow(None).estimate_workspace(employee_schema).required_bytes
     assert table.to_pydict() == before
 
 
@@ -90,7 +88,7 @@ def test_deterministic_row_major_capped_errors_and_complete_counts(employee_sche
         ages=[30, 17, 121, 10],
         salaries=[float("nan"), None, -1.0, float("inf")],
     )
-    report = legacy(employee_schema).validate_many(table, max_errors=5)
+    report = lc.arrow(table).validate(employee_schema, options=lc.ValidationOptions(max_errors=5))
 
     assert report.rows_examined == 4
     assert report.error_count == 8
@@ -108,19 +106,23 @@ def test_deterministic_row_major_capped_errors_and_complete_counts(employee_sche
 
 
 def test_zero_error_cap_counts_without_retaining_samples(employee_schema):
-    report = legacy(employee_schema).validate_many(
-        employee_table(ids=[0, 0], ages=[1, 1], salaries=[float("inf"), -1.0]),
-        max_errors=0,
+    report = lc.arrow(employee_table(ids=[0, 0], ages=[1, 1], salaries=[float("inf"), -1.0])).validate(
+        employee_schema, options=lc.ValidationOptions(max_errors=0)
     )
     assert report.error_count == 6
     assert report.errors == ()
     assert report.truncated
-    assert report.managed_bytes == legacy(employee_schema).estimate_workspace(mode="arrow", max_errors=0).required_bytes
+    assert (
+        report.workspace.managed_bytes
+        == lc.arrow(None)
+        .estimate_workspace(employee_schema, options=lc.ValidationOptions(max_errors=0))
+        .required_bytes
+    )
 
 
 def test_nullable_null_skips_payload_checks_and_required_null_is_reported(employee_schema):
     table = employee_table(ids=[None, 1], ages=[18, None], salaries=[None, None])
-    report = legacy(employee_schema).validate_many(table)
+    report = lc.arrow(table).validate(employee_schema)
     assert [(e.row, e.field, e.code) for e in report.errors] == [
         (0, "employee_id", "null_not_allowed"),
         (1, "age", "null_not_allowed"),
@@ -139,7 +141,7 @@ def test_signed_zero_nan_and_infinity_rules():
             "nonnegative": pa.array([-0.0, -1.0, float("inf"), 0.0], type=pa.float64()),
         }
     )
-    report = legacy(schema).validate_many(table)
+    report = lc.arrow(table).validate(schema)
     assert [(error.row, error.field, error.code) for error in report.errors] == [
         (0, "positive", "lower_bound"),
         (1, "positive", "lower_bound"),
@@ -163,7 +165,7 @@ def test_arrow_table_chunks_and_sliced_validity_bitmaps(employee_schema):
         ],
         schema=sliced.schema,
     )
-    report = legacy(employee_schema).validate_many(chunks)
+    report = lc.arrow(chunks).validate(employee_schema)
     assert report.valid
     assert report.rows_examined == 64
 
@@ -186,7 +188,7 @@ def test_validity_bitmap_offsets_zero_through_sixty_three(employee_schema, offse
         names=["employee_id", "age", "salary"],
     )
 
-    report = legacy(employee_schema).validate_many(batch)
+    report = lc.arrow(batch).validate(employee_schema)
 
     assert [array.offset for array in batch.columns] == [offset] * 3
     assert report.rows_examined == rows
@@ -210,7 +212,7 @@ def test_unequal_chunk_boundaries_preserve_global_error_rows(employee_schema):
         [ids, ages, salaries], names=["employee_id", "age", "salary"]
     )
 
-    report = legacy(employee_schema).validate_many(table)
+    report = lc.arrow(table).validate(employee_schema)
 
     assert report.rows_examined == 5
     assert [(item.row, item.field, item.code) for item in report.errors] == [
@@ -228,12 +230,12 @@ def test_empty_matching_input_is_valid_but_empty_mismatch_is_structural(employee
             "salary": pa.array([], type=pa.float64()),
         }
     )
-    report = legacy(employee_schema).validate_many(empty)
+    report = lc.arrow(empty).validate(employee_schema)
     assert report.valid and report.rows_examined == report.error_count == 0
 
     wrong = pa.table({"employee_id": pa.array([], type=pa.uint64())})
     with pytest.raises(SchemaMismatchError):
-        legacy(employee_schema).validate_many(wrong)
+        lc.arrow(wrong).validate(employee_schema).raise_for_errors()
 
 
 def test_seeded_independent_python_oracle_matches_counts_and_error_prefix():
@@ -271,7 +273,7 @@ def test_seeded_independent_python_oracle_matches_counts_and_error_prefix():
         elif value >= 8.25:
             expected.append((row, "value", "upper_bound"))
 
-    report = legacy(schema).validate_many(table, max_errors=13)
+    report = lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=13))
 
     assert report.rows_examined == len(quantities)
     assert report.error_count == len(expected)
@@ -296,7 +298,7 @@ def test_record_batch_stream_exhaustion_includes_empty_batches(employee_schema):
         table.slice(2, 1).to_batches()[0],
     ]
     reader = pa.RecordBatchReader.from_batches(table.schema, batches)
-    report = legacy(employee_schema).validate_many(reader)
+    report = lc.arrow(reader).validate(employee_schema)
     assert report.valid
     assert report.rows_examined == 3
 
@@ -304,7 +306,7 @@ def test_record_batch_stream_exhaustion_includes_empty_batches(employee_schema):
 def test_global_row_offsets_continue_across_stream_batches(employee_schema):
     table = employee_table(ids=[1, 2, 0, 4], ages=[30, 30, 30, 17], salaries=[1.0] * 4)
     batches = [table.slice(0, 2).to_batches()[0], table.slice(2, 2).to_batches()[0]]
-    report = legacy(employee_schema).validate_many(pa.RecordBatchReader.from_batches(table.schema, batches))
+    report = lc.arrow(pa.RecordBatchReader.from_batches(table.schema, batches)).validate(employee_schema)
     assert [(item.row, item.field) for item in report.errors] == [
         (2, "employee_id"),
         (3, "age"),
@@ -320,7 +322,7 @@ def test_stream_callback_error_after_a_valid_batch_is_not_a_partial_success(empl
 
     reader = pa.RecordBatchReader.from_batches(table.schema, batches())
     with pytest.raises(ProducerError, match="stream callback failed after data"):
-        legacy(employee_schema).validate_many(reader)
+        lc.arrow(reader).validate(employee_schema)
 
 
 def test_array_capsule_path_without_stream_protocol(employee_schema):
@@ -331,7 +333,7 @@ def test_array_capsule_path_without_stream_protocol(employee_schema):
             assert requested_schema is None
             return batch.__arrow_c_array__(requested_schema)
 
-    report = legacy(employee_schema).validate_many(ArrayOnly())
+    report = lc.arrow(ArrayOnly()).validate(employee_schema)
     assert report.valid
     assert report.rows_examined == 3
 
@@ -353,7 +355,7 @@ def test_stream_export_is_preferred_and_failed_export_does_not_fallback(employee
             raise AssertionError("the array path must not be tried")
 
     source = BothProtocols()
-    assert legacy(employee_schema).validate_many(source).valid
+    assert lc.arrow(source).validate(employee_schema).valid
     assert (source.stream_calls, source.array_calls) == (1, 0)
 
     class FailingStream(BothProtocols):
@@ -363,7 +365,7 @@ def test_stream_export_is_preferred_and_failed_export_does_not_fallback(employee
 
     source = FailingStream()
     with pytest.raises(ProducerError, match="producer or export callback failed") as error:
-        legacy(employee_schema).validate_many(source)
+        lc.arrow(source).validate(employee_schema)
     assert isinstance(error.value.__cause__, RuntimeError)
     assert str(error.value.__cause__) == "producer failure"
     assert source.array_calls == 0
@@ -379,9 +381,9 @@ def test_schema_metadata_is_checked_without_value_export(employee_schema):
         def __arrow_c_stream__(self):
             raise AssertionError("schema preflight must not export data")
 
-    report = legacy(employee_schema).check_schema(SchemaOnly())
+    report = lc.arrow(None).check_schema(employee_schema, SchemaOnly())
     assert report.valid
-    assert report.issue_count == 0
+    assert report.error_count == 0
 
 
 def test_schema_issue_categories_order_and_bounded_cap(employee_schema):
@@ -394,10 +396,10 @@ def test_schema_issue_categories_order_and_bounded_cap(employee_schema):
             pa.field("salary", pa.float32()),
         ]
     )
-    report = legacy(employee_schema).check_schema(schema, max_errors=3)
-    assert report.issue_count == 5
+    report = lc.arrow(None).check_schema(employee_schema, schema, options=lc.ValidationOptions(max_errors=3))
+    assert report.error_count == 5
     assert report.truncated
-    assert [issue.code for issue in report.issues] == [
+    assert [issue.code for issue in report.errors] == [
         "duplicate_field", "extra_field", "field_order"
     ]
 
@@ -405,9 +407,9 @@ def test_schema_issue_categories_order_and_bounded_cap(employee_schema):
 def test_schema_mismatch_raises_with_bounded_report_before_scanning(employee_schema):
     wrong = pa.table({"employee_id": pa.array([1], type=pa.int64())})
     with pytest.raises(SchemaMismatchError) as error:
-        legacy(employee_schema).validate_many(wrong)
-    assert error.value.report.issue_count >= 1
-    assert error.value.report.issues[0].code in {"missing_field", "physical_type"}
+        lc.arrow(wrong).validate(employee_schema).raise_for_errors()
+    assert error.value.report.error_count >= 1
+    assert error.value.report.errors[0].code in {"missing_field", "physical_type"}
 
 
 def test_schema_nullable_flag_is_not_a_value_rule():
@@ -416,8 +418,8 @@ def test_schema_nullable_flag_is_not_a_value_rule():
 
     schema = NullableModel.compile()
     nonnullable_metadata = pa.schema([pa.field("amount", pa.uint64(), nullable=False)])
-    assert legacy(schema).check_schema(nonnullable_metadata).valid
-    assert legacy(schema).validate_many(pa.table({"amount": pa.array([None], type=pa.uint64())})).valid
+    assert lc.arrow(None).check_schema(schema, nonnullable_metadata).valid
+    assert lc.arrow(pa.table({'amount': pa.array([None], type=pa.uint64())})).validate(schema).valid
 
 
 def test_incompatible_types_order_missing_extra_duplicates_are_rejected(employee_schema):
@@ -428,11 +430,11 @@ def test_incompatible_types_order_missing_extra_duplicates_are_rejected(employee
     ]
     for table in cases:
         with pytest.raises(SchemaMismatchError):
-            legacy(employee_schema).validate_many(table)
+            lc.arrow(table).validate(employee_schema).raise_for_errors()
 
 
 def test_budget_preflight_happens_before_any_export(employee_schema):
-    estimate = legacy(employee_schema).estimate_workspace(mode="arrow", max_errors=1)
+    estimate = lc.arrow(None).estimate_workspace(employee_schema, options=lc.ValidationOptions(max_errors=1))
 
     class MustNotExport:
         called = False
@@ -443,8 +445,9 @@ def test_budget_preflight_happens_before_any_export(employee_schema):
 
     source = MustNotExport()
     with pytest.raises(MemoryBudgetError) as error:
-        legacy(employee_schema).validate_many(
-            source, max_errors=1, memory_budget=estimate.required_bytes - 1
+        lc.arrow(source).validate(
+            employee_schema,
+            options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes - 1),
         )
     assert not source.called
     assert error.value.required_bytes == estimate.required_bytes
@@ -452,34 +455,35 @@ def test_budget_preflight_happens_before_any_export(employee_schema):
 
 
 def test_exact_workspace_budget_succeeds_and_reports_the_reserved_capacity(employee_schema):
-    estimate = legacy(employee_schema).estimate_workspace(mode="arrow", max_errors=1)
-    report = legacy(employee_schema).validate_many(
-        employee_table(ids=[0, 2, 3]),
-        max_errors=1,
-        memory_budget=estimate.required_bytes,
+    estimate = lc.arrow(None).estimate_workspace(employee_schema, options=lc.ValidationOptions(max_errors=1))
+    report = lc.arrow(employee_table(ids=[0, 2, 3])).validate(
+        employee_schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
     )
-    assert report.managed_bytes == estimate.required_bytes
-    assert report.managed_bytes == sum(capacity for _, capacity in report.capacities)
+    assert report.workspace.managed_bytes == estimate.required_bytes
+    assert report.workspace.managed_bytes == sum(capacity for _, capacity in report.workspace.categories)
 
 
-@pytest.mark.parametrize("name,value", [("max_errors", True), ("max_errors", -1), ("memory_budget", 1.5), ("memory_budget", False)])
+@pytest.mark.parametrize(
+    "name,value",
+    [("max_errors", True), ("max_errors", -1), ("max_workspace_bytes", 1.5), ("max_workspace_bytes", False)],
+)
 def test_call_options_reject_bool_negative_and_float(employee_schema, name, value):
     with pytest.raises(InvalidOptionError):
-        legacy(employee_schema).validate_many(employee_table(), **{name: value})
+        lc.arrow(employee_table()).validate(employee_schema, options=lc.ValidationOptions(**{name: value}))
 
 
 def test_workspace_is_exact_and_independent_of_row_count(employee_schema):
-    estimate = legacy(employee_schema).estimate_workspace(mode="arrow", max_errors=100)
-    small = legacy(employee_schema).validate_many(employee_table(), max_errors=100)
+    estimate = lc.arrow(None).estimate_workspace(employee_schema, options=lc.ValidationOptions(max_errors=100))
+    small = lc.arrow(employee_table()).validate(employee_schema, options=lc.ValidationOptions(max_errors=100))
     big_table = employee_table(
         ids=list(range(1, 1001)),
         ages=[30] * 1000,
         salaries=[1.0] * 1000,
     )
-    large = legacy(employee_schema).validate_many(big_table, max_errors=100)
-    assert small.managed_bytes == estimate.required_bytes
-    assert large.managed_bytes == estimate.required_bytes
-    assert large.managed_bytes < 64 * 1024
+    large = lc.arrow(big_table).validate(employee_schema, options=lc.ValidationOptions(max_errors=100))
+    assert small.workspace.managed_bytes == estimate.required_bytes
+    assert large.workspace.managed_bytes == estimate.required_bytes
+    assert large.workspace.managed_bytes < 64 * 1024
 
 
 def test_export_capsules_release_arrow_buffers_after_success(employee_schema):
@@ -491,7 +495,7 @@ def test_export_capsules_release_arrow_buffers_after_success(employee_schema):
     )
     del ids
     assert pool.bytes_allocated() > 0
-    report = legacy(employee_schema).validate_many(table)
+    report = lc.arrow(table).validate(employee_schema)
     assert report.valid
     del table
     gc.collect()
@@ -518,7 +522,7 @@ def test_array_capsule_release_on_success_and_schema_rejection(employee_schema):
             return self.record_batch.__arrow_c_array__(requested_schema)
 
     source = ArrayOnly(batch)
-    assert legacy(employee_schema).validate_many(source).valid
+    assert lc.arrow(source).validate(employee_schema).valid
     del source, batch, values
     gc.collect()
     assert pool.bytes_allocated() == 0
@@ -533,7 +537,7 @@ def test_array_capsule_release_on_success_and_schema_rejection(employee_schema):
     )
     source = ArrayOnly(wrong)
     with pytest.raises(SchemaMismatchError):
-        legacy(employee_schema).validate_many(source)
+        lc.arrow(source).validate(employee_schema).raise_for_errors()
     del source, wrong
     gc.collect()
     assert pool.bytes_allocated() == 0
@@ -548,7 +552,7 @@ def test_source_object_is_not_retained_by_report(employee_schema):
 
     source = Source()
     source_ref = weakref.ref(source)
-    report = legacy(employee_schema).validate_many(source)
+    report = lc.arrow(source).validate(employee_schema)
     del source
     gc.collect()
     assert source_ref() is None
@@ -556,11 +560,11 @@ def test_source_object_is_not_retained_by_report(employee_schema):
 
 
 def test_schema_report_and_compiled_schema_are_immutable(employee_schema):
-    report = legacy(employee_schema).check_schema(employee_table().schema)
+    report = lc.arrow(None).check_schema(employee_schema, employee_table().schema)
     with pytest.raises((AttributeError, TypeError)):
         employee_schema.fields = ("changed",)
     with pytest.raises((AttributeError, TypeError)):
-        report.issue_count = 10
+        report.error_count = 10
 
 
 def test_rendered_field_names_are_utf8_bounded():
@@ -572,8 +576,8 @@ def test_rendered_field_names_are_utf8_bounded():
     schema = Model.compile()
     table = pa.table({name: pa.array([1], type=pa.uint8())})
     with pytest.raises(SchemaMismatchError) as error:
-        legacy(schema).validate_many(table)
-    displayed = error.value.report.issues[-1].name
+        lc.arrow(table).validate(schema).raise_for_errors()
+    displayed = error.value.report.errors[-1].source_name
     assert len(displayed.encode("utf-8")) <= 256
     assert displayed.endswith("…")
 
@@ -595,7 +599,7 @@ def test_unsupported_annotations_fail_during_compile(annotation):
 
 @pytest.mark.parametrize(
     ("annotation", "cause_type"),
-    [("MissingType", NameError), ("licanius.MissingType", AttributeError)],
+    [("MissingType", NameError), ("lc.MissingType", AttributeError)],
 )
 def test_unresolved_forward_references_raise_schema_error(annotation, cause_type):
     invalid = type(
@@ -609,7 +613,7 @@ def test_unresolved_forward_references_raise_schema_error(annotation, cause_type
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="requires deferred annotation evaluation")
 def test_unresolved_deferred_attribute_raises_schema_error():
     # Compile without this module's future import so 3.14 defers the bare lookup.
-    source = "class Invalid(ValidationModel):\n    value: licanius.MissingType\n"
+    source = "class Invalid(ValidationModel):\n    value: lc.MissingType\n"
     namespace = {}
     exec(compile(source, "<deferred annotation>", "exec", dont_inherit=True), globals(), namespace)
 
@@ -641,7 +645,7 @@ def test_inheritance_preserves_validation_field_order():
 
     schema = Inherited.compile()
     assert schema.fields == ("value", "other")
-    assert legacy(schema).validate_row({"value": 1, "other": 2}).valid
+    assert lc.record({'value': 1, 'other': 2}).validate(schema).valid
 
 
 def test_classvar_is_excluded():
@@ -718,7 +722,7 @@ def test_constraints_intersect_and_multiple_aliases_are_idempotent():
             "b": pa.array([5, 11, 10, 10], type=pa.uint64()),
         }
     )
-    report = legacy(schema).validate_many(table)
+    report = lc.arrow(table).validate(schema)
     assert [(e.row, e.field, e.code) for e in report.errors] == [
         (0, "a", "lower_bound"),
         (1, "b", "upper_bound"),
@@ -734,7 +738,7 @@ def test_zero_copy_stream_ownership_does_not_keep_memory_pool_allocation(employe
         names=["employee_id", "age", "salary"],
     )
     del ids
-    report = legacy(employee_schema).validate_many(table)
+    report = lc.arrow(table).validate(employee_schema)
     assert report.valid
     assert pool.bytes_allocated() > 0
     del table
@@ -785,9 +789,9 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     callbacks.extend(callback for _, callback in calls)
     if reject_schema:
         with pytest.raises(SchemaMismatchError):
-            legacy(employee_schema).validate_many(source, workers=workers)
+            lc.arrow(source, workers=workers).validate(employee_schema).raise_for_errors()
     else:
-        assert legacy(employee_schema).validate_many(source, workers=workers).rows_examined == batch.num_rows
+        assert lc.arrow(source, workers=workers).validate(employee_schema).rows_examined == batch.num_rows
 
     if protocol == "array":
         # A schema rejection consumes the schema and leaves the array with its caller.
@@ -824,7 +828,7 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
 
     source = StreamOnly()
     with pytest.raises(ProducerError, match="instrumented stream failure"):
-        legacy(employee_schema).validate_many(source, workers=workers)
+        lc.arrow(source, workers=workers).validate(employee_schema)
     assert calls == [1]
     assert [count for count, _ in records] == [[1]]
 
@@ -868,10 +872,10 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
 
     if producer_fails:
         with pytest.raises(ProducerError):
-            legacy(employee_schema).validate_many(StreamOnly(), max_batches=limit)
+            lc.arrow(StreamOnly(), max_batches=limit).validate(employee_schema)
     else:
         with pytest.raises(LimitExceededError):
-            legacy(employee_schema).validate_many(StreamOnly(), max_batches=limit)
+            lc.arrow(StreamOnly(), max_batches=limit).validate(employee_schema)
     assert len(pulls) == expected_pulls
     assert stream_calls == [1]
     assert len(records) == expected_pulls - int(producer_fails)
@@ -893,7 +897,7 @@ def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
         [values], names=["id"], mask=pa.array([False, True, False])
     ).slice(1, 2)
     schema = Event.compile()
-    assert legacy(schema).validate_many(pa.chunked_array([valid])).rows_examined == len(valid)
+    assert lc.arrow(pa.chunked_array([valid])).validate(schema).rows_examined == len(valid)
     exported = pa.chunked_array([valid, masked]).__arrow_c_stream__()
     calls, release_callback = _count_arrow_capsule_release(
         exported, b"arrow_array_stream", _CArrowArrayStream
@@ -906,10 +910,10 @@ def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
 
     if max_batches is None:
         with pytest.raises(UnsupportedInputError, match="record root may not contain null rows"):
-            legacy(schema).validate_many(StreamOnly())
+            lc.arrow(StreamOnly()).validate(schema)
     else:
         with pytest.raises(LimitExceededError):
-            legacy(schema).validate_many(StreamOnly(), max_batches=max_batches)
+            lc.arrow(StreamOnly(), max_batches=max_batches).validate(schema)
     assert calls == [1]
     assert [count for count, _ in records] == [[1], [1]]
     assert release_callback and wrapped_next
@@ -947,7 +951,7 @@ def test_native_arrow_scan_observes_interrupt_and_releases_owner(employee_schema
         assert ready.wait(timeout=5)
         returned = False
         with pytest.raises(KeyboardInterrupt):
-            legacy(employee_schema).validate_many(ArrayOnly(), workers=4, summarize=True)
+            lc.arrow(ArrayOnly(), workers=4).validate(employee_schema, options=lc.ValidationOptions(summarize=True))
             returned = True
             thread.join(timeout=5)
         assert not returned

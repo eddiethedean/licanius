@@ -1,43 +1,19 @@
-from _legacy import legacy
-from dataclasses import dataclass
+import licanius as lc
 from typing import Annotated
 
 import pytest
 
-from licanius import Alias as Column, SchemaError, UInt64, ValidationModel
-
-
-class Name(str):
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class DataclassColumn(Column):
-    pass
-
-
-def model_for(annotation):
-    return type("Event", (ValidationModel,), {"__annotations__": {"id": annotation}})
-
-
-
-
-
-
-
-
-
-
+from licanius import Alias, SchemaError, ValidationModel
 
 
 @pytest.mark.parametrize(("name", "displayed"), [
     ("q" * 4000, "q" * 253 + "…"),
     ("😀" * 1000, "😀" * 63 + "…"),
 ], ids=["ascii", "multibyte"])
-def test_duplicate_column_name_diagnostic_is_bounded(name, displayed):
+def test_duplicate_alias_diagnostic_is_bounded(name, displayed):
     class Reading(ValidationModel):
-        first: Annotated[str, Column(name)]
-        second: Annotated[str, Column(name)]
+        first: Annotated[str, Alias(name)]
+        second: Annotated[str, Alias(name)]
 
     with pytest.raises(SchemaError, match="is reserved by both 'first' and 'second'$") as error:
         Reading.compile()
@@ -47,13 +23,13 @@ def test_duplicate_column_name_diagnostic_is_bounded(name, displayed):
     assert len(message.encode("utf-8")) <= 1024
 
 
-def test_column_names_that_differ_beyond_display_limit_remain_distinct():
+def test_aliases_that_differ_beyond_display_limit_remain_distinct():
     prefix = "😀" * 1000
     first, second = prefix + "-first", prefix + "-second"
 
     class Reading(ValidationModel):
-        value: Annotated[str, Column(first)]
-        other: Annotated[str, Column(second)]
+        value: Annotated[str, Alias(first)]
+        other: Annotated[str, Alias(second)]
 
     schema = Reading.compile()
-    assert legacy(schema).validate_row({first: "one", second: "two"}).valid
+    assert lc.record({first: 'one', second: 'two'}).validate(schema).valid

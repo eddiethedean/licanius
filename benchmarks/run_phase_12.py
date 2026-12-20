@@ -1,22 +1,7 @@
 #!/usr/bin/env python3
-"""Compare an installed candidate with a published baseline on matched workloads.
+"""Compare two installed reader-first builds on matched workloads."""
 
-The baseline may be a 0.11 or 0.12 wheel with schema-first methods. A 0.13 or later
-installation runs through the compatibility wrapper. Timings include dispatch and
-fresh reader construction. Conversion to the historical report shape happens afterwards.
-"""
-
-
-import sys
-from pathlib import Path
-
-try:
-    from benchmarks._legacy_routes import legacy, pair_for, report_for
-except ImportError:  # Run as a script; isolated workers omit the script directory.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _legacy_routes import legacy, pair_for, report_for
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,8 +33,7 @@ def prepare(lc, pa, route, case, count, columns):
         source = pa.record_batch([pa.array([], type=pa.string())] * columns, names=names)
         options = {"text_sources": dict.fromkeys(names, lc.Utf8)}
         return (
-            model, {}, lambda: source, source.nbytes, "validate_arrow_text", options,
-            "arrow_text", options, [], False, 0,
+            model, {}, lambda: source, source.nbytes, options, True, [], False, 0,
         )
 
     class Order(lc.ValidationModel):
@@ -71,18 +55,13 @@ def prepare(lc, pa, route, case, count, columns):
             (i, "not_monotonic") for i in range(1, len(values)) if values[i] < values[i - 1]
         ]
         expected.sort(key=lambda item: (item[0], item[1] != "lower_bound"))
-    estimate = {
-        "records": "rows", "json": "json", "arrow": "arrow",
-    }[route]
     options: dict = {}
-    estimate_options: dict = {}
     declarations: dict = {}
     model = Order
     if case == "alias":
-        alias = lc.Alias if hasattr(lc, "Alias") else lc.Column
 
         class Aliased(lc.ValidationModel):
-            quantity: Annotated[lc.Int64, alias("qty"), lc.Ge(1)]
+            quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]
 
         model = Aliased
     if case == "nested":
@@ -120,10 +99,9 @@ def prepare(lc, pa, route, case, count, columns):
         if case == "ordered":
             declarations["dataset_rules"] = (lc.Monotonic("ascending", lc.FieldRef("qty")),)
         if converted:
-            options["text_sources"] = estimate_options["text_sources"] = {"qty": lc.Utf8}
-            estimate = "arrow_text_output" if output else "arrow_text"
+            options["text_sources"] = {"qty": lc.Utf8}
             if output:
-                options.update(max_output_bytes=count * 8 + (count + 7) // 8, max_batches=1)
+                options["max_batches"] = 1
     elif route == "records":
         if case == "normalize_mixed":
             source = [{"qty": str(value)} for value in values]
@@ -132,17 +110,9 @@ def prepare(lc, pa, route, case, count, columns):
             source = [{"qty": value} for value in values]
         else:
             source = [{"qty": str(value) if converted else value} for value in values]
-        if converted:
-            estimate = "rows_output" if output else "rows_coerce"
-            if not output:
-                options["coerce"] = True
     else:
         tokens = (b'{"qty":"3"}', b'{"qty":"0"}') if converted else (b'{"qty":3}', b'{"qty":0}')
         source = b"[" + b",".join(tokens[value == 0] for value in values) + b"]"
-        if converted:
-            estimate = "json_output" if output else "json_coerce"
-            if not output:
-                options["coerce"] = True
 
     if route == "arrow":
         producer_bytes = source.nbytes
@@ -164,16 +134,7 @@ def prepare(lc, pa, route, case, count, columns):
         producer_bytes = sys.getsizeof(source)
         source_for_call = lambda: source
 
-    if route == "records":
-        method = "coerce_rows" if output else "validate_rows"
-    elif route == "json":
-        method = "coerce_json" if output else "validate_json"
-    else:
-        method = "coerce_arrow_text" if output else "validate_arrow_text" if converted else "validate_many"
-    return (
-        model, declarations, source_for_call, producer_bytes, method, options,
-        estimate, estimate_options, expected, output, count,
-    )
+    return model, declarations, source_for_call, producer_bytes, options, converted, expected, output, count
 
 
 def worker(args):
@@ -186,8 +147,7 @@ def worker(args):
     if args.route == "arrow":
         import pyarrow as pa
     (
-        model, declarations, source_for_call, producer_bytes, method, options, estimate_mode,
-        estimate_options, expected, output, count,
+        model, declarations, source_for_call, producer_bytes, settings, converted, expected, output, count,
     ) = prepare(lc, pa, args.route, args.case, args.rows, args.columns)
 
     print(json.dumps({"producer_bytes": producer_bytes}), flush=True)
@@ -195,24 +155,22 @@ def worker(args):
     started = perf_counter_ns()
     schema = model.compile(**declarations)
     compile_ns = perf_counter_ns() - started
-    if hasattr(schema, method):
-        # Schema-first releases before 0.13.
-        api = schema
-        call = getattr(schema, method)
-        convert = lambda result: result
-    else:
-        # The legacy wrapper dispatches the public reader call. Convert the
-        # returned report only after stopping the timer.
-        api = legacy(schema)
-        call = getattr(legacy(schema, raw=True), method)
-        convert = (lambda result: pair_for(schema, result)) if output else (lambda result: report_for(schema, result))
+    factory = getattr(lc, args.route)
+    operation = "normalize" if output else "validate"
+    defaults = lc.ValidationOptions(max_errors=CAP)
+
+    def call(source, options=defaults):
+        reader = factory(source, **settings)
+        if output:
+            return reader.normalize(schema, coerce=converted, options=options)
+        return reader.validate(schema, coerce=converted, options=options)
+
     expected_prefix = expected[:CAP]
 
     output_bytes = None
 
     def verify(result):
         nonlocal output_bytes
-        result = convert(result)
         report, data = result if output else (result, None)
         require(report.rows_examined == count and report.error_count == len(expected), "scan counts differ")
         require(report.valid == (not expected) and report.truncated == (len(expected) > CAP), "scan status differs")
@@ -225,13 +183,20 @@ def worker(args):
                     output_bytes = data.nbytes
                 else:
                     require(data == [{"qty": 3}] * count, "normalized Python values differ")
+                    if args.route == "records":
+                        original = source_for_call()
+                        require(
+                            data is not original
+                            and all(a is not b for a, b in zip(data, original, strict=True)),
+                            "normalized output shares source containers",
+                        )
                     output_bytes = sys.getsizeof(data) + sum(sys.getsizeof(row) for row in data)
         return report
 
     def timed():
         source = source_for_call()
         started = perf_counter_ns()
-        result = call(source, max_errors=CAP, **options)
+        result = call(source)
         elapsed = perf_counter_ns() - started
         report = verify(result)
         return elapsed, report
@@ -239,48 +204,42 @@ def worker(args):
     first, report = timed()
     prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
-    plan = api.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
+    reader = factory(source_for_call(), **settings)
+    plan = reader.estimate_workspace(schema, operation=operation, coerce=converted, options=defaults)
     reserved = {plan.required_bytes}
-    if api is not schema and output and expected:
-        # A 0.13 normalization that finds an issue stops after its validation pass.
-        check_mode = {"rows_output": "rows_coerce", "json_output": "json_coerce", "arrow_text_output": "arrow_text"}
-        reserved.add(api.estimate_workspace(mode=check_mode[estimate_mode], max_errors=CAP, **estimate_options).required_bytes)
-    require(report.managed_bytes in reserved, "workspace estimate differs from execution")
-    verify(call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes, **options))
+    if output and expected:
+        reserved.add(reader.estimate_workspace(schema, coerce=converted, options=defaults).required_bytes)
+    require(report.workspace.managed_bytes in reserved, "workspace estimate differs from execution")
+    verify(call(source_for_call(), lc.ValidationOptions(max_errors=CAP, max_workspace_bytes=plan.required_bytes)))
     try:
-        call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes - 1, **options)
+        call(source_for_call(), lc.ValidationOptions(max_errors=CAP, max_workspace_bytes=plan.required_bytes - 1))
     except lc.MemoryBudgetError as error:
         require(error.required_bytes == plan.required_bytes, "budget rejection bytes differ")
     else:
         raise RuntimeError("one-byte-short budget was admitted")
     try:
-        api.estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
+        reader.estimate_workspace(
+            schema, operation=operation, coerce=converted, options=lc.ValidationOptions(max_errors=sys.maxsize)
+        )
     except lc.InvalidOptionError:
         pass
     else:
         raise RuntimeError("oversized detail capacity was admitted")
 
-    split_plans = getattr(schema, "_plans", None)
-    if split_plans is None and hasattr(schema, "_wire"):
-        # 0.13 keeps a plan cache per lowered wire mode.
-        split_plans = schema._wire(schema._preferred_mode).plans
-    retained = None
-    if split_plans is not None:
-        entries = split_plans._plans
-        retained = sys.getsizeof(entries) + sum(sys.getsizeof(key) + sys.getsizeof(value) for key, value in entries.items())
-    else:
-        native = schema._native_schema
-        retained = getattr(native, "prepared_scalar_bytes", 0) + getattr(native, "prepared_predicate_bytes", 0)
+    split_plans = schema._wire(schema._preferred_mode).plans
+    entries = split_plans._plans
+    retained = sys.getsizeof(entries) + sum(
+        sys.getsizeof(key) + sys.getsizeof(value) for key, value in entries.items()
+    )
 
     print(json.dumps({
         "licanius_origin": lc.__file__,
         "pyarrow": pa.__version__ if pa is not None else None,
         "import_ns": imported, "compile_ns": compile_ns, "first_ns": first,
         "prewarm_ns": prewarm, "warm_ns": warm,
-        "managed_bytes": report.managed_bytes, "categories": report.capacities,
-        "output_bytes": output_bytes, "retained_python_cache_shallow_bytes": retained if split_plans is not None else None,
-        "retained_native_rule_bytes": split_plans.retained_rule_bytes() if split_plans is not None else None,
-        "baseline_reported_scalar_predicate_plan_bytes": retained if split_plans is None else None,
+        "managed_bytes": report.workspace.managed_bytes, "categories": report.workspace.categories,
+        "output_bytes": output_bytes, "retained_python_cache_shallow_bytes": retained,
+        "retained_native_rule_bytes": split_plans.retained_rule_bytes(),
         "rows": count, "error_count": report.error_count, "prefix": expected_prefix,
         "budget_checks": ["exact_fit", "one_byte_short", "detail_count_overflow"],
     }), flush=True)
@@ -343,8 +302,15 @@ def measure(site, route, case, rows, warmups, *, columns=WIDE_ARROW_COLUMNS):
 
 
 def wheel_inventory(directory, installed):
+    if __package__:
+        from .benchmark_wheels import check_licanius, distribution_wheels
+    else:
+        from benchmark_wheels import check_licanius, distribution_wheels
+
+    facade, = directory.glob("licanius-*.whl")
+    verified = check_licanius(installed, facade)["distributions"]
     artifacts = []
-    for wheel in sorted(directory.glob("*.whl")):
+    for wheel in distribution_wheels(facade).values():
         package = wheel.name.split("-", 1)[0]
         root = installed / package
         with ZipFile(wheel) as archive:
@@ -356,7 +322,7 @@ def wheel_inventory(directory, installed):
                 path.stat().st_size for path in root.rglob("*")
                 if path.is_file() and path.suffix != ".pyc"
             ),
-            "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+            "sha256": verified[package]["sha256"],
         })
     return artifacts
 
@@ -407,7 +373,7 @@ def main():
             "cap": CAP, "workers": 1, "stride": 4096, "primary_rows": args.rows,
             "prewarm_calls": PREWARM_CALLS, "wide_arrow_columns": args.columns,
         },
-        "reader_dispatch": "legacy wrapper with module resolved once and matching reader defaults",
+        "reader_dispatch": "fresh public reader per call",
         "baseline_wheels": wheel_inventory(args.baseline_wheels, args.baseline),
         "candidate_wheels": wheel_inventory(args.candidate_wheels, args.candidate),
         "cases": [], "unmatched": ["ordered records and JSON are outside both adapters' capabilities"],

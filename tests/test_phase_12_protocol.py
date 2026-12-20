@@ -1,44 +1,54 @@
-"""Provider-boundary checks for the combined candidate build."""
+"""The installed adapter boundary accepts only complete protocol 2 providers."""
 
-from datetime import datetime
-from decimal import Decimal
-from typing import Annotated
+from types import SimpleNamespace
 
-import licanius as lc
-import licanius_arrow as lca
 import pytest
-from licanius_api._adapter_protocol import (
-    ADAPTER_PROTOCOL,
-    Adapter,
-    Unsupported,
-    incompatible_adapter,
-)
-from licanius_api._compiler import describe_model
-from licanius_api._dataset import lower_dataset_rules
-from licanius_api._predicates import lower_predicates
+import licanius as lc
+from licanius_api import _providers
+from licanius_api._adapter_operations import OPERATIONS
+from licanius_api._execution import check_data
 
 
-class Exact(lca.Model):
-    value: Annotated[lc.UInt64, lc.Alias("u.64"), lc.Eq(2**53 + 1)]
-    cost: Annotated[Decimal, lca.Decimal128(20, -2), lc.Ge(lc.Coefficient(2))]
-    time: Annotated[datetime, lc.Timestamp("ns", "Europe/London")]
+@pytest.mark.parametrize("adapter", ["records", "json", "arrow"])
+def test_provider_operations(adapter):
+    pytest.importorskip(f"licanius_{adapter}")
+    provider = _providers.adapter_for(adapter)
+    for name in OPERATIONS[adapter]:
+        operations = {op: getattr(provider, op) for op in OPERATIONS[adapter]}
+        operations[name] = 1
+        with pytest.raises(ImportError, match="invalid provider"):
+            _providers._checked_adapter(SimpleNamespace(name=adapter, version=2, **operations), adapter)
 
 
-class Reused(lca.Model):
-    item: Annotated[int, lc.Alias("key.name")]
+def test_schema_checker_rejects_expired_protocol(monkeypatch):
+    def module(name):
+        operations = dict.fromkeys(OPERATIONS[name], lambda: None)
+        adapter = SimpleNamespace(name=name, version=1, **operations)
+        return SimpleNamespace(ADAPTER=adapter, check_schema_description=lambda: pytest.fail("called"))
+
+    monkeypatch.setattr(_providers, "_provider_module", module)
+    with pytest.raises(ImportError, match="requires version 2"):
+        _providers._schema_description_checker()
 
 
-class Nested(lca.Model):
-    first: Reused
-    second: Reused
-    first_value: int
+def test_data_requires_a_tag_and_excludes_requested_workers():
+    with pytest.raises(lc.AdapterProtocolError):
+        check_data((0, 0, (), 0, (), 1, 1, (), None), 100, 1)
+    assert check_data(("data", 0, 0, (), 0, (), 1, (), None), 100, 1).rows == 0
 
 
+def test_only_reader_operations_are_exposed():
+    from licanius_api import _types
+    from licanius_records import _records_native
 
+    class Item(lc.ValidationModel):
+        value: int
 
-
-
-
-
-
-
+    schema = Item.compile()
+    assert not hasattr(_types, "Column")
+    assert not hasattr(_records_native, "check_issue_prefix")
+    for name in ("records", "json", "arrow", "validate_many", "validate_rows", "estimate_workspace"):
+        assert not hasattr(schema, name)
+    report = lc.records([{"value": 3}]).validate(schema)
+    assert report.workspace.managed_bytes == sum(size for _, size in report.workspace.categories)
+    assert not hasattr(report, "managed_bytes")

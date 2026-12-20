@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Pair installed 0.8.1 experimental wheels against published 0.8.0."""
-try:
-    from benchmarks._legacy_routes import legacy
-except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
+"""Pair reader builds on the 0.8.1 workloads."""
 try:
     from benchmarks.benchmark_wheels import prepared_rule_bytes
 except ImportError:  # Run as a script from the benchmarks directory.
@@ -30,7 +26,6 @@ import run_phase_07 as phase07
 import run_phase_08 as phase08
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "docs/releases/0.8.0-pypi-manifest.json"
 WIDTHS = {32: 9, 64: 18, 128: 38, 256: 76}
 RULES = ("domain", "zero", "five", "bounds", "membership", "combined")
 PYTHON_CONTROLS = {
@@ -102,7 +97,7 @@ def python_case(name, count):
     else:
         width = int(kind.removeprefix("python-decimal"))
         precision = WIDTHS[width]
-        decimal_type = getattr(lc, f"Decimal{width}")(precision, 2)
+        decimal_type = getattr(lca, f"Decimal{width}")(precision, 2)
         base = 10**(precision - 1)
         coef = lc.Coefficient
         bounds = (lc.Ge(coef(base)), lc.Le(coef(base + 100)))
@@ -119,7 +114,7 @@ def python_case(name, count):
             "combined": ((*bounds, five), lambda c: c + 1, "not_multiple_of"),
         }[variant]
         annotation = Annotated[Decimal, decimal_type, *constraints]
-        model = type("Amount", (lc.ValidationModel,), {"__annotations__": {"amount": annotation}})
+        model = type("Amount", (lca.Model,), {"__annotations__": {"amount": annotation}})
         schema = model.compile()
         rows = []
         for i in range(count):
@@ -132,11 +127,11 @@ def python_case(name, count):
     names = ("posted", "amount") if kind == "python-ledger" else ("amount",)
     count_bad = count // 1000 if sparse else 0
     expected = (count, count_bad * len(failing_fields), [
-        [i, field, code, [], None]
+        [i, field, code, [names[field]], None]
         for i in range(999, min(count, 1000 * CAP), 1000)
         for field, code in failing_fields
     ][:CAP] if sparse else [])
-    estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=CAP)
+    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
     example = rows[0]
     memory = {
         "workspace_estimate_bytes": estimate.required_bytes,
@@ -149,7 +144,7 @@ def python_case(name, count):
     }
 
     def call():
-        return legacy(schema).validate_rows(rows, max_errors=CAP)
+        return lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
 
     def check(report):
         check_report(name, report, expected, names, CAP)
@@ -158,6 +153,7 @@ def python_case(name, count):
 
 
 def prepare(name, ledger_rows):
+    import licanius as lc
     if name in PYTHON_CONTROLS:
         case = PYTHON_CONTROLS[name]
         with tempfile.TemporaryDirectory(prefix="licanius-081-fixture-") as directory:
@@ -172,11 +168,11 @@ def prepare(name, ledger_rows):
         names = tuple(model.__annotations__)
         count, prefix = phase07.expected_findings(case)
         expected = (case.rows, count, [
-            [row, names.index(path[0]), code, [] if model is Flat else list(path), None]
+            [row, names.index(path[0]), code, list(path), None]
             for row, path, code in prefix
         ])
         memory = {"fixture_sha256": fixture_hash}
-        phase08.record_workspace(memory, model.compile(), "rows", case.max_errors)
+        phase08.record_workspace(memory, model.compile(), lc.records([]), case.max_errors)
         return call, lambda report: check_report(name, report, expected, names, case.max_errors), expected, memory
     if name.startswith("python-"):
         count = ledger_rows if name.startswith("python-ledger:") else 100_000
@@ -207,12 +203,12 @@ def require_capacity_total(context, workspace):
 
 
 def report_workspace(context, report):
-    capacities = dict(report.capacities)
-    phase08.require(len(capacities) == len(report.capacities), f"{context} duplicate capacity category")
+    capacities = dict(report.workspace.categories)
+    phase08.require(len(capacities) == len(report.workspace.categories), f"{context} duplicate capacity category")
     workspace = {
-        "managed_bytes": report.managed_bytes,
+        "managed_bytes": report.workspace.managed_bytes,
         "capacities": capacities,
-        "effective_workers": report.effective_workers,
+        "effective_workers": report.execution.effective_workers,
     }
     require_capacity_total(context, workspace)
     return workspace
@@ -324,8 +320,8 @@ def run(args):
             snapshots[name].parent.mkdir()
             artifacts[name] = snapshot_licanius(sys.executable, wheel, snapshots[name], site=site)
         published = artifacts["published"]
-        hashes = json.loads(MANIFEST.read_text())["files"]
-        phase08.require(hashes.get(published["filename"]) == published["sha256"], "published 0.8.0 wheel")
+        from benchmark_wheels import verified_revision
+        published["source_commit"] = verified_revision(args.published[0], published)
         evidence = {
             "complete": False, "protocol": "phase-0.8.1-v3", "source": args.revision,
             "runner_sha256": digest_file(Path(__file__)), "lock_sha256": digest_file(ROOT / "Cargo.lock"),
