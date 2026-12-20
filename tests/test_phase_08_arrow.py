@@ -14,7 +14,7 @@ from typing import Annotated
 import pytest
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 from test_phase_08_rows import schema_for
 
 pa = pytest.importorskip("pyarrow")
@@ -97,10 +97,10 @@ def test_installed_ledger_and_both_protocols(protocol, cap):
     batch = ledger([0, 0, -1, 1], [125, 125, 3, 2]).slice(1)
     empty = batch.slice(0, 0)
     source = source_for(protocol, [batch] if protocol == "array" else [batch.slice(0, 1), empty, batch.slice(1)])
-    plan = lc.arrow(None).estimate_workspace(
+    plan = lc.arrow.read(None).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
-    report = lc.arrow(source).validate(
+    report = lc.arrow.read(source).validate(
         schema,
         options=lc.ValidationOptions(max_errors=cap, summarize=True, max_workspace_bytes=plan.required_bytes),
     )
@@ -117,7 +117,7 @@ def test_installed_ledger_and_both_protocols(protocol, cap):
     expect_releases(source, 1 if protocol == "array" else 3)
     for public in (batch, pa.Table.from_batches([empty, batch]), pa.RecordBatchReader.from_batches(batch.schema, [batch])):
         assert details(
-            lc.arrow(public).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+            lc.arrow.read(public).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         ) == details(report)
 
 
@@ -149,8 +149,8 @@ def test_native_temporal_domains(protocol, kind, ticks, format_type, width, fail
     array = arrow_bytes(format_type, ticks, width)
     batch = pa.record_batch([array], names=["value"])
     source = source_for(protocol, [batch])
-    assert lc.arrow(None).check_schema(schema, batch.schema).valid
-    report = lc.arrow(source).validate(schema)
+    assert lc.arrow.read(None).check_schema(schema, batch.schema).valid
+    report = lc.arrow.read(source).validate(schema)
     assert details(report) == [(i, 0, "out_of_range", ("value",), None) for i in failures]
     assert array.buffers()[1].to_pybytes() == b"".join(tick.to_bytes(width, sys.byteorder, signed=True) for tick in ticks)
     expect_releases(source, 1)
@@ -199,10 +199,10 @@ def test_decimals_against_signed_integer_oracle(protocol, width, precision, scal
         report_expected.append((i, 0, code, ("value",), None))
     batch = pa.record_batch([array], names=["value"])
     source = source_for(protocol, [batch])
-    report = lc.arrow(source).validate(schema)
+    report = lc.arrow.read(source).validate(schema)
     assert report.error_count == len(report_expected)
     assert details(report) == report_expected
-    assert lc.arrow(None).check_schema(schema, batch.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, batch.schema).valid
     expect_releases(source, 1)
 
 
@@ -240,10 +240,10 @@ def test_interval_layouts_and_exact_component_order(protocol, kind, tag, parts, 
             child(_CArrowSchema.from_address(GET_POINTER(capsule, b"arrow_schema")), 0).format = c.addressof(self.tag)
             return capsule
 
-    assert lc.arrow(None).check_schema(schema, Metadata()).valid
+    assert lc.arrow.read(None).check_schema(schema, Metadata()).valid
     source = source_for(protocol, [batch], patch_schema=lambda root: replace_format(child(root, 0), tag))
-    arrow_report = lc.arrow(source).validate(schema)
-    row_report = lc.records([{'value': kind(*part)} for part in parts]).validate(schema)
+    arrow_report = lc.arrow.read(source).validate(schema)
+    row_report = lc.records.read([{'value': kind(*part)} for part in parts]).validate(schema)
     wanted = [(i, 0, "lower_bound", ("value",), name) for i in failures]
     assert details(arrow_report) == details(row_report) == wanted
     expect_releases(source, 1)
@@ -267,14 +267,14 @@ def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
     batch = pa.record_batch([lists], names=["entries"]).slice(1)
     schema = Journal.compile()
     source = source_for(protocol, [batch])
-    report = lc.arrow(source, workers=8).validate(schema, options=lc.ValidationOptions(summarize=True))
+    report = lc.arrow.read(source, workers=8).validate(schema, options=lc.ValidationOptions(summarize=True))
     assert report.execution.effective_workers == 1
     assert details(report) == [
         (0, 0, "max_length", ("entries",), None),
         (0, 0, "out_of_range", ("entries", 0, "amount"), None),
         (0, 0, "lower_bound", ("entries", 0, "instant"), None),
     ]
-    row_reports = lc.records(
+    row_reports = lc.records.read(
         [
             {
                 "entries": [
@@ -295,12 +295,12 @@ def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
     wrong_entries = pa.StructArray.from_arrays([wrong_decimals, ticks], names=["amount", "instant"])
     wrong_lists = pa.ListArray.from_arrays(pa.array([0, 4], type=pa.int32()), wrong_entries)
     wrong = pa.record_batch([wrong_lists], names=["entries"])
-    mismatch = lc.arrow(None).check_schema(schema, wrong.schema)
+    mismatch = lc.arrow.read(None).check_schema(schema, wrong.schema)
     issue, = mismatch.errors
     assert issue.code == "physical_type"
     assert "Decimal256(76, 256)" in issue.expected_type and "Decimal256(76, 0)" in issue.actual_type
     with pytest.raises(lc.SchemaMismatchError) as caught:
-        lc.arrow(source_for(protocol, [wrong])).validate(schema).raise_for_errors()
+        lc.arrow.read(source_for(protocol, [wrong])).validate(schema).raise_for_errors()
     assert (caught.value.report.stage, caught.value.report.error_count, caught.value.report.errors) == (
         "metadata",
         mismatch.error_count,
@@ -319,14 +319,14 @@ def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
     batch = pa.record_batch([
         pa.array([], type=actual), pa.array([], type=pa.decimal256(76, 2)),
     ], names=["posted", "amount"])
-    expected = lc.arrow(None).check_schema(schema, batch.schema)
+    expected = lc.arrow.read(None).check_schema(schema, batch.schema)
     issue, = expected.errors
     assert (issue.code, issue.field_index) == ("physical_type", 0)
     assert issue.expected_type == 'Timestamp(ns, timezone="UTC")'
     assert len(issue.actual_type.encode()) <= 128
     source = source_for(protocol, [batch])
     with pytest.raises(lc.SchemaMismatchError) as caught:
-        lc.arrow(source).validate(schema).raise_for_errors()
+        lc.arrow.read(source).validate(schema).raise_for_errors()
     assert (caught.value.report.stage, caught.value.report.error_count, caught.value.report.errors) == (
         "metadata",
         expected.error_count,
@@ -340,11 +340,11 @@ def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
 def test_date_alias_hint_and_domain_parity():
     wrong = pa.schema([("value", pa.date64())])
     alias, explicit = schema_for(date), schema_for(lc.Date32)
-    assert lc.arrow(None).estimate_workspace(alias) == lc.arrow(None).estimate_workspace(explicit)
-    assert lc.arrow(None).check_schema(alias, wrong).errors[0].annotation_alias == "date"
-    assert lc.arrow(None).check_schema(explicit, wrong).errors[0].annotation_alias is None
+    assert lc.arrow.read(None).estimate_workspace(alias) == lc.arrow.read(None).estimate_workspace(explicit)
+    assert lc.arrow.read(None).check_schema(alias, wrong).errors[0].annotation_alias == "date"
+    assert lc.arrow.read(None).check_schema(explicit, wrong).errors[0].annotation_alias is None
     batch = pa.record_batch([pa.array([date(2000, 2, 29)], type=pa.date32())], names=["value"])
-    assert lc.arrow(batch).validate(alias) == lc.arrow(batch).validate(explicit)
+    assert lc.arrow.read(batch).validate(alias) == lc.arrow.read(batch).validate(explicit)
 
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
@@ -373,7 +373,7 @@ def test_malformed_storage_fails_closed(protocol, cap, defect):
                if defect == "format" else {"patch_batch": patch})
     source = source_for(protocol, [batch], **patches)
     with pytest.raises(lc.UnsupportedInputError) as error:
-        lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+        lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     assert type(error.value) is lc.UnsupportedInputError
     expect_releases(source, 0 if protocol == "stream" and defect == "format" else 1)
 
@@ -392,13 +392,13 @@ def test_late_stream_failures_limit_and_dual_exporter():
             pytest.fail("dual exporter must not fall back to the array path")
 
     with pytest.raises(lc.UnsupportedInputError):
-        lc.arrow(Dual()).validate(schema, options=lc.ValidationOptions(max_errors=1))
+        lc.arrow.read(Dual()).validate(schema, options=lc.ValidationOptions(max_errors=1))
     expect_releases(source, 2)
     assert source.pulls == 2
 
     source = StreamOnly([batch, batch])
     with pytest.raises(lc.LimitExceededError):
-        lc.arrow(source, max_batches=1).validate(schema)
+        lc.arrow.read(source, max_batches=1).validate(schema)
     expect_releases(source, 2)
 
     source = StreamOnly([batch, batch])
@@ -414,7 +414,7 @@ def test_late_stream_failures_limit_and_dual_exporter():
     source.callbacks.append(fail)
     raw.get_next = c.cast(fail, c.c_void_p).value
     with pytest.raises(lc.ProducerError):
-        lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
+        lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
     expect_releases(source, 1)
 
 
@@ -436,10 +436,10 @@ def test_slices_parallel_prefix_caps_and_concurrent_calls():
     ]
     for workers in (1, 2, 4, 8):
         for cap in (0, 1, 100, 1024, 1025):
-            plan = lc.arrow(None, workers=workers).estimate_workspace(
+            plan = lc.arrow.read(None, workers=workers).estimate_workspace(
                 schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
-            report = lc.arrow(data, workers=workers).validate(
+            report = lc.arrow.read(data, workers=workers).validate(
                 schema,
                 options=lc.ValidationOptions(
                     summarize=True, max_errors=cap, max_workspace_bytes=plan.required_bytes
@@ -458,7 +458,7 @@ def test_slices_parallel_prefix_caps_and_concurrent_calls():
         def sample(offset):
             batch = pa.record_batch([amounts.slice(offset, 20)], names=["value"])
             return offset, details(
-                lc.arrow(batch).validate(decimal_only, options=lc.ValidationOptions(max_errors=100))
+                lc.arrow.read(batch).validate(decimal_only, options=lc.ValidationOptions(max_errors=100))
             )
 
         for offset, result in executor.map(sample, range(64)):
@@ -475,19 +475,19 @@ def test_mixed_encoded_sibling_and_budget_before_export():
         pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([-1], type=pa.int64())),
     ], names=["date", "name_id"])
     schema = Mixed.compile()
-    plan = lc.arrow(None).estimate_workspace(schema)
+    plan = lc.arrow.read(None).estimate_workspace(schema)
 
     class Uncalled:
         def __arrow_c_array__(self):
             pytest.fail("source called before reservation")
 
     with pytest.raises(lc.MemoryBudgetError) as caught:
-        lc.arrow(Uncalled()).validate(
+        lc.arrow.read(Uncalled()).validate(
             schema, options=lc.ValidationOptions(max_workspace_bytes=plan.required_bytes - 1)
         )
     assert caught.value.required_bytes == plan.required_bytes
     assert details(
-        lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=plan.required_bytes))
+        lc.arrow.read(data).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=plan.required_bytes))
     ) == [
         (0, 1, "lower_bound", ("name_id",), None),
     ]
@@ -516,7 +516,7 @@ def test_decimal256_wide_divisor_and_adjacent_equality():
             expected.append((i, 1, "not_equal", ("adjacent",), None))
     for protocol in ("array", "stream"):
         source = source_for(protocol, [data])
-        actual = lc.arrow(source).validate(Exact.compile(), options=lc.ValidationOptions(max_errors=200))
+        actual = lc.arrow.read(source).validate(Exact.compile(), options=lc.ValidationOptions(max_errors=200))
         assert details(actual) == expected
         expect_releases(source, 1)
 
@@ -532,7 +532,7 @@ def test_component_is_retained_by_large_prefix_reconstruction():
     batch = pa.record_batch([fixed_interval(lc.MonthDayNanoInterval, parts)], names=["value"])
     for cap in (1, 1024, 1025, 2200):
         source = ArrayOnly(batch, patch_schema=lambda root: replace_format(child(root, 0), b"tin"))
-        report = lc.arrow(source, workers=4).validate(
+        report = lc.arrow.read(source, workers=4).validate(
             Period.compile(), options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
         assert report.error_count == len(parts)
@@ -586,7 +586,7 @@ def test_interruption_discards_findings_and_releases_acquired_batches():
         thread.start()
         assert ready.wait(timeout=5)
         with pytest.raises(KeyboardInterrupt):
-            lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
+            lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
     finally:
         sys.setswitchinterval(interval)
         thread.join(timeout=5)
@@ -626,7 +626,7 @@ def test_decimal256_divisibility_specializations(protocol, divisor, with_bounds)
     arr = arrow_bytes(pa.decimal256(76, 2), [0, *coefficients], 32).slice(1)
     batch = pa.record_batch([arr], names=["value"])
     source = source_for(protocol, [batch])
-    report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=100))
+    report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=100))
     assert report.error_count == len(expected)
     assert details(report) == expected[:100]
     expect_releases(source, 1)
@@ -656,10 +656,10 @@ def test_sliced_tick_ranges_with_and_without_summary(cap):
     schema = Ranges.compile()
     for summarize in (False, True):
         source = source_for("stream", [batch.slice(0, 290), batch.slice(290, 0), batch.slice(290)])
-        estimate = lc.arrow(None).estimate_workspace(
+        estimate = lc.arrow.read(None).estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=summarize)
         )
-        report = lc.arrow(source).validate(
+        report = lc.arrow.read(source).validate(
             schema,
             options=lc.ValidationOptions(
                 max_errors=cap, summarize=summarize, max_workspace_bytes=estimate.required_bytes

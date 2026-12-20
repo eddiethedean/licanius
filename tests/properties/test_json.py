@@ -83,12 +83,12 @@ def test_numeric_lexemes(target, coerce, data):
     for cap in caps(data, len(expected)):
         options = lc.ValidationOptions(max_errors=cap)
         check_paths(
-            lc.json(encoded).validate(MODELS[target], coerce=coerce, options=options),
+            lc.json.read(encoded).validate(MODELS[target], coerce=coerce, options=options),
             expected,
             len(raw),
             cap,
         )
-        report, output = lc.json(encoded).normalize(
+        report, output = lc.json.read(encoded).normalize(
             MODELS[target], coerce=coerce, options=options
         )
         check_paths(report, expected, len(raw), cap, operation="normalize")
@@ -130,7 +130,7 @@ def test_row_limit_checks_value_starter_before_parsing_an_excess_element(
         for operation in ("validate", "normalize"):
 
             def read(payload, limit, *, model=model, operation=operation):
-                reader = lc.json(payload, max_rows=limit)
+                reader = lc.json.read(payload, max_rows=limit)
                 return getattr(reader, operation)(model, coerce=coerce)
 
             with (
@@ -178,7 +178,7 @@ def test_malformed_suffix_outranks_data_findings(failures, suffix, cap):
     options = lc.ValidationOptions(max_errors=cap)
     for method in ("validate", "normalize"):
         with pytest.raises(lc.JsonDocumentError):
-            getattr(lc.json(payload), method)(Row, options=options)
+            getattr(lc.json.read(payload), method)(Row, options=options)
 
 
 @given(
@@ -192,5 +192,5 @@ def test_unpaired_surrogate_in_declared_text(prefix, surrogate, cap):
 
     payload = b"[" + b'{"text":"ok"},' * prefix + b'{"text":"a' + surrogate + b'b"}]'
     options = lc.ValidationOptions(max_errors=cap)
-    report = lc.json(payload).validate(Text, options=options)
+    report = lc.json.read(payload).validate(Text, options=options)
     check_paths(report, [(prefix, ("text",), "invalid_unicode", None)], prefix + 1, cap)

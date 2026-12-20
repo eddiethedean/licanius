@@ -1,6 +1,6 @@
 # licanius-json
 
-Native validation for UTF-8 JSON documents in Licanius. Install the JSON extra to get the matching adapter and read an array of records directly from bytes with `licanius_json.json`, or subclass `JsonReader` to read bytes from your own source. `JsonFormat` also decodes JSON embedded in a records field.
+Native validation for UTF-8 JSON documents in Licanius. Install the JSON extra to get the matching adapter and read an array of records directly from bytes with `lc.json.read()`, or subclass `lc.json.Reader` to read bytes from your own source. `JsonFormat` also decodes JSON embedded in a records field.
 
 ```sh
 python -m pip install --only-binary=:all: "licanius[json]==0.13.0"
@@ -14,8 +14,8 @@ class Reading(lc.ValidationModel):
     value: int
 
 
-assert lc.json(b'[{"value": 1}]').validate(Reading).valid
-report, rows = lc.json(b'[{"value": "2"}]').normalize(Reading, coerce=True)
+assert lc.json.read(b'[{"value": 1}]').validate(Reading).valid
+report, rows = lc.json.read(b'[{"value": "2"}]').normalize(Reading, coerce=True)
 assert report.valid and rows == [{"value": 2}]
 ```
 

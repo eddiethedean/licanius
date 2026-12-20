@@ -21,7 +21,7 @@ Set wall-clock deadlines on any reader or callback that can block. The validatio
 
 Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Use the same immutability rule for Python records. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
 
-With `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)`, unmapped columns can share the source storage. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow text output limits](RESOURCES.md#output-limits)
+With `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)`, unmapped columns can share the source storage. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow text output limits](RESOURCES.md#output-limits)
 
 ## Log report metadata
 
@@ -48,7 +48,7 @@ class Order(lc.ValidationModel):
 
 schema = Order.compile()
 max_errors = 2
-workspace = lc.json(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=max_errors))
+workspace = lc.json.read(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=max_errors))
 
 
 def validate_file(path, *, max_input_bytes=1024, max_rows=100,
@@ -63,7 +63,7 @@ def validate_file(path, *, max_input_bytes=1024, max_rows=100,
     if len(payload) > max_input_bytes:
         return "reject", {"reason": "input_bytes"}
     try:
-        report = lc.json(payload, max_rows=max_rows).validate(schema, options=lc.ValidationOptions(max_errors=max_errors, max_workspace_bytes=memory_budget))
+        report = lc.json.read(payload, max_rows=max_rows).validate(schema, options=lc.ValidationOptions(max_errors=max_errors, max_workspace_bytes=memory_budget))
     except lc.JsonDocumentError as exc:
         return "quarantine", {"reason": exc.code, "offset": exc.byte_offset}
     except lc.LimitExceededError as exc:

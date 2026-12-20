@@ -7,33 +7,33 @@ from contextlib import AbstractContextManager, nullcontext
 from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
-import licanius_arrow as arrow
-import licanius_json as json
-import licanius_records as records
+import licanius.arrow as arrow
+import licanius.json as json
+import licanius.records as records
 
 
 class Entry(lc.ValidationModel):
     x: int
 
 
-class BadBatch(records.RecordsReader[lc.RecordsSettings, dict[str, object], list[dict[str, object]]]):  # error
+class BadBatch(records.Reader[lc.records.Settings, dict[str, object], list[dict[str, object]]]):  # error
     pass
 
 
-class BadSingle(records.RecordReader[lc.RecordsSettings, Iterable[dict[str, object]]]):  # error
+class BadSingle(records.SingleReader[lc.records.Settings, Iterable[dict[str, object]]]):  # error
     pass
 
 
-class BadLegacyBatch(records.RecordsReader[lc.RecordsSettings, Iterable[dict[str, object]], list[dict[str, object]]]):  # error
+class BadLegacyBatch(records.Reader[lc.records.Settings, Iterable[dict[str, object]], list[dict[str, object]]]):  # error
     pass
 
 
-class BatchReader(lc.RecordsReader):
+class BatchReader(lc.records.Reader):
     def open_source(self) -> AbstractContextManager[Iterable[Mapping[str, object]]]:
         return nullcontext([{"x": 1}])
 
 
-class SingleReader(lc.RecordReader):
+class SingleReader(lc.records.SingleReader):
     def open_source(self) -> AbstractContextManager[Mapping[str, object]]:
         return nullcontext({"x": 1})
 
@@ -53,8 +53,8 @@ def check_remaining_contracts(row: BackportRow) -> None:
     lc.UnsupportedOperationError(None)  # error
     lc.Component("days", lc.Ge(1.5))  # error
     formats = {("item", 1): json.JsonFormat()}
-    lc.JsonSettings(formats=formats)  # error
-    lc.records([], formats=formats)  # error
+    lc.json.Settings(formats=formats)  # error
+    lc.records.read([], formats=formats)  # error
 
 
 def check_invalid(report: lc.ValidationReport, issue: lc.ValidationIssue) -> None:
@@ -82,15 +82,15 @@ def check_invalid(report: lc.ValidationReport, issue: lc.ValidationIssue) -> Non
     expr = lc.Compare(ref, "==", ref)
     lc.RowPredicate("id", expr, on_null="typo")  # error
     lc.Monotonic("id", ref, on_null="typo")  # error
-    records.record({"x": 1}, formats={"x": "bad"})  # error
-    json.JsonSettings(formats={1: json.JsonFormat()})  # error
-    arrow.ArrowSettings(text_sources={"x": int})  # error
-    json.json("[]")  # error
-    lc.record({"x": 1}).validate(int)  # error
-    lc.record({"x": 1}).normalize(Entry, names="typo")  # error
-    lc.records([]).check_support(Entry, operation="typo")  # error
-    lc.RecordsSettings(max_rows="fast")  # error
-    lc.RecordsSettings().max_rows = 5  # error
+    records.read_one({"x": 1}, formats={"x": "bad"})  # error
+    json.Settings(formats={1: json.JsonFormat()})  # error
+    arrow.Settings(text_sources={"x": int})  # error
+    json.read("[]")  # error
+    lc.records.read_one({"x": 1}).validate(int)  # error
+    lc.records.read_one({"x": 1}).normalize(Entry, names="typo")  # error
+    lc.records.read([]).check_support(Entry, operation="typo")  # error
+    lc.records.Settings(max_rows="fast")  # error
+    lc.records.Settings().max_rows = 5  # error
     lc.ValidationReport()  # error
     lc.CompiledSchema()  # error
     lc.ValidationIssue()  # error
@@ -134,15 +134,15 @@ class InvalidCustomMappingProjection(Entry, project=wrong_custom_mapping):  # er
     pass
 
 
-def check_reader_contracts(reader: lc.RecordReader | lc.RecordsReader) -> None:
-    if isinstance(reader, lc.RecordsReader):
+def check_reader_contracts(reader: lc.records.SingleReader | lc.records.Reader) -> None:
+    if isinstance(reader, lc.records.Reader):
         _, rows = reader.normalize(Entry)
         if rows is not None:
             rows["x"]  # error
-    lc.RecordsReader()  # error
-    lc.RecordReader()  # error
-    lc.JsonReader()  # error
-    lc.ArrowReader()  # error
+    lc.records.Reader()  # error
+    lc.records.SingleReader()  # error
+    lc.json.Reader()  # error
+    lc.arrow.Reader()  # error
 
 
 def check_struct_and_storage() -> None:
@@ -156,19 +156,19 @@ def check_struct_and_storage() -> None:
     lc.Binary().where(arrow.RunEndEncoded(lc.Int16))  # error
 
 
-def check_settings_and_signatures(settings: lc.ArrowSettings) -> None:
+def check_settings_and_signatures(settings: lc.arrow.Settings) -> None:
     settings.formats = {"key": json.JsonFormat()}  # error
     if settings.formats is not None:
         settings.formats["key"]  # error
-    lc.RecordsSettings(formats={"key": object()})  # error
-    lc.ArrowSettings(text_sources={"key": lc.Int64()})  # error
+    lc.records.Settings(formats={"key": object()})  # error
+    lc.arrow.Settings(text_sources={"key": lc.Int64()})  # error
     Entry.compile(predicates=(lc.SequenceStep("x", lc.FieldRef("x")),))  # error
-    lc.records([]).normalize({"x": 1})  # error
-    _, rows = lc.records([]).normalize(Entry)
+    lc.records.read([]).normalize({"x": 1})  # error
+    _, rows = lc.records.read([]).normalize(Entry)
     rows[0]  # error
 
 
-def reject_retired_interfaces(reader: lc.ArrowReader, report: lc.ValidationReport) -> None:
+def reject_retired_interfaces(reader: lc.arrow.Reader, report: lc.ValidationReport) -> None:
     from licanius_api._adapter_protocol import ReportPayload
 
     def accept_report(raw: ReportPayload) -> None:
@@ -184,7 +184,23 @@ def reject_retired_interfaces(reader: lc.ArrowReader, report: lc.ValidationRepor
     schema.estimate_workspace(mode="rows")  # error
     reader.normalize(schema, output_schema_bytes=64)  # error
     reader.validate(schema, max_output_bytes=100)  # error
-    lc.records([]).validate(schema, memory_budget=1024)  # error
+    lc.records.read([]).validate(schema, memory_budget=1024)  # error
     report.managed_bytes  # error
     report.capacities  # error
     report.effective_workers  # error
+
+
+def reject_removed_and_mismatched_reader_calls() -> None:
+    lc.records([{"x": 1}])  # error
+    lc.record({"x": 1})  # error
+    lc.json(b"[]")  # error
+    lc.arrow(None)  # error
+    lc.RecordsReader  # error
+    lc.JsonSettings  # error
+    lc.ArrowTable  # error
+    lc.records.read_one([{"x": 1}])  # error
+    lc.json.read("[]")  # error
+    lc.arrow.Settings(max_rows=5)  # error
+    from licanius_records import records as old_records  # error
+    from licanius_json import JsonFormat as old_format  # error
+    from licanius_arrow import ArrowReader as old_arrow  # error

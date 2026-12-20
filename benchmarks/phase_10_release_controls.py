@@ -117,7 +117,7 @@ def nested_control(layout):
         source = batch
 
     def call():
-        return lc.arrow(source, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=100))
+        return lc.arrow.read(source, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=100))
 
     def verify(report):
         assert report.rows_examined == rows and report.error_count == len(expected)
@@ -147,22 +147,22 @@ def host_control(route, shape):
     if route == "json":
         data = json.dumps(records).encode()
         call = (
-            (lambda: lc.json(data).normalize(schema, coerce=True, names='alias'))
+            (lambda: lc.json.read(data).normalize(schema, coerce=True, names='alias'))
             if normalize
-            else (lambda: lc.json(data).validate(schema))
+            else (lambda: lc.json.read(data).validate(schema))
         )
         bytes_in = len(data)
     elif route == "rows":
         call = (
-            (lambda: lc.records(records).normalize(schema, coerce=True, names='alias'))
+            (lambda: lc.records.read(records).normalize(schema, coerce=True, names='alias'))
             if normalize
-            else (lambda: lc.records(records).validate(schema))
+            else (lambda: lc.records.read(records).validate(schema))
         )
         bytes_in = None
     else:
         batch = pa.RecordBatch.from_pylist(records)
         mapping = {"shipped": lc.Utf8}
-        call = lambda: lc.arrow(batch, text_sources=mapping, max_batches=1).normalize(
+        call = lambda: lc.arrow.read(batch, text_sources=mapping, max_batches=1).normalize(
             schema, coerce=True, names="alias"
         )
         bytes_in = batch.get_total_buffer_size()

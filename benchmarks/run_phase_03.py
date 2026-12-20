@@ -321,7 +321,7 @@ def arrow_case(n, pattern, cap, engine):
             stride = 5_000 if n < 1_000_000 else 350_003
         chunks = [batch.slice(0, 0), *(batch.slice(i, stride) for i in range(0, n, stride))]
         metadata["layout"] = f"{len(chunks)} streamed batches including an empty batch"
-        call = lambda: lc.arrow(
+        call = lambda: lc.arrow.read(
             pa.RecordBatchReader.from_batches(batch.schema, chunks), workers=requested
         ).validate(schema, options=options)
     elif engine.endswith("-concurrent"):
@@ -330,7 +330,7 @@ def arrow_case(n, pattern, cap, engine):
 
         def validate(_):
             started = time.perf_counter_ns()
-            report = lc.arrow(batch, workers=requested).validate(schema, options=options)
+            report = lc.arrow.read(batch, workers=requested).validate(schema, options=options)
             return report, time.perf_counter_ns() - started
 
         def verify_pair(pair):
@@ -342,12 +342,12 @@ def arrow_case(n, pattern, cap, engine):
         verify = verify_pair
     elif frame is not None:
         if hasattr(frame, "__arrow_c_stream__") or hasattr(frame, "__arrow_c_array__"):
-            call = lambda: lc.arrow(frame, workers=requested).validate(schema, options=options)
+            call = lambda: lc.arrow.read(frame, workers=requested).validate(schema, options=options)
         else:
             metadata["layout"] += ", to_arrow export inside timer"
-            call = lambda: lc.arrow(frame.to_arrow(), workers=requested).validate(schema, options=options)
+            call = lambda: lc.arrow.read(frame.to_arrow(), workers=requested).validate(schema, options=options)
     else:
-        call = lambda: lc.arrow(batch, workers=requested).validate(schema, options=options)
+        call = lambda: lc.arrow.read(batch, workers=requested).validate(schema, options=options)
     return call, verify, metadata, executor
 
 
@@ -406,7 +406,7 @@ def rows_case(n, case, cap, engine):
     verify_report = report_verifier(n, groups, prefix, cap, ROWS_FIELDS, summarize)
     if pattern == "output":
         metadata["contract"] += "; retained normalized dictionaries"
-        call = lambda: lc.records(input_rows).normalize(schema, coerce=True, options=options)
+        call = lambda: lc.records.read(input_rows).normalize(schema, coerce=True, options=options)
 
         def verify(result):
             report, output = result
@@ -422,7 +422,7 @@ def rows_case(n, case, cap, engine):
                 require(output[index] is not input_rows[index], "normalization reused a source row")
             return verify_report(report)
     else:
-        call = lambda: lc.records(iter(input_rows) if iterable else input_rows).validate(
+        call = lambda: lc.records.read(iter(input_rows) if iterable else input_rows).validate(
             schema, coerce=pattern == "coerce", options=options
         )
         verify = verify_report
@@ -511,7 +511,7 @@ def prepare(scenario, engine):
     batch = pa.RecordBatch.from_arrays(columns, names)
     schema = model(lc, declarations).compile()
     requested = 1 if engine == "published" else int(engine.split("-")[1])
-    return (lambda: lc.arrow(batch, workers=requested).validate(schema),
+    return (lambda: lc.arrow.read(batch, workers=requested).validate(schema),
             report_verifier(rows, {}, [], 100, names, False),
             {"rows": rows, "width": width, "rules": rules, "requested_workers": requested,
              "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)

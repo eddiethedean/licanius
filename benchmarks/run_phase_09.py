@@ -17,7 +17,7 @@ from time import perf_counter_ns
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 import numpy as np
 import psutil
 import pyarrow as pa
@@ -177,19 +177,19 @@ def arrow_case(case):
         return managed, output.column(0).get_total_buffer_size(), workers
 
     if case.route in ("report", "count"):
-        operation = lambda: lc.arrow(producer, text_sources=mapping, workers=case.workers).validate(
+        operation = lambda: lc.arrow.read(producer, text_sources=mapping, workers=case.workers).validate(
             schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
         )
         checker = report_check
     elif case.route == "output":
-        operation = lambda: lc.arrow(
+        operation = lambda: lc.arrow.read(
             producer, text_sources=mapping, workers=case.workers, max_batches=len(batch_sizes)
         ).normalize(schema, coerce=True, max_output_bytes=output_charge)
         checker = check_output
     elif case.route == "peer-count":
         # Seven ASCII digits are sufficient only for this fixture. Compare
         # exact count against a separate cap-zero licanius call, not cap 100.
-        baseline = lc.arrow(producer, text_sources=mapping).validate(
+        baseline = lc.arrow.read(producer, text_sources=mapping).validate(
             schema, coerce=True, options=lc.ValidationOptions(max_errors=0)
         )
         report_check(baseline)
@@ -231,7 +231,7 @@ def ledger_case(case):
         def checker(result):
             assert result.valid and result.rows_examined == case.rows
             return result.workspace.managed_bytes, 0, result.execution.effective_workers
-        return lambda: lc.arrow(data).validate(schema), checker, data.nbytes, None, {}
+        return lambda: lc.arrow.read(data).validate(schema), checker, data.nbytes, None, {}
 
     token = "1970-01-01T00:00:00.000000001Z" if submicro else "1970-01-01T00:00:00.000001Z"
     row = {"posted": token, "amount": "1.250", "day": "2000-02-29"}
@@ -246,9 +246,9 @@ def ledger_case(case):
         data = json.dumps([row] * case.rows).encode()
         output_bytes = output_charge = 0
         if case.route.endswith("output"):
-            operation = lambda: lc.json(data).normalize(schema, coerce=True)
+            operation = lambda: lc.json.read(data).normalize(schema, coerce=True)
         else:
-            operation = lambda: lc.json(data).validate(schema, coerce=True)
+            operation = lambda: lc.json.read(data).validate(schema, coerce=True)
     else:
         mapping = {key: lc.Utf8 for key in row}
         data = pa.table({key: [value] * case.rows for key, value in row.items()})
@@ -256,11 +256,11 @@ def ledger_case(case):
         output_bytes = case.rows * sum(widths[key] for key in row)
         output_charge = 128 + sum(64 + len(key.encode()) for key in row) + output_bytes
         if case.route.endswith("output"):
-            operation = lambda: lc.arrow(data, text_sources=mapping, max_batches=1).normalize(
+            operation = lambda: lc.arrow.read(data, text_sources=mapping, max_batches=1).normalize(
                 schema, coerce=True, max_output_bytes=output_charge
             )
         else:
-            operation = lambda: lc.arrow(data, text_sources=mapping).validate(schema, coerce=True)
+            operation = lambda: lc.arrow.read(data, text_sources=mapping).validate(schema, coerce=True)
     host = case.route.startswith("json")
     def checker(result):
         report, output = result if isinstance(result, tuple) else (result, None)
@@ -294,11 +294,11 @@ def control_case(case):
     schema = Order.compile()
     if case.route == "python":
         rows = [{"order_id": str(i)} for i in range(case.rows)]
-        operation = lambda: lc.records(rows).validate(schema, coerce=True)
+        operation = lambda: lc.records.read(rows).validate(schema, coerce=True)
         size = None
     else:
         payload = ("[" + ",".join('{"order_id":%d}' % i for i in range(case.rows)) + "]").encode()
-        operation = lambda: lc.json(payload).validate(schema)
+        operation = lambda: lc.json.read(payload).validate(schema)
         size = len(payload)
     def checker(report):
         assert report.valid and report.rows_examined == case.rows

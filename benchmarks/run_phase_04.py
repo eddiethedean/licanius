@@ -224,7 +224,7 @@ def prepare(scenario, engine):
 
     from typing import Annotated
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -272,7 +272,7 @@ def prepare(scenario, engine):
         stride = 400_003 if category == "ree" else 170_003
         batches = [data.slice(start, stride) for start in range(0, rows, stride)]
         source = lambda: pa.RecordBatchReader.from_batches(data.schema, batches)
-    call = lambda: lc.arrow(source(), workers=opts["workers"]).validate(
+    call = lambda: lc.arrow.read(source(), workers=opts["workers"]).validate(
         schema,
         options=lc.ValidationOptions(
             max_errors=opts["max_errors"],

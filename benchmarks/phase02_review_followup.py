@@ -39,8 +39,8 @@ def worker(case: str, site: str, repetitions: int) -> dict:
         assert all(a == b and a is not b for a, b in zip(names, keys))
         random.Random(20261201).shuffle(keys)
         rows = [dict.fromkeys(keys, 4) for _ in range(100_000)]
-        estimate = li.records([]).estimate_workspace(schema)
-        call = lambda: li.records(rows).validate(
+        estimate = li.records.read([]).estimate_workspace(schema)
+        call = lambda: li.records.read(rows).validate(
             schema, options=li.ValidationOptions(max_workspace_bytes=estimate.required_bytes)
         )
 

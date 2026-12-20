@@ -33,7 +33,8 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
 
     site = args.site.resolve()
     licanius, installed_files_checked = _import_verified_wheel(site, args.wheel)
-    from licanius_arrow import Dictionary, Model, RunEndEncoded, _arrow_native
+    from licanius.arrow import Dictionary, Model, RunEndEncoded
+    from licanius_arrow import _arrow_native
     from licanius import (
         Float64,
         Int16,
@@ -96,7 +97,7 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
     observed_workers: set[int] = set()
 
     def call():
-        return licanius.arrow(batch, workers=args.workers).validate(
+        return licanius.arrow.read(batch, workers=args.workers).validate(
             schema, options=licanius.ValidationOptions(max_errors=args.cap)
         )
 

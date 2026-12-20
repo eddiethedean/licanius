@@ -201,3 +201,25 @@ def test_text_peer_worker_uses_selected_installation(tmp_path):
         "--warmups", "0", "--samples", "1", "--package-path", str(installed_site),
     ], env={**os.environ, "PYTHONPATH": str(tmp_path)}, check=True, capture_output=True, text=True)
     assert json.loads(run.stdout)["verified"]["error_count"] == 0
+
+
+@pytest.mark.parametrize("route", ["records", "json", "arrow"])
+def test_phase_12_worker_dispatches_through_namespaced_reader(route):
+    import licanius as lc
+
+    if route == "arrow":
+        pytest.importorskip("pyarrow")
+    if route != "records":
+        pytest.importorskip(f"licanius_{route}")
+    worker = Path(__file__).resolve().parents[1] / "benchmarks" / "run_phase_12.py"
+    site = Path(lc.__file__).resolve().parent.parent
+    result = subprocess.run(
+        [sys.executable, str(worker), "--worker", "--site", str(site), "--route", route,
+         "--case", "sparse", "--rows", "4096", "--warmups", "0"],
+        input="\n", capture_output=True, text=True, check=True, timeout=20,
+    )
+    ready, measurements = map(json.loads, result.stdout.splitlines())
+    assert ready["producer_bytes"] >= 0
+    assert measurements["rows"] == 4096
+    assert measurements["error_count"] == 1
+    assert measurements["budget_checks"] == ["exact_fit", "one_byte_short", "detail_count_overflow"]

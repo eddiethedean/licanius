@@ -7,7 +7,7 @@ import sys
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 import pytest
 
 
@@ -108,10 +108,10 @@ def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested,
             pytest.fail("iterated an unsupported dataset input")
 
     model = NestedEvent if nested else Event
-    assert lc.record({}).validate(model.compile()).unsupported.feature == "record_timestamp_timezone"
+    assert lc.records.read_one({}).validate(model.compile()).unsupported.feature == "record_timestamp_timezone"
 
     schema = model.compile(dataset_rules=(lc.Monotonic("clock", ref("time")),))
-    for method, source in ((lc.record, {}), (lc.records, Untouched())):
+    for method, source in ((lc.records.read_one, {}), (lc.records.read, Untouched())):
         report = method(source).validate(schema, coerce=coerce)
         assert report.unsupported.feature == "ordered_dataset"
         assert report.unsupported.rule_id == "clock"
@@ -131,7 +131,7 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
 
     schema = Record.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
     options = dict(workers=64, max_errors=cap, summarize=True)
-    estimate = lc.arrow(None, workers=options["workers"]).estimate_workspace(
+    estimate = lc.arrow.read(None, workers=options["workers"]).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"])
     )
     assert estimate.requested_workers == 64 and estimate.effective_workers_upper_bound == 1
@@ -139,7 +139,7 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
     assert sum(dict(estimate.categories).values()) == estimate.required_bytes
     for budget in (0, estimate.required_bytes - 1):
         with pytest.raises(lc.MemoryBudgetError) as err:
-            lc.arrow(Untouched(), workers=options["workers"]).validate(
+            lc.arrow.read(Untouched(), workers=options["workers"]).validate(
                 schema,
                 options=lc.ValidationOptions(
                     max_workspace_bytes=budget, max_errors=options["max_errors"], summarize=options["summarize"]
@@ -147,14 +147,14 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
             )
         assert (err.value.required_bytes, err.value.budget_bytes) == (estimate.required_bytes, budget)
     with pytest.raises(lc.InvalidOptionError):
-        lc.arrow(Untouched()).validate(
+        lc.arrow.read(Untouched()).validate(
             schema, options=lc.ValidationOptions(max_errors=sys.maxsize, max_workspace_bytes=0)
         )
-    for reader in (lc.records([]), lc.json(b"[]"), lc.arrow(None, text_sources={"key": lc.Utf8})):
+    for reader in (lc.records.read([]), lc.json.read(b"[]"), lc.arrow.read(None, text_sources={"key": lc.Utf8})):
         for operation in ("validate", "normalize"):
             reason = reader.estimate_workspace(schema, operation=operation, coerce=True)
             assert reason.feature == "ordered_dataset"
-        if not isinstance(reader, lc.ArrowReader):
+        if not isinstance(reader, lc.arrow.Reader):
             assert reader.estimate_workspace(schema).feature == "ordered_dataset"
-    for method, source in ((lc.record, {}), (lc.records, []), (lc.json, b"malformed")):
+    for method, source in ((lc.records.read_one, {}), (lc.records.read, []), (lc.json.read, b"malformed")):
         assert method(source).validate(schema, coerce=True).unsupported.feature == "ordered_dataset"

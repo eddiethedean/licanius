@@ -34,7 +34,7 @@ def test_nested_arrow_partitions(rows, data, workers):
             batch.schema, partition(batch, cuts)
         ) as stream:
             for source in (batch, stream):
-                report = lc.arrow(source, workers=workers).validate(
+                report = lc.arrow.read(source, workers=workers).validate(
                     SCHEMA, options=options
                 )
                 check_paths(report, expected, len(rows), cap, summarize=True)

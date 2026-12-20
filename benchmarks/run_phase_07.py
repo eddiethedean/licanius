@@ -791,31 +791,31 @@ def prepare(case, engine, path, *, large_string_cache=False):
         if engine == "native_arrow":
 
             def call():
-                return lc.arrow(source, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                return lc.arrow.read(source, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         elif engine == "msgspec_decoded_rows":
             from msgspec.json import decode
 
             def call():
-                return lc.records(decode(source)).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                return lc.records.read(decode(source)).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         elif engine == "decoded_rows":
 
             def call():
                 if case.workload == "json_coerce":
-                    return lc.records(json.loads(source)).validate(
+                    return lc.records.read(json.loads(source)).validate(
                         schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
                     )
-                return lc.records(json.loads(source)).validate(
+                return lc.records.read(json.loads(source)).validate(
                     schema, options=lc.ValidationOptions(max_errors=cap)
                 )
         elif engine == "decoded_output":
 
             def call():
-                return lc.records(json.loads(source)).normalize(
+                return lc.records.read(json.loads(source)).normalize(
                     schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
                 )
         elif case.workload in ACCEPTANCE_WORKLOADS:
             validate = (
-                lc.json if case.workload == "json_accept" else lc.records
+                lc.json.read if case.workload == "json_accept" else lc.records.read
             )
 
             def call():
@@ -824,27 +824,27 @@ def prepare(case, engine, path, *, large_string_cache=False):
             cache_options = {"large_string_cache": True} if large_string_cache else {}
 
             def call():
-                return lc.json(source, **cache_options).normalize(
+                return lc.json.read(source, **cache_options).normalize(
                     schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
                 )
         elif case.workload == "python_output":
 
             def call():
-                return lc.records(source).normalize(
+                return lc.records.read(source).normalize(
                     schema, names="alias", coerce=True, options=lc.ValidationOptions(max_errors=cap)
                 )
         elif engine == "native_json":
 
             def call():
                 if case.workload == "json_coerce":
-                    return lc.json(source).validate(
+                    return lc.json.read(source).validate(
                         schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
                     )
-                return lc.json(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                return lc.json.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         else:
 
             def call():
-                return lc.records(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                return lc.records.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
 
     setup_ns = time.perf_counter_ns() - started
     if case.workload in {"flat", "compact"}:
@@ -877,13 +877,13 @@ def preflight():
         (b"[" + valid + b"]", LimitExceededError, {"max_rows": 0}),
     ):
         try:
-            lc.json(payload, **options).validate(schema)
+            lc.json.read(payload, **options).validate(schema)
         except error:
             continue
         raise RuntimeError(f"expected {error.__name__} before timing")
     row = order(0, "strings")
     source = [row, order(1, "valid")]
-    report, output = lc.records(source).normalize(schema, names="alias", coerce=True)
+    report, output = lc.records.read(source).normalize(schema, names="alias", coerce=True)
     require(report.valid and output is not None, "normalization preflight")
     require(output[1] is not source[1] and output[0] is not row, "independent row identity")
     require(

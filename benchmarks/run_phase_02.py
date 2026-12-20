@@ -227,7 +227,7 @@ def prepare_case(args):
             metadata["polars_version"] = pl.__version__
             metadata["effective_threads"] = pl.thread_pool_size()
         if args.engine in ("licanius_01", "licanius_02"):
-            check = lambda: lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=100))
+            check = lambda: lc.arrow.read(table).validate(schema, options=lc.ValidationOptions(max_errors=100))
         elif args.engine == "pyarrow":
             check = lambda: pyarrow_count(table)
         else:
@@ -249,7 +249,7 @@ def prepare_case(args):
             from importlib.metadata import version
 
             metadata["licanius_version"] = version("licanius")
-            estimate = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
+            estimate = lc.arrow.read(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
             metadata["managed_bytes"] = estimate.required_bytes
             metadata["managed_capacities"] = dict(estimate.categories)
         return check, expected, metadata
@@ -280,7 +280,7 @@ def prepare_case(args):
         started = time.perf_counter_ns()
         schema = build_licanius_model(lc, with_active=True)
         metadata["schema_compile_ns"] = time.perf_counter_ns() - started
-        estimate = lc.records(rows).estimate_workspace(
+        estimate = lc.records.read(rows).estimate_workspace(
             schema, operation="normalize" if args.engine == "licanius_output" else "validate",
             coerce=args.engine in ("licanius_report", "licanius_output"),
         )
@@ -296,7 +296,7 @@ def prepare_case(args):
 
     if args.scenario in ROW_CASES:
         if args.engine == "licanius_rows":
-            check = lambda: lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=100))
+            check = lambda: lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=100))
         elif args.engine == "pydantic_batch":
             check = lambda: peers["pydantic_strict_adapter"].validate_python(rows, strict=True)
         elif args.engine == "pydantic_discard":
@@ -314,11 +314,11 @@ def prepare_case(args):
         }[args.engine]
     elif kind == "coerce":
         if args.engine == "licanius_report":
-            check = lambda: lc.records(rows).validate(
+            check = lambda: lc.records.read(rows).validate(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=100)
             )
         elif args.engine == "licanius_output":
-            check = lambda: lc.records(rows).normalize(
+            check = lambda: lc.records.read(rows).normalize(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=100)
             )
         elif args.engine == "pydantic_report":

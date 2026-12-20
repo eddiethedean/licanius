@@ -49,7 +49,7 @@ jobs:
           class Reading(lc.ValidationModel):
               value: int
 
-          assert lc.record({"value": 1}).validate(Reading).valid
+          assert lc.records.read_one({"value": 1}).validate(Reading).valid
           PY
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
             --only-binary=:all: "licanius[json]==$RELEASE_VERSION"

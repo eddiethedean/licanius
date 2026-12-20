@@ -30,7 +30,7 @@ def test_installed_wheel_imports_and_compiles_schema():
         reading: Annotated[float, Ge(0.0)]
 
     compiled = Sample.compile()
-    estimate = lc.arrow(None).estimate_workspace(compiled, options=lc.ValidationOptions(max_errors=0))
+    estimate = lc.arrow.read(None).estimate_workspace(compiled, options=lc.ValidationOptions(max_errors=0))
 
     assert compiled.fields == ("reading",)
     assert estimate.required_bytes > 0
@@ -52,7 +52,7 @@ def test_phase_02_fixed_width_schema_and_python_aliases_compile():
     compiled = Numeric.compile()
     assert compiled.fields == ("u8", "u16", "u32", "u64", "i8", "i64", "f32", "f64", "flag")
     assert Numeric.compile() is compiled
-    assert lc.arrow(None).estimate_workspace(compiled).required_bytes > 0
+    assert lc.arrow.read(None).estimate_workspace(compiled).required_bytes > 0
 
 
 def test_schema_cache_can_be_cleared_without_invalidating_snapshot():
@@ -91,16 +91,16 @@ def test_python_rows_strict_validation_and_limits():
 
     schema = Row.compile()
     good = {"count": 2, "active": True}
-    report = lc.record(good).validate(schema)
+    report = lc.records.read_one(good).validate(schema)
     assert report.valid and report.rows_examined == 1
-    invalid = lc.records([{"count": True, "active": 1}, {}]).validate(
+    invalid = lc.records.read([{"count": True, "active": 1}, {}]).validate(
         schema, options=lc.ValidationOptions(max_errors=10)
     )
     assert invalid.error_count == 4
     assert [issue.code for issue in invalid.errors] == ["type_mismatch", "type_mismatch", "missing_field", "missing_field"]
-    assert lc.records(iter([good]), max_rows=1).validate(schema).valid
+    assert lc.records.read(iter([good]), max_rows=1).validate(schema).valid
     with pytest.raises(LimitExceededError):
-        lc.records(iter([good, good]), max_rows=1).validate(schema)
+        lc.records.read(iter([good, good]), max_rows=1).validate(schema)
 
 
 def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():
@@ -111,11 +111,11 @@ def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution()
         weight: Float32
         active: bool
 
-    report = lc.records([{"count": "9223372036854775808", "weight": "0.1", "active": 1}]).validate(
+    report = lc.records.read([{"count": "9223372036854775808", "weight": "0.1", "active": 1}]).validate(
         Row.compile(), coerce=True
     )
     assert [issue.code for issue in report.errors] == ["out_of_range", "precision_loss"]
-    report = lc.records([{"count": True, "weight": float("inf"), "active": "yes"}]).validate(
+    report = lc.records.read([{"count": True, "weight": float("inf"), "active": "yes"}]).validate(
         Row.compile(), coerce=True
     )
     assert [issue.code for issue in report.errors] == ["type_mismatch", "non_finite", "invalid_token"]
@@ -127,7 +127,7 @@ def test_row_coercion_uses_stable_source_error_codes_and_token_grammar():
         active: bool
         ratio: float
 
-    report = lc.records(
+    report = lc.records.read(
         [
             {"count": 1.5, "active": 2, "ratio": "++1"},
             {"count": float("nan"), "active": "true", "ratio": "1e999"},
@@ -143,7 +143,7 @@ def test_row_extra_key_display_is_bounded_and_surrogate_safe():
         value: int
 
     long_key = "x" * 1000
-    report = lc.record({'value': 1, long_key: None, 'bad\ud800': None}).validate(Row.compile())
+    report = lc.records.read_one({'value': 1, long_key: None, 'bad\ud800': None}).validate(Row.compile())
     assert report.error_count == 2
     assert report.errors[0].code == "extra_field"
     assert len(report.errors[0].source_name.encode("utf-8")) <= 256
@@ -176,7 +176,7 @@ def test_row_iterator_releases_previous_values_and_preserves_producer_cause():
         raise LookupError("producer detail")
 
     with pytest.raises(ProducerError) as error:
-        lc.records(rows()).validate(Row.compile())
+        lc.records.read(rows()).validate(Row.compile())
     assert isinstance(error.value.__cause__, LookupError)
 
 
@@ -196,7 +196,7 @@ def test_invalid_row_options_are_rejected_before_iteration():
         value: int
 
     with pytest.raises(InvalidOptionError):
-        lc.records(source).validate(Row.compile(), options=lc.ValidationOptions(max_errors=-1))
+        lc.records.read(source).validate(Row.compile(), options=lc.ValidationOptions(max_errors=-1))
     assert not source.called
 
 @pytest.mark.parametrize("cap", [0, 1, 2, 3, 4, 5, 20])
@@ -208,8 +208,8 @@ def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
     schema = Row.compile()
     rows = [{'long-' + 'x' * 1000: 1, 'x': 256, 'extra': 1}, {'y': False, 1: None}, {'x': 1, 'y': True, 'last': 1}]
     expected = [('x', 'out_of_range'), ('y', 'missing_field'), (None, 'extra_field'), ('extra', 'extra_field'), ('x', 'missing_field'), (None, 'invalid_key'), ('last', 'extra_field')]
-    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
-    report = lc.records(rows).validate(
+    estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+    report = lc.records.read(rows).validate(
         schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
     )
     assert report.error_count == len(expected)
@@ -232,7 +232,7 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
         active: bool
 
     schema = Row.compile()
-    bad = lc.records(
+    bad = lc.records.read(
         [
             {"identifier": 256, "reading": 0.1, "active": 1},
             {"identifier": 0, "reading": -0.0, "active": False},
@@ -248,14 +248,14 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
     ordered = dict(zip(keys, ('3', '1.5', 'true')))
     reversed_row = dict(reversed(list(ordered.items())))
     canonical = {'identifier': 3, 'reading': 1.5, 'active': True}
-    report, output = lc.records([ordered, reversed_row, canonical]).normalize(schema, coerce=True, names='alias')
+    report, output = lc.records.read([ordered, reversed_row, canonical]).normalize(schema, coerce=True, names='alias')
     assert report.valid and output == [canonical, canonical, canonical]
     assert output[2] == canonical and output[2] is not canonical
     for changed in output:
         assert list(changed) == ["identifier", "reading", "active"]  # model order
     assert all(type(value) is str for source in (ordered, reversed_row) for value in source.values())
     literal = {'identifier': '3', 'reading': '1.5', 'active': 'true'}
-    report, output = lc.records([literal]).normalize(schema, coerce=True, names='alias')
+    report, output = lc.records.read([literal]).normalize(schema, coerce=True, names='alias')
     assert report.valid and output == [canonical]
 
 
@@ -278,8 +278,8 @@ def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
             expected.extend(((index, names[0], 'out_of_range'), (index, names[-1], 'missing_field'), (index, 'extra', 'extra_field')))
         rows.append(row)
     for cap in (0, 1, 100):
-        estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
-        report = lc.records(rows).validate(
+        estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+        report = lc.records.read(rows).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
         )
         assert report.workspace.managed_bytes == estimate.required_bytes

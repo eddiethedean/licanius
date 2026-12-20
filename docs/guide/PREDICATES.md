@@ -55,8 +55,8 @@ expected = [
     (0, ("products", 1, "price"), "lower_bound", None),
 ]
 for report in (
-    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=2)),
-    lc.json(json.dumps(rows).encode("utf-8")).validate(schema, options=lc.ValidationOptions(max_errors=2)),
+    lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=2)),
+    lc.json.read(json.dumps(rows).encode("utf-8")).validate(schema, options=lc.ValidationOptions(max_errors=2)),
 ):
     assert report.error_count == 3 and report.truncated
     assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == expected[:2]
@@ -100,14 +100,14 @@ schema = Score.compile(predicates=(
         on_null="fail",
     ),
 ))
-assert lc.record({"score": 4, "floor": 2, "ceiling": 6}).validate(schema).valid
-assert [e.code for e in lc.record({"score": 7, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
+assert lc.records.read_one({"score": 4, "floor": 2, "ceiling": 6}).validate(schema).valid
+assert [e.code for e in lc.records.read_one({"score": 7, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "predicate_failed",
 ]
-assert [e.code for e in lc.record({"score": None, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
+assert [e.code for e in lc.records.read_one({"score": None, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "predicate_null",
 ]
-assert [e.code for e in lc.record({"floor": 2, "ceiling": 6}).validate(schema).errors] == [
+assert [e.code for e in lc.records.read_one({"floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "missing_field",
 ]
 ```
@@ -120,7 +120,7 @@ assert [e.code for e in lc.record({"floor": 2, "ceiling": 6}).validate(schema).e
 | Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Nested rules use standard lists of structs. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
-The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
+The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow.read(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
 
 ## Check the same order on every reader
 
@@ -181,9 +181,9 @@ arrow_schema = pa.schema([
 def reports(rows, cap):
     options = lc.ValidationOptions(max_errors=cap)
     batches = [pa.RecordBatch.from_pylist([row], schema=arrow_schema) for row in rows]
-    yield lc.records(iter(rows)).validate(schema, options=options)
-    yield lc.json(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
-    yield lc.arrow(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
+    yield lc.records.read(iter(rows)).validate(schema, options=options)
+    yield lc.json.read(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
+    yield lc.arrow.read(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
 
 
 expected = [
@@ -199,6 +199,6 @@ for cap in (0, 1, 2, 100):
         assert report.truncated == (cap < 3)
         assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == expected[:cap]
 
-report, output = lc.records([valid, late]).normalize(schema, options=lc.ValidationOptions(max_errors=1))
+report, output = lc.records.read([valid, late]).normalize(schema, options=lc.ValidationOptions(max_errors=1))
 assert report.error_count == 3 and output is None
 ```

@@ -41,7 +41,7 @@ The retry policy in this example belongs to the application. Licanius supplies t
 | Choose | When |
 |---|---|
 | `lc.BaseSettings` | The application owns the values and wants a validated object at construction. |
-| `records.RecordsSettings`, `arrow.ArrowSettings`, `json.JsonSettings` | A reader needs its format's options. Compose shared application settings as fields. |
+| `lc.records.Settings`, `lc.arrow.Settings`, `lc.json.Settings` | A reader needs its format's options. Compose shared application settings as fields. |
 | `lc.ValidationModel` | A reader checks external data and returns a report or normalized output. |
 
 Keep `BaseSettings` free of reader limits and execution methods. Plain application settings cannot substitute for a reader's required settings type. An application may still use its own values to construct a reader or pass method options. Constructors take typed values. The [dictionary construction proposal](#constructing-settings-from-a-dictionary) covers in-memory input. File and environment loading, source precedence and serialization remain outside this proposal. Standard dataclass representations and custom exception text remain the author's responsibility.
@@ -55,13 +55,13 @@ Keep `BaseSettings` free of reader limits and execution methods. Plain applicati
 ```python
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import licanius_records as records
+import licanius.records as records
 
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
     attempts: int
 
-class ClientSettings(records.RecordsSettings):
+class ClientSettings(records.Settings):
     hosts: Sequence[str]
     ports: Mapping[str, int]
     retry: RetryPolicy | None = None

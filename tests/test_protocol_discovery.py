@@ -48,7 +48,7 @@ def test_inherited_arrow_descriptor_failure_preserves_cause(
 
     source = Source if class_exporter else Source()
     with pytest.raises(ProducerError) as error:
-        reader = lc.arrow(source)
+        reader = lc.arrow.read(source)
         if operation == "check_schema":
             reader.check_schema(Event, source)
         else:
@@ -84,7 +84,7 @@ def test_arrow_descriptor_can_remove_itself_without_hiding_failure(operation, pr
     setattr(Source, protocol, SelfRemovingDescriptor())
     source = Source()
     with pytest.raises(ProducerError) as error:
-        reader = lc.arrow(source)
+        reader = lc.arrow.read(source)
         if operation == "check_schema":
             reader.check_schema(Event, source)
         else:
@@ -114,7 +114,7 @@ def test_arrow_descriptor_installed_during_lookup_keeps_original_failure():
             return batch.__arrow_c_array__()
 
     with pytest.raises(ProducerError) as error:
-        lc.arrow(Source()).validate(Event.compile())
+        lc.arrow.read(Source()).validate(Event.compile())
     assert error.value.__cause__ is failure
     assert not fallback_calls
 
@@ -127,7 +127,7 @@ def test_iterator_descriptor_failure_preserves_cause():
         __iter__ = descriptor
 
     with pytest.raises(ProducerError) as error:
-        lc.records(Source()).validate(Event.compile())
+        lc.records.read(Source()).validate(Event.compile())
     assert error.value.__cause__ is failure
     assert descriptor.class_accesses == 0
     assert descriptor.instance_accesses == 1
@@ -141,4 +141,4 @@ def test_explicitly_disabled_iterator_does_not_fall_back_to_getitem():
             raise AssertionError("disabled iterators cannot use sequence fallback")
 
     with pytest.raises(UnsupportedInputError):
-        lc.records(Source()).validate(Event.compile())
+        lc.records.read(Source()).validate(Event.compile())

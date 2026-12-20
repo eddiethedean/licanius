@@ -10,7 +10,7 @@ import pytest
 
 from arrow_ffi import _CArrowArray, _CArrowArrayStream, _CArrowSchema
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 
 _RELEASE = c.CFUNCTYPE(None, c.c_void_p)
 _CALLBACK = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_void_p)
@@ -142,9 +142,9 @@ class Stream(Producer):
 def test_strict_arrow_metadata_and_array_need_no_pyarrow():
     schema = Order.compile()
     source = Batch()
-    assert lc.arrow(None).check_schema(schema, source).valid
+    assert lc.arrow.read(None).check_schema(schema, source).valid
     assert source.exports == {"metadata": 1}
-    report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
+    report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
     assert source.exports == {"metadata": 1, "array": 1}
     assert report.rows_examined == 3 and report.error_count == 2
     assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "qty", "lower_bound")]
@@ -155,7 +155,7 @@ def test_strict_arrow_ordered_stream_release_and_probe():
     schema = Order.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
     opts = {"max_errors": 1, "workers": 4, "summarize": True}
     budget = (
-        lc.arrow(None, workers=opts["workers"])
+        lc.arrow.read(None, workers=opts["workers"])
         .estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"])
         )
@@ -163,14 +163,14 @@ def test_strict_arrow_ordered_stream_release_and_probe():
     )
     source = Stream(((3,), (), (0, -1)))
     with pytest.raises(lc.MemoryBudgetError):
-        lc.arrow(source, workers=opts["workers"]).validate(
+        lc.arrow.read(source, workers=opts["workers"]).validate(
             schema,
             options=lc.ValidationOptions(
                 max_workspace_bytes=budget - 1, max_errors=opts["max_errors"], summarize=opts["summarize"]
             ),
         )
     assert source.exports == {} and source.pulls == 0
-    report = lc.arrow(source, max_batches=3, workers=opts["workers"]).validate(
+    report = lc.arrow.read(source, max_batches=3, workers=opts["workers"]).validate(
         schema,
         options=lc.ValidationOptions(
             max_workspace_bytes=budget, max_errors=opts["max_errors"], summarize=opts["summarize"]
@@ -185,7 +185,7 @@ def test_strict_arrow_ordered_stream_release_and_probe():
 
     limited = Stream(((3,), (2,), (1,)))
     with pytest.raises(lc.LimitExceededError) as error:
-        lc.arrow(limited, max_batches=1).validate(schema)
+        lc.arrow.read(limited, max_batches=1).validate(schema)
     assert error.value.limit_name == "max_batches" and limited.pulls == 2
     assert limited.releases["batch"] == 2 and limited.releases["stream"] == 1
 
@@ -193,7 +193,7 @@ def test_strict_arrow_ordered_stream_release_and_probe():
 def test_strict_arrow_late_producer_error_releases_every_export():
     source = Stream(((3, 0),), fail_at=1)
     with pytest.raises(lc.ProducerError, match="test producer failure"):
-        lc.arrow(source).validate(Order.compile(), options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(source).validate(Order.compile(), options=lc.ValidationOptions(max_errors=0))
     assert source.pulls == 2
     assert source.releases == {
         "stream": 1, "schema": 1, "field_schema": 1, "batch": 1, "column": 1,
@@ -227,12 +227,12 @@ def test_report_only_arrow_text_accepts_both_c_data_text_widths(large, width):
     source = TextBatch(large)
     mapping = {"qty": width}
     assert (
-        lc.arrow(None, text_sources=mapping).check_support(schema, operation="validate", coerce=True).supported
+        lc.arrow.read(None, text_sources=mapping).check_support(schema, operation="validate", coerce=True).supported
     )
-    plan = lc.arrow(None, text_sources=mapping).estimate_workspace(
+    plan = lc.arrow.read(None, text_sources=mapping).estimate_workspace(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=1)
     )
-    report = lc.arrow(source, text_sources=mapping).validate(
+    report = lc.arrow.read(source, text_sources=mapping).validate(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=plan.required_bytes)
     )
     assert report.error_count == 2 and report.errors[0].row == 1 and report.truncated
@@ -256,23 +256,23 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
     options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
     if blocker == "ordered_dataset":
         # 0.13: an unsupported request is reported before PyArrow is required.
-        support = lc.arrow(None, text_sources=options["text_sources"]).check_support(
+        support = lc.arrow.read(None, text_sources=options["text_sources"]).check_support(
             schema, operation="normalize", coerce=True
         )
         assert support.reason.feature == "ordered_dataset"
-        report, output = lc.arrow(
+        report, output = lc.arrow.read(
             source, text_sources=options["text_sources"], max_batches=options["max_batches"]
         ).normalize(schema, max_output_bytes=options["max_output_bytes"], coerce=True, names="alias")
         assert output is None and report.unsupported.feature == "ordered_dataset"
         assert not source.exports and not source.releases
         return
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
-        lc.arrow(None, text_sources=options["text_sources"]).check_support(
+        lc.arrow.read(None, text_sources=options["text_sources"]).check_support(
             schema, operation="normalize", coerce=True
         )
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
-        lc.arrow(source, text_sources=options["text_sources"], max_batches=options["max_batches"]).normalize(
+        lc.arrow.read(source, text_sources=options["text_sources"], max_batches=options["max_batches"]).normalize(
             schema, max_output_bytes=options["max_output_bytes"], coerce=True, names="alias"
         )
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
@@ -289,9 +289,9 @@ def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names()
     layouts = dict.fromkeys(reversed(names), lc.Utf8)
     source = pa.record_batch([pa.array(["0"])] * len(names), names=names)
 
-    assert lc.arrow(None, text_sources=layouts).check_support(schema, operation='validate', coerce=True).supported
+    assert lc.arrow.read(None, text_sources=layouts).check_support(schema, operation='validate', coerce=True).supported
     for mapping in (layouts, dict.fromkeys(names, lc.Utf8)):
-        report = lc.arrow(source, text_sources=mapping).validate(schema, coerce=True)
+        report = lc.arrow.read(source, text_sources=mapping).validate(schema, coerce=True)
         assert report.error_count == len(names)
         assert [issue.field for issue in report.errors] == names[:100]
 
@@ -299,7 +299,7 @@ def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names()
     layouts["unknown"] = lc.Utf8
     for mapping in (layouts, {"unknown": lc.Utf8}):
         with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
-            lc.arrow(source, text_sources=mapping).validate(schema, coerce=True)
+            lc.arrow.read(source, text_sources=mapping).validate(schema, coerce=True)
 
 
 @pytest.mark.parametrize("layout", ["flat", "struct_field", "list_item"])
@@ -321,18 +321,18 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
         "list_item": ({"items": [{name: 1}]}, ("items", name), ItemList),
     }[layout]
     schema = model.compile()
-    assert lc.record(record).validate(schema).valid
+    assert lc.records.read_one(record).validate(schema).valid
 
     producer = Stream([(1,)])
-    support = lc.arrow(None).check_support(schema, options=lc.ValidationOptions(max_errors=0))
+    support = lc.arrow.read(None).check_support(schema, options=lc.ValidationOptions(max_errors=0))
     assert not support.supported
     assert support.reason.feature == "arrow_field_name"
     assert support.reason.path == path
-    report = lc.arrow(producer).validate(schema, options=lc.ValidationOptions(max_errors=0))
+    report = lc.arrow.read(producer).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert report.status == "unsupported"
     assert report.unsupported == support.reason
 
-    reader = lc.arrow(producer)
+    reader = lc.arrow.read(producer)
     metadata = reader.check_support(schema, operation="check_schema")
     assert metadata.reason.feature == "arrow_field_name"
     assert metadata.reason.path == path
@@ -349,11 +349,11 @@ def test_arrow_text_rejects_nul_field_names_before_export():
 
     schema = Item.compile()
     options = {"text_sources": {"qty": lc.Utf8}}
-    support = lc.arrow(None, text_sources=options["text_sources"]).check_support(
+    support = lc.arrow.read(None, text_sources=options["text_sources"]).check_support(
         schema, operation="validate", coerce=True
     )
     producer = Batch()
-    report = lc.arrow(producer, text_sources=options['text_sources']).validate(schema, coerce=True)
+    report = lc.arrow.read(producer, text_sources=options['text_sources']).validate(schema, coerce=True)
     assert not support.supported
     assert support.reason.feature == "arrow_field_name"
     assert support.reason.path == (name,)

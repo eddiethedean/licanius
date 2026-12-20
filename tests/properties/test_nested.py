@@ -22,8 +22,8 @@ def test_nested_records_and_json(rows, data):
         if 0 < cap < len(expected) and expected[cap - 1][:1] == expected[cap][:1]:
             event("cap within one row")
         for reader, summarize in (
-            (lc.records(iter(rows)), True),
-            (lc.json(json.dumps(rows).encode()), False),
+            (lc.records.read(iter(rows)), True),
+            (lc.json.read(json.dumps(rows).encode()), False),
         ):
             report = reader.validate(
                 SCHEMA,
@@ -68,7 +68,7 @@ def test_nested_invalid_shapes(rows, data):
         for i, path, code in findings
     ]
     for cap in caps(data, len(expected)):
-        for reader in (lc.records(iter(rows)), lc.json(json.dumps(rows).encode())):
+        for reader in (lc.records.read(iter(rows)), lc.json.read(json.dumps(rows).encode())):
             report = reader.validate(
                 Mixed, options=lc.ValidationOptions(max_errors=cap)
             )

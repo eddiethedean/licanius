@@ -140,13 +140,13 @@ def prepare(method, workers):
 
         model = Employee.compile()
         managed = (
-            lc.arrow(None)
+            lc.arrow.read(None)
             .estimate_workspace(model, options=lc.ValidationOptions(max_errors=100))
             .required_bytes
         )
 
         def run(x):
-            r = lc.arrow(x).validate(model, options=lc.ValidationOptions(max_errors=100))
+            r = lc.arrow.read(x).validate(model, options=lc.ValidationOptions(max_errors=100))
             return r.valid, r.error_count, managed
 
         return run, lambda x: x

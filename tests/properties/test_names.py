@@ -66,7 +66,7 @@ def test_string_subclass_keys_cannot_shadow_aliases(value, bad_keys, cap, coerce
         )
     expected.extend((0, path, "invalid_key", None) for _ in bad_keys)
     options = lc.ValidationOptions(max_errors=cap)
-    report = lc.record({"items": [item]}).validate(
+    report = lc.records.read_one({"items": [item]}).validate(
         RejectingBasket, coerce=coerce, options=options
     )
     check_paths(report, expected, 1, cap)
@@ -116,7 +116,7 @@ def test_key_diagnostics_keep_their_object_position(
         reports = []
         for cap in (short, 3):
             options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
-            result = getattr(lc.records(iter([row])), operation)(
+            result = getattr(lc.records.read(iter([row])), operation)(
                 RejectingBasket, coerce=coerce, options=options
             )
             if operation == "normalize":
@@ -180,7 +180,7 @@ def test_nested_rejected_names_and_extras_match_every_sampled_prefix(
     short = data.draw(st.integers(0, len(expected)), label="cap")
     full = len(expected) + 1
     payload = json.dumps(rows).encode()
-    for make_reader in (lambda: lc.records(iter(rows)), lambda: lc.json(payload)):
+    for make_reader in (lambda: lc.records.read(iter(rows)), lambda: lc.json.read(payload)):
         for operation in ("validate", "normalize"):
             prefixes = []
             for cap in (short, full):
@@ -222,7 +222,7 @@ def test_alias_conflict_and_inherited_order(model, spellings, value, data):
         code = "lower_bound" if value < 0 else None
     expected = [(0, ("quantity",), code, None)] if code else []
     for cap in caps(data, len(expected)) if data is not None else (0, 1, 2):
-        for reader in (lc.records([row]), lc.json(json.dumps([row]).encode())):
+        for reader in (lc.records.read([row]), lc.json.read(json.dumps([row]).encode())):
             options = lc.ValidationOptions(max_errors=cap)
             check_paths(reader.validate(model, options=options), expected, 1, cap)
             report, output = reader.normalize(model, names="alias", options=options)
@@ -234,7 +234,7 @@ def test_alias_conflict_and_inherited_order(model, spellings, value, data):
                 if model is Projected:
                     del fields["old"]
                 assert list(output[0].items()) == list(fields.items())
-                assert lc.records(output).validate(model).valid
+                assert lc.records.read(output).validate(model).valid
 
 
 @given(length=st.integers(300, 450), prefix=st.sampled_from(("é", "🌱", "a.\n")))
@@ -246,8 +246,8 @@ def test_long_source_names_remain_bounded(length, prefix):
         value: int
 
     for reader in (
-        lc.records([{"value": 1, name: secret}]),
-        lc.json(json.dumps([{"value": 1, name: secret}]).encode()),
+        lc.records.read([{"value": 1, name: secret}]),
+        lc.json.read(json.dumps([{"value": 1, name: secret}]).encode()),
     ):
         report = reader.validate(Row)
         check_paths(report, [(0, (), "extra_field", None)], 1, 100)
@@ -267,4 +267,4 @@ def test_inherited_spelling_collision_is_preflight(name):
         yield
 
     with pytest.raises(lc.SchemaError):
-        lc.records(source()).validate(Collision)
+        lc.records.read(source()).validate(Collision)

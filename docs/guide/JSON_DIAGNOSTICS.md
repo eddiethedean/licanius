@@ -1,6 +1,6 @@
 # JSON diagnostics and limits
 
-`lc.json(data).validate` and `lc.json(data).normalize` take exact built-in `bytes` containing one UTF-8 JSON array. A completed scan can produce an invalid `ValidationReport`. A framing, document, or resource error raises and leaves the call without a partial report or normalized result.
+`lc.json.read(data).validate` and `lc.json.read(data).normalize` take exact built-in `bytes` containing one UTF-8 JSON array. A completed scan can produce an invalid `ValidationReport`. A framing, document, or resource error raises and leaves the call without a partial report or normalized result.
 
 ## Document errors
 

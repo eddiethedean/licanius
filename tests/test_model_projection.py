@@ -6,8 +6,8 @@ from collections import UserDict
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as arrow
-import licanius_json as json_reader
+import licanius.arrow as arrow
+import licanius.json as json_reader
 import pytest
 
 
@@ -29,14 +29,14 @@ def test_project_snapshots_mapping_and_keeps_parent_snapshot() -> None:
     source = {"order_id": 5, "qty": 10, "memo": "keep", "branch": 7}
     for _ in range(2):
         assert Bulk.compile().fields == ("order_id", "quantity", "branch")
-        report, output = lc.record(source).normalize(Bulk, names="alias")
+        report, output = lc.records.read_one(source).normalize(Bulk, names="alias")
         assert report.valid and output == {"order_id": 5, "qty": 10, "branch": 7}
-        issue, = lc.record({**source, "qty": 9}).validate(Bulk).errors
+        issue, = lc.records.read_one({**source, "qty": 9}).validate(Bulk).errors
         assert issue.path == ("quantity",) and issue.code == "lower_bound"
         Bulk.clear_schema_cache()
 
     assert Order.compile() is original
-    assert lc.record({**source, "qty": 9}).validate(original).valid
+    assert lc.records.read_one({**source, "qty": 9}).validate(original).valid
     assert source == {"order_id": 5, "qty": 10, "memo": "keep", "branch": 7}
 
 
@@ -59,12 +59,12 @@ def test_project_selects_ancestor_and_restores_excluded_field() -> None:
     row = {"order_id": 1, "qty": 12, "memo": "note"}
     assert Selected.compile().fields == ("order_id", "quantity", "note")
     assert Hidden.compile().fields == ("order_id", "quantity")
-    issue, = lc.record(row).validate(Hidden).errors
+    issue, = lc.records.read_one(row).validate(Hidden).errors
     assert issue.code == "extra_field" and issue.source_name == "memo"
     assert Restored.compile().fields == Selected.compile().fields
-    assert lc.record(row).validate(Restored).valid
-    assert lc.record({**row, "qty": 9}).validate(Restored).errors[0].code == "lower_bound"
-    assert lc.record({**row, "qty": 21}).validate(Restored).errors[0].code == "upper_bound"
+    assert lc.records.read_one(row).validate(Restored).valid
+    assert lc.records.read_one({**row, "qty": 9}).validate(Restored).errors[0].code == "lower_bound"
+    assert lc.records.read_one({**row, "qty": 21}).validate(Restored).errors[0].code == "upper_bound"
 
 
 def test_project_restores_field_decoder_from_ancestor() -> None:
@@ -82,8 +82,8 @@ def test_project_restores_field_decoder_from_ancestor() -> None:
         pass
 
     row = {"code": 1, "payload": '{"value": 17}'}
-    assert lc.record(row).normalize(Hidden)[1] == {"code": 1}
-    assert lc.record(row).normalize(Restored)[1] == {"code": 1, "detail": {"value": 17}}
+    assert lc.records.read_one(row).normalize(Hidden)[1] == {"code": 1}
+    assert lc.records.read_one(row).normalize(Restored)[1] == {"code": 1, "detail": {"value": 17}}
 
 
 def test_project_on_arrow_model_preserves_owned_normalized_table() -> None:
@@ -97,7 +97,7 @@ def test_project_on_arrow_model_preserves_owned_normalized_table() -> None:
         pass
 
     source = pa.table({"quantity": [10, 12], "note": pa.array(["a", "b"], type=pa.large_string())})
-    with lc.arrow(source) as reader:
+    with lc.arrow.read(source) as reader:
         report, output = reader.normalize(Bulk)
     assert report.valid
     assert output is not None and output.to_pylist() == [{"quantity": 10}, {"quantity": 12}]
@@ -148,9 +148,9 @@ def test_project_accepts_named_mixed_operations() -> None:
         pass
 
     assert all(isinstance(operation, lc.Projection) for operation in operations.values())
-    report, output = lc.record({"order_id": 1, "qty": 10, "memo": "drop"}).normalize(Bulk)
+    report, output = lc.records.read_one({"order_id": 1, "qty": 10, "memo": "drop"}).normalize(Bulk)
     assert report.valid and output == {"order_id": 1, "quantity": 10}
-    assert lc.record({"order_id": 1, "qty": 9}).validate(Bulk).errors[0].code == "lower_bound"
+    assert lc.records.read_one({"order_id": 1, "qty": 9}).validate(Bulk).errors[0].code == "lower_bound"
 
 
 def test_project_copies_each_pair_from_a_custom_mapping() -> None:
@@ -234,4 +234,4 @@ def test_invalid_project_fails_before_reader_acquires_source() -> None:
         (ExcludedAncestor, "selected ancestor excludes"),
     ):
         with pytest.raises(lc.SchemaError, match=message):
-            lc.records(rows()).validate(model)
+            lc.records.read(rows()).validate(model)

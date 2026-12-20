@@ -46,7 +46,7 @@ def test_alias_lowering_for_nested_scalar_and_exact_fields(alias, quantity, pyth
     schema = Envelope.compile()
     key = "units" if python_names else alias
     rows = [{"items": [{key: quantity, "day": "2026-12-20"}]}]
-    for reader in (lc.records(rows), lc.json(json.dumps(rows).encode())):
+    for reader in (lc.records.read(rows), lc.json.read(json.dumps(rows).encode())):
         report, output = reader.normalize(schema, coerce=True)
         if python_names or quantity < 0:
             assert output is None

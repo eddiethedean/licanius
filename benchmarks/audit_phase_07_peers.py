@@ -89,7 +89,7 @@ def main():
     for name, payload in fixtures().items():
         case = {"payload_bytes": len(payload)}
         case["licanius_native_json"] = outcome(
-            lambda: lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=100))
+            lambda: lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=100))
         )
         case["msgspec_struct_json"] = outcome(
             lambda: struct_peer[2](payload, True)
@@ -98,12 +98,12 @@ def main():
             lambda: typed_dict_peer[2](payload, True)
         )
         case["msgspec_decode_plus_licanius_rows"] = outcome(
-            lambda: lc.records(decode(payload)).validate(schema, options=lc.ValidationOptions(max_errors=100))
+            lambda: lc.records.read(decode(payload)).validate(schema, options=lc.ValidationOptions(max_errors=100))
         )
         if name != "malformed_tail":
             decoded = json.loads(payload)
             case["stdlib_decode_plus_licanius_rows"] = outcome(
-                lambda: lc.records(decoded).validate(schema, options=lc.ValidationOptions(max_errors=100))
+                lambda: lc.records.read(decoded).validate(schema, options=lc.ValidationOptions(max_errors=100))
             )
         else:
             try:

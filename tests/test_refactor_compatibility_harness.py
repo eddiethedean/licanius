@@ -91,7 +91,7 @@ def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_ca
     pa = pytest.importorskip("pyarrow")
     import licanius
 
-    original = licanius.ArrowReader.validate
+    original = licanius.arrow.Reader.validate
     calls = 0
 
     def validate_arrow_reader(self, source, **options):
@@ -100,7 +100,7 @@ def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_ca
         report = original(self, source, **options)
         return (
             original(
-                licanius.arrow(
+                licanius.arrow.read(
                     pa.table(
                         {
                             "ident": pa.array([], pa.uint64()),
@@ -116,7 +116,7 @@ def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_ca
             else report
         )
 
-    monkeypatch.setattr(licanius.ArrowReader, "validate", validate_arrow_reader)
+    monkeypatch.setattr(licanius.arrow.Reader, "validate", validate_arrow_reader)
     with pytest.raises(RuntimeError, match="Arrow validation: expected 1 rows, got 0"):
         harness._dispatch_timings(licanius, warmups=1, repetitions=2, calls_per_sample=2)
 
@@ -124,7 +124,7 @@ def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_ca
 def test_scalar_batch_checks_later_numeric_output(monkeypatch):
     import licanius
 
-    original = licanius.JsonReader.normalize
+    original = licanius.json.Reader.normalize
     calls = 0
 
     def normalize_json_reader(self, source, **options):
@@ -135,7 +135,7 @@ def test_scalar_batch_checks_later_numeric_output(monkeypatch):
             rows[1]["wide"] = int(rows[1]["wide"])
         return report, rows
 
-    monkeypatch.setattr(licanius.JsonReader, "normalize", normalize_json_reader)
+    monkeypatch.setattr(licanius.json.Reader, "normalize", normalize_json_reader)
     with pytest.raises(RuntimeError, match="numeric_json_output, call 3: .*field wide"):
         harness._scalar_batch_timings(licanius, rows=4, warmups=1, repetitions=2)
 

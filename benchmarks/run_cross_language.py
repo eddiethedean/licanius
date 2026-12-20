@@ -168,7 +168,7 @@ def licanius_worker(args):
     if case.layout == "rows":
         with args.fixture.open(encoding="utf-8") as data:
             records = json.load(data)
-        validate = lc.records
+        validate = lc.records.read
     else:
         import numpy as np
         import pyarrow as pa
@@ -178,7 +178,7 @@ def licanius_worker(args):
         np.frombuffer(buffer, dtype=np.uint8)[::4096].sum()
         source.seek(0)
         records = pa.ipc.open_stream(source).read_all()
-        validate = lc.arrow
+        validate = lc.arrow.read
 
     for _ in range(args.warmups):
         validate(records).validate(schema, options=lc.ValidationOptions(max_errors=case.cap))

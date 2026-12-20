@@ -94,10 +94,10 @@ def licanius_adapter(workload, source, failures, workers):
     verify = report_verifier(len(source), Counter((f, c) for _, f, c in failures),
                              failures, CAP, list(annotations), True)
     if workload == "python":
-        return lambda: lc.records(source).validate(
+        return lambda: lc.records.read(source).validate(
             schema, options=lc.ValidationOptions(max_errors=CAP, summarize=True)
         ), verify
-    return lambda: lc.arrow(source, workers=workers).validate(
+    return lambda: lc.arrow.read(source, workers=workers).validate(
         schema, options=lc.ValidationOptions(max_errors=CAP, summarize=True)
     ), verify
 
@@ -417,7 +417,7 @@ def format_matrix():
         adapter = TypeAdapter(annotation)
         cases = []
         for value, expected in inputs:
-            valid = lc.records([{'text': value}]).validate(schema).valid
+            valid = lc.records.read([{'text': value}]).validate(schema).valid
             require(valid == expected, f"Licanius format disagrees with documented syntax for {value}")
             try:
                 parsed = adapter.validate_python(value)

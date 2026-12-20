@@ -24,7 +24,7 @@ schema = Reading.compile()
 values = [10, 0, 15]
 inferred = pa.table({"value": values})
 
-report = lc.arrow(inferred).validate(schema)
+report = lc.arrow.read(inferred).validate(schema)
 assert report.stage == "metadata" and not report.valid, "Expected an Int64/UInt64 mismatch"
 issue, = report.errors
 assert issue.code == "physical_type"
@@ -37,7 +37,7 @@ with TemporaryDirectory() as directory:
     with pq.ParquetFile(path) as source:
         batches = source.iter_batches(batch_size=2)
         with pa.RecordBatchReader.from_batches(source.schema_arrow, batches) as stream:
-            reader = lc.arrow(stream)
+            reader = lc.arrow.read(stream)
             assert reader.check_schema(schema, source.schema_arrow).valid
             report = reader.validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
 

@@ -5,7 +5,7 @@ from collections import UserDict
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as arrow
+import licanius.arrow as arrow
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -46,7 +46,7 @@ def test_project_matches_field_assignment_and_independent_bounds(lower, values, 
         {"head": i, key: value, "tail": i + 1} for i, value in enumerate(values)
     ]
     options = lc.ValidationOptions(max_errors=cap)
-    for reader in (lc.records(rows), lc.json(json.dumps(rows).encode())):
+    for reader in (lc.records.read(rows), lc.json.read(json.dumps(rows).encode())):
         for model in (Projected, Assigned):
             assert model.compile().fields == ("head", "amount", "tail")
             report, output = reader.normalize(model, options=options, names=names)
@@ -56,7 +56,7 @@ def test_project_matches_field_assignment_and_independent_bounds(lower, values, 
                 assert all(tuple(row) == ("head", key, "tail") for row in output)
     assert rows == original
     assert Parent.compile().fields == ("head", "amount", "note", "tail")
-    assert lc.records(rows).validate(Parent).valid
+    assert lc.records.read(rows).validate(Parent).valid
 
 
 @given(
@@ -95,7 +95,7 @@ def test_project_ancestor_choice_survives_exclusion_and_restoration(bound, value
     code = "upper_bound" if choose_right else "lower_bound"
     findings = [(0, ("x",), code, None)] if violation else []
     expected = None if violation else [{"first": 1, "other" if choose_right else "left": value, "last": 2}]
-    for reader in (lc.records([row]), lc.json(json.dumps([row]).encode())):
+    for reader in (lc.records.read([row]), lc.json.read(json.dumps([row]).encode())):
         for model in (Selected, Restored):
             assert model.compile().fields == ("first", "x", "last")
             report, output = reader.normalize(model, names="alias")
@@ -125,7 +125,7 @@ def test_project_excluded_field_reserves_every_spelling(name):
         yield
 
     with pytest.raises(lc.SchemaError, match="reserved by both"):
-        lc.records(rows()).validate(Collision)
+        lc.records.read(rows()).validate(Collision)
 
 
 @given(
@@ -148,7 +148,7 @@ def test_project_storage_layout_requires_arrow_family(layout, lower):
     class Encoded(ArrowParent, project={"x": lc.extend(lc.Ge(lower), layout)}):
         pass
 
-    for reader in (lc.record({"x": lower}), lc.json(b"[]")):
+    for reader in (lc.records.read_one({"x": lower}), lc.json.read(b"[]")):
         with pytest.raises(lc.SchemaError, match="derive the model from that adapter's Model"):
             reader.validate(Projected)
     assert Encoded.compile().fields == ("x",)
@@ -180,8 +180,8 @@ def test_project_ancestor_selection_uses_identity(lower, raise_on_equality):
     class Invalid(Parent, project={"x": lc.extend(from_=Unrelated)}):
         pass
 
-    assert lc.record({"x": lower, "keep": 1}).validate(Restored).valid
-    issue, = lc.record({"x": lower - 1, "keep": 1}).validate(Restored).errors
+    assert lc.records.read_one({"x": lower, "keep": 1}).validate(Restored).valid
+    issue, = lc.records.read_one({"x": lower - 1, "keep": 1}).validate(Restored).errors
     assert (issue.path, issue.code) == (("x",), "lower_bound")
     with pytest.raises(lc.SchemaError, match="must name a model ancestor"):
         Invalid.compile()
@@ -216,6 +216,6 @@ def test_project_snapshot_owns_each_pair(bound, fields, compile_first):
     Projected.clear_schema_cache()
 
     row = dict.fromkeys(fields, bound)
-    report, output = lc.record(row).normalize(Projected)
+    report, output = lc.records.read_one(row).normalize(Projected)
     assert report.valid and output == {name: bound for name in fields if name != hidden}
-    assert lc.record(row).validate(Parent).valid
+    assert lc.records.read_one(row).validate(Parent).valid

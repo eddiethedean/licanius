@@ -195,7 +195,7 @@ def main() -> None:
         compiled_schema = build_licanius_schema(nullable_salary)
         compile_ns = time.perf_counter_ns() - compile_started
         check = lambda: (
-            lc.arrow(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100)).error_count
+            lc.arrow.read(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100)).error_count
         )
         effective_threads = 1
 
@@ -247,7 +247,7 @@ def main() -> None:
 
         result["polars"] = pl.__version__
     if args.competitor == "licanius":
-        report = lc.arrow(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100))
+        report = lc.arrow.read(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100))
         result["managed_bytes"] = report.workspace.managed_bytes
         result["managed_capacities"] = dict(report.workspace.categories)
 

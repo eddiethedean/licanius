@@ -76,7 +76,7 @@ class Untouched:
 
 
 def estimate_arrow(schema, workers, cap):
-    return lc.arrow(Untouched(), workers=workers).estimate_workspace(schema, options=options(cap))
+    return lc.arrow.read(Untouched(), workers=workers).estimate_workspace(schema, options=options(cap))
 
 
 def buffer_hashes(batch):
@@ -97,7 +97,7 @@ def test_hundred_million_arrow_rows_hold_workspace_and_order(workers, cap):
     original = buffer_hashes(batch)
 
     with pytest.raises(MemoryBudgetError) as budget:
-        lc.arrow(Untouched(), workers=workers).validate(schema, options=options(cap, estimate.required_bytes - 1))
+        lc.arrow.read(Untouched(), workers=workers).validate(schema, options=options(cap, estimate.required_bytes - 1))
     assert budget.value.required_bytes == estimate.required_bytes
 
     for row_count in (1_400_003, 100_000_000):
@@ -106,7 +106,7 @@ def test_hundred_million_arrow_rows_hold_workspace_and_order(workers, cap):
         reader = pa.RecordBatchReader.from_batches(
             batch.schema, (batch.slice(offset, count) for offset, count in slices),
         )
-        report = lc.arrow(reader, workers=workers).validate(schema, options=options(cap, estimate.required_bytes))
+        report = lc.arrow.read(reader, workers=workers).validate(schema, options=options(cap, estimate.required_bytes))
         assert_report(report, row_count, prefix, summary, estimate)
         assert report.workspace.managed_bytes <= 128 * 1024
         assert report.execution.requested_workers == workers
@@ -140,15 +140,15 @@ def verify_stream_recovery(schema, pool, first_pull, track_arrow_stream):
         assert not pulls
         if mode == "limited":
             with pytest.raises(LimitExceededError) as caught:
-                lc.arrow(source, workers=2, max_batches=1).validate(schema, options=budget)
+                lc.arrow.read(source, workers=2, max_batches=1).validate(schema, options=budget)
             assert (caught.value.limit_name, caught.value.limit) == ("max_batches", 1)
             assert pulls == [0, 1]
         elif mode == "producer_error":
             with pytest.raises(ProducerError, match="stress producer failed"):
-                lc.arrow(source, workers=2).validate(schema, options=budget)
+                lc.arrow.read(source, workers=2).validate(schema, options=budget)
             assert pulls == [0, 1, 2]
         else:
-            report = lc.arrow(source, workers=2).validate(schema, options=budget)
+            report = lc.arrow.read(source, workers=2).validate(schema, options=budget)
             assert_report(report, 3 * row_count, (), (), estimate)
             assert pulls == [0, 1, 2]
         assert source.stream_releases == 1

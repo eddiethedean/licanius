@@ -180,13 +180,13 @@ def inherited_call(args, payload, case, expected):
     rows = json.loads(payload)
     if case.mode == "output":
         call = partial(
-            lc.records(rows).normalize,
+            lc.records.read(rows).normalize,
             schema,
             coerce=True,
             options=lc.ValidationOptions(max_errors=case.max_errors),
         )
     else:
-        call = partial(lc.records(rows).validate, schema, options=lc.ValidationOptions(max_errors=case.max_errors),
+        call = partial(lc.records.read(rows).validate, schema, options=lc.ValidationOptions(max_errors=case.max_errors),
                        coerce=case.mode == "coerce")
 
     def verify(result, *, full=False):

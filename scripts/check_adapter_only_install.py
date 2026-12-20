@@ -30,17 +30,11 @@ def main() -> None:
     plan = Order.compile()
     check_settings(lc, adapter)
     if adapter == "records":
-        import licanius_records
-
-        report = licanius_records.records([{"order_id": 1, "quantity": 0}]).validate(plan)
+        report = lc.records.read([{"order_id": 1, "quantity": 0}]).validate(plan)
     elif adapter == "json":
-        import licanius_json
-
-        report = licanius_json.json(b'[{"order_id":1,"quantity":0}]').validate(plan)
+        report = lc.json.read(b'[{"order_id":1,"quantity":0}]').validate(plan)
     else:
-        import licanius_arrow
-
-        reader = licanius_arrow.arrow(None)
+        reader = lc.arrow.read(None)
         if not reader.check_support(plan).supported:
             raise SystemExit("the Arrow adapter rejected a supported model")
         print(f"{adapter}-only install compiled {plan!r}")
@@ -52,9 +46,9 @@ def main() -> None:
 
 def check_settings(lc: object, adapter: str) -> None:
     """Constrained settings check with this adapter alone (Arrow needs PyArrow)."""
-    base = {"records": "RecordsSettings", "json": "JsonSettings", "arrow": "ArrowSettings"}[adapter]
+    module = getattr(lc, adapter)
 
-    class Tuned(getattr(lc, base)):  # type: ignore[misc]
+    class Tuned(module.Settings):  # type: ignore[misc]
         batch: Annotated[int, licanius_api.Gt(0)] = 1
 
     if adapter == "arrow":

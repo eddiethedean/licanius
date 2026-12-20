@@ -71,10 +71,10 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
     batch, prefix, summary = parallel_data
     schema = Primitive.compile()
     for summarize in (False, True):
-        estimate = lc.arrow(None, workers=workers).estimate_workspace(
+        estimate = lc.arrow.read(None, workers=workers).estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=summarize)
         )
-        report = lc.arrow(batch, workers=workers).validate(
+        report = lc.arrow.read(batch, workers=workers).validate(
             schema,
             options=lc.ValidationOptions(
                 max_errors=cap, summarize=summarize, max_workspace_bytes=estimate.required_bytes
@@ -156,12 +156,12 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
     for workers in (1, 4):
         for cap in (0, 1, 100, 1025):
             options = {"workers": workers, "max_errors": cap, "summarize": True}
-            plan = lc.arrow(None, workers=options["workers"]).estimate_workspace(
+            plan = lc.arrow.read(None, workers=options["workers"]).estimate_workspace(
                 schema,
                 options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
             )
             with pytest.raises(MemoryBudgetError):
-                lc.arrow(batch, workers=options["workers"]).validate(
+                lc.arrow.read(batch, workers=options["workers"]).validate(
                     schema,
                     options=lc.ValidationOptions(
                         max_workspace_bytes=plan.required_bytes - 1,
@@ -169,7 +169,7 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
                         summarize=options["summarize"],
                     ),
                 )
-            report = lc.arrow(batch, workers=options["workers"]).validate(
+            report = lc.arrow.read(batch, workers=options["workers"]).validate(
                 schema,
                 options=lc.ValidationOptions(
                     max_workspace_bytes=plan.required_bytes,
@@ -199,7 +199,7 @@ def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_
 
     def validate(workers):
         reader = pa.RecordBatchReader.from_batches(batch.schema, chunks)
-        return lc.arrow(reader, workers=workers).validate(schema, options=lc.ValidationOptions(summarize=True))
+        return lc.arrow.read(reader, workers=workers).validate(schema, options=lc.ValidationOptions(summarize=True))
 
     with ThreadPoolExecutor(3) as clients:
         reports = list(clients.map(validate, [4, 8, 2, 4, 8, 2]))
@@ -229,14 +229,14 @@ def test_invalid_options_leave_producer_untouched(options):
 
     schema = Primitive.compile()
     with pytest.raises(InvalidOptionError):
-        lc.arrow(Producer(), workers=options.get("workers", 1)).validate(
+        lc.arrow.read(Producer(), workers=options.get("workers", 1)).validate(
             schema,
             options=lc.ValidationOptions(
                 summarize=options.get("summarize", False), max_errors=options.get("max_errors", 100)
             ),
         )
     with pytest.raises(InvalidOptionError):
-        lc.arrow(None, workers=options.get("workers", 1)).estimate_workspace(
+        lc.arrow.read(None, workers=options.get("workers", 1)).estimate_workspace(
             schema,
             options=lc.ValidationOptions(
                 summarize=options.get("summarize", False), max_errors=options.get("max_errors", 100)
@@ -247,7 +247,7 @@ def test_invalid_options_leave_producer_untouched(options):
 @pytest.mark.parametrize("cap", [0, 100, 1025])
 def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
     schema = Primitive.compile()
-    estimate = lc.arrow(None, workers=8).estimate_workspace(
+    estimate = lc.arrow.read(None, workers=8).estimate_workspace(
         schema, options=lc.ValidationOptions(summarize=True, max_errors=cap)
     )
     assert estimate.effective_workers_upper_bound == 8
@@ -260,7 +260,7 @@ def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
 
     for budget in (0, estimate.required_bytes - 1):
         with pytest.raises(MemoryBudgetError) as caught:
-            lc.arrow(Producer(), workers=8).validate(
+            lc.arrow.read(Producer(), workers=8).validate(
                 schema, options=lc.ValidationOptions(summarize=True, max_errors=cap, max_workspace_bytes=budget)
             )
         assert caught.value.required_bytes == estimate.required_bytes
@@ -268,7 +268,7 @@ def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
 
     for length in (0, 1, 101):
         batch = make_batch([1] * length, [18] * length, [0.0] * length)
-        report = lc.arrow(batch, workers=8).validate(
+        report = lc.arrow.read(batch, workers=8).validate(
             schema,
             options=lc.ValidationOptions(
                 summarize=True, max_errors=cap, max_workspace_bytes=estimate.required_bytes
@@ -279,7 +279,7 @@ def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
         assert report.execution.simd_backends == (("portable",) if length else ())
         assert report.workspace.managed_bytes == estimate.required_bytes
     with pytest.raises(SchemaMismatchError):
-        lc.arrow(pa.record_batch([pa.array([1])], names=["wrong"]), workers=8).validate(
+        lc.arrow.read(pa.record_batch([pa.array([1])], names=["wrong"]), workers=8).validate(
             schema, options=lc.ValidationOptions(summarize=True)
         ).raise_for_errors()
 
@@ -292,7 +292,7 @@ def test_vacuous_fields_skip_kernels_even_with_nullable_payloads():
     batch = pa.record_batch([pa.array([None, 0], pa.uint64()), pa.array([False, True])],
                             names=["value", "flag"])
     for summarize in (False, True):
-        report = lc.arrow(batch, workers=64).validate(
+        report = lc.arrow.read(batch, workers=64).validate(
             Vacuous.compile(), options=lc.ValidationOptions(summarize=summarize)
         )
         assert report.valid and report.execution.effective_workers == 1
@@ -331,7 +331,7 @@ def test_installed_wheel_simd_backend_matches_unsigned_scalar_oracle():
             for row, value in enumerate(values[offset:offset + length])
             if not low <= value <= high
         ]
-        report = lc.arrow(batch.slice(offset, length)).validate(
+        report = lc.arrow.read(batch.slice(offset, length)).validate(
             compiled, options=lc.ValidationOptions(max_errors=100)
         )
         assert report.execution.simd_backends == (backend,)
@@ -369,7 +369,7 @@ def test_offsets_validity_density_and_combined_rules_against_scalar_oracle():
                     issues.append((row, 1, "b", "not_equal"))
             groups = Counter(e[1:] for e in issues)
             for summarize in (False, True):
-                report = lc.arrow(batch.slice(offset, count), workers=4).validate(
+                report = lc.arrow.read(batch.slice(offset, count), workers=4).validate(
                     Mixed.compile(), options=lc.ValidationOptions(summarize=summarize, max_errors=100)
                 )
                 assert report.error_count == len(issues)

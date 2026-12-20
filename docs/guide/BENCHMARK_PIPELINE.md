@@ -27,7 +27,7 @@ options = lc.ValidationOptions(max_errors=100, summarize=True)
 started = perf_counter_ns()
 values = pa.array([2] * 99_999 + [0], type=pa.uint64())
 table = pa.table({"value": values})
-reader = lc.arrow(table, workers=1)
+reader = lc.arrow.read(table, workers=1)
 prepare_ns = perf_counter_ns() - started
 
 

@@ -55,11 +55,11 @@ def main():
         for coerce in (False, True):
             try:
                 if coerce:
-                    report, rows = lc.json(payload).normalize(
+                    report, rows = lc.json.read(payload).normalize(
                         schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
                     )
                 else:
-                    report = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                    report = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap))
                     rows = None
                 result = [
                     report.rows_examined, report.error_count, report.truncated,

@@ -49,11 +49,11 @@ def test_shared_nested_conformance(cap, route):
     expected = order_oracle(rows)
     match route:
         case "records":
-            report = lc.records(iter(rows)).validate(
+            report = lc.records.read(iter(rows)).validate(
                 schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
         case "json":
-            report = lc.json(json.dumps(rows).encode()).validate(
+            report = lc.json.read(json.dumps(rows).encode()).validate(
                 schema, options=lc.ValidationOptions(max_errors=cap)
             )
         case "arrow":
@@ -63,7 +63,7 @@ def test_shared_nested_conformance(cap, route):
             batch = pa.record_batch([column], names=["lines"])
             batches = [batch.slice(0, 17), batch.slice(17, 0), batch.slice(17)]
             reader = pa.RecordBatchReader.from_batches(batch.schema, batches)
-            report = lc.arrow(reader, workers=4).validate(
+            report = lc.arrow.read(reader, workers=4).validate(
                 schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
     assert report.valid == (not expected)
@@ -96,7 +96,7 @@ class Untouchable:
 @pytest.mark.parametrize("adapter", ["records", "arrow"])
 def test_no_source_access_on_known_budget_failure(adapter):
     schema = Quantity.compile()
-    validate = lc.records if adapter == "records" else lc.arrow
+    validate = lc.records.read if adapter == "records" else lc.arrow.read
     with pytest.raises(lc.MemoryBudgetError):
         validate(Untouchable()).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=0))
 
@@ -110,6 +110,6 @@ def test_records_extra_pull_is_bounded():
             yield {"qty": qty}
 
     with pytest.raises(lc.LimitExceededError) as error:
-        lc.records(source(), max_rows=1).validate(Quantity.compile(), options=lc.ValidationOptions(max_errors=0))
+        lc.records.read(source(), max_rows=1).validate(Quantity.compile(), options=lc.ValidationOptions(max_errors=0))
     assert error.value.limit_name == "max_rows"
     assert observed == [3, 0]

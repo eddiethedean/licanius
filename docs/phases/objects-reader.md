@@ -11,7 +11,7 @@ search:
 
 **Goal.** Validate dataclass, attrs and `NamedTuple` instances by their declared fields, without converting each to a dict and without running user code during the scan.
 
-**0.13 baseline.** `lc.records` reads exact dicts. `dataclasses.asdict()` deep-copies every value and runs per row in Python.
+**0.13 baseline.** `lc.records.read` reads exact dicts. `dataclasses.asdict()` deep-copies every value and runs per row in Python.
 
 ```python
 from dataclasses import dataclass
@@ -44,7 +44,7 @@ assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "quantity", "lo
 - Read values from instance storage only: the instance `__dict__` or slot member descriptors, and tuple positions for `NamedTuple`. These are native lookups that run no Python code. A field that is declared but not set on the instance, for example after `del`, is missing.
 - Build each class's field map once per pass and resolve it against the model with the [shared alias rules](../READERS.md#aliases-across-readers). Report those name findings once at schema scope with `row=None`, as the [columns reader](columns-reader.md#api) does. Keep at most a fixed number of distinct classes per pass and raise `LimitExceededError` above it.
 - A source field the model does not declare follows the model's `extra` policy. With `extra="forbid"` it is one schema-scope `extra_field` per class.
-- An item of any other type, including a plain object and a dict, gives `invalid_row`. Use `lc.records` for dicts.
+- An item of any other type, including a plain object and a dict, gives `invalid_row`. Use `lc.records.read` for dicts.
 - `row` is the zero-based position in `items`.
 
 Nested values follow the records domains. A nested model field needs a dict or, recursively, a supported object. A pydantic model, msgspec Struct or custom `__slots__` class without field metadata is out of scope.
@@ -54,6 +54,6 @@ Nested values follow the records domains. A nested model field needs a dict or, 
 - **Parity.** For every records fixture, build equivalent dataclass, slotted dataclass, attrs and `NamedTuple` rows. Require identical reports and output, except for the class-level name findings.
 - **No user code.** Instrument properties, `__getattr__`, `__getattribute__` and descriptors on source classes and require zero calls. Include frozen, slotted, inherited and `InitVar` fields, `field(init=False)` and deleted attributes.
 - **Mixed classes.** Several classes in one source, the class limit at and one over, and a class that changes between passes.
-- **Performance.** 1M dataclass instances against `lc.records` on `asdict()` output and on hand-built dicts.
+- **Performance.** 1M dataclass instances against `lc.records.read` on `asdict()` output and on hand-built dicts.
 
 Gates: O1 attribute rules and no user code, O2 parity, O3 lifecycle and output, O4 distribution in the records wheel, O5 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).

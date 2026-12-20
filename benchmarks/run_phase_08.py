@@ -101,7 +101,7 @@ def case_control(name, *, workspace=None):
         rows = 5_000_000 if name == "P-5M-valid" else 1_000_000
         *_inputs, data = prepare(rows, name)
         schema = build_licanius_schema(False)
-        record_workspace(workspace, schema, lc.arrow(None))
+        record_workspace(workspace, schema, lc.arrow.read(None))
         expected = (
             (rows, 0, [])
             if rows == 5_000_000
@@ -115,7 +115,7 @@ def case_control(name, *, workspace=None):
             )
         )
         return (
-            lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            lambda: lc.arrow.read(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
             expected,
             data.nbytes,
         )
@@ -126,7 +126,7 @@ def case_control(name, *, workspace=None):
     arrow = name == "nested-arrow-100K"
     case = Case("arrow_full" if arrow else "json_scan", 100_000 if arrow else 500_000, "sparse")
     schema = Order.compile()
-    record_workspace(workspace, schema, lc.arrow(None) if arrow else lc.json(b"[]"))
+    record_workspace(workspace, schema, lc.arrow.read(None) if arrow else lc.json.read(b"[]"))
     count, prefix = expected_findings(case)
     field_indexes = {field: index for index, field in enumerate(Order.__annotations__)}
     expected = (case.rows, count, [
@@ -135,7 +135,7 @@ def case_control(name, *, workspace=None):
     if arrow:
         data = arrow_input(case)
         return (
-            lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            lambda: lc.arrow.read(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
             expected,
             data.nbytes,
         )
@@ -143,11 +143,11 @@ def case_control(name, *, workspace=None):
         path = Path(directory) / "orders.json"
         write_payload(path, case)
         data = path.read_bytes()
-    return lambda: lc.json(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), expected, len(data)
+    return lambda: lc.json.read(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), expected, len(data)
 
 
 def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     class Entry(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
@@ -204,13 +204,13 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
                     findings.append([i, 0 if nested else column, code, path, None])
     expected = (rows, count, findings)
     if name == "ledger-python":
-        record_workspace(workspace, schema, lc.records([]))
+        record_workspace(workspace, schema, lc.records.read([]))
         epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
         data = [{"posted": epoch + timedelta(microseconds=int(tick) // 1000),
                  "amount": Decimal((0, tuple(map(int, str(amount))), -2))}
                 for tick, amount in zip(ticks, amounts)]
         return (
-            lambda: lc.records(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            lambda: lc.records.read(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
             expected,
             None,
         )
@@ -233,11 +233,11 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
         entries = pa.ListArray.from_arrays(pa.array(np.arange(rows + 1, dtype=np.int32)), data.to_struct_array())
         data = pa.record_batch([entries], names=["entries"])
         schema = Journal.compile()
-    record_workspace(workspace, schema, lc.arrow(None))
+    record_workspace(workspace, schema, lc.arrow.read(None))
     if profile:
         return memory_profile(pa, schema, data, expected)
     return (
-        lambda: lc.arrow(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+        lambda: lc.arrow.read(data, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
         expected,
         data.nbytes,
     )
@@ -253,7 +253,7 @@ def memory_profile(pa, schema, batch, expected):
     stream = pa.RecordBatchReader.from_stream(batch).read_next_batch()
     require(addresses(array) == addresses(stream) == original, "ledger exporter value buffers")
     report, rss = rss_sample(
-        lambda: lc.arrow(batch, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
+        lambda: lc.arrow.read(batch, workers=1).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
     )
     require(public_result(report) == expected, "profiled ledger")
 
@@ -284,7 +284,7 @@ def memory_profile(pa, schema, batch, expected):
 
 
 def scalar_cases(name, lc, pa, np, *, workspace=None):
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     if name == "interval-component":
         class Window(lc.ValidationModel):
@@ -295,10 +295,10 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
         values = pa.Array.from_buffers(pa.month_day_nano_interval(), ROWS, [None, pa.py_buffer(payload)])
         data = pa.record_batch([values], names=["value"])
         schema = Window.compile()
-        record_workspace(workspace, schema, lc.arrow(None))
+        record_workspace(workspace, schema, lc.arrow.read(None))
         expected = summarize(ROWS, [[i, 0, "lower_bound", ["value"], "days"] for i in range(999, ROWS, 1000)])
         return (
-            lambda: lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+            lambda: lc.arrow.read(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
             expected,
             data.nbytes,
         )
@@ -342,9 +342,9 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
     values = pa.Array.from_buffers(dtype, ROWS, buffers)
     data = pa.record_batch([values], names=["value"])
     schema = type("ExactColumn", (lca.Model,), {"__annotations__": {"value": annotation}}).compile()
-    record_workspace(workspace, schema, lc.arrow(None))
+    record_workspace(workspace, schema, lc.arrow.read(None))
     return (
-        lambda: lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
+        lambda: lc.arrow.read(data).validate(schema, options=lc.ValidationOptions(max_errors=CAP)),
         summarize(ROWS, oracle((code,) for code in codes)),
         data.nbytes,
     )

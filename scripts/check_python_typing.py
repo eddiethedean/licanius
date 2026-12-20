@@ -1,4 +1,4 @@
-"""Check inference and expected diagnostics against the five installed distributions."""
+"""Check inference and expected diagnostics against the installed public interfaces."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("licanius", "licanius_api", "licanius_arrow", "licanius_json", "licanius_records")
+PUBLIC_PACKAGES = ("licanius", "licanius_api")
 ACCEPTED = "typing_reader_interface.py"
 REJECTED = "typing_invalid_interface.py"
 DOC_EXAMPLE = re.compile(r"^<!-- typecheck -->\n```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)
@@ -87,7 +87,7 @@ def check_diagnostics(directory: Path, examples: list[str]) -> None:
 
 
 def check_completeness(directory: Path) -> None:
-    for package in PACKAGES:
+    for package in PUBLIC_PACKAGES:
         result = run(
             directory, "pyright", "--pythonpath", sys.executable,
             "--verifytypes", package, "--ignoreexternal", "--outputjson",

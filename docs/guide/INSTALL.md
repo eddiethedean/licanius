@@ -60,6 +60,8 @@ With a compatible CPU C Data or C Stream producer such as Polars, install the ma
 python -m pip install --only-binary=:all: "licanius==0.13.0" "licanius-arrow==0.13.0"
 ~~~
 
+Import `licanius as lc` and call `lc.arrow.read()` with your producer. If you install only `licanius-arrow` and its `licanius-api` dependency, use `import licanius_api as lc`.
+
 [Polars example](ARROW.md#validate-a-polars-dataframe)
 
 ## Tested compatibility

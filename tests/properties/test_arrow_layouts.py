@@ -2,7 +2,7 @@ from dataclasses import replace
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 import pyarrow as pa
 import pytest
 from arrow_ffi import TrackedArrowStream
@@ -82,7 +82,7 @@ def test_encoded_and_offset_layouts(values, storage, offset, data):
                 pa.RecordBatchReader.from_batches(batch.schema, batches)
             ),
         ):
-            report = lc.arrow(source).validate(model, options=options)
+            report = lc.arrow.read(source).validate(model, options=options)
             check_paths(report, expected, len(values), cap, summarize=True)
             check_summary(report, ((0, code) for _, _, code, _ in expected))
             if isinstance(source, TrackedArrowStream):
@@ -119,8 +119,8 @@ def test_projection_shared_buffer_accounting(values, offset, names):
     cost = 64 + 64 + 2 * 64 + 2 + 2 * 8 * len(padded)
     table = pa.Table.from_batches([batch])
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
-        lc.arrow(table).normalize(Projection, names=names, max_output_bytes=cost - 1)
-    report, output = lc.arrow(table).normalize(
+        lc.arrow.read(table).normalize(Projection, names=names, max_output_bytes=cost - 1)
+    report, output = lc.arrow.read(table).normalize(
         Projection, names=names, max_output_bytes=cost
     )
     assert report.valid and output.to_pylist() == [
@@ -144,7 +144,7 @@ def test_arrow_reservation_and_batch_probe(length, cap, limit):
         )
 
     source = stream()
-    reader = lc.arrow(source, max_batches=limit)
+    reader = lc.arrow.read(source, max_batches=limit)
     required = reader.estimate_workspace(Plain, options=options).required_bytes
     with pytest.raises(lc.MemoryBudgetError):
         reader.validate(
@@ -175,7 +175,7 @@ def test_stream_normalization_releases_owners(values, late_failure):
     live = TrackedArrowStream(
         pa.RecordBatchReader.from_batches(batch.schema, [batch, tail])
     )
-    reader = lc.arrow(live)
+    reader = lc.arrow.read(live)
     with reader:
         report, output = reader.normalize(Plain)
     assert live.stream_releases == 1
@@ -204,7 +204,7 @@ def test_arrow_producer_failure_on_exhaustion_probe(failure_after, cap):
     live = TrackedArrowStream(
         pa.RecordBatchReader.from_batches(batch.schema, producer())
     )
-    reader = lc.arrow(live, max_batches=failure_after)
+    reader = lc.arrow.read(live, max_batches=failure_after)
     with pytest.raises(lc.ProducerError):
         reader.validate(Plain, options=lc.ValidationOptions(max_errors=cap))
     assert trace == [*range(failure_after), "fail"]

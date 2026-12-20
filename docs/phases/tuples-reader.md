@@ -11,7 +11,7 @@ search:
 
 **Goal.** Validate positional rows, such as database cursor results and `csv.reader` output, without building a dict per row. One header names the positions for the whole source.
 
-**0.13 baseline.** `lc.records` reads exact dicts. A caller with tuples must zip each row with a header first, which allocates a dict per row and hides arity errors.
+**0.13 baseline.** `lc.records.read` reads exact dicts. A caller with tuples must zip each row with a header first, which allocates a dict per row and hides arity errors.
 
 ```python
 import licanius as lc
@@ -59,6 +59,6 @@ The factory argument is `header`, not `names`, because `normalize(names=...)` al
 - **Header.** Duplicates, aliases, Python names with `allow_name=False`, excluded fields, extra policies and the empty header.
 - **Arity.** Short, long and empty rows at the first, middle and last positions, mixed lists and tuples, subclasses and dicts as rows.
 - **DB-API.** A `sqlite3` cursor as a one-pass source, with cleanup when validation stops early.
-- **Performance.** 1M rows as tuples against the same data as dicts through `lc.records`, and against a caller zipping each row into a dict first.
+- **Performance.** 1M rows as tuples against the same data as dicts through `lc.records.read`, and against a caller zipping each row into a dict first.
 
 Gates: T1 header and arity rules, T2 parity, T3 lifecycle and output, T4 distribution in the records wheel, T5 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).

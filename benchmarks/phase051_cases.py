@@ -67,7 +67,7 @@ ARROW_SPEED_CASES = tuple(case for case in ARROW_FULL if case.endswith(":1"))
 
 def build_model(annotations, *, arrow=False):
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
     base = lca.Model if arrow else lc.ValidationModel
@@ -86,21 +86,21 @@ def record_report(annotations, rows, failures, *, cap=CAP, mode="list"):
     verify = report_verifier(
         len(rows), Counter((f, code) for _, f, code in failures), failures, cap, list(annotations), True,
     )
-    estimate = lc.records([]).estimate_workspace(
+    estimate = lc.records.read([]).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
     options = {"max_errors": cap, "summarize": True}
     metadata = {"rows": len(rows), "max_errors": cap, "summarize": True, "input": mode}
     if mode == "row":
         metadata["timing_batch_size"] = 512
-        call = lambda: lc.record(rows[0]).validate(
+        call = lambda: lc.records.read_one(rows[0]).validate(
             schema,
             options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
         )
     else:
         if len(rows) == 1:
             metadata["timing_batch_size"] = 512
-        call = lambda: lc.records(rows).validate(
+        call = lambda: lc.records.read(rows).validate(
             schema,
             options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"]),
         )
@@ -257,13 +257,13 @@ def mixed_case(mode):
     opts = {"max_errors": CAP, "summarize": True}
     verify = report_verifier(len(rows), {}, [], CAP, WIDE_FIELDS, True)
     if mode == "output":
-        call = lambda: lc.records(rows).normalize(
+        call = lambda: lc.records.read(rows).normalize(
             schema,
             coerce=True,
             options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"]),
         )
     else:
-        call = lambda: lc.records(iter(rows) if mode == "iterator" else rows).validate(
+        call = lambda: lc.records.read(iter(rows) if mode == "iterator" else rows).validate(
             schema,
             coerce=converts,
             options=lc.ValidationOptions(max_errors=opts["max_errors"], summarize=opts["summarize"]),
@@ -339,7 +339,7 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
     import pyarrow as pa
 
     wide = layout == "sliced"
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     schema = build_model({
         "text": Annotated[lca.LargeUtf8 if wide else str, lc.Pattern(ARROW_PATTERN, mode=mode)],
@@ -392,7 +392,7 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
                 "input": layout, "producer_buffer_bytes": data.get_total_buffer_size(),
                 "input_logical_bytes": data.nbytes}
     return (
-        lambda: lc.arrow(data, workers=workers).validate(
+        lambda: lc.arrow.read(data, workers=workers).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         ),
         check,
@@ -420,7 +420,7 @@ def compile_case(kind):
 
     def verify(schema):
         import licanius as lc
-        require(lc.record(row).validate(schema).valid, "cold compile produced an invalid schema")
+        require(lc.records.read_one(row).validate(schema).valid, "cold compile produced an invalid schema")
         return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
 
     metadata = {"rows": 0, "schema_fields": len(annotations)}

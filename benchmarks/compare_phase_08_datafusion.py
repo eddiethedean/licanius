@@ -114,7 +114,7 @@ def oracle():
 
 def make_licanius(batch):
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     class Ledger(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
@@ -126,7 +126,7 @@ def make_licanius(batch):
     def call():
         import licanius as lc
 
-        report = lc.arrow(batch, workers=1).validate(
+        report = lc.arrow.read(batch, workers=1).validate(
             schema, options=lc.ValidationOptions(max_errors=CAP, summarize=False)
         )
         assert report.failure_summary is None

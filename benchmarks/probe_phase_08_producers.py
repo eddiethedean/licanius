@@ -11,7 +11,7 @@ from typing import Annotated
 import json
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 import pandas as pd
 import polars as pl
 import pyarrow as pa
@@ -40,7 +40,7 @@ for name, (annotation, column) in fixtures.items():
     model = type("Exact", (lca.Model,), {"__annotations__": {"value": annotation | None}})
     schema = model.compile()
     expected_type = str(column.type)
-    assert lc.arrow(table).validate(schema).valid
+    assert lc.arrow.read(table).validate(schema).valid
     evidence = {"pyarrow": {"exported": expected_type, "valid": True}}
     for label, frame in (
         ("pandas", lambda: table.to_pandas(types_mapper=pd.ArrowDtype)),
@@ -56,7 +56,7 @@ for name, (annotation, column) in fixtures.items():
                 "shares_original_values": exported.buffers()[1].address == column.buffers()[1].address,
             }
             try:
-                observed["valid"] = lc.arrow(producer).validate(schema).valid
+                observed["valid"] = lc.arrow.read(producer).validate(schema).valid
             except lc.SchemaMismatchError:
                 observed["valid"] = False
                 observed["outcome"] = "SchemaMismatchError"

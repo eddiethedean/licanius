@@ -13,7 +13,7 @@ Declare one model and pass it to a reader for each batch. Choose the route that 
 
 [Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](ARROW.md#validate-timestamps-and-decimals)
 
-If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
+If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 
 ## Python records
 
@@ -31,7 +31,7 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 rows = [{"value": 2}, {"value": 0}]
-report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1))
+report = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -43,7 +43,7 @@ Expected output:
 1 lower_bound
 ```
 
-Use `lc.record(row).validate` for one dictionary and `lc.records(rows).validate` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
+Use `lc.records.read_one(row).validate` for one dictionary and `lc.records.read(rows).validate` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
 
 [Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
 
@@ -64,10 +64,10 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 table = pa.table({"value": pa.array([2, 0], type=pa.uint64())})
-assert lc.arrow(table).check_schema(schema, table.schema).valid
-assert lc.arrow(table.slice(0, 1)).validate(schema).valid
+assert lc.arrow.read(table).check_schema(schema, table.schema).valid
+assert lc.arrow.read(table.slice(0, 1)).validate(schema).valid
 
-report = lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=1))
+report = lc.arrow.read(table).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -99,7 +99,7 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 payload = b'[{"value": 2}, {"value": 0}]'
-report = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
+report = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -137,7 +137,7 @@ class Order(lc.ValidationModel):
 schema = Order.compile()
 row = {"id": 9007199254740993, "products": [{"quantity": 1}, {"quantity": 0}]}
 payload = b'[{"id":9007199254740993,"products":[{"quantity":1},{"quantity":0}]}]'
-for report in (lc.record(row).validate(schema), lc.json(payload).validate(schema)):
+for report in (lc.records.read_one(row).validate(schema), lc.json.read(payload).validate(schema)):
     issue, = report.errors
     assert issue.row == 0 and issue.code == "lower_bound"
     assert issue.path == ("products", 1, "quantity")

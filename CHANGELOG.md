@@ -6,9 +6,9 @@ Breaking release: the 0.12 validation methods are replaced by readers. [Release 
 
 <!-- Release commit: add the publication date and verified artifact counts, as in the 0.12.2 entry. -->
 
-- Replace the 0.12 validation methods with readers. `lc.record`, `lc.records`, `lc.json` and `lc.arrow` return readers whose `validate`, `normalize`, `check_support` and `estimate_workspace` methods share one `ValidationReport` and `ValidationIssue` shape. Arrow readers add `check_schema`.
+- Replace the 0.12 validation methods with readers. `lc.records.read_one`, `lc.records.read`, `lc.json.read` and `lc.arrow.read` return readers whose `validate`, `normalize`, `check_support` and `estimate_workspace` methods share one `ValidationReport` and `ValidationIssue` shape. Arrow readers add `check_schema`.
 - Add reader sessions with explicit `open()`, `close()` and context management, `ReaderStateError` and `ReaderExhaustedError`, and custom readers that supply `open_source()`.
-- Add frozen reader settings (`RecordsSettings`, `JsonSettings`, `ArrowSettings`, `BaseSettings` and `@settings_check`), including `formats` for embedded JSON.
+- Add frozen reader settings under `lc.records.Settings`, `lc.json.Settings` and `lc.arrow.Settings` with the shared `BaseSettings` and `@settings_check`, including `formats` for embedded JSON.
 - Make `Alias` match only its exact key by default; `accept=` adds alternatives and `allow_name=True` also accepts the Python name. A rejected Python name reports `forbidden_name`. Paths, `FieldRef`, `formats` and `text_sources` use Python names, and `normalize()` emits them unless `names="alias"` is given.
 - Bound normalized output with `DEFAULT_MAX_OUTPUT_BYTES` and check the workspace budget before materializing output.
 - Optimize prepared reader calls, flat alias lookup and repeated diagnostics. Record the remaining unchanged-record normalization cost in the release evidence.

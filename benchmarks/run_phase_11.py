@@ -69,7 +69,7 @@ def measure(args):
     from typing import Annotated
 
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -192,7 +192,7 @@ def measure(args):
             return elapsed, None
         source = pa.RecordBatchReader.from_batches(records.schema, parts)
         start = time.perf_counter_ns()
-        report = lc.arrow(source, workers=args.workers).validate(
+        report = lc.arrow.read(source, workers=args.workers).validate(
             schema, options=lc.ValidationOptions(max_errors=args.cap)
         )
         elapsed = time.perf_counter_ns() - start

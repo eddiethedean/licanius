@@ -6,8 +6,8 @@ from dataclasses import replace
 from typing import get_args, get_origin, get_type_hints
 
 import licanius as lc
-import licanius_arrow as arrow
-import licanius_json as json_reader
+import licanius.arrow as arrow
+import licanius.json as json_reader
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -25,11 +25,11 @@ class Entry(lc.ValidationModel):
 @given(st.lists(st.integers(-100, 100), min_size=1, max_size=8))
 def test_reader_narrowing_matches_normalized_shape(values):
     rows = [{"x": value} for value in values]
-    for reader, expected in ((lc.record(rows[0]), rows[0]), (lc.records(rows), rows)):
+    for reader, expected in ((lc.records.read_one(rows[0]), rows[0]), (lc.records.read(rows), rows)):
         report, output = reader.normalize(Entry)
         assert report.valid and output == expected
-        assert isinstance(reader, lc.RecordsReader) == isinstance(output, list)
-        assert isinstance(reader, lc.RecordReader) == isinstance(output, dict)
+        assert isinstance(reader, lc.records.Reader) == isinstance(output, list)
+        assert isinstance(reader, lc.records.SingleReader) == isinstance(output, dict)
 
 
 @given(st.sampled_from((int, float, bool, str, bytes, dict, list, tuple, object)), st.booleans())
@@ -72,7 +72,7 @@ _path_segment = st.text(alphabet="abc", min_size=1, max_size=6)
 def test_settings_snapshots_use_canonical_keys_after_replace(names):
     decoder = json_reader.JsonFormat()
     paths = {name if i % 2 == 0 else ("outer", name): decoder for i, name in enumerate(names)}
-    settings = lc.RecordsSettings(formats=paths)
+    settings = lc.records.Settings(formats=paths)
     paths.clear()
     expected = {(name,) if i % 2 == 0 else ("outer", name): decoder for i, name in enumerate(names)}
     assert settings.formats == expected
@@ -91,7 +91,7 @@ def test_declaration_properties_are_stable_through_failed_writes(item, alias):
         assert getattr(decorated, attribute) is initial
 
 
-@given(st.sampled_from((lc.RecordsReader, lc.RecordReader, lc.JsonReader, lc.ArrowReader)), st.booleans())
+@given(st.sampled_from((lc.records.Reader, lc.records.SingleReader, lc.json.Reader, lc.arrow.Reader)), st.booleans())
 def test_reader_abstractness_tracks_source_implementation(base, implements_hook):
     methods = {"open_source": lambda self: nullcontext("source")} if implements_hook else {}
     child = type("CustomReader", (base,), methods)
@@ -105,8 +105,8 @@ def test_reader_abstractness_tracks_source_implementation(base, implements_hook)
 
 
 @given(st.sampled_from((
-    lc.RecordReader.validate, lc.RecordsReader.normalize, lc.JsonReader.check_support,
-    lc.ArrowReader.estimate_workspace, lc.ArrowReader.check_schema, lc.ValidationModel.compile, lc.extend,
+    lc.records.SingleReader.validate, lc.records.Reader.normalize, lc.json.Reader.check_support,
+    lc.arrow.Reader.estimate_workspace, lc.arrow.Reader.check_schema, lc.ValidationModel.compile, lc.extend,
 )))
 def test_public_signatures_resolve_all_annotated_parameters(function):
     signature = inspect.signature(function)
@@ -124,7 +124,7 @@ def test_documented_projection_and_normalization(spelling, note, quantity):
     namespace = {"__name__": __name__}
     exec(compile(_ORDER_EXAMPLE, "<documented Order>", "exec", dont_inherit=True), namespace)
     row = {spelling: 1, "quantity": quantity, note: "message"}
-    report, output = lc.record(row).normalize(namespace["BulkOrder"], names="alias")
+    report, output = lc.records.read_one(row).normalize(namespace["BulkOrder"], names="alias")
     if quantity < 10:
         assert output is None and report.errors[0].code == "lower_bound"
     else:
@@ -133,7 +133,7 @@ def test_documented_projection_and_normalization(spelling, note, quantity):
 
 @given(st.booleans(), st.integers(0, 4), st.integers(0, 4))
 def test_records_reader_families_cannot_be_mixed_at_any_inheritance_depth(reverse, single_depth, batch_depth):
-    single, batch = lc.RecordReader, lc.RecordsReader
+    single, batch = lc.records.SingleReader, lc.records.Reader
     for depth in range(single_depth):
         single = type(f"Single{depth}", (single,), {})
     for depth in range(batch_depth):
@@ -144,25 +144,25 @@ def test_records_reader_families_cannot_be_mixed_at_any_inheritance_depth(revers
 
 
 @given(
-    st.sampled_from((lc.RecordReader, lc.RecordsReader)),
+    st.sampled_from((lc.records.SingleReader, lc.records.Reader)),
     st.lists(st.sampled_from((dict[str, object], list[dict[str, object]], str)), min_size=1, max_size=4),
 )
 def test_record_reader_specializations_accept_only_the_settings_parameter(reader, extra_arguments):
-    declared = reader[lc.RecordsSettings]
+    declared = reader[lc.records.Settings]
     assert get_origin(declared) is reader
-    assert get_args(declared) == (lc.RecordsSettings,)
+    assert get_args(declared) == (lc.records.Settings,)
     with pytest.raises(TypeError, match="Too many arguments"):
-        reader[(lc.RecordsSettings, *extra_arguments)]
+        reader[(lc.records.Settings, *extra_arguments)]
 
 
 @given(st.lists(st.tuples(_path_segment, _path_segment), min_size=1, max_size=8, unique=True))
 def test_tuple_only_format_paths_round_trip_through_configuration(paths):
     decoder = json_reader.JsonFormat()
     formats = dict.fromkeys(paths, decoder)
-    for settings in (lc.RecordsSettings(), lc.JsonSettings(), lc.ArrowSettings()):
+    for settings in (lc.records.Settings(), lc.json.Settings(), lc.arrow.Settings()):
         assert replace(settings, formats=formats).formats == formats
-    assert lc.records([], formats=formats).settings.formats == formats
-    assert lc.json(b"[]", formats=formats).settings.formats == formats
+    assert lc.records.read([], formats=formats).settings.formats == formats
+    assert lc.json.read(b"[]", formats=formats).settings.formats == formats
 
 
 @given(
@@ -170,7 +170,7 @@ def test_tuple_only_format_paths_round_trip_through_configuration(paths):
     st.integers(),
 )
 def test_resolved_report_parameter_describes_the_report_carried_by_each_error(exception, value):
-    report = lc.record({"x": value}).validate(Entry)
+    report = lc.records.read_one({"x": value}).validate(Entry)
     assert isinstance(report, get_type_hints(exception.__init__)["report"])
     assert exception(report).report is report
 
@@ -187,6 +187,6 @@ def test_backported_typed_dicts_enforce_required_fields(key, value, use_struct, 
             schema.compile()
     else:
         row = {"payload": {key: value}}
-        assert lc.record(row).normalize(schema)[1] == row
-        issue, = lc.record({"payload": {}}).validate(schema).errors
+        assert lc.records.read_one(row).normalize(schema)[1] == row
+        issue, = lc.records.read_one({"payload": {}}).validate(schema).errors
         assert (issue.path, issue.code) == (("payload", key), lc.DiagnosticCode.MISSING_FIELD)

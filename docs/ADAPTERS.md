@@ -84,9 +84,9 @@ rows = [{"qty": 3}, {"qty": 0}, {"qty": -1}]
 table = pa.table({"qty": pa.array([3, 0, -1], type=pa.int64())})
 raw = b'[{"qty":3},{"qty":0},{"qty":-1}]'
 for report in (
-    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1)),
-    lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=1)),
-    lc.json(raw).validate(schema, options=lc.ValidationOptions(max_errors=1)),
+    lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=1)),
+    lc.arrow.read(table).validate(schema, options=lc.ValidationOptions(max_errors=1)),
+    lc.json.read(raw).validate(schema, options=lc.ValidationOptions(max_errors=1)),
 ):
     assert type(report) is lc.ValidationReport
     assert (report.rows_examined, report.error_count) == (3, 2)

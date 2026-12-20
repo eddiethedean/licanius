@@ -38,7 +38,7 @@ def worker(args: argparse.Namespace) -> None:
     compiled_schema = None
     if args.competitor == "licanius":
         compiled_schema = build_licanius_schema(nullable_salary)
-        check = lambda: lc.arrow(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100))
+        check = lambda: lc.arrow.read(table).validate(compiled_schema, options=lc.ValidationOptions(max_errors=100))
         effective_threads = 1
     elif args.competitor == "pyarrow":
         pa.set_cpu_count(1)

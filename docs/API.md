@@ -34,14 +34,14 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Nullable()`, `Alias(name, *, accept=(), allow_name=False)` | Present-null permission and external source name |
 | `String`, `Struct` | `String` is the reader-era spelling of `Utf8`. `Struct` is the descriptor behind a nested model or `TypedDict` field. |
 | `Decimal(*, precision, scale)` | Exact decimal on every reader: Decimal128 storage for precision 1–38, Decimal256 for 39–76 |
-| `licanius_arrow.Model` | Base for models that use the Arrow-only declarations below |
-| `licanius_arrow.LargeUtf8`, `licanius_arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
-| `licanius_arrow.Decimal32`–`licanius_arrow.Decimal256` | Decimal with an explicit Arrow storage width |
-| `licanius_arrow.Dictionary(index_type)`, `licanius_arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
+| `lc.arrow.Model` | Base for models that use the Arrow-only declarations below |
+| `lc.arrow.LargeUtf8`, `lc.arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
+| `lc.arrow.Decimal32`–`lc.arrow.Decimal256` | Decimal with an explicit Arrow storage width |
+| `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-The `licanius_arrow` names require the Arrow adapter and a model derived from `licanius_arrow.Model`. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+These `lc.arrow` declarations require the Arrow adapter and a model derived from `lc.arrow.Model`. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Model inheritance
 
@@ -69,7 +69,7 @@ Each class caches its own default schema. Clearing a cache leaves related classe
 
 Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
 
-Use `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` for a decimal that works on every reader, including a records-only install. It matches Arrow Decimal128 for precision 1–38 and Decimal256 for 39–76. To pin another Arrow storage width, derive the model from `licanius_arrow.Model` and use `licanius_arrow.Decimal32(precision, scale)`, `Decimal64`, `Decimal128` or `Decimal256`. Their maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
+Use `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` for a decimal that works on every reader, including a records-only install. It matches Arrow Decimal128 for precision 1–38 and Decimal256 for 39–76. To pin another Arrow storage width, derive the model from `lc.arrow.Model` and use `lc.arrow.Decimal32(precision, scale)`, `Decimal64`, `Decimal128` or `Decimal256`. Their maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
 
 Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal constraints. For example, `Ge(Ticks(0))` on a timestamp requires the epoch or later, and `MultipleOf(Coefficient(5))` on a decimal with scale 2 requires five-cent increments. Divisibility applies to durations and fixed-scale decimals.
 
@@ -128,7 +128,7 @@ class Order(ValidationModel):
 
 
 orders = Order.compile()
-report = lc.records([{
+report = lc.records.read([{
     "id": 9007199254740993,
     "shipping_address": {"street": "1 Main", "city": "Albany", "postalCode": "12207"},
     "billing_address": None,
@@ -150,7 +150,7 @@ import licanius as lc
 assert Reading.compile() is schema
 Reading.clear_schema_cache()
 assert Reading.compile() is not schema
-assert lc.record({"value": 2}).validate(schema).valid
+assert lc.records.read_one({"value": 2}).validate(schema).valid
 ```
 
 ## Typed predicates
@@ -201,22 +201,24 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 
 | Factory | Source | `normalize` output |
 |---|---|---|
-| `record(row, *, formats=None)` | One exact Python `dict` | One fresh `dict` |
-| `records(rows, *, max_rows=None, formats=None)` | A list or iterable of dicts, including a one-pass iterator | A fresh list of dicts |
-| `json(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
-| `arrow(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
+| `lc.records.read_one(row, *, formats=None)` | One exact Python `dict` | One fresh `dict` |
+| `lc.records.read(rows, *, max_rows=None, formats=None)` | A list or iterable of dicts, including a one-pass iterator | A fresh list of dicts |
+| `lc.json.read(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
+| `lc.arrow.read(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
-All factories return readers derived from `BaseReader`. Subclass `RecordReader` for one record, `RecordsReader` for a batch, `JsonReader` for one JSON document or `ArrowReader` for an Arrow source. Each accepts a single settings type parameter.
+The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records.
 
-Use `isinstance(reader, RecordReader)` for a single record or `isinstance(reader, RecordsReader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
+All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Each accepts a single settings type parameter.
 
-The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `record` or a fresh list of those dictionaries for `records` and `json`.
+Use `isinstance(reader, lc.records.SingleReader)` for a single record or `isinstance(reader, lc.records.Reader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
 
-Arrow normalization returns a PyArrow table on success. Its static type is `ArrowTable | None`. The `ArrowTable` protocol exposes `num_rows`, `num_columns`, `column_names` and `to_pylist()` without a PyArrow typing dependency. Use PyArrow's table type after narrowing when the application needs PyArrow-specific operations. See [static typing](READERS.md#static-typing) for supported checks and their limits.
+The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `lc.records.read_one()` or a fresh list of those dictionaries for `lc.records.read()` and `lc.json.read()`.
+
+Arrow normalization returns a PyArrow table on success. Its static type is `lc.arrow.ArrowTable | None`. The `lc.arrow.ArrowTable` protocol exposes `num_rows`, `num_columns`, `column_names` and `to_pylist()` without a PyArrow typing dependency. Use PyArrow's table type after narrowing when the application needs PyArrow-specific operations. See [static typing](READERS.md#static-typing) for supported checks and their limits.
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 
-The base installation provides `record` and `records`. `json` needs `licanius-json` and `arrow` needs `licanius-arrow`. Factory keywords build the reader's frozen settings: `RecordsSettings`, `JsonSettings` or `ArrowSettings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `licanius_arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
+All three modules are importable in the base installation. Calling a JSON operation requires `licanius-json`, and calling an Arrow operation requires `licanius-arrow`. The factory keywords populate `lc.records.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
 
 ### validate
 
@@ -235,7 +237,7 @@ reader.validate(model, *, coerce=False, options=None) -> ValidationReport
 ```python
 import licanius as lc
 
-report = lc.records(records).validate(Reading, options=lc.ValidationOptions(max_errors=0, summarize=True))
+report = lc.records.read(records).validate(Reading, options=lc.ValidationOptions(max_errors=0, summarize=True))
 assert report.error_count == 1 and report.errors == ()
 assert report.failure_summary[0].code == "lower_bound"
 ```
@@ -262,7 +264,7 @@ reader.normalize(
 **Example**
 
 ```python
-report, row = lc.record({"value": "3"}).normalize(Reading, coerce=True)
+report, row = lc.records.read_one({"value": "3"}).normalize(Reading, coerce=True)
 assert report.valid and row == {"value": 3}
 ```
 
@@ -279,7 +281,7 @@ reader.check_support(model, *, operation="validate", coerce=False, options=None)
 **Example**
 
 ```python
-assert lc.records(records).check_support(Reading, operation="normalize").supported
+assert lc.records.read(records).check_support(Reading, operation="normalize").supported
 ```
 
 ### estimate_workspace
@@ -296,8 +298,8 @@ reader.estimate_workspace(model, *, operation="validate", coerce=False, options=
 
 ```python
 options = lc.ValidationOptions(max_errors=0, summarize=True)
-estimate = lc.records(records).estimate_workspace(Reading, options=options)
-report = lc.records(records).validate(
+estimate = lc.records.read(records).estimate_workspace(Reading, options=options)
+report = lc.records.read(records).validate(
     Reading, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes, max_errors=0, summarize=True)
 )
 assert report.workspace.managed_bytes == estimate.required_bytes
@@ -321,7 +323,7 @@ arrow_reader.check_schema(model, schema, *, coerce=False, options=None) -> Valid
 import pyarrow as pa
 
 table = pa.table({"value": pa.array([2, 0], type=pa.int64())})
-report = lc.arrow(table).check_schema(Reading, table.schema)
+report = lc.arrow.read(table).check_schema(Reading, table.schema)
 assert report.status == "invalid" and report.errors[0].code == "physical_type"
 ```
 
@@ -344,9 +346,9 @@ class Order(lc.ValidationModel):
 
 
 for spelling in ("orderId", "orderID", "order_id"):
-    assert lc.record({spelling: 1}).validate(Order).valid
+    assert lc.records.read_one({spelling: 1}).validate(Order).valid
 
-report = lc.record({"orderId": 1, "orderID": 2}).validate(Order)
+report = lc.records.read_one({"orderId": 1, "orderID": 2}).validate(Order)
 issue, = report.errors
 assert (issue.code, issue.path, issue.source_name) == ("duplicate_field", ("order_id",), "orderID")
 ```
@@ -385,7 +387,7 @@ Reports, issues and estimates are immutable. Reports omit source data and cell v
 **Example**
 
 ```python
-report = lc.record({"value": 0}).validate(Reading)
+report = lc.records.read_one({"value": 0}).validate(Reading)
 try:
     report.raise_for_errors()
 except lc.ValidationError as exc:
@@ -539,7 +541,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 
 ## Text and binary
 
-Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `licanius_arrow.LargeUtf8` and `licanius_arrow.LargeBinary` select signed 64-bit offsets on a `licanius_arrow.Model`. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
+Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `lc.arrow.LargeUtf8` and `lc.arrow.LargeBinary` select signed 64-bit offsets on a `lc.arrow.Model`. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
 
 ```python
 import licanius as lc
@@ -551,7 +553,7 @@ class Event(ValidationModel):
     digest: Annotated[bytes, ExactLength(32)]
     status: Annotated[str, OneOf("new", "done")]
 
-assert lc.record({
+assert lc.records.read_one({
     "name": "Imported",
     "digest": b"0" * 32,
     "status": "new",

@@ -15,7 +15,7 @@ import pytest
 from licanius import (
     Binary, Contains, ExactLength, FailureCount, Float32, Ge, Int16, Int32, LimitExceededError, MaxByteLength, MemoryBudgetError, MinLength, Nullable, OneOf, Pattern, SchemaError, SchemaMismatchError, UInt8, UnsupportedInputError, Utf8,
 )
-from licanius_arrow import Dictionary, LargeBinary, LargeUtf8, RunEndEncoded, Model as ValidationModel
+from licanius.arrow import Dictionary, LargeBinary, LargeUtf8, RunEndEncoded, Model as ValidationModel
 from test_phase_04 import ArrayOnly, as_stream, batch, dictionary, runs
 from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
 from test_phase_05_rows import model
@@ -35,9 +35,9 @@ def test_physical_width_metadata_and_sliced_buffers(annotation, arrow_type, valu
     schema = model(Annotated[annotation, MinLength(1)])
     data = batch(pa.array([values[0], *values], type=arrow_type).slice(1))
     before = data.column(0).buffers()
-    assert lc.arrow(None).check_schema(schema, data.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, data.schema).valid
     for source in [ArrayOnly(data), as_stream(data)]:
-        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(summarize=True))
+        report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(summarize=True))
         assert [(e.row, e.code) for e in report.errors] == [(1, "min_length")]
         assert report.rows_examined == 3
     assert [b.address if b is not None else None for b in data.column(0).buffers()] == [
@@ -45,12 +45,12 @@ def test_physical_width_metadata_and_sliced_buffers(annotation, arrow_type, valu
     ]
     assert data.column(0).to_pylist() == values
     empty = batch(pa.array([], type=arrow_type))
-    assert lc.arrow(ArrayOnly(empty)).validate(schema).valid
-    assert lc.arrow(as_stream(empty)).validate(schema).valid
+    assert lc.arrow.read(ArrayOnly(empty)).validate(schema).valid
+    assert lc.arrow.read(as_stream(empty)).validate(schema).valid
     swapped = batch(pa.array(values, type=other))
-    assert not lc.arrow(None).check_schema(schema, swapped.schema).valid
+    assert not lc.arrow.read(None).check_schema(schema, swapped.schema).valid
     with pytest.raises(SchemaMismatchError):
-        lc.arrow(swapped).validate(schema).raise_for_errors()
+        lc.arrow.read(swapped).validate(schema).raise_for_errors()
 
 
 def test_flat_arrow_extension_identifies_actual_type():
@@ -59,11 +59,11 @@ def test_flat_arrow_extension_identifies_actual_type():
     field = plain.schema.field(0).with_metadata({b"ARROW:extension:name": b"example.tag"})
     marked = pa.record_batch([plain.column(0)], schema=pa.schema([field]))
 
-    assert lc.arrow(None).check_schema(schema, plain.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, plain.schema).valid
     for source in (ArrayOnly(plain), as_stream(plain)):
-        assert lc.arrow(source).validate(schema).valid
+        assert lc.arrow.read(source).validate(schema).valid
 
-    report = lc.arrow(None).check_schema(schema, marked.schema)
+    report = lc.arrow.read(None).check_schema(schema, marked.schema)
     assert report.error_count == 1
     issue, = report.errors
     assert (issue.code, issue.expected_type, issue.actual_type) == (
@@ -71,7 +71,7 @@ def test_flat_arrow_extension_identifies_actual_type():
     )
     for source in (ArrayOnly(marked), as_stream(marked)):
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(source).validate(schema).raise_for_errors()
+            lc.arrow.read(source).validate(schema).raise_for_errors()
         assert error.value.report.errors == report.errors
 
 
@@ -88,11 +88,11 @@ def test_empty_batch_offsets(annotation, arrow_type, width, omit_offsets):
     data.validate(full=True)
     schema = model(annotation)
     array = TrackedArray(batch(data))
-    assert lc.arrow(array).validate(schema).rows_examined == 0
+    assert lc.arrow.read(array).validate(schema).rows_examined == 0
     assert array.released == {"batch": 1, "schema": 1}
     value = "x" if annotation in (str, LargeUtf8) else b"x"
     stream = TrackedStream([batch(data), batch(pa.array([value], type=arrow_type))])
-    assert lc.arrow(stream).validate(schema).rows_examined == 1
+    assert lc.arrow.read(stream).validate(schema).rows_examined == 1
     assert stream.released == {"batch": 2, "schema": 1, "stream": 1}
 
 
@@ -103,9 +103,9 @@ def test_unsupported_variable_storage_is_explicit():
         model(Annotated[LargeBinary, RunEndEncoded(Int32)])
     for actual in [pa.array(["x"], type=pa.string_view()), pa.array([b"x"], type=pa.binary_view())]:
         schema = model(str if actual.type == pa.string_view() else bytes)
-        assert not lc.arrow(None).check_schema(schema, batch(actual).schema).valid
+        assert not lc.arrow.read(None).check_schema(schema, batch(actual).schema).valid
         with pytest.raises(SchemaMismatchError):
-            lc.arrow(batch(actual)).validate(schema).raise_for_errors()
+            lc.arrow.read(batch(actual)).validate(schema).raise_for_errors()
 
 
 class Mixed(ValidationModel):
@@ -173,7 +173,7 @@ def test_mixed_counts_and_order_across_batches_and_workers(mixed_oracle, workers
         data.slice(0, 7), data.slice(7, 0), data.slice(7, 135_000), data.slice(135_007),
     ])
     schema = Mixed.compile()
-    report = lc.arrow(reader, workers=workers).validate(
+    report = lc.arrow.read(reader, workers=workers).validate(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
     assert report.rows_examined == len(data)
@@ -193,18 +193,18 @@ def test_arrow_workspace_reserves_before_export(mixed_oracle):
             pytest.fail("preflight budget rejection must precede export")
 
     for cap in [0, 100, 1025]:
-        plan = lc.arrow(None, workers=4).estimate_workspace(
+        plan = lc.arrow.read(None, workers=4).estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
         assert dict(plan.categories)["text_scratch"] > 0
         with pytest.raises(MemoryBudgetError):
-            lc.arrow(Untouched(), workers=4).validate(
+            lc.arrow.read(Untouched(), workers=4).validate(
                 schema,
                 options=lc.ValidationOptions(
                     max_errors=cap, summarize=True, max_workspace_bytes=plan.required_bytes - 1
                 ),
             )
-        report = lc.arrow(data.slice(0, 1234), workers=4).validate(
+        report = lc.arrow.read(data.slice(0, 1234), workers=4).validate(
             schema,
             options=lc.ValidationOptions(
                 max_errors=cap, summarize=True, max_workspace_bytes=plan.required_bytes
@@ -219,7 +219,7 @@ def test_variable_width_uses_parallel_count_and_ordered_prefix(cap):
     values = ["bad" if row % 31 == 0 else "okay" for row in range(n)]
     schema = model(Annotated[str, Pattern("okay", mode="full")])
     data = batch(pa.array(values, type=pa.string()))
-    report = lc.arrow(data, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+    report = lc.arrow.read(data, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
     if os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
         assert report.execution.effective_workers >= 2
     failures = range(0, n, 31)
@@ -241,7 +241,7 @@ def test_unconstrained_arrow_text_scheduling_uses_visible_utf8_payload(annotatio
         (data.slice(long_rows + long_rows), True),
     ):
         for source in (ArrayOnly(sliced), as_stream(sliced)):
-            report = lc.arrow(source, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=0))
+            report = lc.arrow.read(source, workers=4).validate(schema, options=lc.ValidationOptions(max_errors=0))
             assert report.valid and report.rows_examined == len(sliced)
             if not parallel:
                 assert report.execution.effective_workers == 1
@@ -252,7 +252,7 @@ def test_unconstrained_arrow_text_scheduling_uses_visible_utf8_payload(annotatio
 def test_flat_float_membership_preserves_numeric_precedence():
     schema = model(Annotated[Float32, Ge(0.0), OneOf(0.0, 0.5)])
     data = batch(pa.array([-0.0, 0.25, -1, float("nan"), 0.5], pa.float32()))
-    report = lc.arrow(data).validate(schema, options=lc.ValidationOptions(max_errors=4096, summarize=True))
+    report = lc.arrow.read(data).validate(schema, options=lc.ValidationOptions(max_errors=4096, summarize=True))
     assert [(e.row, e.code) for e in report.errors] == [
         (1, "not_in_set"), (2, "lower_bound"), (3, "non_finite"),
     ]
@@ -312,7 +312,7 @@ def test_malformed_layout_owns_every_acquired_buffer(protocol, width, case, mess
         source = TrackedStream([data, data], bad_batch=2, patch_batch=patch)
         releases = {"batch": 2, "schema": 1, "stream": 1}
     with pytest.raises(UnsupportedInputError, match=message):
-        lc.arrow(source).validate(model(annotation), options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(source).validate(model(annotation), options=lc.ValidationOptions(max_errors=0))
     assert source.released == releases
 
 
@@ -320,14 +320,14 @@ def test_nonzero_null_spans_and_limit_probe():
     data = batch(pa.array([None, "b"], type=pa.string()))
     patch = lambda root: patch_buffers(child(root, 0), offsets=[0, 1, 2], data=b"\xffb")
     source = TrackedArray(data, patch_batch=patch)
-    assert lc.arrow(source).validate(model(Annotated[str, Nullable()])).valid
+    assert lc.arrow.read(source).validate(model(Annotated[str, Nullable()])).valid
     assert source.released == {"batch": 1, "schema": 1}
 
     data = batch(pa.array(["a", "b"], type=pa.string()))
     source = TrackedStream([data, data, data], bad_batch=2,
                            patch_batch=lambda root: patch_buffers(child(root, 0), data=b"\xffb"))
     with pytest.raises(LimitExceededError):
-        lc.arrow(source, max_batches=1).validate(
+        lc.arrow.read(source, max_batches=1).validate(
             model(Annotated[str, ExactLength(2)]), options=lc.ValidationOptions(max_errors=1)
         )
     assert source.pulls == 2
@@ -345,7 +345,7 @@ def test_nullable_text_uses_only_present_utf8_even_after_prefix_fills(annotation
         return patch_buffers(child(raw, 0), offsets=[0, 1, 2, 3], data=payload, width=width)
 
     array = TrackedArray(data, patch_batch=lambda raw: patch(raw, b"\xffab"))
-    report = lc.arrow(array).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+    report = lc.arrow.read(array).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
     assert report.error_count == 2
     assert [(error.row, error.code) for error in report.errors] == [
         (1, "min_length"), (2, "min_length"),
@@ -356,7 +356,7 @@ def test_nullable_text_uses_only_present_utf8_even_after_prefix_fills(annotation
     # string still aborts the call, even when the detail pass is skipped.
     stream = TrackedStream([data, data], bad_batch=2, patch_batch=lambda raw: patch(raw, b"xa\xff"))
     with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
-        lc.arrow(stream).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+        lc.arrow.read(stream).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     assert stream.released == {"batch": 2, "schema": 1, "stream": 1}
 
 
@@ -364,5 +364,5 @@ def test_sliced_root_and_child_validate_only_the_visible_text():
     values = pa.array(["discard", "a", "bb", "c", "zz"], type=pa.string()).slice(1, 3)
     root = pa.StructArray.from_arrays([values], names=["value"]).slice(1, 1)
     source = TrackedArray(root, patch_batch=lambda raw: patch_buffers(child(raw, 0), data=b"discard\xffbb\xffzz"))
-    assert lc.arrow(source).validate(model(Annotated[str, ExactLength(2)])).valid
+    assert lc.arrow.read(source).validate(model(Annotated[str, ExactLength(2)])).valid
     assert source.released == {"batch": 1, "schema": 1}

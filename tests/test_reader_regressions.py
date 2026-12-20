@@ -5,7 +5,7 @@ from typing import Annotated
 
 import licanius as lc
 import pytest
-from licanius_json import JsonFormat
+from licanius.json import JsonFormat
 
 
 class Item(lc.ValidationModel):
@@ -34,7 +34,7 @@ def test_invalid_keys_neither_replace_aliased_values_nor_run_key_methods(operati
     key = Key("x")
     row = {"items": [{key: 99, "X": "bad", "extra": 0}]}
     key.armed = True
-    reader = lc.record(row)
+    reader = lc.records.read_one(row)
     result = getattr(reader, operation)(
         Outer, options=lc.ValidationOptions(summarize=True)
     )
@@ -62,7 +62,7 @@ def test_clipped_diagnostic_checks_location_before_publishing(monkeypatch, use_n
     from licanius_api import _execution, _providers
 
     schema = Outer.compile()
-    lc.records([]).validate(schema)
+    lc.records.read([]).validate(schema)
     if use_native:
         assert _providers._native_diagnostic("check_validation_wire") is not None
     else:
@@ -103,11 +103,11 @@ def test_nested_alias_conflict_precedes_extra_field(adapter, operation):
 
     def run(cap):
         if adapter == "json":
-            reader = lc.json(json.dumps([row]).encode())
+            reader = lc.json.read(json.dumps([row]).encode())
         elif adapter == "records":
-            reader = lc.records(iter([row]))
+            reader = lc.records.read(iter([row]))
         else:
-            reader = lc.record(row)
+            reader = lc.records.read_one(row)
         result = getattr(reader, operation)(
             Outer, options=lc.ValidationOptions(max_errors=cap)
         )
@@ -150,7 +150,7 @@ def test_nested_alias_conflict_precedes_extra_field(adapter, operation):
 def test_alias_reports_keep_native_key_order(operation, model, row, expected):
     reports = []
     for cap in (0, 1, 2):
-        reader = lc.records(iter([row]))
+        reader = lc.records.read(iter([row]))
         result = getattr(reader, operation)(
             model, options=lc.ValidationOptions(max_errors=cap)
         )
@@ -184,7 +184,7 @@ def test_clipped_missing_path_identifies_the_exact_field_and_item(operation, as_
     )
     row = {long_name: [{}, {"X": 1, "x2": 2}]}
     for cap in (1, 2):
-        reader = lc.json(json.dumps([row]).encode()) if as_json else lc.record(row)
+        reader = lc.json.read(json.dumps([row]).encode()) if as_json else lc.records.read_one(row)
         result = getattr(reader, operation)(
             model, options=lc.ValidationOptions(max_errors=cap)
         )
@@ -200,7 +200,7 @@ def test_clipped_missing_path_identifies_the_exact_field_and_item(operation, as_
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
 @pytest.mark.parametrize("excess", [b"n]", b'{"x":2,"x":3}]'])
 def test_json_row_limit_precedes_errors_in_excess_element(operation, excess):
-    reader = lc.json(b'[{"x":1},' + excess, max_rows=1)
+    reader = lc.json.read(b'[{"x":1},' + excess, max_rows=1)
     with pytest.raises(lc.LimitExceededError) as caught:
         getattr(reader, operation)(IgnoreExtras)
     assert (caught.value.limit_name, caught.value.limit) == ("max_rows", 1)
@@ -219,7 +219,7 @@ def test_records_limit_does_not_decode_excess_item(operation, limit, as_list):
             yield row
         pytest.fail("pulled more than one excess row")
 
-    reader = lc.records(
+    reader = lc.records.read(
         rows if as_list else source(), formats={"items": JsonFormat()}, max_rows=limit
     )
     with pytest.raises(lc.LimitExceededError) as caught:

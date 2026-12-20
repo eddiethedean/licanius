@@ -77,9 +77,9 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
         "x" * 65,
         "界" * 128,
     ):
-        assert lc.record({'value': {'text': text}}).validate(schema).valid
+        assert lc.records.read_one({'value': {'text': text}}).validate(schema).valid
 
-    report = lc.record({'value': {'text': '\ud800'}}).validate(schema)
+    report = lc.records.read_one({'value': {'text': '\ud800'}}).validate(schema)
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("invalid_unicode", ("value", "text")),
     ]
@@ -91,11 +91,11 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
         value: LimitedText
 
     limited = LimitedRecord.compile()
-    report = lc.record({'value': {'text': '😀😀'}}).validate(limited)
+    report = lc.records.read_one({'value': {'text': '😀😀'}}).validate(limited)
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("max_length", ("value", "text")),
     ]
-    report = lc.record({'value': {'text': '\ud800'}}).validate(limited)
+    report = lc.records.read_one({'value': {'text': '\ud800'}}).validate(limited)
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("invalid_unicode", ("value", "text")),
     ]
@@ -103,13 +103,13 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
 
 def test_nested_rows_keep_declared_order_and_typed_paths():
     schema = Order.compile()
-    assert lc.record(VALID).validate(schema).valid
+    assert lc.records.read_one(VALID).validate(schema).valid
 
     second = {**VALID, "id": VALID["id"] + 1}
     second["products"] = [dict(item) for item in VALID["products"]]
     second["products"][1]["quantity"] = 0
     second["quantities"] = [[], [0, -1]]
-    report = lc.records([VALID, second]).validate(schema, options=lc.ValidationOptions(max_errors=1))
+    report = lc.records.read([VALID, second]).validate(schema, options=lc.ValidationOptions(max_errors=1))
 
     assert report.error_count == 2
     assert report.errors[0].row == 1
@@ -119,7 +119,7 @@ def test_nested_rows_keep_declared_order_and_typed_paths():
     assert report.errors[0].code == "lower_bound"
     assert pickle.loads(pickle.dumps(report.errors[0])) == report.errors[0]
     assert report.truncated
-    assert lc.records([VALID, second]).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 2
+    assert lc.records.read([VALID, second]).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 2
 
 
 def test_nested_paths_preserve_punctuation_and_bound_long_segments():
@@ -129,7 +129,7 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
     class Record(ValidationModel):
         child: Child
 
-    report = lc.record({'child': {'value': 1, 'a.b': 2}}).validate(Record.compile())
+    report = lc.records.read_one({'child': {'value': 1, 'a.b': 2}}).validate(Record.compile())
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("extra_field", ("child",)),
     ]
@@ -142,7 +142,7 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
         "__annotations__": {long_name: int, "items": list[int]},
     })
 
-    issue = lc.record({}).validate(LongName.compile()).errors[0]
+    issue = lc.records.read_one({}).validate(LongName.compile()).errors[0]
     assert issue.path_truncated
     assert issue.render_path().endswith("…")
     assert len(issue.path[0].encode("utf-8")) <= 256
@@ -168,12 +168,12 @@ def test_nested_extra_key_with_surrogate_omits_lossy_path(unexpected, nested, co
 
     def check(row, cap):
         if coerce:
-            report, output = lc.records([row]).normalize(
+            report, output = lc.records.read([row]).normalize(
                 schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
             assert output is None
             return report
-        return lc.records([row]).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+        return lc.records.read([row]).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
 
     parent = ("child",) if nested else ()
     for cap in (0, 1):
@@ -218,7 +218,7 @@ def test_deep_annotations_raise_schema_error(route):
     class Valid(ValidationModel):
         data: list[int]
 
-    assert lc.record({'data': [1]}).validate(Valid.compile()).valid
+    assert lc.records.read_one({'data': [1]}).validate(Valid.compile()).valid
 
 
 def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
@@ -247,23 +247,23 @@ def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
         values: list[int]
 
     schema = Record.compile()
-    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0))
+    estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0))
 
     class Untouched:
         def __iter__(self):
             raise AssertionError("input was consumed before reservation")
 
     with pytest.raises(MemoryBudgetError):
-        lc.records(Untouched()).validate(
+        lc.records.read(Untouched()).validate(
             schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=estimate.required_bytes - 1)
         )
     assert (
-        lc.records([{"values": [1, 2, 3]}])
+        lc.records.read([{"values": [1, 2, 3]}])
         .validate(
             schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=estimate.required_bytes)
         )
         .workspace.managed_bytes
-        == lc.records([{"values": list(range(1000))}])
+        == lc.records.read([{"values": list(range(1000))}])
         .validate(
             schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=estimate.required_bytes)
         )
@@ -276,7 +276,7 @@ def test_nested_null_missing_extra_and_summary_semantics():
         child: Address | None
 
     row = {"child": {"city": "Albany", "postalCode": "12207", "unexpected": 1}, "root_extra": True}
-    report = lc.record(row).validate(Record.compile())
+    report = lc.records.read_one(row).validate(Record.compile())
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("missing_field", ("child", "street")),
         ("extra_field", ("child",)),
@@ -284,12 +284,12 @@ def test_nested_null_missing_extra_and_summary_semantics():
     ]
 
     assert [e.source_name for e in report.errors[1:]] == ["unexpected", "root_extra"]
-    null_report = lc.record({'child': None}).validate(Record.compile())
+    null_report = lc.records.read_one({'child': None}).validate(Record.compile())
     assert null_report.valid
-    bad_null = lc.record({'child': None, 'extra': 1}).validate(Record.compile())
+    bad_null = lc.records.read_one({'child': None, 'extra': 1}).validate(Record.compile())
     assert [(issue.code, issue.path) for issue in bad_null.errors] == [("extra_field", ())]
 
-    summary = lc.records([row]).validate(
+    summary = lc.records.read([row]).validate(
         Record.compile(), options=lc.ValidationOptions(max_errors=0, summarize=True)
     )
     assert summary.error_count == 3
@@ -305,17 +305,17 @@ def test_nested_lists_enforce_exact_builtin_containers_and_lengths():
         values: Annotated[list[list[int]], MinLength(1)]
 
     schema = Record.compile()
-    assert lc.record({'values': [[1, 2]]}).validate(schema).valid
-    assert lc.record({'values': []}).validate(schema).errors[0].code == "min_length"
-    assert lc.record({'values': ((1, 2),)}).validate(schema).errors[0].code == "type_mismatch"
-    assert lc.record({'values': [[1, None]]}).validate(schema).errors[0].path == ("values", 0, 1)
+    assert lc.records.read_one({'values': [[1, 2]]}).validate(schema).valid
+    assert lc.records.read_one({'values': []}).validate(schema).errors[0].code == "min_length"
+    assert lc.records.read_one({'values': ((1, 2),)}).validate(schema).errors[0].code == "type_mismatch"
+    assert lc.records.read_one({'values': [[1, None]]}).validate(schema).errors[0].path == ("values", 0, 1)
 
 
 def test_column_aliases_apply_to_fields_but_not_unkeyed_list_items():
     class AliasedList(ValidationModel):
         values: Annotated[list[int], Alias("externalValues")]
 
-    assert lc.record({'externalValues': [1]}).validate(AliasedList.compile()).valid
+    assert lc.records.read_one({'externalValues': [1]}).validate(AliasedList.compile()).valid
 
     class InvalidItemAlias(ValidationModel):
         values: list[Annotated[int, Alias("item")]]
@@ -332,7 +332,7 @@ def test_active_input_cycles_fail_but_shared_acyclic_values_are_valid():
         children: list[Leaf]
 
     shared = {"value": 1}
-    report = lc.record({'children': [shared, shared]}).validate(RecursiveShape.compile())
+    report = lc.records.read_one({'children': [shared, shared]}).validate(RecursiveShape.compile())
     assert report.valid
 
     cycle: list[object] = []
@@ -342,7 +342,7 @@ def test_active_input_cycles_fail_but_shared_acyclic_values_are_valid():
         values: list[list[int]]
 
     with pytest.raises(UnsupportedInputError, match="cyclic Python input"):
-        lc.record({'values': cycle}).validate(Cyclic.compile())
+        lc.records.read_one({'values': cycle}).validate(Cyclic.compile())
 
 
 class AddressDict(TypedDict):
@@ -379,8 +379,8 @@ def test_required_typed_dict_declarations_match_reusable_models():
     bad = {"order": {**VALID, "products": [dict(item) for item in VALID["products"]]}}
     bad["order"]["products"][1]["quantity"] = 0
 
-    model_report = lc.records([model_input, bad]).validate(model_schema)
-    dict_report = lc.records([model_input, bad]).validate(dict_schema)
+    model_report = lc.records.read([model_input, bad]).validate(model_schema)
+    dict_report = lc.records.read([model_input, bad]).validate(dict_schema)
     assert [(x.row, x.code, x.path) for x in model_report.errors] == [
         (x.row, x.code, x.path) for x in dict_report.errors
     ]
@@ -406,8 +406,8 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
     class Child(ValidationModel):
         value: PositiveInt
 
-    assert lc.record({'child': {'value': 3}}).validate(Wrapper.compile()).valid
-    report = lc.record({'child': {'value': 0}}).validate(Wrapper.compile())
+    assert lc.records.read_one({'child': {'value': 3}}).validate(Wrapper.compile()).valid
+    report = lc.records.read_one({'child': {'value': 0}}).validate(Wrapper.compile())
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("lower_bound", ("child", "value")),
     ]
@@ -417,7 +417,7 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
     class DictWrapper(ValidationModel):
         item: Dynamic
 
-    assert lc.record({'item': {'values': [{'value': 1}]}}).validate(DictWrapper.compile()).valid
+    assert lc.records.read_one({'item': {'values': [{'value': 1}]}}).validate(DictWrapper.compile()).valid
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
@@ -463,8 +463,8 @@ def test_nested_one_of_scalar_parity(primitive, members, other, invalid):
     declaration = {"scalar": good, "items": list[good]}
     record = type("Record", (ValidationModel,), {"__annotations__": declaration})
     schema = record.compile()
-    assert lc.record({'scalar': members[0], 'items': list(members)}).validate(schema).valid
-    bad = lc.record({'scalar': other, 'items': [members[0], other]}).validate(schema)
+    assert lc.records.read_one({'scalar': members[0], 'items': list(members)}).validate(schema).valid
+    bad = lc.records.read_one({'scalar': other, 'items': [members[0], other]}).validate(schema)
     assert [(issue.code, issue.path) for issue in bad.errors] == [
         ("not_in_set", ("scalar",)), ("not_in_set", ("items", 1)),
     ]
@@ -507,8 +507,8 @@ def test_required_typed_dict_wrappers():
         functional: Functional
 
     schema = Record.compile()
-    assert lc.record({'child': {'y': 1, 'z': None}, 'functional': {'text': 'ok'}}).validate(schema).valid
-    issue, = lc.record({'child': {'y': 1, 'z': 0}, 'functional': {'text': 'ok'}}).validate(schema).errors
+    assert lc.records.read_one({'child': {'y': 1, 'z': None}, 'functional': {'text': 'ok'}}).validate(schema).valid
+    issue, = lc.records.read_one({'child': {'y': 1, 'z': 0}, 'functional': {'text': 'ok'}}).validate(schema).errors
     assert (issue.code, issue.path) == ("lower_bound", ("child", "z"))
 
     for declaration in (InheritedOptional, OptionalExplicit):
@@ -547,8 +547,8 @@ def test_local_typed_dict_does_not_substitute_a_shadowed_module_type():
     with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'values'"):
         DeferredRecord.compile()
     schema = EvaluatedRecord.compile()
-    assert lc.record({'entry': {'values': [1]}}).validate(schema).valid
-    assert not lc.record({'entry': {'values': [1.0]}}).validate(schema).valid
+    assert lc.records.read_one({'entry': {'values': [1]}}).validate(schema).valid
+    assert not lc.records.read_one({'entry': {'values': [1.0]}}).validate(schema).valid
 
 
 def _functional_declaration(nested):
@@ -575,8 +575,8 @@ def test_functional_typed_dict_requires_evaluated_field_types(nested):
     with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
         DeferredRecord.compile()
     schema = EvaluatedRecord.compile()
-    assert lc.record({'entry': {'value': [1] if nested else 1}}).validate(schema).valid
-    assert not lc.record({'entry': {'value': [1.0] if nested else 1.0}}).validate(schema).valid
+    assert lc.records.read_one({'entry': {'value': [1] if nested else 1}}).validate(schema).valid
+    assert not lc.records.read_one({'entry': {'value': [1.0] if nested else 1.0}}).validate(schema).valid
 
 
 def test_inherited_functional_typed_dict_cannot_resolve_factory_reference_from_module():
@@ -599,12 +599,12 @@ def test_module_typed_dict_still_resolves_deferred_field_types():
     class Record(ValidationModel):
         entry: ModuleEntry
 
-    assert lc.record({'entry': {'value': 1.0}}).validate(Record.compile()).valid
+    assert lc.records.read_one({'entry': {'value': 1.0}}).validate(Record.compile()).valid
     if sys.version_info >= (3, 12):
         class ChildRecord(ValidationModel):
             entry: ModuleChild
 
-        assert lc.record({'entry': {'value': 1.0, 'other': 1}}).validate(ChildRecord.compile()).valid
+        assert lc.records.read_one({'entry': {'value': 1.0, 'other': 1}}).validate(ChildRecord.compile()).valid
 
 
 def _local_typed_dict_base():
@@ -638,7 +638,7 @@ def test_local_schema_metadata_does_not_collide_with_field_names():
     schema = make_schema()
     name = "_licanius_declaration_scope"
     assert schema.fields == (name,)
-    assert lc.record({name: 1}).validate(schema).valid
+    assert lc.records.read_one({name: 1}).validate(schema).valid
 
 
 class ShadowedChild(ValidationModel):
@@ -689,9 +689,9 @@ class Wrapper(ValidationModel):
 
     def check_replacement():
         schema = module.Group.Entry.compile()
-        assert lc.record({'amount': '3'}).validate(schema).valid
+        assert lc.records.read_one({'amount': '3'}).validate(schema).valid
         if pa is not None:
-            assert lc.arrow(None).check_schema(schema, pa.schema([('amount', pa.string())])).valid
+            assert lc.arrow.read(None).check_schema(schema, pa.schema([('amount', pa.string())])).valid
 
     previous = module.original.Entry
     if replacement_first:
@@ -704,16 +704,16 @@ class Wrapper(ValidationModel):
         check_replacement()
 
     # Evaluated annotations do not need the original enclosing class bindings.
-    assert lc.record({'amount': 3}).validate(module.original.Evaluated.compile()).valid
+    assert lc.records.read_one({'amount': 3}).validate(module.original.Evaluated.compile()).valid
 
     replacement = module.Group
     module.Group = module.original
     schema = previous.compile()
-    assert lc.record({'amount': 3}).validate(schema).valid
-    assert not lc.record({'amount': '3'}).validate(schema).valid
+    assert lc.records.read_one({'amount': 3}).validate(schema).valid
+    assert not lc.records.read_one({'amount': '3'}).validate(schema).valid
     if pa is not None:
-        assert lc.arrow(None).check_schema(schema, pa.schema([('amount', pa.int64())])).valid
-        assert not lc.arrow(None).check_schema(schema, pa.schema([('amount', pa.string())])).valid
+        assert lc.arrow.read(None).check_schema(schema, pa.schema([('amount', pa.int64())])).valid
+        assert not lc.arrow.read(None).check_schema(schema, pa.schema([('amount', pa.string())])).valid
 
     module.Group = replacement
     assert previous.compile() is schema
@@ -794,7 +794,7 @@ Group = type("Group", (), namespace)
         with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
             module.Group.Entry.compile()
         schema = module.Group.Independent.compile()
-        assert lc.record({'amount': 1}).validate(schema).valid
+        assert lc.records.read_one({'amount': 1}).validate(schema).valid
         module.Group.Independent.clear_schema_cache()
 
     check()
@@ -834,8 +834,8 @@ class Group:
     )
 
     schema = module.Group.Independent.compile()
-    assert lc.record({'amount': 1}).validate(schema).valid
-    assert not lc.record({'amount': '1'}).validate(schema).valid
+    assert lc.records.read_one({'amount': 1}).validate(schema).valid
+    assert not lc.records.read_one({'amount': '1'}).validate(schema).valid
     with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
         module.Group.Dependent.compile()
 
@@ -896,12 +896,12 @@ class OverrideRecord(ValidationModel):
     with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
         module.InheritedRecord.compile()
     schema = module.EvaluatedRecord.compile()
-    assert lc.record({'entry': {'amount': 1, 'label': 'ok'}}).validate(schema).valid
-    assert not lc.record({'entry': {'amount': '1', 'label': 'ok'}}).validate(schema).valid
+    assert lc.records.read_one({'entry': {'amount': 1, 'label': 'ok'}}).validate(schema).valid
+    assert not lc.records.read_one({'entry': {'amount': '1', 'label': 'ok'}}).validate(schema).valid
     if hasattr(module.OverrideDerived, "__orig_bases__"):
         override = module.OverrideRecord.compile()
-        assert lc.record({'entry': {'amount': 1, 'label': 'ok'}}).validate(override).valid
-        assert not lc.record({'entry': {'amount': '1', 'label': 'ok'}}).validate(override).valid
+        assert lc.records.read_one({'entry': {'amount': 1, 'label': 'ok'}}).validate(override).valid
+        assert not lc.records.read_one({'entry': {'amount': '1', 'label': 'ok'}}).validate(override).valid
 
 
 @pytest.mark.parametrize("annotation", ["list['Amount']", "Annotated[list['Amount'], MinLength(1)]"])
@@ -952,12 +952,12 @@ class OverrideRecord(ValidationModel):
         with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
             model.compile()
     schema = module.SafeRecord.compile()
-    assert lc.record({'entry': {'amount': [1]}}).validate(schema).valid
-    assert not lc.record({'entry': {'amount': ['1']}}).validate(schema).valid
+    assert lc.records.read_one({'entry': {'amount': [1]}}).validate(schema).valid
+    assert not lc.records.read_one({'entry': {'amount': ['1']}}).validate(schema).valid
     if hasattr(module.ExplicitOverride, "__orig_bases__"):
         override = module.OverrideRecord.compile()
-        assert lc.record({'entry': {'amount': ['1']}}).validate(override).valid
-        assert not lc.record({'entry': {'amount': [1]}}).validate(override).valid
+        assert lc.records.read_one({'entry': {'amount': ['1']}}).validate(override).valid
+        assert not lc.records.read_one({'entry': {'amount': [1]}}).validate(override).valid
 
 
 @pytest.mark.parametrize("annotation", ["'Amount'", "int"])
@@ -1020,8 +1020,8 @@ class Group:
     )
 
     def check(schema):
-        assert lc.record({'amount': 1, 'count': 2}).validate(schema).valid
-        assert not lc.record({'amount': '1', 'count': 2}).validate(schema).valid
+        assert lc.records.read_one({'amount': 1, 'count': 2}).validate(schema).valid
+        assert not lc.records.read_one({'amount': '1', 'count': 2}).validate(schema).valid
 
     check(module.Group.Subgroup.live_schema)
     check(module.Group.parent_schema)
@@ -1047,7 +1047,7 @@ class Group(Hook):
 """,
         vars(module),
     )
-    assert lc.record({'amount': 1}).validate(module.Group.schema).valid
+    assert lc.records.read_one({'amount': 1}).validate(module.Group.schema).valid
     assert module.Group.schema is module.Group.Entry.compile()
 
 
@@ -1061,7 +1061,7 @@ def test_factory_reexport_cannot_change_nested_model_field_type():
 
         original = Group
         schema = original.Entry.compile()
-        assert lc.record({'amount': 1}).validate(schema).valid
+        assert lc.records.read_one({'amount': 1}).validate(schema).valid
         original.Entry.clear_schema_cache()
 
         class Group:
@@ -1085,7 +1085,7 @@ def test_local_forward_reference_shadows_module_declaration():
     assert ShadowedChild.compile()
     schema = Wrapper.compile()
     assert schema is Wrapper.compile()
-    assert lc.record({'child': {'y': 1}}).validate(schema).valid
+    assert lc.records.read_one({'child': {'y': 1}}).validate(schema).valid
 
 
 def test_recursive_factory_resolves_forward_reference_in_declaration_frame():
@@ -1101,8 +1101,8 @@ def test_recursive_factory_resolves_forward_reference_in_declaration_frame():
         return prior.compile()
 
     schema = factory()
-    assert lc.record({'child': {'y': 1}}).validate(schema).valid
-    assert not lc.record({'child': {'x': 'unrelated'}}).validate(schema).valid
+    assert lc.records.read_one({'child': {'y': 1}}).validate(schema).valid
+    assert not lc.records.read_one({'child': {'x': 'unrelated'}}).validate(schema).valid
 
 
 def test_forward_reference_rejects_other_invocation_after_declaration_scope_exits():
@@ -1132,8 +1132,8 @@ def test_local_flat_model_compiles_after_factory_returns():
         return Record
 
     schema = factory().compile()
-    assert lc.record({'value': 1}).validate(schema).valid
-    assert not lc.record({'value': 0}).validate(schema).valid
+    assert lc.records.read_one({'value': 1}).validate(schema).valid
+    assert not lc.records.read_one({'value': 0}).validate(schema).valid
 
 
 def test_outer_factory_reentry_does_not_fall_back_to_module_declaration():
@@ -1168,7 +1168,7 @@ def test_local_forward_reference_resolves_explicit_closure_binding():
 
         return inner()
 
-    assert lc.record({'child': {'y': 1}}).validate(outer()).valid
+    assert lc.records.read_one({'child': {'y': 1}}).validate(outer()).valid
 
 
 def test_expired_local_binding_does_not_keep_factory_objects_alive():
@@ -1187,7 +1187,7 @@ def test_expired_local_binding_does_not_keep_factory_objects_alive():
 
     record, reference = factory()
     assert reference() is None
-    assert lc.record({'value': 1}).validate(record.compile()).valid
+    assert lc.records.read_one({'value': 1}).validate(record.compile()).valid
 
 
 def test_unrelated_caller_cannot_resolve_annotation():
@@ -1210,7 +1210,7 @@ def test_reused_submodel_graph_is_not_expanded():
             "__annotations__": {"left": model, "right": model},
         })
         data = {"left": data, "right": data}
-    report = lc.record(data).validate(model.compile(), options=lc.ValidationOptions(max_errors=1))
+    report = lc.records.read_one(data).validate(model.compile(), options=lc.ValidationOptions(max_errors=1))
     assert report.error_count == 2**12
     assert report.errors[0].path == ("left",) * 12 + ("value",)
 
@@ -1239,10 +1239,10 @@ def test_oversized_extra_key_has_bounded_scratch():
 
     schema = Record.compile()
     for cap in (0, 1):
-        control = lc.record({"items": [], "short": 1}).validate(
+        control = lc.records.read_one({"items": [], "short": 1}).validate(
             schema, options=lc.ValidationOptions(max_errors=cap)
         )
-        report = lc.record({"items": [], "🌍" * 1000000: 1}).validate(
+        report = lc.records.read_one({"items": [], "🌍" * 1000000: 1}).validate(
             schema, options=lc.ValidationOptions(max_errors=cap)
         )
         assert report.workspace.managed_bytes == control.workspace.managed_bytes
@@ -1271,10 +1271,10 @@ def test_nested_summary_groups_unexpected_keys():
         ("extra_field", ()),
     )
     for cap in (0, 1, 2, 3, 10):
-        estimate = lc.records([]).estimate_workspace(
+        estimate = lc.records.read([]).estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
-        report = lc.records([row]).validate(
+        report = lc.records.read([row]).validate(
             schema,
             options=lc.ValidationOptions(
                 max_errors=cap, summarize=True, max_workspace_bytes=estimate.required_bytes
@@ -1296,7 +1296,7 @@ def test_nested_path_rendering_and_truncation():
         products: list[Child]
 
     schema = Root.compile()
-    report = lc.record(
+    report = lc.records.read_one(
         {"products": [{"quantity": 1}, {"quantity": None}], "a.b": 0, 'a"b\\c\n\t\x00': 0, "🦉": 0, "ends…": 0}
     ).validate(schema)
     assert [item.render_path() for item in report.errors] == ["products[1].quantity", "", "", "", ""]
@@ -1310,7 +1310,7 @@ def test_nested_path_rendering_and_truncation():
     model = type("Root", (ValidationModel,), {
         "__annotations__": {names[0]: child_model},
     })
-    issue, = lc.record({names[0]: {}}).validate(model.compile()).errors
+    issue, = lc.records.read_one({names[0]: {}}).validate(model.compile()).errors
     assert issue.path[0] == names[0]
     assert issue.path_truncated
     assert issue.render_path() == names[0] + '["' + "🦉" * 6 + '"]…'
@@ -1323,7 +1323,7 @@ def test_nested_producer_limit_and_late_cleanup():
 
     schema = Record.compile()
     rows = [{"items": ["1"]}, {"items": [2]}]
-    assert lc.records(iter(rows), max_rows=2).validate(schema, coerce=True).rows_examined == 2
+    assert lc.records.read(iter(rows), max_rows=2).validate(schema, coerce=True).rows_examined == 2
     seen = []
 
     def over():
@@ -1332,7 +1332,7 @@ def test_nested_producer_limit_and_late_cleanup():
             yield row
 
     with pytest.raises(LimitExceededError) as error:
-        lc.records(over(), max_rows=2).validate(schema, coerce=True)
+        lc.records.read(over(), max_rows=2).validate(schema, coerce=True)
     assert (error.value.limit_name, error.value.limit) == ("max_rows", 2)
     assert seen == [*rows, None]
 
@@ -1341,11 +1341,11 @@ def test_nested_producer_limit_and_late_cleanup():
         raise LookupError("failed during exhaustion probe")
 
     with pytest.raises(ProducerError) as error:
-        lc.records(probe_failure(), max_rows=2).validate(schema, coerce=True)
+        lc.records.read(probe_failure(), max_rows=2).validate(schema, coerce=True)
     assert isinstance(error.value.__cause__, LookupError)
     assert str(error.value.__cause__) == "failed during exhaustion probe"
     rows.append({"items": ["no"]})
-    report, output = lc.records(rows).normalize(schema, coerce=True, names='alias')
+    report, output = lc.records.read(rows).normalize(schema, coerce=True, names='alias')
     assert report.error_count == 1 and output is None
     assert rows == [{"items": ["1"]}, {"items": [2]}, {"items": ["no"]}]
 
@@ -1363,5 +1363,5 @@ def test_nested_iterator_releases_field_references_before_each_pull(max_rows, co
             yield {"items": values}
             assert sys.getrefcount(values) == references
 
-    report = lc.records(rows(), max_rows=max_rows).validate(Record.compile(), coerce=coerce)
+    report = lc.records.read(rows(), max_rows=max_rows).validate(Record.compile(), coerce=coerce)
     assert report.valid and report.rows_examined == 2

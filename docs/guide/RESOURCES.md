@@ -11,13 +11,13 @@ class Reading(ValidationModel):
 
 schema = Reading.compile()
 rows = [{"percent": 256}, {"percent": 1}, {"percent": -1}]
-estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=1))
-report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes))
+estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=1))
+report = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes))
 assert report.workspace.managed_bytes == estimate.required_bytes
 assert report.error_count == 2 and report.truncated and len(report.errors) == 1
 
 try:
-    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes - 1))
+    lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes - 1))
 except MemoryBudgetError as exc:
     assert exc.required_bytes == estimate.required_bytes
 else:
@@ -48,7 +48,7 @@ With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. The `da
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
 
-Pass `large_string_cache=True` to `lc.json` and normalize a nested schema to
+Pass `large_string_cache=True` to `lc.json.read` and normalize a nested schema to
 use 64 entries instead of eight for short strings. The reader's estimate uses
 the same setting. The cache is part of `conversion_values` and the workspace
 budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
@@ -74,7 +74,7 @@ class Order(lc.ValidationModel):
 
 
 source = pa.table({"order_id": pa.array(["42", "43"], type=pa.string())})
-reader = lc.arrow(source, max_batches=1, text_sources={"order_id": lc.Utf8})
+reader = lc.arrow.read(source, max_batches=1, text_sources={"order_id": lc.Utf8})
 options = lc.ValidationOptions(max_errors=1)
 estimate = reader.estimate_workspace(Order, operation="normalize", coerce=True, options=options)
 options = lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
@@ -105,7 +105,7 @@ class Reading(ValidationModel):
     percent: UInt8
 
 schema = Reading.compile()
-report = lc.records([{}, {"percent": 278}, {"percent": 2, "extra": True}]).validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
+report = lc.records.read([{}, {"percent": 278}, {"percent": 2, "extra": True}]).validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
 assert report.error_count == 3 and report.truncated and report.errors == ()
 assert report.failure_summary == (
     FailureCount(0, "percent", "missing_field", 1),
@@ -136,7 +136,7 @@ records = [{"percent": 10}, {"percent": 256}, {"percent": 20}]
 invalid = [
     position
     for position, row in enumerate(records)
-    if not lc.record(row).validate(schema, options=lc.ValidationOptions(max_errors=0)).valid
+    if not lc.records.read_one(row).validate(schema, options=lc.ValidationOptions(max_errors=0)).valid
 ]
 assert invalid == [1]
 ```
@@ -169,7 +169,7 @@ offset = 0
 invalid = []
 for batch in batches:
     cap = batch.num_rows * (len(schema.fields) + len(row_predicates))
-    report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+    report = lc.arrow.read(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     if report.stage != "data":
         report.raise_for_errors()
     if report.truncated:
@@ -203,7 +203,7 @@ class Reading(ValidationModel):
 
 
 table = pa.table({"value": pa.array([2, 3], type=pa.uint64())})
-reader = lc.arrow(table, workers=1)
+reader = lc.arrow.read(table, workers=1)
 options = lc.ValidationOptions(max_errors=8, summarize=True)
 estimate = reader.estimate_workspace(Reading, options=options)
 assert estimate.estimate == "exact_for_matching_declared_schemas"

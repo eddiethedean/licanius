@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import licanius as lc
-import licanius_records as records
+import licanius.records as records
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +53,7 @@ def findings(report: lc.ValidationReport) -> list[tuple[Any, ...]]:
 
 def test_installed_workflow_records() -> None:
     source = [{"order_id": 1, "quantity": "2", "trace": "discard"}]
-    with lc.records(source) as orders:
+    with lc.records.read(source) as orders:
         strict = orders.validate(Order)
         assert strict.status == "invalid" and strict.error_count == 1
         assert strict.errors[0].code == "type_mismatch"
@@ -64,7 +64,7 @@ def test_installed_workflow_records() -> None:
 
     plan = Order.compile()
     rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 0}]
-    report, result = lc.records(rows).normalize(plan)
+    report, result = lc.records.read(rows).normalize(plan)
     assert result is None and report.rows_examined == 2
     assert report.status == "invalid" and report.error_count == 1
     assert findings(report) == [(1, "quantity", "lower_bound")]
@@ -76,7 +76,7 @@ def test_installed_workflow_native_readers() -> None:
     plan = Order.compile()
     payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":0}]'
     table = pa.table({"order_id": [1, 2], "quantity": [2, 0]})
-    for reader in (lc.json(payload), lc.arrow(table)):
+    for reader in (lc.json.read(payload), lc.arrow.read(table)):
         assert reader.check_support(Order).supported
         report = reader.validate(plan)
         assert report.rows_examined == 2 and report.error_count == 1
@@ -92,18 +92,18 @@ def test_installed_workflow_valid_output_survives_close() -> None:
     options = lc.ValidationOptions(max_workspace_bytes=8 << 20, max_errors=5)
 
     for opts in (None, options):
-        with lc.records(iter(rows)) as reader:
+        with lc.records.read(iter(rows)) as reader:
             report, result = reader.normalize(Order, options=opts)
         assert report.valid and report.rows_examined == 2 and result == expected
 
-        reader = lc.json(bytes(payload))
+        reader = lc.json.read(bytes(payload))
         report, result = reader.normalize(Order, options=opts)
         del reader
         assert report.valid and result == expected
 
         table = pa.table({"order_id": [1, 2], "quantity": [2, 1]})
         stream = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
-        with lc.arrow(stream) as reader:
+        with lc.arrow.read(stream) as reader:
             report, output = reader.normalize(Order, options=opts)
         del stream, table
         assert report.valid and report.rows_examined == 2
@@ -117,30 +117,30 @@ def test_installed_workflow_boundaries() -> None:
         dataset_rules=(lc.SequenceStep("next", lc.FieldRef("order_id"), step=1),)
     )
     events = iter([{"orderId": 1}, {"orderId": 2}, {"orderId": 4}])
-    reader = lc.records(events)
+    reader = lc.records.read(events)
     assert not reader.check_support(steps).supported
     report = reader.validate(steps)
     assert report.status == "unsupported" and report.error_count is None
     report, result = reader.normalize(Sequenced)  # the one-pass iterator is unused
     assert report.valid and result == [{"order_id": 1}, {"order_id": 2}, {"order_id": 4}]
 
-    assert lc.record({"order_id": 1}).validate(Sequenced).errors[0].code == "forbidden_name"
-    report = lc.arrow(pa.table({"orderId": [1, 2, 4]})).validate(steps)
+    assert lc.records.read_one({"order_id": 1}).validate(Sequenced).errors[0].code == "forbidden_name"
+    report = lc.arrow.read(pa.table({"orderId": [1, 2, 4]})).validate(steps)
     assert findings(report) == [(2, "order_id", "sequence_step")]
 
     plan = Order.compile()
     rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 0}]
     payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":0}]'
     summary = lc.ValidationOptions(summarize=True)
-    assert lc.json(payload).validate(plan, options=summary).status == "unsupported"
-    assert lc.records(rows).validate(plan, options=summary).failure_summary is not None
+    assert lc.json.read(payload).validate(plan, options=summary).status == "unsupported"
+    assert lc.records.read(rows).validate(plan, options=summary).failure_summary is not None
 
 
 # Sessions
 
 
 def test_managed_session_rejects_reentry_and_manual_close() -> None:
-    reader = lc.records([{"order_id": 1, "quantity": 1}])
+    reader = lc.records.read([{"order_id": 1, "quantity": 1}])
     with reader as entered:
         assert entered is reader and reader.is_open and reader.reusable
         with pytest.raises(lc.ReaderStateError, match="nested"):
@@ -157,7 +157,7 @@ def test_managed_session_rejects_reentry_and_manual_close() -> None:
 
 
 def test_one_pass_reader_is_spent_after_its_pass() -> None:
-    reader = lc.records(iter([{"order_id": 1, "quantity": 1}]))
+    reader = lc.records.read(iter([{"order_id": 1, "quantity": 1}]))
     assert not reader.reusable
     with reader:
         assert reader.validate(Order).valid
@@ -174,7 +174,7 @@ def test_producer_failure_poisons_the_session() -> None:
         yield {"order_id": 1, "quantity": 1}
         raise RuntimeError("boom")
 
-    reader = lc.records(rows())
+    reader = lc.records.read(rows())
     with reader:
         with pytest.raises(lc.ProducerError):
             reader.validate(Order)
@@ -186,7 +186,7 @@ def test_producer_failure_poisons_the_session() -> None:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Counted(records.RecordsReader):
+class Counted(records.Reader):
     rows: list[dict[str, object]]
     log: list[str]
     reusable = True
@@ -218,7 +218,7 @@ def test_custom_source_failure_leaves_no_session() -> None:
     log: list[str] = []
 
     @dataclasses.dataclass(frozen=True, slots=True)
-    class Broken(records.RecordsReader):
+    class Broken(records.Reader):
         reusable = True
         reopenable = True
 
@@ -238,9 +238,9 @@ def test_custom_source_failure_leaves_no_session() -> None:
 
 
 def test_alias_matches_exact_key_by_default() -> None:
-    report, result = lc.record({"orderId": 1}).normalize(Sequenced)
+    report, result = lc.records.read_one({"orderId": 1}).normalize(Sequenced)
     assert report.valid and result == {"order_id": 1}
-    report = lc.record({"order_id": 1}).validate(Sequenced)
+    report = lc.records.read_one({"order_id": 1}).validate(Sequenced)
     [issue] = report.errors
     assert (issue.code, issue.field, issue.path, issue.source_name) == (
         "forbidden_name", "order_id", ("order_id",), "order_id"
@@ -249,27 +249,27 @@ def test_alias_matches_exact_key_by_default() -> None:
 
 def test_alias_allow_name_and_accept() -> None:
     for row in ({"orderId": 1}, {"order_id": 1}):
-        report, result = lc.record(row).normalize(Lenient)
+        report, result = lc.records.read_one(row).normalize(Lenient)
         assert report.valid and result == {"order_id": 1}
-    report, result = lc.record({"order-id": 3}).normalize(Accepting)
+    report, result = lc.records.read_one({"order-id": 3}).normalize(Accepting)
     assert report.valid and result == {"order_id": 3}
     # Input-only alternatives are never echoed back.
-    report, result = lc.record({"order-id": 3}).normalize(Accepting, names="alias")
+    report, result = lc.records.read_one({"order-id": 3}).normalize(Accepting, names="alias")
     assert result == {"orderId": 3}
 
 
 def test_names_modes_on_nested_models() -> None:
     row = {"lineItems": [{"SKU": "a"}, {"SKU": "b"}]}
-    _, python = lc.record(row).normalize(Basket)
-    _, alias = lc.record(row).normalize(Basket, names="alias")
+    _, python = lc.records.read_one(row).normalize(Basket)
+    _, alias = lc.records.read_one(row).normalize(Basket, names="alias")
     assert python == {"items": [{"sku": "a"}, {"sku": "b"}]}
     assert alias == row and alias is not row and alias["lineItems"] is not row["lineItems"]
     with pytest.raises(lc.InvalidOptionError, match="names"):
-        lc.record(row).normalize(Basket, names="auto")
+        lc.records.read_one(row).normalize(Basket, names="auto")
 
 
 def test_nested_paths_use_python_names() -> None:
-    report = lc.record({"lineItems": [{"SKU": "a"}, {"SKU": 2}]}).validate(Basket)
+    report = lc.records.read_one({"lineItems": [{"SKU": "a"}, {"SKU": 2}]}).validate(Basket)
     [issue] = report.errors
     assert issue.field == "items" and issue.path == ("items", 1, "sku")
     assert issue.code == "type_mismatch"
@@ -279,17 +279,17 @@ def test_nested_paths_use_python_names() -> None:
 
 
 def test_builtin_settings_are_frozen_and_checked() -> None:
-    settings = lc.RecordsSettings()
+    settings = lc.records.Settings()
     with pytest.raises(dataclasses.FrozenInstanceError):
         settings.formats = {}  # type: ignore[misc]
     with pytest.raises(lc.InvalidOptionError, match="not a supported format"):
-        lc.RecordsSettings(formats={"a": "json"})
+        lc.records.Settings(formats={"a": "json"})
     with pytest.raises(lc.InvalidOptionError, match="not a supported format"):
-        lc.records([], formats={"a": object()})
-    cleared = lc.RecordsSettings(formats={"a": None})
+        lc.records.read([], formats={"a": object()})
+    cleared = lc.records.Settings(formats={"a": None})
     assert dict(cleared.formats) == {("a",): None}
     source = {"a": None}
-    snapshot = lc.RecordsSettings(formats=source)
+    snapshot = lc.records.Settings(formats=source)
     source["b"] = None
     assert dict(snapshot.formats) == {("a",): None}
 
@@ -334,7 +334,7 @@ def test_unsupported_request_does_not_consume_one_pass_source() -> None:
             consumed.append(n)
             yield {"orderId": n}
 
-    reader = lc.records(rows())
+    reader = lc.records.read(rows())
     support = reader.check_support(steps)
     assert not support.supported and support.reason
     for _ in range(2):
@@ -348,7 +348,7 @@ def test_json_requires_exact_bytes() -> None:
     pytest.importorskip("licanius_json")
     for source in ("[]", bytearray(b"[]"), memoryview(b"[]")):
         with pytest.raises(lc.UnsupportedInputError, match="exact bytes"):
-            lc.json(source).validate(Order)  # type: ignore[arg-type]
+            lc.json.read(source).validate(Order)  # type: ignore[arg-type]
 
 
 def test_adapter_protocol_version_is_exact() -> None:
@@ -371,7 +371,7 @@ def test_adapter_protocol_version_is_exact() -> None:
 
 
 def test_reports_pickle_round_trip() -> None:
-    report = lc.records([{"orderId": 1}, {"order_id": 2}]).validate(Sequenced)
+    report = lc.records.read([{"orderId": 1}, {"order_id": 2}]).validate(Sequenced)
     assert report.error_count == 1
     copy = pickle.loads(pickle.dumps(report))
     assert copy == report
@@ -405,11 +405,11 @@ def test_nested_arrow_rename_keeps_child_values() -> None:
         "a": pa.array([{"X": 17}, None], type=child),
         "b": pa.array([[{"X": 1}, {"X": 2}], []], type=pa.list_(child)),
     })
-    report, output = lc.arrow(table).normalize(Parent)
+    report, output = lc.arrow.read(table).normalize(Parent)
     assert report.valid
     assert output.to_pylist() == [{"a": {"x": 17}, "b": [{"x": 1}, {"x": 2}]}, {"a": None, "b": []}]
     assert output.column("a").null_count == 1
-    _, aliased = lc.arrow(table).normalize(Parent, names="alias")
+    _, aliased = lc.arrow.read(table).normalize(Parent, names="alias")
     assert aliased.to_pylist() == table.to_pylist()
 
 
@@ -435,12 +435,12 @@ def test_arrow_rejected_python_name_is_exact_at_every_cap(cap, opaque) -> None:
     table = pa.table({"x": [1]})
     for summarize in (False, True):
         options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
-        report = lc.arrow(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
+        report = lc.arrow.read(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
         assert report.error_count == 2
         assert [(e.field, e.code) for e in report.errors] == [
             ("x", "forbidden_name"), ("y", "missing_field"),
         ][:cap]
-    report = lc.arrow(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
+    report = lc.arrow.read(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
     expected = [("x", "forbidden_name"), ("y", "missing_field")]
     assert report.error_count == 2
     assert [(e.field, e.code) for e in report.errors] == expected[:cap]
@@ -452,10 +452,10 @@ def test_arrow_rejected_python_name_is_exact_at_every_cap(cap, opaque) -> None:
 def test_arrow_metadata_summary_reserves_for_the_schema_not_u32() -> None:
     pa = pytest.importorskip("pyarrow")
     options = lc.ValidationOptions(max_errors=0, summarize=True)
-    report = lc.arrow(pa.table({"order_id": ["1"], "quantity": [1]})).validate(Order, options=options)
+    report = lc.arrow.read(pa.table({"order_id": ["1"], "quantity": [1]})).validate(Order, options=options)
     assert report.status == "invalid" and report.error_count == 1 and report.errors == ()
     assert report.workspace.managed_bytes < 1 << 20
-    text = lc.arrow(None, text_sources={"order_id": lc.Utf8}).check_schema(
+    text = lc.arrow.read(None, text_sources={"order_id": lc.Utf8}).check_schema(
         Order, pa.schema([("order_id", pa.string()), ("quantity", pa.int64())]),
         coerce=True, options=options,
     )
@@ -474,7 +474,7 @@ def test_arrow_stream_budget_is_checked_before_pulling() -> None:
 
     stream = pa.RecordBatchReader.from_batches(batch.schema, batches())
     with pytest.raises(lc.MemoryBudgetError):
-        lc.arrow(stream).normalize(Order, options=lc.ValidationOptions(max_workspace_bytes=0))
+        lc.arrow.read(stream).normalize(Order, options=lc.ValidationOptions(max_workspace_bytes=0))
     assert pulls == []
 
 
@@ -485,13 +485,13 @@ def test_arrow_output_budget_charges_the_whole_table() -> None:
         n: lc.Int64
 
     source = pa.table({"n": pa.array(["1"], type=pa.string())})
-    reader = lc.arrow(source, text_sources={"n": lc.Utf8}, max_batches=1)
+    reader = lc.arrow.read(source, text_sources={"n": lc.Utf8}, max_batches=1)
     with pytest.raises(lc.LimitExceededError):
         reader.normalize(Count, coerce=True, max_output_bytes=8)
     report, table = reader.normalize(Count, coerce=True, max_output_bytes=4096)
     assert report.valid and table.to_pydict() == {"n": [1]}
     with pytest.raises(lc.LimitExceededError):
-        lc.arrow(pa.table({"n": [1]})).normalize(Count, max_output_bytes=8)
+        lc.arrow.read(pa.table({"n": [1]})).normalize(Count, max_output_bytes=8)
 
 
 # Review regressions: records and JSON canonical passes
@@ -506,7 +506,7 @@ def test_json_parser_limits_apply_to_discarded_members(member) -> None:
     pytest.importorskip("licanius_json")
     document = b'[{"x":1,"y":' + member + b"}]"
     with pytest.raises(lc.LimitExceededError):
-        lc.json(document).validate(Ignoring)
+        lc.json.read(document).validate(Ignoring)
 
 
 class ListOfAliased(lc.ValidationModel):
@@ -516,7 +516,7 @@ class ListOfAliased(lc.ValidationModel):
 @pytest.mark.parametrize("cap", [1, 2])
 def test_name_findings_merge_in_traversal_order(cap) -> None:
     row = {"y": [{"order_id": 1}, {"orderId": "bad"}]}
-    report = lc.record(row).validate(ListOfAliased, options=lc.ValidationOptions(max_errors=cap))
+    report = lc.records.read_one(row).validate(ListOfAliased, options=lc.ValidationOptions(max_errors=cap))
     expected = [(("y", 0, "order_id"), "forbidden_name"), (("y", 1, "order_id"), "type_mismatch")]
     assert report.error_count == 2
     assert [(e.path, e.code) for e in report.errors] == expected[:cap]
@@ -525,7 +525,7 @@ def test_name_findings_merge_in_traversal_order(cap) -> None:
 @pytest.mark.parametrize("cap", [0, 3, 100])
 def test_canonical_records_scan_streams_within_the_estimate(cap) -> None:
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
-    estimate = lc.records([]).estimate_workspace(Sequenced, options=options)
+    estimate = lc.records.read([]).estimate_workspace(Sequenced, options=options)
     pulled: list[int] = []
 
     def rows():
@@ -533,20 +533,20 @@ def test_canonical_records_scan_streams_within_the_estimate(cap) -> None:
             pulled.append(n)
             yield {"order_id": n} if n % 2 else {"orderId": n}
 
-    report = lc.records(rows()).validate(Sequenced, options=options)
+    report = lc.records.read(rows()).validate(Sequenced, options=options)
     assert report.workspace.managed_bytes == estimate.required_bytes
     assert report.error_count == 250 and len(report.errors) == min(cap, 250)
     assert all(e.code == "forbidden_name" for e in report.errors)
     assert [(g.field, g.code, g.count) for g in report.failure_summary] == [("order_id", "forbidden_name", 250)]
     with pytest.raises(lc.MemoryBudgetError):
-        lc.records(rows()).validate(Sequenced, options=lc.ValidationOptions(
+        lc.records.read(rows()).validate(Sequenced, options=lc.ValidationOptions(
             max_errors=cap, max_workspace_bytes=estimate.required_bytes - 1, summarize=True,
         ))
     assert len(pulled) == 500
 
 
 def test_configured_arrow_settings_survive_replace() -> None:
-    settings = lc.ArrowSettings(text_sources={"x": lc.String})
+    settings = lc.arrow.Settings(text_sources={"x": lc.String})
     moved = dataclasses.replace(settings, workers=2)
     assert moved.workers == 2 and moved.text_sources == settings.text_sources
     assert dataclasses.replace(moved, workers=1) == settings
@@ -561,10 +561,10 @@ def test_records_output_ceiling_stops_the_pass_before_another_pull() -> None:
         raise RuntimeError("second pull")
 
     with pytest.raises(lc.LimitExceededError):
-        lc.records(rows()).normalize(One, max_output_bytes=216)
-    report, output = lc.records([{"x": 1}]).normalize(One, max_output_bytes=217)
+        lc.records.read(rows()).normalize(One, max_output_bytes=216)
+    report, output = lc.records.read([{"x": 1}]).normalize(One, max_output_bytes=217)
     assert report.valid and output == [{"x": 1}]
-    report, output = lc.records(iter([{"x": "a"}, {"x": 2}])).normalize(One)
+    report, output = lc.records.read(iter([{"x": "a"}, {"x": 2}])).normalize(One)
     assert output is None and report.error_count == 1
 
 
@@ -582,13 +582,13 @@ def test_records_coerced_output_ceiling_stops_the_pass_before_another_pull() -> 
     # Text converted to a number costs what the number does; kept text is exact.
     for model, row, cost in ((One, {"x": 1}, 217), (One, {"x": "1"}, 217), (Text, {"s": "abc"}, 252)):
         with pytest.raises(lc.LimitExceededError):
-            lc.records(rows(row)).normalize(model, coerce=True, max_output_bytes=cost - 1)
+            lc.records.read(rows(row)).normalize(model, coerce=True, max_output_bytes=cost - 1)
         with pytest.raises(lc.ProducerError):
-            lc.records(rows(row)).normalize(model, coerce=True, max_output_bytes=cost)
-        report, output = lc.records([row]).normalize(model, coerce=True, max_output_bytes=cost)
+            lc.records.read(rows(row)).normalize(model, coerce=True, max_output_bytes=cost)
+        report, output = lc.records.read([row]).normalize(model, coerce=True, max_output_bytes=cost)
         assert report.valid and len(output) == 1
     # A record the builder cannot shape is left to the kernel to report.
-    report, output = lc.records(iter([{"y": 1}, {"x": "2"}])).normalize(One, coerce=True)
+    report, output = lc.records.read(iter([{"y": 1}, {"x": "2"}])).normalize(One, coerce=True)
     assert output is None and report.error_count >= 1
 
 
@@ -597,7 +597,7 @@ def test_records_strict_normalization_reports_a_missing_key() -> None:
         x: int
         y: int | None
 
-    report, output = lc.records(iter([{"x": 1}, {"x": 2, "y": 3}])).normalize(Pair)
+    report, output = lc.records.read(iter([{"x": 1}, {"x": 2, "y": 3}])).normalize(Pair)
     assert output is None and [e.code for e in report.errors] == ["missing_field"]
 
 
@@ -613,7 +613,7 @@ def test_reader_is_not_closed_under_a_running_pass() -> None:
         yield {"order_id": 1, "quantity": 1}
 
     @dataclasses.dataclass(frozen=True, slots=True)
-    class Blocking(records.RecordsReader):
+    class Blocking(records.Reader):
         reusable = True
         reopenable = True
 
@@ -666,17 +666,17 @@ def test_arrow_ignored_columns_are_dropped_without_renames() -> None:
         id: int
 
     table = pa.table({"id": [1], "junk": [2]})
-    assert lc.arrow(table).validate(Loose).valid
-    assert lc.arrow(_OpaqueStream(table)).validate(Loose).valid
-    report, output = lc.arrow(table).normalize(Loose)
+    assert lc.arrow.read(table).validate(Loose).valid
+    assert lc.arrow.read(_OpaqueStream(table)).validate(Loose).valid
+    report, output = lc.arrow.read(table).normalize(Loose)
     assert report.valid and output.column_names == ["id"]
-    assert lc.arrow(None).check_schema(Loose, table.schema).valid
+    assert lc.arrow.read(None).check_schema(Loose, table.schema).valid
 
 
 def test_settings_constraints_run_without_the_records_adapter(monkeypatch) -> None:
     from licanius_api import _providers
 
-    class Tuned(lc.JsonSettings):
+    class Tuned(lc.json.Settings):
         batch: Annotated[int, lc.Gt(0)] = 1
         label: Annotated[str, lc.MaxLength(3)] = "a"
         ratio: Annotated[float, lc.Gt(0)] | None = None
@@ -712,16 +712,16 @@ def test_validation_findings_take_precedence_over_the_output_limit() -> None:
 
     for coerce in (False, True):
         for source, errors in (([big], 1), ([{"s": "short"}, big], 1), (iter([big, big]), 2)):
-            report, output = lc.records(source).normalize(Short, coerce=coerce, max_output_bytes=10_000)
+            report, output = lc.records.read(source).normalize(Short, coerce=coerce, max_output_bytes=10_000)
             assert output is None and [e.code for e in report.errors] == ["max_length"] * errors
         with pytest.raises(lc.LimitExceededError):
-            lc.records(over_budget_row()).normalize(Text13, coerce=coerce, max_output_bytes=10_000)
+            lc.records.read(over_budget_row()).normalize(Text13, coerce=coerce, max_output_bytes=10_000)
     table = pa.table({"s": ["a" * 100_000]})
-    assert lc.arrow(table).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
+    assert lc.arrow.read(table).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
 
     batch = table.to_batches()[0]
     stream = pa.RecordBatchReader.from_batches(table.schema, [batch, batch])
-    report, output = lc.arrow(stream).normalize(Short, max_output_bytes=10_000)
+    report, output = lc.arrow.read(stream).normalize(Short, max_output_bytes=10_000)
     assert output is None and report.error_count == report.rows_examined == 2
 
 
@@ -745,15 +745,15 @@ def test_json_output_limit_stops_before_the_result_is_built() -> None:
         tracemalloc.start()
         try:
             with pytest.raises(lc.LimitExceededError):
-                lc.json(document).normalize(model, max_output_bytes=100_000)
+                lc.json.read(document).normalize(model, max_output_bytes=100_000)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
         # The full result would hold about 5 MB of text.
         assert peak < 2_000_000
     with pytest.raises(lc.LimitExceededError):
-        lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=249)
-    report, output = lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=250)
+        lc.json.read(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=249)
+    report, output = lc.json.read(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=250)
     assert report.valid and output == [{"s": "a"}]
 
 
@@ -765,12 +765,12 @@ def test_arrow_renamed_columns_keep_non_null_fields() -> None:
 
     schema = pa.schema([pa.field("junk", pa.int64()), pa.field("oid", pa.int64(), nullable=False)])
     table = pa.table({"junk": [0, 0], "oid": [1, 2]}, schema=schema)
-    assert lc.arrow(table).validate(Order).valid
-    assert lc.arrow(_OpaqueStream(table)).validate(Order).valid
-    report, output = lc.arrow(table).normalize(Order)
+    assert lc.arrow.read(table).validate(Order).valid
+    assert lc.arrow.read(_OpaqueStream(table)).validate(Order).valid
+    report, output = lc.arrow.read(table).normalize(Order)
     assert report.valid
     assert output.to_pylist() == [{"order_id": 1}, {"order_id": 2}]
-    assert lc.arrow(table.to_batches()[0]).normalize(Order)[0].valid
+    assert lc.arrow.read(table.to_batches()[0]).normalize(Order)[0].valid
 
 
 def test_model_formats_are_checked_when_the_model_compiles() -> None:
@@ -789,10 +789,10 @@ def test_model_formats_are_checked_when_the_model_compiles() -> None:
         items: lc.Field = lc.List(lc.Int64()).format(JsonFormat())
 
     with pytest.raises(lc.SchemaError, match="unsupported format"):
-        lc.records([{"payload": '{"a":1}'}]).validate(Csv)
+        lc.records.read([{"payload": '{"a":1}'}]).validate(Csv)
     with pytest.raises(lc.SchemaError, match="struct or list target"):
-        lc.records([{"count": "1"}]).validate(Scalar)
-    assert lc.records([{"items": "[1, 2]"}]).validate(Listed).valid
+        lc.records.read([{"count": "1"}]).validate(Scalar)
+    assert lc.records.read([{"items": "[1, 2]"}]).validate(Listed).valid
 
 
 def test_adapter_from_another_release_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -969,15 +969,15 @@ def test_text_source_settings_reuse_their_prepared_operation() -> None:
 
     batch = pa.record_batch([pa.array(["1"]), pa.array(["2"])], names=["a", "b"])
     schema = Wide.compile()
-    first = lc.arrow(batch, text_sources={"a": lc.String, "b": lc.String})
+    first = lc.arrow.read(batch, text_sources={"a": lc.String, "b": lc.String})
     assert first.validate(schema, coerce=True).valid
     prepared = len(schema._prepared)
     # Equal snapshot mappings share one prepared operation; different ones do not.
-    assert lc.arrow(batch, text_sources={"a": lc.String, "b": lc.String}).validate(schema, coerce=True).valid
+    assert lc.arrow.read(batch, text_sources={"a": lc.String, "b": lc.String}).validate(schema, coerce=True).valid
     assert len(schema._prepared) == prepared
     with pytest.raises(lc.InvalidOptionError):
-        lc.arrow(batch, text_sources={"a": lc.String, "c": lc.String}).validate(schema, coerce=True)
-    report = lc.arrow(batch, text_sources={"a": lc.String}).validate(schema, coerce=True)
+        lc.arrow.read(batch, text_sources={"a": lc.String, "c": lc.String}).validate(schema, coerce=True)
+    report = lc.arrow.read(batch, text_sources={"a": lc.String}).validate(schema, coerce=True)
     assert not report.valid and len(schema._prepared) == prepared + 1
 
 
@@ -1019,7 +1019,7 @@ def test_flat_external_spelling_resolves_in_native_scan(
         (6, "quantity", "lower_bound", None),
     ]
     raw = json.dumps(rows).replace('"quantity"', '"qu\\u0061ntity"').encode()
-    reader = lc.records(rows) if route == "records" else lc.json(raw)
+    reader = lc.records.read(rows) if route == "records" else lc.json.read(raw)
     opts = lc.ValidationOptions(max_errors=cap)
     report = reader.validate(External, options=opts)
     assert report.rows_examined == len(rows)
@@ -1028,7 +1028,7 @@ def test_flat_external_spelling_resolves_in_native_scan(
     normalized, output = reader.normalize(External, coerce=True, options=opts)
     assert output is None and normalized.errors == report.errors
     assert normalized.error_count == len(expected)
-    valid = lc.records([{"code": 2, "Q": "1"}]) if route == "records" else lc.json(b'[{"code":2,"Q":"1"}]')
+    valid = lc.records.read([{"code": 2, "Q": "1"}]) if route == "records" else lc.json.read(b'[{"code":2,"Q":"1"}]')
     for names, key in (("python", "quantity"), ("alias", "Q")):
         result, output = valid.normalize(External, names=names, coerce=True)
         assert result.valid and output == [{key: 1, "code": 2}]
@@ -1039,7 +1039,7 @@ def test_flat_external_spelling_resolves_in_native_scan(
 def test_flat_alias_repeated_decoded_json_key_still_raises(key: bytes) -> None:
     data = b'[{"' + key + b'":1,"\\u006f' + key[1:] + b'":2}]'
     with pytest.raises(lc.JsonDocumentError, match="duplicate_key"):
-        lc.json(data).validate(Sequenced, options=lc.ValidationOptions(max_errors=0))
+        lc.json.read(data).validate(Sequenced, options=lc.ValidationOptions(max_errors=0))
 
 
 @pytest.mark.parametrize("converted", [(), (0,), (1, 2), (0, 1, 2)])
@@ -1052,27 +1052,27 @@ def test_mixed_normalization_detaches_only_after_budget_check(converted: tuple[i
     snapshot = [row.copy() for row in source]
     exact = 64 + len(source) * (8 + 64 + 2 * (48 + 1 + 32))
     for limit in (exact, lc.DEFAULT_MAX_OUTPUT_BYTES):
-        report, data = lc.records(source).normalize(Pair, coerce=True, max_output_bytes=limit)
+        report, data = lc.records.read(source).normalize(Pair, coerce=True, max_output_bytes=limit)
         assert report.valid and data == [{"x": 1, "y": 2}] * len(source)
         assert data is not source and all(row is not orig for row, orig in zip(data, source))
         data[-1]["x"] = 3
         assert source == snapshot
     with pytest.raises(lc.LimitExceededError):
-        lc.records(source).normalize(Pair, coerce=True, max_output_bytes=exact - 1)
+        lc.records.read(source).normalize(Pair, coerce=True, max_output_bytes=exact - 1)
     assert source == snapshot
     empty: list[dict[str, object]] = []
-    _, output = lc.records(empty).normalize(Pair, coerce=True)
+    _, output = lc.records.read(empty).normalize(Pair, coerce=True)
     assert output == [] and output is not empty
 
 
 def test_default_reader_settings_preserve_strict_options_and_independent_state() -> None:
     with pytest.raises(lc.InvalidOptionError):
-        lc.arrow(None, workers=True)
+        lc.arrow.read(None, workers=True)
     with pytest.raises(lc.InvalidOptionError):
-        lc.json(b"[]", large_string_cache=0)  # type: ignore[arg-type]
+        lc.json.read(b"[]", large_string_cache=0)  # type: ignore[arg-type]
     with pytest.raises(lc.InvalidOptionError):
-        lc.records([]).validate(Sequenced, coerce=0)  # type: ignore[arg-type]
-    first, second = lc.records([]), lc.records([])
+        lc.records.read([]).validate(Sequenced, coerce=0)  # type: ignore[arg-type]
+    first, second = lc.records.read([]), lc.records.read([])
     with first:
         assert first.is_open and not second.is_open
         assert second.validate(Sequenced).valid
@@ -1081,7 +1081,7 @@ def test_default_reader_settings_preserve_strict_options_and_independent_state()
 
 def test_repeated_issue_templates_keep_distinct_rows_and_lazy_messages() -> None:
     rows = [{"order_id": 1}, {"orderId": "bad"}] * 60
-    result = lc.records(rows).validate(Sequenced)
+    result = lc.records.read(rows).validate(Sequenced)
     assert result.error_count == 120 and len(result.errors) == 100
     for i, issue in enumerate(result.errors):
         assert issue.row == i and issue.path == ("order_id",)
@@ -1098,7 +1098,7 @@ def test_wide_flat_alias_slot_clears_after_rejection() -> None:
     model = type("WideAliases", (lc.ValidationModel,), {"__annotations__": fields})
     valid = {f"x{i}": i for i in range(70)}
     rows = [dict(valid, field_69=1), {k: v for k, v in valid.items() if k != "x69"}, valid]
-    for reader in (lc.records(rows), lc.json(json.dumps(rows).encode())):
+    for reader in (lc.records.read(rows), lc.json.read(json.dumps(rows).encode())):
         plan = reader.estimate_workspace(model)
         assert plan.required_bytes is not None
         opts = lc.ValidationOptions(max_workspace_bytes=plan.required_bytes)
@@ -1131,7 +1131,7 @@ def test_ordered_records_fall_back_without_counting_a_partial_row_twice(cap: int
         (4, "left", "lower_bound"), (5, "right", "missing_field"), (5, None, "extra_field"),
     ]
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
-    for reader in (lc.records(rows), lc.records(iter(rows))):
+    for reader in (lc.records.read(rows), lc.records.read(iter(rows))):
         result = reader.validate(Pair, coerce=True, options=options)
         assert result.rows_examined == len(rows) and result.error_count == len(expected)
         assert findings(result) == expected[:cap]
@@ -1139,7 +1139,7 @@ def test_ordered_records_fall_back_without_counting_a_partial_row_twice(cap: int
             ("left", "lower_bound", 3), ("right", "type_mismatch", 1), ("left", "null_not_allowed", 1),
             ("right", "missing_field", 1), (None, "extra_field", 1),
         }
-    result, output = lc.records(rows).normalize(Pair, coerce=True, options=options)
+    result, output = lc.records.read(rows).normalize(Pair, coerce=True, options=options)
     assert result.error_count == len(expected) and findings(result) == expected[:cap]
     assert output is None and rows == before
 
@@ -1151,7 +1151,7 @@ def test_unchanged_records_detach_each_occurrence_and_respect_both_limits() -> N
 
     row = {"x": 1, "y": 2}
     source = [row] * 257
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     required = reader.estimate_workspace(Pair, operation="normalize", coerce=True).required_bytes
     assert required is not None
     exact = 64 + len(source) * (8 + 64 + 2 * (48 + 1 + 32))
@@ -1178,7 +1178,7 @@ def test_automatic_builtin_pass_is_claimed_and_closes_on_producer_failure() -> N
         yield {"orderId": 1}
         raise RuntimeError("broken stream")
 
-    reader = lc.records(rows())
+    reader = lc.records.read(rows())
     with pytest.raises(lc.ProducerError):
         reader.validate(Sequenced)
     assert not reader.is_open and reader.exhausted
@@ -1188,8 +1188,8 @@ def test_automatic_builtin_pass_is_claimed_and_closes_on_producer_failure() -> N
 
 def test_factory_settings_bind_at_first_use_and_open_source_override_is_honored(monkeypatch) -> None:
     log = []
-    reader = lc.records([])
-    reader.settings = lc.RecordsSettings(max_rows=1)
+    reader = lc.records.read([])
+    reader.settings = lc.records.Settings(max_rows=1)
 
     @contextmanager
     def opened():
@@ -1201,7 +1201,7 @@ def test_factory_settings_bind_at_first_use_and_open_source_override_is_honored(
 
     monkeypatch.setattr(reader, "open_source", opened)
     assert reader.validate(Sequenced).rows_examined == 1
-    reader.settings = lc.RecordsSettings(max_rows=2)
+    reader.settings = lc.records.Settings(max_rows=2)
     with pytest.raises(lc.ReaderStateError, match="settings changed"):
         reader.validate(Sequenced)
     assert log == ["enter", "exit"]
@@ -1218,7 +1218,7 @@ def test_arrow_identity_projection_preserves_fields_and_charges_full_output() ->
     schema = pa.schema([field, pa.field("y", pa.int64(), nullable=False)])
     batch = pa.record_batch([[1, 2], [3, 4]], schema=schema)
     for source in (batch, batch.replace_schema_metadata({b"source": b"private"})):
-        reader = lc.arrow(source)
+        reader = lc.arrow.read(source)
         report, table = reader.normalize(Pair)
         assert report.valid and table.schema.equals(schema, check_metadata=True)
         assert table.to_pylist() == [{"x": 1, "y": 3}, {"x": 2, "y": 4}]
@@ -1232,7 +1232,7 @@ def test_consecutive_diagnostics_keep_wire_paths_and_per_call_limits() -> None:
         y: Annotated[int, lc.Ge(1)]
 
     rows = [{"x": 0, "y": 1}] * 35 + [{"x": 1, "y": 0}] * 35 + [{"x": 0, "y": 1}] * 35
-    reader = lc.records(rows)
+    reader = lc.records.read(rows)
     full = reader.validate(Ranges, options=lc.ValidationOptions(max_errors=105))
     assert [(item.row, item.path) for item in full.errors] == [
         (i, ("y" if 35 <= i < 70 else "x",)) for i in range(105)
@@ -1242,7 +1242,7 @@ def test_consecutive_diagnostics_keep_wire_paths_and_per_call_limits() -> None:
     assert count_only.error_count == full.error_count == 105 and not count_only.errors
     assert count_only.workspace.limit_bytes == 65536
     assert full.workspace.limit_bytes == lc.ValidationOptions().max_workspace_bytes
-    empty = lc.records([]).validate(Ranges)
+    empty = lc.records.read([]).validate(Ranges)
     assert empty.execution.effective_workers == 0 and full.execution.effective_workers == 1
 
 
@@ -1251,7 +1251,7 @@ def test_direct_validation_checks_every_wire_result_even_on_a_template_hit(monke
     from licanius_api import _execution, _providers
 
     schema = Sequenced.compile()
-    assert lc.records([{"orderId": 1}]).validate(schema).valid
+    assert lc.records.read([{"orderId": 1}]).validate(schema).valid
     if use_native:
         assert _providers._native_diagnostic("check_validation_wire") is not None
     else:
@@ -1287,17 +1287,17 @@ def test_default_validation_cache_keeps_adapter_cardinality_options_and_models_s
 
     first, second = Entry.compile(), Different.compile()
     row = {"x": 1}
-    many = lc.records([row])
+    many = lc.records.read([row])
     for _ in range(2):
-        assert lc.record(row).validate(first).rows_examined == 1
+        assert lc.records.read_one(row).validate(first).rows_examined == 1
         assert many.validate(first, options=lc.ValidationOptions()).valid
         assert many.validate(second).error_count == 2
-        assert lc.json(b"[]").validate(first).rows_examined == 0
-        assert lc.records([]).validate(first).rows_examined == 0
-        assert lc.records([{"x": "3"}]).validate(first, coerce=True).valid
-        assert not lc.records([{"x": "3"}]).validate(first).valid
+        assert lc.json.read(b"[]").validate(first).rows_examined == 0
+        assert lc.records.read([]).validate(first).rows_examined == 0
+        assert lc.records.read([{"x": "3"}]).validate(first, coerce=True).valid
+        assert not lc.records.read([{"x": "3"}]).validate(first).valid
         with pytest.raises(lc.LimitExceededError):
-            lc.records([row], max_rows=0).validate(first)
+            lc.records.read([row], max_rows=0).validate(first)
         with pytest.raises(lc.MemoryBudgetError):
             many.validate(first, options=lc.ValidationOptions(max_workspace_bytes=0))
         with pytest.raises(lc.InvalidOptionError):
@@ -1325,18 +1325,18 @@ def test_direct_arrow_switches_between_empty_valid_dense_and_metadata_on_one_pla
     for cap in (100, 0, 1, 5000):
         opts = lc.ValidationOptions(max_errors=cap)
         for batch in batches:
-            result = lc.arrow(batch).validate(schema, options=opts)
+            result = lc.arrow.read(batch).validate(schema, options=opts)
             count = 4096 if batch is batches[-1] else 0
             assert result.rows_examined == batch.num_rows and result.error_count == count
             assert result.execution.effective_workers == int(bool(batch.num_rows))
             assert findings(result) == [(i, "qty", "lower_bound") for i in range(min(count, cap))]
             assert result.truncated == (count > cap)
             assert result.failure_summary is None
-        mismatch = lc.arrow(bad).validate(schema, options=opts)
+        mismatch = lc.arrow.read(bad).validate(schema, options=opts)
         assert mismatch.stage == "metadata" and not mismatch.valid and not mismatch.rows_examined
-        summarized = lc.arrow(batches[-1]).validate(schema, options=dataclasses.replace(opts, summarize=True))
+        summarized = lc.arrow.read(batches[-1]).validate(schema, options=dataclasses.replace(opts, summarize=True))
         assert [(item.code, item.count) for item in summarized.failure_summary] == [("lower_bound", 4096)]
-        assert lc.arrow(batches[2]).validate(schema).valid
+        assert lc.arrow.read(batches[2]).validate(schema).valid
 
 
 @pytest.mark.parametrize("table", [False, True])
@@ -1350,7 +1350,7 @@ def test_empty_arrow_replay_keeps_reports_and_operations_separate(table, summari
     schema = Entry.compile()
     options = lc.ValidationOptions(summarize=summarize)
     batch = pa.record_batch([pa.array([], type=pa.int64())], names=["qty"])
-    reader = lc.arrow(pa.Table.from_batches([batch]) if table else batch)
+    reader = lc.arrow.read(pa.Table.from_batches([batch]) if table else batch)
     assert reader.reusable and reader.reopenable
     with reader:
         first = reader.validate(schema, options=options)
@@ -1371,7 +1371,7 @@ def test_empty_arrow_replay_keeps_reports_and_operations_separate(table, summari
         assert restored == report and hash(restored) == hash(report)
 
     wrong = pa.record_batch([pa.array([], type=pa.string())], names=["qty"])
-    mismatch = lc.arrow(wrong).validate(schema, options=options)
+    mismatch = lc.arrow.read(wrong).validate(schema, options=options)
     assert mismatch.stage == "metadata" and mismatch.error_count == 1
     assert mismatch.errors[0].code == "physical_type"
     assert reader.validate(schema, options=options) == first
@@ -1382,12 +1382,12 @@ def test_empty_arrow_stream_checks_budget_and_exhausts_once(track_arrow_stream) 
     schema = Sequenced.compile()
     source = pa.RecordBatchReader.from_batches(pa.schema([("orderId", pa.int64())]), [])
     stream = track_arrow_stream(source)
-    reader = lc.arrow(stream, max_batches=0)
+    reader = lc.arrow.read(stream, max_batches=0)
     assert not reader.reusable and not reader.reopenable
     required = reader.estimate_workspace(schema).required_bytes
     assert required is not None
     with pytest.raises(lc.MemoryBudgetError):
-        lc.arrow(stream, max_batches=0).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
+        lc.arrow.read(stream, max_batches=0).validate(schema, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
     assert stream.stream_releases == 0
     report = reader.validate(schema, options=lc.ValidationOptions(max_workspace_bytes=required))
     assert report.valid and report.stage == "data" and report.rows_examined == 0
@@ -1408,13 +1408,13 @@ def test_arrow_text_stream_at_zero_batch_limit_probes_and_releases(track_arrow_s
     empty = pa.record_batch([pa.array([], type=pa.string())], schema=arrow_schema)
     settings = {"max_batches": 0, "text_sources": {"qty": lc.Utf8}}
     ended = track_arrow_stream(pa.RecordBatchReader.from_batches(arrow_schema, []))
-    report = lc.arrow(ended, **settings).validate(Entry, coerce=True)
+    report = lc.arrow.read(ended, **settings).validate(Entry, coerce=True)
     assert report.valid and report.rows_examined == 0 and report.stage == "data"
     assert ended.stream_releases == 1 and ended.batch_releases == ()
 
     live = track_arrow_stream(pa.RecordBatchReader.from_batches(arrow_schema, [empty]))
     with pytest.raises(lc.LimitExceededError, match="max_batches"):
-        lc.arrow(live, **settings).validate(Entry, coerce=True)
+        lc.arrow.read(live, **settings).validate(Entry, coerce=True)
     assert live.stream_releases == 1 and live.batch_releases == (1,)
 
 
@@ -1428,7 +1428,7 @@ def test_arrow_dense_prefix_across_batches_keeps_exact_summary_and_budget(cap: i
     array = pa.array([8] + [0] * 100 + [None, 0], type=pa.int64())
     table = pa.table({"qty": pa.chunked_array([array.slice(1, 17), array.slice(18, 0), array.slice(18)])})
     schema = Entry.compile()
-    reader = lc.arrow(table)
+    reader = lc.arrow.read(table)
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
     required = reader.estimate_workspace(schema, options=options).required_bytes
     assert required is not None
@@ -1503,8 +1503,8 @@ def test_arrow_direct_summary_checks_every_row_and_bucket(monkeypatch, native: b
 
 def test_prepared_default_pass_binds_settings_and_respects_source_hooks(monkeypatch) -> None:
     schema = Sequenced.compile()
-    assert lc.records([]).check_support(schema).supported
-    reader = lc.records([])
+    assert lc.records.read([]).check_support(schema).supported
+    reader = lc.records.read([])
     original = reader.settings
     log = []
 
@@ -1519,18 +1519,18 @@ def test_prepared_default_pass_binds_settings_and_respects_source_hooks(monkeypa
     monkeypatch.setattr(reader, "open_source", opened)
     assert reader.validate(schema).rows_examined == 1
     assert not reader.is_open
-    reader.settings = lc.RecordsSettings(max_rows=0)
+    reader.settings = lc.records.Settings(max_rows=0)
     with pytest.raises(lc.ReaderStateError, match="settings changed"):
         reader.validate(schema)
     assert log == ["enter", "exit"]
 
     # Replacing a factory setting before first use still binds that replacement.
-    other = lc.records([{"orderId": 1}], max_rows=0)
+    other = lc.records.read([{"orderId": 1}], max_rows=0)
     other.settings = original
     with other:
         assert other.validate(schema).valid
         assert other.validate(schema).valid
-    limited = lc.records([{"orderId": 1}], max_rows=0)
+    limited = lc.records.read([{"orderId": 1}], max_rows=0)
     with pytest.raises(lc.LimitExceededError):
         limited.validate(schema)
     limited.settings = original
@@ -1540,7 +1540,7 @@ def test_prepared_default_pass_binds_settings_and_respects_source_hooks(monkeypa
 
 def test_prepared_default_pass_preserves_busy_poison_and_exhaustion() -> None:
     schema = Sequenced.compile()
-    assert lc.records([]).validate(schema).valid
+    assert lc.records.read([]).validate(schema).valid
 
     def rows():
         assert reader.is_open
@@ -1549,7 +1549,7 @@ def test_prepared_default_pass_preserves_busy_poison_and_exhaustion() -> None:
         yield {"orderId": 1}
         raise RuntimeError("broken producer")
 
-    reader = lc.records(rows())
+    reader = lc.records.read(rows())
     with reader:
         with pytest.raises(lc.ProducerError):
             reader.validate(schema)
@@ -1569,11 +1569,11 @@ def test_capacity_reuse_tracks_reservations_and_keeps_results_independent(adapte
 
     if adapter == "arrow":
         pa = pytest.importorskip("pyarrow")
-        reader = lc.arrow(pa.record_batch([[0, 0]], names=["qty"]))
+        reader = lc.arrow.read(pa.record_batch([[0, 0]], names=["qty"]))
     elif adapter == "json":
-        reader = lc.json(b'[{"qty":0},{"qty":0}]')
+        reader = lc.json.read(b'[{"qty":0},{"qty":0}]')
     else:
-        reader = lc.records([{"qty": 0}, {"qty": 0}])
+        reader = lc.records.read([{"qty": 0}, {"qty": 0}])
     schema = Entry.compile()
     call = _routes._call
     capacities = []
@@ -1604,7 +1604,7 @@ def test_capacity_reuse_tracks_reservations_and_keeps_results_independent(adapte
 def test_checked_report_metadata_does_not_mask_inconsistent_restored_state() -> None:
     from licanius_api._reports import _restore_report
 
-    report = lc.records([{"orderId": 1}]).validate(Sequenced.compile())
+    report = lc.records.read([{"orderId": 1}]).validate(Sequenced.compile())
     fields = report._values()
     for index, value in (
         (2, 0), (5, dataclasses.replace(report.execution, effective_workers=2)),
@@ -1634,25 +1634,25 @@ def test_prepared_arrow_validation_rechecks_limits_and_stream_on_every_pass() ->
     schema = Entry.compile()
     producer = Source()
     producer.batch = pa.record_batch([[1] * 4096], names=["qty"])
-    assert lc.arrow(producer).validate(schema).valid
+    assert lc.arrow.read(producer).validate(schema).valid
     assert producer.exports == 1
-    estimate = lc.arrow(producer, workers=2).estimate_workspace(schema)
+    estimate = lc.arrow.read(producer, workers=2).estimate_workspace(schema)
     exact = lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)
     with pytest.raises(lc.MemoryBudgetError):
-        lc.arrow(producer, workers=2).validate(
+        lc.arrow.read(producer, workers=2).validate(
             schema, options=dataclasses.replace(exact, max_workspace_bytes=estimate.required_bytes - 1),
         )
     assert producer.exports == 1
     producer.batch = pa.record_batch([[1, 0, None, 1]], names=["qty"]).slice(1, 2)
-    result = lc.arrow(producer, workers=2).validate(schema, options=exact)
+    result = lc.arrow.read(producer, workers=2).validate(schema, options=exact)
     assert result.execution.requested_workers == 2
     assert findings(result) == [(0, "qty", "lower_bound"), (1, "qty", "null_not_allowed")]
     assert producer.exports == 2
     with pytest.raises(lc.LimitExceededError):
-        lc.arrow(producer, max_batches=0).validate(schema)
+        lc.arrow.read(producer, max_batches=0).validate(schema)
     assert producer.exports == 3
     producer.batch = pa.record_batch([["wrong"]], names=["qty"])
-    mismatch = lc.arrow(producer).validate(schema)
+    mismatch = lc.arrow.read(producer).validate(schema)
     assert mismatch.stage == "metadata" and mismatch.execution.requested_workers == 1
     assert producer.exports == 4
 
@@ -1675,7 +1675,7 @@ def test_whole_list_normalization_detaches_in_model_order_and_charges_actual_val
         8 + 64 + 2 * 48 + len(key) + len("label") + 32 + 64 + len(item["label"].encode())
         for item in before
     )
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     result, output = reader.normalize(schema, coerce=coerce, names=names, max_output_bytes=exact)
     assert result.valid and result.rows_examined == 3
     assert output == expected and all(list(item) == [key, "label"] for item in output)
@@ -1697,7 +1697,7 @@ def test_strict_list_normalization_is_recursive_and_iterator_snapshots_are_per_p
 
     repeated = {"ids": [1, 2]}
     source = [repeated, repeated]
-    report, output = lc.records(source).normalize(Entry)
+    report, output = lc.records.read(source).normalize(Entry)
     assert report.valid and output == source
     output[0]["ids"].append(3)
     assert output[1] == repeated == {"ids": [1, 2]}
@@ -1707,7 +1707,7 @@ def test_strict_list_normalization_is_recursive_and_iterator_snapshots_are_per_p
         repeated["ids"].append(4)
         yield repeated
 
-    result, snapshots = lc.records(rows()).normalize(Entry)
+    result, snapshots = lc.records.read(rows()).normalize(Entry)
     assert result.valid and snapshots == [{"ids": [1, 2]}, {"ids": [1, 2, 4]}]
     assert snapshots[1]["ids"] is not repeated["ids"]
 
@@ -1721,7 +1721,7 @@ def test_ordered_prefix_before_conversion_or_late_failure(cap) -> None:
     first = {"qty": 2}
     source = [first] * 1025 + [{"qty": "3"}, first]
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     report, output = reader.normalize(schema, coerce=True, options=options)
     assert report.valid and report.rows_examined == len(source)
     assert output[-2] == {"qty": 3} and source[-2] == {"qty": "3"}
@@ -1736,7 +1736,7 @@ def test_ordered_prefix_before_conversion_or_late_failure(cap) -> None:
 
 
 def test_records_reader_honors_explicit_limits_and_exact_option_types() -> None:
-    reader = lc.records([{"orderId": False}])
+    reader = lc.records.read([{"orderId": False}])
     schema = Sequenced.compile()
     limited = reader.validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
     assert limited.error_count == 1 and not limited.errors and limited.failure_summary[0].count == 1
@@ -1752,7 +1752,7 @@ def test_prepared_report_rejects_loss_of_checked_prefix_and_bad_empty_counts(mon
     from licanius_api import _execution, _providers
 
     schema = Sequenced.compile()
-    assert lc.records([]).validate(schema).valid
+    assert lc.records.read([]).validate(schema).valid
     if use_native:
         assert _providers._native_diagnostic("check_validation_wire") is not None
     else:
@@ -1783,7 +1783,7 @@ def test_normalization_keeps_valid_runs_between_converted_rows(changes) -> None:
         source[index] = {"qty": str(index + 1)}  # type: ignore[dict-item]
     original = [row.copy() for row in source]
     expected = [{"qty": int(row["qty"])} for row in source]
-    reader = lc.records(source, max_rows=len(source))
+    reader = lc.records.read(source, max_rows=len(source))
     report, rows = reader.normalize(schema, coerce=True)
     assert report.valid and report.rows_examined == len(source)
     assert rows == expected and all(type(row["qty"]) is int for row in rows)
@@ -1795,7 +1795,7 @@ def test_normalization_keeps_valid_runs_between_converted_rows(changes) -> None:
     assert output is None and strict.error_count == len(changes)
     assert findings(strict) == [(row, "qty", "type_mismatch") for row in changes]
     with pytest.raises(lc.LimitExceededError):
-        lc.records(source, max_rows=len(source) - 1).normalize(schema, coerce=True)
+        lc.records.read(source, max_rows=len(source) - 1).normalize(schema, coerce=True)
 
 
 @pytest.mark.parametrize("cap", [0, 1, 4, 100])
@@ -1809,7 +1809,7 @@ def test_repeated_values_are_checked_again_on_key_rule_or_pass_changes(cap: int)
     schema = Line.compile()
     source = [{"qty": 7} for _ in range(2053)]
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     report = reader.validate(schema, options=options)
     assert report.valid and report.rows_examined == len(source)
     assert reader.validate(Higher, options=options).error_count == len(source)
@@ -1819,7 +1819,7 @@ def test_repeated_values_are_checked_again_on_key_rule_or_pass_changes(cap: int)
     source[2051] = {"qty": 2**100}
     source[2052] = {"qty": 0}
     # An iterator cannot take the exact-list path.
-    standard = lc.records(iter(source)).validate(schema, options=options)
+    standard = lc.records.read(iter(source)).validate(schema, options=options)
     strict = reader.validate(schema, options=options)
     assert strict == standard and strict.rows_examined == len(source)
     assert strict.error_count == 6 and len(strict.errors) == min(6, cap)
@@ -1837,13 +1837,13 @@ def test_ordered_runs_keep_field_positions_after_reorder_and_late_error() -> Non
     source = [{"low": 1, "high": 7} for _ in range(1026)]
     source[0] = {"high": 7, "low": 1}
     source[513] = {"low": "2", "high": 6}  # type: ignore[dict-item]
-    report, output = lc.records(source).normalize(schema, coerce=True)
+    report, output = lc.records.read(source).normalize(schema, coerce=True)
     assert report.valid and report.rows_examined == len(source)
     assert all(list(row) == ["low", "high"] for row in output)
     assert output[513] == {"low": 2, "high": 6}
     assert output[512] == output[514] == output[-1] == {"low": 1, "high": 7}
     source[-1] = {"low": 7, "high": 1}
-    invalid, output = lc.records(source).normalize(schema, coerce=True)
+    invalid, output = lc.records.read(source).normalize(schema, coerce=True)
     assert output is None and invalid.error_count == 2
     assert findings(invalid) == [(1025, "low", "upper_bound"), (1025, "high", "lower_bound")]
 
@@ -1854,7 +1854,7 @@ def test_strict_fixed_width_output_is_owned_and_honors_the_exact_charge() -> Non
 
     row = {"qty": 3}
     source = [row, row, {"qty": None}, row]
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     cost = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
     for budget in (cost, 2**32):
         report, output = reader.normalize(Line, max_output_bytes=budget)
@@ -1875,20 +1875,20 @@ def test_flat_json_signed_integer_tokens_preserve_rules_and_conversion_policy() 
 
     schema = Numbers.compile()
     data = b'[{"a":-5, "b":-0\t,"c":9\n,"d":7 },{"d":-7,"c":-8,"b":910,"a":-128}]'
-    report, output = lc.json(data).normalize(schema)
+    report, output = lc.json.read(data).normalize(schema)
     assert report.valid is False and output is None
     assert findings(report) == [(1, "a", "lower_bound")]
-    report, output = lc.json(data.replace(b"-128", b"-1")).normalize(schema)
+    report, output = lc.json.read(data.replace(b"-128", b"-1")).normalize(schema)
     assert report.valid and output == [
         {"a": -5, "b": 0, "c": 9, "d": 7},
         {"a": -1, "b": 910, "c": -8, "d": -7},
     ]
     assert all(type(number) is int for row in output for number in row.values())
-    reader = lc.json(b'[{"a":-2,"b":1e2,"c":-2.0,"d":-9223372036854775808}]')
+    reader = lc.json.read(b'[{"a":-2,"b":1e2,"c":-2.0,"d":-9223372036854775808}]')
     assert findings(reader.validate(schema)) == [(0, "b", "type_mismatch"), (0, "c", "type_mismatch")]
     report, output = reader.normalize(schema, coerce=True)
     assert report.valid and output == [{"a": -2, "b": 100, "c": -2, "d": -(2**63)}]
-    invalid = lc.json(b'[{"a":-9,"b":32768,"c":0,"d":9}]')
+    invalid = lc.json.read(b'[{"a":-9,"b":32768,"c":0,"d":9}]')
     report = invalid.validate(schema, options=lc.ValidationOptions(max_errors=2))
     assert report.error_count == 3 and report.truncated
     assert findings(report) == [(0, "a", "lower_bound"), (0, "b", "out_of_range")]
@@ -1900,7 +1900,7 @@ def test_flat_json_signed_integer_rejects_bad_boundaries_after_cap(token: bytes)
         qty: Annotated[lc.Int64, lc.Ge(1)]
 
     data = b'[{"qty":0},{"qty":' + token + b'}]'
-    reader = lc.json(data)
+    reader = lc.json.read(data)
     options = lc.ValidationOptions(max_errors=0)
     with pytest.raises(lc.JsonDocumentError):
         reader.validate(Quantity, options=options)
@@ -1928,7 +1928,7 @@ def test_large_single_field_output_has_independent_rows_and_preserves_values(
         source[change] = {"qty": -0.0}
         if change + 1 < size:
             source[change + 1] = {"qty": None}
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     report, rows = reader.normalize(Measurement, coerce=coerce)
     assert report.valid and report.rows_examined == size
     assert type(rows) is list and rows == source and rows is not source
@@ -1952,7 +1952,7 @@ def test_large_unchanged_records_obey_budgets_and_late_failures(coerce: bool) ->
 
     schema = Line.compile()
     rows = [{"qty": 1 + i % 2} for i in range(8200)]
-    reader = lc.records(rows)
+    reader = lc.records.read(rows)
     exact = 64 + len(rows) * (8 + 64 + 48 + 3 + 32)
     required = reader.estimate_workspace(schema, operation="normalize", coerce=coerce).required_bytes
     assert required is not None
@@ -1985,7 +1985,7 @@ def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkey
     schema = Line.compile()
     row = {"qty": 3}
     source = [row] * 4096
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     exact = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
     with monkeypatch.context() as scope:
         def other_builder(*_args, **_kwargs):
@@ -2015,7 +2015,7 @@ def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
     rows = [{"qty": 3} for _ in range(1024)]
     rows.extend(({"qty": "4"}, {"qty": 0}, {"qty": 1, "extra": 2}, {"qty": 2}))
     for source in (rows, iter(rows)):
-        report, output = lc.records(source).normalize(Line, coerce=True)
+        report, output = lc.records.read(source).normalize(Line, coerce=True)
         assert output is None and report.error_count == 2
         assert report.rows_examined == len(rows)
         assert findings(report) == [(1025, "qty", "lower_bound"), (1026, None, "extra_field")]
@@ -2027,7 +2027,7 @@ def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
 
     schema = Line.compile()
     source = [{"qty": 3} for _ in range(65536)]
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     exact = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
     report, rows = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
     assert report.valid and rows == source
@@ -2056,13 +2056,13 @@ def test_distinct_signed_records_preserve_bounds_and_diagnostics(kind, coerce: b
     # After two distinct accepted values, the next exact int needs a new
     # range check. Include both endpoints and the valid value -1.
     rows = [{"qty": n} for n in (1, 2, -5, -1, 99, 0, 3)]
-    report, output = lc.records(rows).normalize(schema, coerce=coerce, options=options)
+    report, output = lc.records.read(rows).normalize(schema, coerce=coerce, options=options)
     assert report.valid and output == rows
     assert all(a is not b for a, b in zip(output, rows))
     for value in (-6, 100, 128, -(2**100), 2**100, True, "7"):
         source = [*rows, {"qty": value}, {"qty": 8}, {"qty": 9}, {"qty": 10}]
-        direct, output = lc.records(source).normalize(schema, coerce=coerce, options=options)
-        reference, expected = lc.records(iter(source)).normalize(schema, coerce=coerce, options=options)
+        direct, output = lc.records.read(source).normalize(schema, coerce=coerce, options=options)
+        reference, expected = lc.records.read(iter(source)).normalize(schema, coerce=coerce, options=options)
         assert direct == reference and output == expected
         if coerce and value == "7":
             assert direct.valid and output[len(rows)] == {"qty": 7}
@@ -2080,7 +2080,7 @@ def test_strict_normalization_without_provider_materialization(monkeypatch) -> N
 
     monkeypatch.setattr(_provider, "supports_strict_output", False)
     source = [{"qty": 3}] * 1024
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     report, output = reader.normalize(Line)
     assert report.valid and output == source and len(set(map(id, output))) == len(source)
     source[-1] = {"qty": "3"}
@@ -2098,10 +2098,10 @@ def test_scalar_run_cannot_reuse_a_check_for_an_equal_noncanonical_value() -> No
     rows[3072] = {"qty": 2**100}
     for coerce in (False, True):
         options = lc.ValidationOptions(max_errors=2, summarize=True)
-        direct = lc.records(rows).validate(Line, coerce=coerce, options=options)
-        reference = lc.records(iter(rows)).validate(Line, coerce=coerce, options=options)
+        direct = lc.records.read(rows).validate(Line, coerce=coerce, options=options)
+        reference = lc.records.read(iter(rows)).validate(Line, coerce=coerce, options=options)
         assert direct == reference and not direct.valid
-    report, output = lc.records(rows).normalize(Line)
+    report, output = lc.records.read(rows).normalize(Line)
     assert output is None and report.error_count == 3
 
 
@@ -2110,7 +2110,7 @@ def test_flat_json_scalar_parsing_keeps_document_and_output_checks() -> None:
         qty: Annotated[lc.Int64, lc.Ge(1)]
 
     payload = b'[' + b','.join([b'{"qty":3}', b'{"qty":"4"}'] * 2048) + b']'
-    reader = lc.json(payload)
+    reader = lc.json.read(payload)
     strict = reader.validate(Line, options=lc.ValidationOptions(max_errors=2))
     assert strict.error_count == 2048 and findings(strict) == [
         (1, "qty", "type_mismatch"), (3, "qty", "type_mismatch"),
@@ -2118,4 +2118,4 @@ def test_flat_json_scalar_parsing_keeps_document_and_output_checks() -> None:
     report, rows = reader.normalize(Line, coerce=True)
     assert report.valid and rows == [{"qty": 3}, {"qty": 4}] * 2048
     with pytest.raises(lc.JsonDocumentError):
-        lc.json(payload[:-1] + b',{"qty":1e}]').validate(Line, options=lc.ValidationOptions(max_errors=0))
+        lc.json.read(payload[:-1] + b',{"qty":1e}]').validate(Line, options=lc.ValidationOptions(max_errors=0))

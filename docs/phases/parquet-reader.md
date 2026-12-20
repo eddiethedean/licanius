@@ -11,7 +11,7 @@ search:
 
 **Goal.** Validate a Parquet file from its footer and decoded batches without the caller managing `pyarrow.parquet`. Check column names and types from metadata before any data page is read. Decode only the columns the model reads.
 
-**0.13 baseline.** `lc.arrow` validates PyArrow tables, batches and C streams with ownership preserved. Callers can pass `pq.ParquetFile(path).iter_batches()` today, but get no footer-only schema check and no column pruning tied to the model.
+**0.13 baseline.** `lc.arrow.read` validates PyArrow tables, batches and C streams with ownership preserved. Callers can pass `pq.ParquetFile(path).iter_batches()` today, but get no footer-only schema check and no column pruning tied to the model.
 
 ```python
 import licanius as lc
@@ -25,9 +25,9 @@ with lc.parquet("orders.parquet") as orders:
 
 | Call | Behavior |
 |---|---|
-| `lc.parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `ArrowReader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
+| `lc.parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `lc.arrow.Reader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface) through the Arrow route. `normalize` returns a PyArrow table. |
-| `reader.check_schema(model)` | Reads only the footer. No `schema` argument is needed, unlike `ArrowReader.check_schema`. |
+| `reader.check_schema(model)` | Reads only the footer. No `schema` argument is needed, unlike `lc.arrow.Reader.check_schema`. |
 | `licanius_arrow` | Also exports `parquet`, `ParquetReader` and `ParquetSettings`. Pure Python over `pyarrow.parquet`. Requires PyArrow. No new native code or distribution. |
 
 ## Rules
@@ -37,14 +37,14 @@ with lc.parquet("orders.parquet") as orders:
 - Then read only the bound columns. Never decode an ignored or excluded column.
 - `row` is the zero-based row in the file, counted across the selected row groups in file order. With `row_groups`, rows are counted within the selection and the report records the selection.
 - A corrupt footer, page or decompression failure raises `ProducerError` with the PyArrow error chained. No report or output.
-- `max_batches`, workers, text conversion and output limits follow `ArrowSettings`.
+- `max_batches`, workers, text conversion and output limits follow `lc.arrow.Settings`.
 
 ## Testing and gates
 
-- **Parity.** For every Arrow conformance fixture that Parquet can store, write a file and compare with `lc.arrow` on the table read back. Require identical reports and output.
+- **Parity.** For every Arrow conformance fixture that Parquet can store, write a file and compare with `lc.arrow.read` on the table read back. Require identical reports and output.
 - **Pruning.** Count decoded columns and pages with an instrumented file and require none for ignored columns or after a footer schema finding.
 - **Rows.** Multiple row groups, empty row groups, `row_groups` selections and batch sizes that split row groups.
 - **Ownership.** Paths and caller-owned files, early exit, reopening and cleanup on corrupt pages.
-- **Performance.** Wide files where the model reads few columns, against `pq.read_table` plus `lc.arrow`.
+- **Performance.** Wide files where the model reads few columns, against `pq.read_table` plus `lc.arrow.read`.
 
 Gates: P1 schema and pruning, P2 parity and rows, P3 ownership and errors, P4 PyArrow version matrix, P5 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).

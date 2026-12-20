@@ -16,8 +16,8 @@ class Employee(ValidationModel):
 
 schema = Employee.compile()
 assert Employee.compile() is schema
-assert lc.record({"Employee ID": 1, "age": 30, "salary": None, "active": True}).validate(schema).valid
-assert not lc.record({"Employee ID": 1, "age": 30, "active": True}).validate(schema).valid
+assert lc.records.read_one({"Employee ID": 1, "age": 30, "salary": None, "active": True}).validate(schema).valid
+assert not lc.records.read_one({"Employee ID": 1, "age": 30, "active": True}).validate(schema).valid
 ```
 
 Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item. Use [dataset rules](DATASETS.md) to compare adjacent rows or check groups in an ordered Arrow input.
@@ -62,7 +62,7 @@ row = {
     "header": {"account.id": 9, "sequence": None},
     "payments": [{"account.id": 9, "sequence": None, "cents": 25}],
 }
-for report in (lc.record(row).validate(schema), lc.json(json.dumps([row]).encode()).validate(schema)):
+for report in (lc.records.read_one(row).validate(schema), lc.json.read(json.dumps([row]).encode()).validate(schema)):
     issue, = report.errors
     assert issue.path == ("payments", 0, "sequence")
     assert issue.code == "null_not_allowed"
@@ -108,8 +108,8 @@ class RegionalAccount(PublicAccount, project={"region": lc.extend(from_=Imported
 schema = ImportedAccount.compile()
 assert schema.fields == ("id", "source", "region", "active")
 row = {"account.id": 7, "source": "billing", "region": "west", "active": True}
-assert lc.record(row).validate(schema).valid
-assert not lc.record({**row, "account.id": 0}).validate(schema).valid
+assert lc.records.read_one(row).validate(schema).valid
+assert not lc.records.read_one({**row, "account.id": 0}).validate(schema).valid
 assert PublicAccount.compile().fields == ("id", "source", "active")
 assert RegionalAccount.compile().fields == schema.fields
 ```
@@ -135,15 +135,15 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | `Float32`, `Float64` | float32/64 | Exact finite `float`; Float32 must round-trip losslessly |
 | `Bool` | boolean (bit-packed) | Exact `bool` |
 | `str`, `Utf8` | UTF-8, 32-bit offsets | Exact `str` with Unicode scalar values |
-| `licanius_arrow.LargeUtf8` | UTF-8, 64-bit offsets | Exact `str` with Unicode scalar values |
+| `lc.arrow.LargeUtf8` | UTF-8, 64-bit offsets | Exact `str` with Unicode scalar values |
 | `bytes`, `Binary` | Binary, 32-bit offsets | Exact `bytes` |
-| `licanius_arrow.LargeBinary` | Binary, 64-bit offsets | Exact `bytes` |
+| `lc.arrow.LargeBinary` | Binary, 64-bit offsets | Exact `bytes` |
 | `int`, `float`, `bool` | int64, float64, boolean | Aliases for `Int64`, `Float64`, `Bool` |
 | `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` | Decimal128 (p ≤ 38) or Decimal256 | Exact finite `decimal.Decimal` with exponent `-s` |
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
 
-Names prefixed `licanius_arrow.` need the Arrow adapter and a model derived from `licanius_arrow.Model`. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
+Names prefixed `lc.arrow.` need the Arrow adapter and a model derived from `lc.arrow.Model`. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 
 ## Nested models and lists
 
@@ -175,7 +175,7 @@ class Order(ValidationModel):
     line_items: Annotated[list[Item | None], Alias("lineItems"), MaxLength(2)]
 
 
-report = lc.record({"lineItems": [None, {"quantity": 0}]}).validate(Order.compile())
+report = lc.records.read_one({"lineItems": [None, {"quantity": 0}]}).validate(Order.compile())
 issue, = report.errors
 assert issue.path == ("line_items", 1, "quantity")
 assert issue.code == "lower_bound"
@@ -190,7 +190,7 @@ assert issue.code == "lower_bound"
 
 ## Arrow storage
 
-Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Derive the model from `licanius_arrow.Model` and add `licanius_arrow.Dictionary(index_type)` or `licanius_arrow.RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to flat integer, float, and Boolean fields. Temporal, calendar interval, and decimal fields require unencoded Arrow storage. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
+Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Derive the model from `lc.arrow.Model` and add `lc.arrow.Dictionary(index_type)` or `lc.arrow.RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to flat integer, float, and Boolean fields. Temporal, calendar interval, and decimal fields require unencoded Arrow storage. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
 
 ## Constraints
 
@@ -243,7 +243,7 @@ class Account(lc.ValidationModel):
     status: Annotated[str, lc.OneOf("active", "paused")]
     digest: Annotated[bytes, lc.ExactLength(32)]
 
-report = lc.records([
+report = lc.records.read([
     {"handle": "ops_1", "status": "active", "digest": b"x" * 32},
     {"handle": "ops_2", "status": "unknown", "digest": b"x" * 32},
 ]).validate(Account.compile(), options=lc.ValidationOptions(max_errors=1, summarize=True))
@@ -272,7 +272,7 @@ class Order(lc.ValidationModel, extra="ignore"):
     note: Annotated[str, lc.Alias("Note", allow_name=True)]
 
 
-reader = lc.records([
+reader = lc.records.read([
     {"orderId": 1, "quantity": 2, "Note": "a", "trace": "x"},
     {"order-id": 2, "quantity": 3, "note": "b"},
 ])
@@ -284,7 +284,7 @@ _, aliased = reader.normalize(Order, names="alias")
 assert aliased is not None
 assert aliased[1] == {"orderId": 2, "quantity": 3, "Note": "b"}
 
-issue, = lc.record({"order_id": 3, "quantity": 1, "note": "c"}).validate(Order).errors
+issue, = lc.records.read_one({"order_id": 3, "quantity": 1, "note": "c"}).validate(Order).errors
 assert (issue.code, issue.field) == ("forbidden_name", "order_id")
 
 
@@ -296,7 +296,7 @@ class BulkOrder(Order, project={
 
 
 assert BulkOrder.compile().fields == ("order_id", "quantity")
-issue, = lc.record({"orderId": 4, "quantity": 5}).validate(BulkOrder).errors
+issue, = lc.records.read_one({"orderId": 4, "quantity": 5}).validate(BulkOrder).errors
 assert (issue.field, issue.code) == ("quantity", "lower_bound")
 ```
 

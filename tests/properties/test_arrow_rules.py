@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 import pyarrow as pa
 import pytest
 from hypothesis import example, given
@@ -44,7 +44,7 @@ def test_ordered_rules_preserve_state_across_batches(rows, data):
             with pa.RecordBatchReader.from_batches(
                 batch.schema, partition(batch, cuts)
             ) as stream:
-                result = getattr(lc.arrow(stream), operation)(model, options=options)
+                result = getattr(lc.arrow.read(stream), operation)(model, options=options)
             report = result[0] if operation == "normalize" else result
             check_data(report, len(rows), len(expected), cap, operation=operation)
             assert [
@@ -85,7 +85,7 @@ def test_decimal_coefficients_and_timestamp_ticks(rows):
             expected.append((i, ("tick",), "lower_bound", None))
         if coeff % 5:
             expected.append((i, ("amount",), "not_multiple_of", None))
-    check_paths(lc.arrow(batch).validate(Rich), expected, len(rows), 100)
+    check_paths(lc.arrow.read(batch).validate(Rich), expected, len(rows), 100)
 
 
 class Text(lc.ValidationModel):
@@ -109,7 +109,7 @@ def test_explicit_arrow_text_conversion(values, label, large):
         [pa.array(values, type=pa.int64()), labels], names=["x", "label"]
     )
     mapping = {"x": descriptor}
-    assert lc.arrow(text, text_sources=mapping).validate(Text).stage == "metadata"
+    assert lc.arrow.read(text, text_sources=mapping).validate(Text).stage == "metadata"
     expected = []
     for i, value in enumerate(values):
         if value < 0:
@@ -117,18 +117,18 @@ def test_explicit_arrow_text_conversion(values, label, large):
         if len(label) < 2:
             expected.append((i, ("label",), "min_length", None))
     check_paths(
-        lc.arrow(text, text_sources=mapping).validate(Text, coerce=True),
+        lc.arrow.read(text, text_sources=mapping).validate(Text, coerce=True),
         expected,
         len(values),
         100,
     )
     check_paths(
-        lc.arrow(typed, text_sources=mapping).validate(Text), expected, len(values), 100
+        lc.arrow.read(typed, text_sources=mapping).validate(Text), expected, len(values), 100
     )
-    report, output = lc.arrow(text, text_sources=mapping).normalize(Text, coerce=True)
+    report, output = lc.arrow.read(text, text_sources=mapping).normalize(Text, coerce=True)
     check_paths(report, expected, len(values), 100, operation="normalize")
     assert (None if output is None else output.to_pylist()) == (
         None if expected else [{"x": value, "label": label} for value in values]
     )
     with pytest.raises(lc.InvalidOptionError):
-        lc.arrow(text, text_sources={"unknown": descriptor}).validate(Text, coerce=True)
+        lc.arrow.read(text, text_sources={"unknown": descriptor}).validate(Text, coerce=True)

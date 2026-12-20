@@ -6,7 +6,7 @@ import licanius as lc
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
-from licanius_json import JsonFormat
+from licanius.json import JsonFormat
 from report_checks import check_paths
 
 
@@ -69,9 +69,9 @@ def test_recursive_normalization_and_output_charges(values, coerce, text, names)
 
     def factories():
         return (
-            lambda: lc.records(source),
-            lambda: lc.json(json.dumps(source).encode()),
-            lambda: lc.records(
+            lambda: lc.records.read(source),
+            lambda: lc.json.read(json.dumps(source).encode()),
+            lambda: lc.records.read(
                 [{"明細": json.dumps(items).encode()}], formats={"items": JsonFormat()}
             ),
         )
@@ -93,7 +93,7 @@ def test_recursive_normalization_and_output_charges(values, coerce, text, names)
                 )
                 assert exact.valid and projected == output_expected
             if names == "alias":
-                assert lc.records(output).validate(Receipt).valid
+                assert lc.records.read(output).validate(Receipt).valid
             output[0].clear()
         assert source == original
 
@@ -107,7 +107,7 @@ def test_normalization_snapshots_reused_producer_row(values):
             shared["q"] = value
             yield shared
 
-    report, output = lc.records(source()).normalize(Item)
+    report, output = lc.records.read(source()).normalize(Item)
     assert report.valid and output == [{"quantity": value} for value in values]
     assert len({id(row) for row in output}) == len(values)
     output[0]["quantity"] = -1

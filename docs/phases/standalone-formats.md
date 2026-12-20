@@ -14,7 +14,7 @@ search:
 For example, a future JSON adapter could expose two standalone operations on the same object used in `formats`. Each call handles one in-memory value. The JSON encoder returns UTF-8 bytes, so a destination requiring text can explicitly decode those bytes as UTF-8.
 
 ```python
-import licanius_json as json
+import licanius.json as json
 
 fmt = json.JsonFormat()
 payload = fmt.encode({"itemCount": 2}, max_output_bytes=1024)
@@ -27,7 +27,7 @@ To validate the [receipt](../READERS.md#normalized-embedded-values) and then pre
 ```python
 import licanius as lc
 
-reader = lc.record(row, formats={"data": fmt})
+reader = lc.records.read_one(row, formats={"data": fmt})
 report, result = reader.normalize(Receipt, coerce=True, names="alias")
 if report.valid and result is not None:
     stored = {**result, "data": fmt.encode(result["data"]).decode("utf-8")}
@@ -90,6 +90,6 @@ assert encode_label(AsciiEncoder(), "ready") == b"ready"
 
 Verify independent encoder-only and decoder-only implementations with mypy and Pyright. Before releasing the decoder protocol, settle the shared context signature with the [custom decoder phase](custom-decoders.md). A standalone call needs no reader wrapper or collection builder.
 
-For a custom standalone decoder that produces an exact dict, `lc.record(decoder.decode(payload)).validate(Model)` checks the resulting dict. The caller owns decoding costs and errors, and validation cannot recover discarded source information.
+For a custom standalone decoder that produces an exact dict, `lc.records.read_one(decoder.decode(payload)).validate(Model)` checks the resulting dict. The caller owns decoding costs and errors, and validation cannot recover discarded source information.
 
 **Questions to settle before adoption.** Specify each adapter's supported domains, document framing and precision, especially JSON numbers, binary, decimals and timestamps. Test `decode(encode(value))` for the supported lossless subset. Do not promise original whitespace or byte identity. Use finite limits per standalone call with checked output charges, parser depth and workspace bounds. Raise a bounded exception on malformed input, unsupported values or limit failure, with no partial value. Do not run an extra standalone decode inside validation. Decide separately whether direct parsing adds enough value for users who already have a reader.

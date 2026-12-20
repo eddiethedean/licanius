@@ -5,7 +5,6 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
-from licanius_records import RecordsReader
 
 
 class Entry(lc.ValidationModel):
@@ -34,7 +33,7 @@ class SessionMachine(RuleBasedStateMachine):
                     log.append(("pull", value))
                     yield {"x": value}
 
-        class Counted(RecordsReader):
+        class Counted(lc.records.Reader):
             @contextmanager
             def open_source(self):
                 log.append("open")
@@ -148,7 +147,7 @@ def test_failure_trace(failure, rows):
             if failure in ("first_pull", "read_and_exit"):
                 raise OSError("read")
 
-    class Reader(RecordsReader):
+    class Reader(lc.records.Reader):
         reusable = True
         reopenable = True
 

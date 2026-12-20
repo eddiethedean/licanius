@@ -11,9 +11,9 @@ from typing_extensions import TypedDict as BackportTypedDict
 
 import licanius as lc
 import licanius_api as api
-import licanius_arrow as arrow
-import licanius_json as json
-import licanius_records as records
+import licanius.arrow as arrow
+import licanius.json as json
+import licanius.records as records
 
 
 class Entry(lc.ValidationModel):
@@ -60,21 +60,21 @@ def check_records() -> None:
     row = {"x": 1}
     typed: Row = {"x": 1, "name": "a"}
     formats = {"anything": json.JsonFormat()}
-    assert_type(lc.record(row, formats=formats), lc.RecordReader[lc.RecordsSettings])
+    assert_type(lc.records.read_one(row, formats=formats), lc.records.SingleReader[lc.records.Settings])
     batch = [row]
-    assert_type(lc.records(batch), lc.RecordsReader[lc.RecordsSettings])
-    assert_type(records.records([typed]).normalize(Entry)[1], list[dict[str, object]] | None)
-    reader = records.record(typed)
+    assert_type(lc.records.read(batch), lc.records.Reader[lc.records.Settings])
+    assert_type(records.read([typed]).normalize(Entry)[1], list[dict[str, object]] | None)
+    reader = records.read_one(typed)
     with reader as session:
         report, output = session.normalize(Entry, names="alias")
         assert_type(output, dict[str, object] | None)
-        assert_type(session.settings, lc.RecordsSettings)
+        assert_type(session.settings, lc.records.Settings)
         assert_type(session.check_support(Entry, operation=report.operation), lc.SupportResult)
     with reader.open_source() as source:
         assert_type(source, Mapping[str, object])
 
 
-class CursorSettings(records.RecordsSettings):
+class CursorSettings(records.Settings):
     fetch_size: Annotated[int, lc.Gt(0)] = 1_000
 
     @lc.settings_check
@@ -84,18 +84,18 @@ class CursorSettings(records.RecordsSettings):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Cursor(records.RecordsReader[CursorSettings]):
+class Cursor(records.Reader[CursorSettings]):
     settings: CursorSettings
 
     def open_source(self) -> AbstractContextManager[Iterator[dict[str, object]]]:
         raise NotImplementedError
 
 
-class Single(records.RecordReader[CursorSettings]):
+class Single(records.SingleReader[CursorSettings]):
     pass
 
 
-class DefaultBatch(lc.RecordsReader):
+class DefaultBatch(lc.records.Reader):
     pass
 
 
@@ -105,19 +105,19 @@ def check_settings(cursor: Cursor, single: Single, batch: DefaultBatch) -> None:
     assert_type(cursor.normalize(Entry)[1], list[dict[str, object]] | None)
     assert_type(single.settings, CursorSettings)
     assert_type(single.normalize(Entry)[1], dict[str, object] | None)
-    assert_type(batch.settings, lc.RecordsSettings)
+    assert_type(batch.settings, lc.records.Settings)
 
 
 def check_arrow_sessions(source: object, schema: object) -> None:
-    reader = arrow.arrow(source, text_sources={"x": arrow.LargeUtf8})
-    assert_type(reader.open(), lc.ArrowReader[lc.ArrowSettings])
+    reader = arrow.read(source, text_sources={"x": arrow.LargeUtf8})
+    assert_type(reader.open(), lc.arrow.Reader[lc.arrow.Settings])
     reader.close()
     with reader as session:
-        assert_type(session, api.ArrowReader[api.ArrowSettings])
+        assert_type(session, api.arrow.Reader[api.arrow.Settings])
         assert_type(session.check_schema(AdapterEntry, schema), lc.ValidationReport)
         _, table = session.normalize(AdapterEntry)
     if table is not None:
-        assert_type(table, lc.ArrowTable)
+        assert_type(table, lc.arrow.ArrowTable)
         assert_type(table.num_rows, int)
         assert_type(table.column_names, list[str])
         assert_type(table.to_pylist(), list[dict[str, object]])
@@ -133,7 +133,7 @@ def check_rules_and_reports() -> None:
     )
     assert_type(schema, lc.CompiledSchema)
     assert_type(schema.fields, tuple[str, ...])
-    reader = json.json(b'[{"x":1}]')
+    reader = json.read(b'[{"x":1}]')
     report, data = reader.normalize(schema, options=lc.ValidationOptions(summarize=True))
     assert_type(data, list[dict[str, object]] | None)
     assert_type(reader.estimate_workspace(schema), lc.WorkspaceEstimate | lc.UnsupportedReason)
@@ -230,10 +230,10 @@ def check_mapping_snapshot() -> None:
     assert_type(CustomMappingProjection.compile(), lc.CompiledSchema)
 
 
-def check_reader_narrowing(reader: lc.RecordReader | lc.RecordsReader) -> None:
+def check_reader_narrowing(reader: lc.records.SingleReader | lc.records.Reader) -> None:
     _, normalized = reader.normalize(Entry)
     assert_type(normalized, dict[str, object] | list[dict[str, object]] | None)
-    if isinstance(reader, lc.RecordsReader):
+    if isinstance(reader, lc.records.Reader):
         assert_type(reader.normalize(Entry)[1], list[dict[str, object]] | None)
     else:
         assert_type(reader.normalize(Entry)[1], dict[str, object] | None)
@@ -258,28 +258,28 @@ def check_declaration_properties() -> None:
 
 
 def check_canonical_settings() -> None:
-    assert_type(lc.ArrowSettings.formats, None)
-    assert_type(lc.ArrowSettings.text_sources, None)
+    assert_type(lc.arrow.Settings.formats, None)
+    assert_type(lc.arrow.Settings.text_sources, None)
     decoder = json.JsonFormat()
     formats = {"a": decoder, ("b", "c"): None}
-    settings = lc.ArrowSettings(formats=formats, text_sources={"a": arrow.LargeUtf8()})
+    settings = lc.arrow.Settings(formats=formats, text_sources={"a": arrow.LargeUtf8()})
     if settings.formats is not None:
         assert_type(settings.formats[("a",)], json.JsonFormat | None)
     if settings.text_sources is not None:
         assert_type(settings.text_sources["a"], type[lc.Utf8])
-    assert_type(replace(settings, formats=settings.formats), lc.ArrowSettings)
+    assert_type(replace(settings, formats=settings.formats), lc.arrow.Settings)
 
 
 def check_runtime_signatures_and_optional_output() -> None:
-    assert "model" in get_type_hints(lc.RecordsReader.normalize)
+    assert "model" in get_type_hints(lc.records.Reader.normalize)
     assert "predicates" in get_type_hints(Entry.compile)
     assert "rules" in get_type_hints(lc.extend)
-    _, rows = lc.records([{"x": 1, "name": "demo"}]).normalize(Entry)
+    _, rows = lc.records.read([{"x": 1, "name": "demo"}]).normalize(Entry)
     if rows is not None:
         assert_type(rows[0]["x"], object)
 
 
-class SingleCursor(lc.RecordReader[lc.RecordsSettings]):
+class SingleCursor(lc.records.SingleReader[lc.records.Settings]):
     def open_source(self) -> AbstractContextManager[Mapping[str, object]]:
         return nullcontext({"x": 1, "name": "demo"})
 
@@ -309,18 +309,18 @@ def check_remaining_contracts() -> None:
     assert_type(DiamondCursor().normalize(Entry)[1], dict[str, object] | None)
     assert_type(BackportEnvelope.compile(), lc.CompiledSchema)
     formats = {("item", "child"): json.JsonFormat()}
-    settings = lc.JsonSettings(formats=formats)
-    assert_type(replace(settings, formats=formats), lc.JsonSettings)
-    assert_type(lc.json(b"[]", formats=formats), lc.JsonReader)
+    settings = lc.json.Settings(formats=formats)
+    assert_type(replace(settings, formats=formats), lc.json.Settings)
+    assert_type(lc.json.read(b"[]", formats=formats), lc.json.Reader)
     assert "rule" in get_type_hints(lc.Component)
     assert_type(lc.Component("days", lc.Ge(1)), lc.Component)
-    report = lc.record({}).validate(Entry)
+    report = lc.records.read_one({}).validate(Entry)
     for error in (lc.ValidationError, lc.SchemaMismatchError, lc.UnsupportedOperationError):
         assert get_type_hints(error.__init__)["report"] is lc.ValidationReport
         assert_type(error(report).report, lc.ValidationReport)
 
 
-def check_reader_contract(source: lc.ArrowReader) -> None:
+def check_reader_contract(source: lc.arrow.Reader) -> None:
     from licanius_api._adapter_protocol import ReportPayload
 
     def accept_report(raw: ReportPayload) -> None:
@@ -330,9 +330,21 @@ def check_reader_contract(source: lc.ArrowReader) -> None:
     accept_report(("metadata", 0, (), 0, (), None))
     options = lc.ValidationOptions(max_workspace_bytes=1_000_000, max_errors=2)
     schema = ProjectionSource.compile()
-    report = lc.records([{"qty": 1}]).validate(schema, options=options)
+    report = lc.records.read([{"qty": 1}]).validate(schema, options=options)
     assert_type(report.workspace.managed_bytes, int)
     assert_type(report.execution.effective_workers, int)
-    assert_type(lc.json(b"[]").normalize(schema, names="alias")[1], list[dict[str, object]] | None)
-    assert_type(source.normalize(schema, coerce=True, max_output_bytes=1024)[1], lc.ArrowTable | None)
+    assert_type(lc.json.read(b"[]").normalize(schema, names="alias")[1], list[dict[str, object]] | None)
+    assert_type(source.normalize(schema, coerce=True, max_output_bytes=1024)[1], lc.arrow.ArrowTable | None)
     assert_type(source.estimate_workspace(schema, operation="normalize"), lc.WorkspaceEstimate | lc.UnsupportedReason)
+
+
+def check_namespaced_imports(source: object) -> None:
+    from licanius.arrow import ArrowTable, Reader, Settings, read
+    from licanius_api.records import read_one
+    from licanius.json import JsonFormat
+
+    assert_type(read(source), Reader[Settings])
+    assert_type(lc.arrow.read(source).normalize(Entry)[1], ArrowTable | None)
+    assert_type(read_one({"x": 1}).normalize(Entry)[1], dict[str, object] | None)
+    assert_type(lc.json.read(b"[]", formats={"payload": JsonFormat()}).settings, lc.json.Settings)
+    assert_type(lc.records.read([{"x": 1}]).settings, lc.records.Settings)

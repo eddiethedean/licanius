@@ -279,7 +279,7 @@ The [0.12 implementation plan](docs/phases/0.12.md) breaks the [architecture red
 
 > **User story** As a Python developer, I want to pass one model to any compatible reader, wrap my own source with a context manager and request normalized output explicitly.
 
-The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defines the [breaking API](docs/READERS.md). [ADR-045](docs/DECISIONS.md#adr-045--2026-12-18--phase-013-implementation-baseline) records the design decisions. The [0.13.0 release notes](docs/releases/0.13.0.md) cover the reader API and its known limitations. The phase record tracks [gate evidence](docs/phases/0.13.md#completion-evidence). Make the reader the public adapter. Accept a model class or an optional compiled snapshot. Support base models everywhere and expose adapter-specific types through explicit imports. Remove the old execution entry points without a compatibility period.
+The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defines the [breaking API](docs/READERS.md). [ADR-045](docs/DECISIONS.md#adr-045--2026-12-18--phase-013-implementation-baseline) records the design decisions. The [0.13.0 release notes](docs/releases/0.13.0.md) cover the reader API and its known limitations. The phase record tracks [gate evidence](docs/phases/0.13.md#completion-evidence). Make the reader the public adapter. Accept a model class or an optional compiled snapshot. Support base models everywhere and expose adapter-specific types in the typed reader modules. Remove the old execution entry points without a compatibility period.
 
 - **13A — declarations and typing.** Verify mixed declarations, parameterized constraints, adapter boundaries, inheritance, exclusions and per-model extra policies against independent schema expectations and plugin-free typing examples. Check [reader settings](docs/READERS.md#reader-settings) for frozen construction, scalar constraints, inherited validation and replacement.
 - **13B — lifecycle.** Prove exactly-once cleanup, lazy instance state and repeated operation semantics for all four reusable and reopenable combinations, including custom readers.
@@ -396,8 +396,8 @@ These are separate, unnumbered proposals. Assign versions when their plans are a
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
 - **[CSV reader](docs/phases/csv-reader.md).** Add the native `licanius-csv` adapter under `licanius[csv]` with RFC 4180 parsing, explicit null tokens and the shared text conversion grammar. Tracks [#86](https://github.com/eddiethedean/licanius/issues/86).
-- **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.parquet()` to the Arrow package as a thin `ArrowReader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
-- **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow` producers, read immutable frames more than once and document their exported Arrow types.
+- **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.parquet()` to the Arrow package as a thin `lc.arrow.Reader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
+- **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow.read` producers, read immutable frames more than once and document their exported Arrow types.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
 
 ## Planned validation follow-ups

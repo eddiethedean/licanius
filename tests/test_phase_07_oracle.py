@@ -107,8 +107,8 @@ def test_seeded_nested_reference_parity(reverse):
     schema = Mixed.compile()
     for cap in (0, 1, 100, len(expected) + 1):
         for report in (
-            lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-            lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
         ):
             assert (report.rows_examined, report.error_count) == (len(rows), len(expected))
             assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
@@ -126,23 +126,23 @@ def test_nested_length_and_child_precedence():
     expected = [("max_length", ("items",)), ("lower_bound", ("items", 1))]
     for cap in (0, 1, 8):
         for report in (
-            lc.record(row).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-            lc.records([row]).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-            lc.records([row]).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
-            lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-            lc.json(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            lc.records.read_one(row).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.records.read([row]).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.records.read([row]).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
         ):
             assert report.error_count == 2
             assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
 
         for report, output in (
-            lc.records([row]).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
-            lc.json(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            lc.records.read([row]).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
         ):
             assert output is None and report.error_count == 2
             assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
-    assert lc.record({'items': None}).validate(schema).valid
-    assert lc.json(b'[{"items":null}]').validate(schema).valid
+    assert lc.records.read_one({'items': None}).validate(schema).valid
+    assert lc.json.read(b'[{"items":null}]').validate(schema).valid
 
 
 class LengthTree(ValidationModel):
@@ -161,14 +161,14 @@ def test_nested_list_rules_precede_children_when_prefix_is_full():
         (1, "lower_bound", ("items", 1, 0)),
     ]
     for cap in (0, 1, 2, 3, 4, 100):
-        normalized_report, output = lc.json(payload).normalize(
+        normalized_report, output = lc.json.read(payload).normalize(
             schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
         )
         assert output is None
         for report in (
             normalized_report,
-            lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-            lc.json(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+            lc.json.read(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)),
         ):
             assert report.error_count == len(expected)
             assert report.truncated == (len(expected) > cap)
@@ -197,11 +197,11 @@ def test_capped_json_keeps_ancestor_paths_through_object_replay():
         (1, None, "extra_field", ()),
     ]
     for cap in (0, 1, 2, 3, 6, 7, 8, 9, 100):
-        converted, output = lc.json(payload).normalize(
+        converted, output = lc.json.read(payload).normalize(
             schema, coerce=True, options=lc.ValidationOptions(max_errors=cap)
         )
         assert output is None
-        for report in (converted, lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap))):
+        for report in (converted, lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap))):
             assert (report.rows_examined, report.error_count) == (2, len(expected))
             assert report.truncated is (len(expected) > cap)
             assert [e.source_name for e in report.errors if e.code == "extra_field"] == [
@@ -260,18 +260,18 @@ def test_nested_wrapped_model_typed_dict_parity(case):
         expected = [(index, code, ("order", *path)) for index, code, path in findings]
         for cap in (0, 1, 100):
             for report in (
-                lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
-                lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+                lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
+                lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=cap)),
             ):
                 assert (report.rows_examined, report.error_count) == (len(rows), len(expected))
                 assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
         for index, row in enumerate(rows):
-            report = lc.record(row).validate(schema)
+            report = lc.records.read_one(row).validate(schema)
             assert [(issue.code, issue.path) for issue in report.errors] == [
                 (code, path) for i, code, path in expected if i == index
             ]
-        row_report, py_output = lc.records(rows).normalize(schema, coerce=True, names="alias")
-        json_report, json_output = lc.json(payload).normalize(schema, coerce=True, names="alias")
+        row_report, py_output = lc.records.read(rows).normalize(schema, coerce=True, names="alias")
+        json_report, json_output = lc.json.read(payload).normalize(schema, coerce=True, names="alias")
         assert row_report.valid == json_report.valid == (case in ("valid", "coerce"))
         # 0.13 normalization returns fresh containers on every route.
         if case == "valid":

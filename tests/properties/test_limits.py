@@ -7,7 +7,7 @@ import pytest
 from hypothesis import event, example, given
 from hypothesis import strategies as st
 from licanius_api import _canonical
-from licanius_json import JsonFormat
+from licanius.json import JsonFormat
 from report_checks import check_paths
 
 
@@ -46,7 +46,7 @@ def test_embedded_decoder_only_sees_rows_inside_limit(values, tail, coerce):
 
     for operation in ("validate", "normalize"):
         pulls = []
-        reader = lc.records(
+        reader = lc.records.read(
             source(pulls), formats={"items": JsonFormat()}, max_rows=limit
         )
         method = getattr(reader, operation)
@@ -91,7 +91,7 @@ def test_one_pass_probe(rows, limit, probe_error):
                 raise OSError("probe")
             yield {"x": -1}
 
-    reader = lc.records(producer(), max_rows=limit)
+    reader = lc.records.read(producer(), max_rows=limit)
     options = lc.ValidationOptions(max_errors=0)
     if rows > limit:
         if probe_error:
@@ -123,7 +123,7 @@ def test_support_and_workspace_preflight_preserve_pass(rows, cap, normalize, exp
             pulled.append(i)
             yield {"x": i}
 
-    reader = lc.records(producer())
+    reader = lc.records.read(producer())
     if explicit:
         reader.open()
     try:
@@ -164,7 +164,7 @@ def test_support_and_workspace_preflight_preserve_pass(rows, cap, normalize, exp
 @given(st.lists(st.integers(-1, 2), max_size=8), st.booleans())
 def test_json_unsupported_policy(values, summarize):
     payload = json.dumps([{"x": value} for value in values]).encode()
-    reader = lc.json(payload)
+    reader = lc.json.read(payload)
     model = Row if summarize else ORDERED
     options = lc.ValidationOptions(summarize=summarize)
     support = reader.check_support(model, options=options)
@@ -185,5 +185,5 @@ def test_output_ceiling_stops_stream_before_next_pull(limit):
 
     # 64-byte outer list, plus 8-byte slot and 145-byte row per occurrence.
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
-        lc.records(source()).normalize(Row, max_output_bytes=64 + 153 * limit)
+        lc.records.read(source()).normalize(Row, max_output_bytes=64 + 153 * limit)
     assert pulls == list(range(limit + 1))

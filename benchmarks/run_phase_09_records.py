@@ -79,11 +79,11 @@ def parse_host(rows, schema):
         }
         for row in rows
     ]
-    return lc.records(normalized).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), normalized
+    return lc.records.read(normalized).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), normalized
 
 
 def setup_case(lc, case):
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     route, count, density, operation = case
     numeric = route == "numeric-text"
@@ -133,9 +133,9 @@ def setup_case(lc, case):
     if external:
         call = lambda: parse_host(rows, schema)
     elif returns_rows:
-        call = lambda: lc.records(rows).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=CAP))
+        call = lambda: lc.records.read(rows).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=CAP))
     else:
-        call = lambda: lc.records(rows).validate(
+        call = lambda: lc.records.read(rows).validate(
             schema, coerce=not typed, options=lc.ValidationOptions(max_errors=CAP)
         )
 

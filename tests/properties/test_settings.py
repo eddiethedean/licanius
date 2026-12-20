@@ -52,7 +52,7 @@ def test_settings_construction_and_replace(limit, enabled, start):
 @given(st.lists(st.text(min_size=1, max_size=6), min_size=1, max_size=6, unique=True))
 def test_settings_snapshot_mapping(names):
     original = dict.fromkeys(names)
-    snapshot = lc.RecordsSettings(formats=original)
+    snapshot = lc.records.Settings(formats=original)
     original.clear()
     assert dict(snapshot.formats) == {(name,): None for name in names}
     changed = replace(snapshot, max_rows=1)

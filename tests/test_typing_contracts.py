@@ -6,8 +6,8 @@ from dataclasses import replace
 from typing import NotRequired, TypedDict, get_origin, get_overloads, get_type_hints
 
 import licanius as lc
-import licanius_arrow as arrow
-import licanius_json as json_reader
+import licanius.arrow as arrow
+import licanius.json as json_reader
 import pytest
 
 from scripts.check_python_typing import doc_examples
@@ -21,15 +21,15 @@ class Entry(lc.ValidationModel):
 
 
 def test_reader_kind_narrows_to_its_output_shape():
-    def first(reader: lc.RecordReader | lc.RecordsReader) -> object:
+    def first(reader: lc.records.SingleReader | lc.records.Reader) -> object:
         _, output = reader.normalize(Entry)
         assert output is not None
-        if isinstance(reader, lc.RecordsReader):
+        if isinstance(reader, lc.records.Reader):
             return output[0]["x"]
         return output["x"]
 
-    assert first(lc.record({"x": 3})) == 3
-    assert first(lc.records([{"x": 5}])) == 5
+    assert first(lc.records.read_one({"x": 3})) == 3
+    assert first(lc.records.read([{"x": 5}])) == 5
 
 
 def test_struct_rejects_scalar_mapping_and_optional_typed_dicts():
@@ -42,7 +42,7 @@ def test_struct_rejects_scalar_mapping_and_optional_typed_dicts():
     class Valid(lc.ValidationModel):
         value = lc.Struct(Value)
 
-    assert lc.record({"value": {"x": 3}}).validate(Valid).valid
+    assert lc.records.read_one({"value": {"x": 3}}).validate(Valid).valid
     for target in (int, dict, Partial):
         class Invalid(lc.ValidationModel):
             value = lc.Struct(target)
@@ -72,7 +72,7 @@ def test_storage_constraints_check_width_and_field_domain():
 
 def test_settings_read_canonical_formats_and_text_sources():
     decoder = json_reader.JsonFormat()
-    settings = lc.ArrowSettings(
+    settings = lc.arrow.Settings(
         formats={"a": decoder, ("b", "c"): None}, text_sources={"a": arrow.LargeUtf8()},
     )
     assert dict(settings.formats) == {("a",): decoder, ("b", "c"): None}
@@ -93,7 +93,7 @@ def test_container_descriptors_expose_read_only_properties():
         nested.model = lc.ValidationModel
 
 
-@pytest.mark.parametrize("reader_type", [lc.RecordReader, lc.RecordsReader, lc.JsonReader, lc.ArrowReader])
+@pytest.mark.parametrize("reader_type", [lc.records.SingleReader, lc.records.Reader, lc.json.Reader, lc.arrow.Reader])
 def test_reader_requires_a_source_hook(reader_type):
     class Incomplete(reader_type):
         pass
@@ -101,7 +101,7 @@ def test_reader_requires_a_source_hook(reader_type):
     with pytest.raises(TypeError, match="abstract.*open_source"):
         Incomplete()
 
-    class Cursor(lc.RecordsReader):
+    class Cursor(lc.records.Reader):
         def open_source(self):
             return nullcontext([{"x": 1}])
 
@@ -110,8 +110,8 @@ def test_reader_requires_a_source_hook(reader_type):
 
 def test_public_reader_and_model_type_hints_resolve():
     for method in (
-        lc.RecordsReader.validate, lc.RecordReader.normalize, lc.JsonReader.check_support,
-        lc.ArrowReader.estimate_workspace, lc.ArrowReader.check_schema,
+        lc.records.Reader.validate, lc.records.SingleReader.normalize, lc.json.Reader.check_support,
+        lc.arrow.Reader.estimate_workspace, lc.arrow.Reader.check_schema,
     ):
         assert get_type_hints(method)["model"] == type[lc.ValidationModel] | lc.CompiledSchema
     hints = get_type_hints(Entry.compile)
@@ -122,11 +122,11 @@ def test_public_reader_and_model_type_hints_resolve():
 
 
 def test_multiple_inheritance_requires_one_records_reader_family():
-    class Single(lc.RecordReader):
+    class Single(lc.records.SingleReader):
         def open_source(self):
             return nullcontext({"x": 17})
 
-    class Batch(lc.RecordsReader):
+    class Batch(lc.records.Reader):
         def open_source(self):
             return nullcontext([{"x": 19}])
 
@@ -159,10 +159,10 @@ def test_tuple_only_decoder_mapping_works_through_settings_and_factory():
 
     source = {"outer": {"inner": '{"x": 17}'}}
     expected = {"outer": {"inner": {"x": 17}}}
-    assert lc.record(source, formats=formats).normalize(Envelope)[1] == expected
-    settings = replace(lc.RecordsSettings(), formats=formats)
+    assert lc.records.read_one(source, formats=formats).normalize(Envelope)[1] == expected
+    settings = replace(lc.records.Settings(), formats=formats)
     assert settings.formats == formats
-    assert lc.json(b"[]", formats=formats).settings.formats == formats
+    assert lc.json.read(b"[]", formats=formats).settings.formats == formats
 
 
 def test_public_component_snapshot_and_report_errors_resolve_type_hints():
@@ -186,8 +186,8 @@ def test_backported_typed_dict_declarations_apply_required_keys_and_nested_rules
         nested: lc.Field = lc.List(lc.Struct(Item))
 
     row = {"direct": {"x": 1}, "nested": [{"x": 2}]}
-    assert lc.record(row).normalize(Envelope)[1] == row
-    issue, = lc.record({**row, "nested": [{}]}).validate(Envelope).errors
+    assert lc.records.read_one(row).normalize(Envelope)[1] == row
+    issue, = lc.records.read_one({**row, "nested": [{}]}).validate(Envelope).errors
     assert (issue.path, issue.code) == (("nested", 0, "x"), lc.DiagnosticCode.MISSING_FIELD)
 
     class Invalid(lc.ValidationModel):

@@ -45,9 +45,9 @@ def test_arrow_import_rejects_struct_backed_extension_record_root(protocol, payl
         storage = pa.chunked_array([], type=storage.type)
         extension = pa.chunked_array([], type=extension.type)
     schema = Event.compile()
-    assert lc.arrow(storage).validate(schema).valid
+    assert lc.arrow.read(storage).validate(schema).valid
     with pytest.raises(UnsupportedInputError, match="record root may not be an extension type"):
-        lc.arrow(extension).validate(schema)
+        lc.arrow.read(extension).validate(schema)
 
 
 def test_metadata_check_rejects_extension_root(payload):
@@ -56,7 +56,7 @@ def test_metadata_check_rejects_extension_root(payload):
         b"ARROW:extension:metadata": payload,
     })
     with pytest.raises(UnsupportedInputError, match="record root may not be an extension type"):
-        lc.arrow(None).check_schema(Event.compile(), metadata)
+        lc.arrow.read(None).check_schema(Event.compile(), metadata)
 
 
 def test_child_extension_preserves_physical_type_diagnostics(payload):
@@ -65,12 +65,12 @@ def test_child_extension_preserves_physical_type_diagnostics(payload):
     )
     batch = pa.record_batch([child], names=["id"])
     schema = Event.compile()
-    report = lc.arrow(None).check_schema(schema, batch.schema)
+    report = lc.arrow.read(None).check_schema(schema, batch.schema)
     assert report.error_count == 1
     assert report.errors[0].code == "physical_type"
     for source in (ArrayOnly(batch), batch):
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(source).validate(schema).raise_for_errors()
+            lc.arrow.read(source).validate(schema).raise_for_errors()
         assert error.value.report.errors == report.errors
 
 
@@ -79,6 +79,6 @@ def test_ordinary_binary_metadata_does_not_mark_an_extension():
     arrow_schema = pa.schema([pa.field("id", pa.uint64(), metadata=metadata)], metadata=metadata)
     batch = pa.record_batch([pa.array([10], pa.uint64())], schema=arrow_schema)
     schema = Event.compile()
-    assert lc.arrow(None).check_schema(schema, arrow_schema).valid
-    assert lc.arrow(ArrayOnly(batch)).validate(schema).valid
-    assert lc.arrow(batch).validate(schema).valid
+    assert lc.arrow.read(None).check_schema(schema, arrow_schema).valid
+    assert lc.arrow.read(ArrayOnly(batch)).validate(schema).valid
+    assert lc.arrow.read(batch).validate(schema).valid

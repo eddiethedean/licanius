@@ -87,7 +87,7 @@ def test_ordered_record_fallback(prefix, edits, tail, data):
         event("fallback followed by a valid tail")
     for cap in caps(data, len(expected)) if data is not None else (0, 2, 10):
         for source in (rows, iter(rows)):
-            report = lc.records(source).validate(
+            report = lc.records.read(source).validate(
                 Pair, options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
             check_paths(report, expected, len(rows), cap, summarize=True)
@@ -101,7 +101,7 @@ def test_ordered_record_fallback(prefix, edits, tail, data):
             )
     for row in changed:
         single = [(0, path, code, None) for path, code in pair_findings(row)]
-        check_paths(lc.record(row).validate(Pair), single, 1, 100)
+        check_paths(lc.records.read_one(row).validate(Pair), single, 1, 100)
 
 
 VALUES = st.sampled_from((True, False, 0.0, 1.0, -1, 2, 2**65, "1", "-1", "bad", None))
@@ -124,12 +124,12 @@ def test_scalar_run_rechecks_type_and_rule(length, value, coerce, data):
             options = lc.ValidationOptions(max_errors=cap)
             for source in (rows, iter(rows)):
                 check_paths(
-                    lc.records(source).validate(plan, coerce=coerce, options=options),
+                    lc.records.read(source).validate(plan, coerce=coerce, options=options),
                     expected,
                     len(rows),
                     cap,
                 )
-        report, output = lc.records(rows).normalize(plan, coerce=coerce)
+        report, output = lc.records.read(rows).normalize(plan, coerce=coerce)
         check_paths(report, expected, len(rows), 100, operation="normalize")
         if expected:
             assert output is None

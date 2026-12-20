@@ -32,4 +32,4 @@ def test_aliases_that_differ_beyond_display_limit_remain_distinct():
         other: Annotated[str, Alias(second)]
 
     schema = Reading.compile()
-    assert lc.record({first: 'one', second: 'two'}).validate(schema).valid
+    assert lc.records.read_one({first: 'one', second: 'two'}).validate(schema).valid

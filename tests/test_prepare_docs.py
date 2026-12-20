@@ -344,7 +344,7 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
 
     path = ROOT / "docs/guide/BENCHMARK_PIPELINE.md"
     example, _ = re.findall(r"```python\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)
-    validate = licanius_api.ArrowReader.validate
+    validate = licanius_api.arrow.Reader.validate
     previous_report = None
 
     class TrackedReport:
@@ -361,7 +361,7 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
         previous_report = weakref.ref(report)
         return report
 
-    monkeypatch.setattr(licanius_api.ArrowReader, "validate", track_report)
+    monkeypatch.setattr(licanius_api.arrow.Reader, "validate", track_report)
     monkeypatch.setattr(sys, "argv", ["benchmark_arrow.py"])
     exec(compile(example, str(path), "exec"), {"__name__": "__main__"})
     result = json.loads(capsys.readouterr().out)
@@ -388,7 +388,7 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
     with pytest.raises(lc.ProducerError) as error:
-        lc.records(records).validate(Reading.compile(), coerce=True)
+        lc.records.read(records).validate(Reading.compile(), coerce=True)
     cause = error.value.__cause__
     assert isinstance(cause, ValueError)
     assert message in str(cause)
@@ -416,7 +416,7 @@ def test_reference_documents_all_public_names_and_report_fields():
                 assert f"`{name}:" in reference, f"Missing field: {cls.__name__}.{name}"
     for name, owner in (("validate", "reader"), ("normalize", "reader"), ("check_support", "reader"),
                         ("estimate_workspace", "reader"), ("check_schema", "arrow_reader")):
-        method = getattr(licanius.ArrowReader, name)
+        method = getattr(licanius.arrow.Reader, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
         blocks = re.findall(r"```text\n(.*?)```", section, re.S)

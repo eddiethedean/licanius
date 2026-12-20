@@ -54,7 +54,7 @@ def prepare(scenario, _engine):
     schema = type("Fixture", (lc.ValidationModel,), {
         "__annotations__": dict.fromkeys(names, annotation),
     }).compile()
-    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
+    estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
     verify_report = report_verifier(ROWS, {}, [], CAP, names, summarize=False)
 
     def verify(report):
@@ -64,7 +64,7 @@ def prepare(scenario, _engine):
         return verification
 
     return (
-        lambda: lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), verify,
+        lambda: lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP)), verify,
         {"rows": ROWS, "max_errors": CAP, "requested_workers": 1, "layout": shape,
          "workspace_estimate_bytes": estimate.required_bytes,
          "workspace_estimate_categories": dict(estimate.categories)},

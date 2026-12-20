@@ -49,6 +49,6 @@ def test_only_reader_operations_are_exposed():
     assert not hasattr(_records_native, "check_issue_prefix")
     for name in ("records", "json", "arrow", "validate_many", "validate_rows", "estimate_workspace"):
         assert not hasattr(schema, name)
-    report = lc.records([{"value": 3}]).validate(schema)
+    report = lc.records.read([{"value": 3}]).validate(schema)
     assert report.workspace.managed_bytes == sum(size for _, size in report.workspace.categories)
     assert not hasattr(report, "managed_bytes")

@@ -166,10 +166,10 @@ def prepare(case, engine, package_path):
                                 "salary": Annotated[li.Float64, li.Range(0.0, 1e9)] | None}).compile()
         else:
             schema = build_licanius_model(li, with_active=False)
-        run = lambda budget: li.arrow(table).validate(
+        run = lambda budget: li.arrow.read(table).validate(
             schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
         )
-        e = estimate(schema, li.arrow(None), cap, li, run)
+        e = estimate(schema, li.arrow.read(None), cap, li, run)
         if n in (100_000, 1_000_000, 5_000_000) and cap == 100:
             assert e.required_bytes <= 65536
 
@@ -210,15 +210,15 @@ def prepare(case, engine, package_path):
                 columns[name] = pa.chunked_array([arr.slice(0,n//2), arr.slice(n//2)])
             source = pa.table(columns)
             metadata["layout"] = "offset 7, two chunks; sparse uses nullable fields"
-            reader = li.arrow(None)
-            run = lambda budget: li.arrow(source).validate(
+            reader = li.arrow.read(None)
+            run = lambda budget: li.arrow.read(source).validate(
                 schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
             )
         else:
             row = {name:value(k) for name,k in zip(names,kinds)}
             source = [dict(row) for _ in range(n)]
-            reader = li.records([])
-            run = lambda budget: li.records(source).validate(
+            reader = li.records.read([])
+            run = lambda budget: li.records.read(source).validate(
                 schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
             )
         e = estimate(schema, reader, cap, li, run)
@@ -243,10 +243,10 @@ def prepare(case, engine, package_path):
                   for i in (range(min(n, cap)) if pattern == "dense" else (n-1,))]
         if engine == "current":
             schema = build_licanius_model(li, with_active=True)
-            run = lambda budget: li.records(source).validate(
+            run = lambda budget: li.records.read(source).validate(
                 schema, coerce=coerce, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
             )
-            e = estimate(schema, li.records([]), cap, li, run, coerce=coerce)
+            e = estimate(schema, li.records.read([]), cap, li, run, coerce=coerce)
         else:
             peers = build_peers()
             strictness = "lax" if coerce else "strict"
@@ -305,10 +305,10 @@ def prepare(case, engine, package_path):
             source[-1]["extra"] = 4; prefix = [(n-1,"extra","extra_field")]
         elif pattern == "sparse":
             source[-1][names[0]] = 0; prefix = [(n-1,names[0],"lower_bound")]
-        run = lambda budget: li.records(source).validate(
+        run = lambda budget: li.records.read(source).validate(
             schema, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
         )
-        e = estimate(schema, li.records([]), cap, li, run)
+        e = estimate(schema, li.records.read([]), cap, li, run)
 
     elif group in ("typed", "coercion", "memory"):
         schema = build_licanius_model(li, with_active=True)
@@ -340,16 +340,16 @@ def prepare(case, engine, package_path):
         prefix = ([(i,"age",code) for i in range(min(n,cap))] if pattern == "dense"
                   else [(n-1,"age",code)][:cap] if count else [])
         if output:
-            run = lambda budget: li.records(source).normalize(
+            run = lambda budget: li.records.read(source).normalize(
                 schema, coerce=True, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
             )
         else:
-            run = lambda budget: li.records(
+            run = lambda budget: li.records.read(
                 (row for row in source) if case.get("source") == "generator" else source
             ).validate(
                 schema, coerce=coerce, options=li.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
             )
-        e = estimate(schema, li.records([]), cap, li, run, coerce=coerce, output=output)
+        e = estimate(schema, li.records.read([]), cap, li, run, coerce=coerce, output=output)
 
         def verify(result):
             r, normalized = result if output else (result,None)

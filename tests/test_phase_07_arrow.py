@@ -55,8 +55,8 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     later["products"][1]["quantity"] = 0
     batch = _order_arrow_batch([VALID, later])
 
-    assert lc.arrow(None).check_schema(schema, batch.schema).valid
-    report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
+    assert lc.arrow.read(None).check_schema(schema, batch.schema).valid
+    report = lc.arrow.read(batch).validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
     assert report.rows_examined == 2
     assert report.error_count == 2
     assert report.errors[0].row == 1
@@ -69,7 +69,7 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     ]
 
     sliced = batch.slice(1, 1)
-    sliced_report = lc.arrow(sliced).validate(schema)
+    sliced_report = lc.arrow.read(sliced).validate(schema)
     assert sliced_report.rows_examined == 1
     assert [(item.row, item.path) for item in sliced_report.errors] == [
         (0, ("products", 1, "quantity")),
@@ -79,7 +79,7 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     stream = pa.RecordBatchReader.from_batches(
         batch.schema, [batch.slice(0, 1), batch.slice(1, 1)]
     )
-    stream_report = lc.arrow(stream).validate(schema, options=lc.ValidationOptions(max_errors=1))
+    stream_report = lc.arrow.read(stream).validate(schema, options=lc.ValidationOptions(max_errors=1))
     assert stream_report.rows_examined == 2
     assert stream_report.error_count == 2
     assert [(item.row, item.path) for item in stream_report.errors] == [
@@ -102,7 +102,7 @@ def test_nested_arrow_rejects_malformed_list_offsets_and_releases_owners(protoco
         else TrackedStream([batch], patch_batch=patch)
     )
     with pytest.raises(UnsupportedInputError, match="list offsets are decreasing"):
-        lc.arrow(source).validate(schema)
+        lc.arrow.read(source).validate(schema)
     expected = {"schema": 1, "batch": 1}
     if protocol == "stream":
         expected["stream"] = 1
@@ -131,8 +131,8 @@ def test_nested_arrow_checks_sliced_structs_nullable_containers_and_schema_order
         ],
         schema=arrow_schema,
     )
-    assert lc.arrow(batch).validate(schema).valid
-    assert lc.arrow(batch.slice(1, 1)).validate(schema).valid
+    assert lc.arrow.read(batch).validate(schema).valid
+    assert lc.arrow.read(batch.slice(1, 1)).validate(schema).valid
 
     wrong_order = pa.schema([
         pa.field("child", pa.struct([
@@ -142,7 +142,7 @@ def test_nested_arrow_checks_sliced_structs_nullable_containers_and_schema_order
         ])),
         arrow_schema.field("values"),
     ])
-    mismatch = lc.arrow(None).check_schema(schema, wrong_order)
+    mismatch = lc.arrow.read(None).check_schema(schema, wrong_order)
     assert not mismatch.valid
     assert mismatch.errors[0].code == "physical_type"
 
@@ -161,7 +161,7 @@ def test_nested_arrow_skips_hidden_children_and_rejects_other_list_layouts():
         mask=pa.array([True]),
     )
     hidden_batch = pa.record_batch([hidden_invalid_child], names=["child"])
-    assert lc.arrow(hidden_batch).validate(NullableRecord.compile()).valid
+    assert lc.arrow.read(hidden_batch).validate(NullableRecord.compile()).valid
 
     class Lists(ValidationModel):
         values: list[int]
@@ -169,7 +169,7 @@ def test_nested_arrow_skips_hidden_children_and_rejects_other_list_layouts():
     large = pa.array([[1, 2]], type=pa.large_list(pa.int64()))
     batch = pa.record_batch([large], names=["values"])
     with pytest.raises(SchemaMismatchError):
-        lc.arrow(batch).validate(Lists.compile()).raise_for_errors()
+        lc.arrow.read(batch).validate(Lists.compile()).raise_for_errors()
 
 
 @pytest.mark.parametrize("protocol", ("array", "stream"))
@@ -187,7 +187,7 @@ def test_nested_arrow_rejects_malformed_nested_schema_before_batch_pull(protocol
         else TrackedStream([batch], patch_schema=patch)
     )
     with pytest.raises(UnsupportedInputError, match="invalid Arrow schema child array"):
-        lc.arrow(source).validate(schema)
+        lc.arrow.read(source).validate(schema)
     assert source.pulls == 0
     expected = {"schema": 1}
     if protocol == "stream":
@@ -220,7 +220,7 @@ def test_nested_invalid_utf8_is_structural(cap):
     batch = _strings_and_value(_bad_arrow_utf8(), 1)
     source = TrackedArray(batch)
     with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
-        lc.arrow(source).validate(TextAndQuantity.compile(), options=lc.ValidationOptions(max_errors=cap))
+        lc.arrow.read(source).validate(TextAndQuantity.compile(), options=lc.ValidationOptions(max_errors=cap))
     assert source.released == {"schema": 1, "batch": 1}
 
 
@@ -232,19 +232,19 @@ def test_nested_late_invalid_utf8_supersedes_findings(cap):
         malformed = _strings_and_value(_bad_arrow_utf8(), 1, hidden=hidden)
         source = TrackedStream([earlier, malformed])
         if hidden:
-            report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+            report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
             assert (report.rows_examined, report.error_count) == (2, 1)
             assert [issue.code for issue in report.errors] == ["lower_bound"][:cap]
         else:
             with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
-                lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+                lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         assert source.released == {"stream": 1, "schema": 1, "batch": 2}
 
     # This string is present in the backing buffers but outside the list view.
     offsets = pa.py_buffer(struct.pack("=iii", 0, 1, 2))
     child_strings = pa.Array.from_buffers(pa.string(), 2, [None, offsets, pa.py_buffer(b"\xffa")])
     batch = _strings_and_value(child_strings.slice(1, 1), 1)
-    assert lc.arrow(batch).validate(schema).valid
+    assert lc.arrow.read(batch).validate(schema).valid
 
 
 def test_nested_metadata_ignores_unrelated_binary_values():
@@ -258,12 +258,12 @@ def test_nested_metadata_ignores_unrelated_binary_values():
     ):
         layout = pa.list_(pa.field("ignored_item_name", pa.int64(), metadata=metadata))
         batch = pa.record_batch([pa.array([[1, 2]], type=layout)], names=["items"])
-        assert lc.arrow(None).check_schema(schema, batch.schema).valid is compatible
+        assert lc.arrow.read(None).check_schema(schema, batch.schema).valid is compatible
         if compatible:
-            assert lc.arrow(batch).validate(schema).valid
+            assert lc.arrow.read(batch).validate(schema).valid
         else:
             with pytest.raises(SchemaMismatchError):
-                lc.arrow(batch).validate(schema).raise_for_errors()
+                lc.arrow.read(batch).validate(schema).raise_for_errors()
 
 
 @pytest.mark.parametrize("cap", (0, 1, 100))
@@ -272,7 +272,7 @@ def test_nested_schema_name_diagnostics(cap):
         x: list[int]
 
     schema = Record.compile()
-    mismatch = lc.arrow(None).check_schema(
+    mismatch = lc.arrow.read(None).check_schema(
         schema, pa.schema([("y", pa.list_(pa.int64()))]), options=lc.ValidationOptions(max_errors=cap)
     )
     assert mismatch.error_count == 2
@@ -293,7 +293,7 @@ def test_nested_schema_name_diagnostics(cap):
     actual = pa.schema([
         ("y", pa.float32()), ("x", pa.list_(pa.uint8())), ("extra", pa.int8()), ("extra", pa.int8()),
     ])
-    mismatch = lc.arrow(None).check_schema(mixed, actual, options=lc.ValidationOptions(max_errors=cap))
+    mismatch = lc.arrow.read(None).check_schema(mixed, actual, options=lc.ValidationOptions(max_errors=cap))
     expected = [
         ("duplicate_field", "extra", None, 3),
         ("missing_field", "absent", 2, None),
@@ -315,12 +315,12 @@ def test_nested_schema_name_diagnostics(cap):
         assert (alias.expected_type, alias.actual_type, alias.annotation_alias) == ("Float64", "Float32", "float")
 
     name_bytes = (
-        lc.arrow(None)
+        lc.arrow.read(None)
         .check_schema(mixed, actual, options=lc.ValidationOptions(max_errors=cap))
         .workspace.managed_bytes
     )
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(None).check_schema(
+        lc.arrow.read(None).check_schema(
             mixed, actual, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=name_bytes - 1)
         )
     assert error.value.required_bytes == name_bytes
@@ -368,9 +368,9 @@ def test_nested_empty_child_preflight(transport, case):
     if case.startswith("bad-"):
         message = "buffer or child structure" if case == "bad-child-header" else "invalid Arrow array null count"
         with pytest.raises(UnsupportedInputError, match=message):
-            lc.arrow(source).validate(schema)
+            lc.arrow.read(source).validate(schema)
     else:
-        report = lc.arrow(source).validate(schema)
+        report = lc.arrow.read(source).validate(schema)
         assert report.rows_examined == batch.num_rows
         expected = ["lower_bound"] if case == "empty-text-descendant" else []
         assert [issue.code for issue in report.errors] == expected
@@ -393,7 +393,7 @@ def test_nested_arrow_exact_workspace(cap, workers, summarize):
 
     schema = Record.compile()
     options = dict(max_errors=cap, workers=workers, summarize=summarize)
-    estimate = lc.arrow(None, workers=options["workers"]).estimate_workspace(
+    estimate = lc.arrow.read(None, workers=options["workers"]).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=options["max_errors"], summarize=options["summarize"])
     )
     required = estimate.required_bytes
@@ -402,7 +402,7 @@ def test_nested_arrow_exact_workspace(cap, workers, summarize):
     assert categories["schema_compatibility"] > 0 and categories["nested_path"] > 0
     assert "serial" in " ".join(estimate.worker_assumptions)
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(Untouched(), workers=options["workers"]).validate(
+        lc.arrow.read(Untouched(), workers=options["workers"]).validate(
             schema,
             options=lc.ValidationOptions(
                 max_workspace_bytes=required - 1,
@@ -412,7 +412,7 @@ def test_nested_arrow_exact_workspace(cap, workers, summarize):
         )
     assert (error.value.required_bytes, error.value.budget_bytes) == (required, required - 1)
     batch = pa.record_batch([pa.array([[7]], type=pa.list_(pa.uint8()))], names=["x"])
-    report = lc.arrow(batch, workers=options["workers"]).validate(
+    report = lc.arrow.read(batch, workers=options["workers"]).validate(
         schema,
         options=lc.ValidationOptions(
             max_workspace_bytes=required, max_errors=options["max_errors"], summarize=options["summarize"]
@@ -431,12 +431,12 @@ def test_nested_arrow_releases_gil():
     values = pa.array([1] * (size - 1) + [0], type=pa.int64())
     items = pa.ListArray.from_arrays(pa.array([0, size], type=pa.int32()), values)
     batch = pa.record_batch([items], names=["items"])
-    report = assert_thread_runs_during(lambda: lc.arrow(batch).validate(schema))
+    report = assert_thread_runs_during(lambda: lc.arrow.read(batch).validate(schema))
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("max_length", ("items",)), ("lower_bound", ("items", size - 1)),
     ]
     with ThreadPoolExecutor(max_workers=3) as pool:
-        assert list(pool.map(lambda _: lc.arrow(batch).validate(schema), range(3))) == [report] * 3
+        assert list(pool.map(lambda _: lc.arrow.read(batch).validate(schema), range(3))) == [report] * 3
 
 
 def test_nested_arrow_borrowed_buffer_addresses():
@@ -449,7 +449,7 @@ def test_nested_arrow_borrowed_buffer_addresses():
     values = list_array.values.field("quantity")
     pointers = [address.buffers()[0].address, list_array.buffers()[1].address, values.buffers()[1].address]
     source = TrackedArray(batch)
-    assert lc.arrow(source).validate(Order.compile()).valid
+    assert lc.arrow.read(source).validate(Order.compile()).valid
     assert source.released == {"schema": 1, "batch": 1}
     assert [address.buffers()[0].address, list_array.buffers()[1].address, values.buffers()[1].address] == pointers
 
@@ -459,7 +459,7 @@ def test_arrow_length_before_children():
     batch = pa.record_batch([pa.array([[None, 0], None], type=pa.list_(pa.int64()))], names=["items"])
     expected = [("max_length", ("items",)), ("lower_bound", ("items", 1))]
     for cap in (0, 1, 8):
-        report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+        report = lc.arrow.read(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         assert report.error_count == 2
         assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
 
@@ -479,18 +479,18 @@ def test_arrow_wrapped_models_and_typed_dicts(case):
     wrapped = pa.record_batch([root], names=["order"])
     for schema in (ModelWrapper.compile(), DictWrapper.compile()):
         if case == "alias":
-            (issue,) = lc.arrow(None).check_schema(schema, wrapped.schema).errors
+            (issue,) = lc.arrow.read(None).check_schema(schema, wrapped.schema).errors
             assert (issue.source_name if issue.source_name is not None else issue.field, issue.code) == (
                 "order",
                 "physical_type",
             )
             with pytest.raises(SchemaMismatchError):
-                lc.arrow(wrapped).validate(schema).raise_for_errors()
+                lc.arrow.read(wrapped).validate(schema).raise_for_errors()
             continue
-        assert lc.arrow(None).check_schema(schema, wrapped.schema).valid
+        assert lc.arrow.read(None).check_schema(schema, wrapped.schema).valid
         for cap in (0, 1, 100):
             stream = TrackedStream([wrapped.slice(i, 1) for i in range(len(rows))])
-            report = lc.arrow(stream).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+            report = lc.arrow.read(stream).validate(schema, options=lc.ValidationOptions(max_errors=cap))
             assert report.error_count == len(expected)
             assert [(issue.row, issue.code, issue.path) for issue in report.errors] == [
                 (row, code, ("order", *path)) for row, code, path in expected[:cap]
@@ -511,14 +511,14 @@ def test_nested_metadata_rejects_cyclic_and_deep_storage():
 
     producer = TrackedStream([compatible], patch_schema=cycle)
     with pytest.raises(UnsupportedInputError, match="cyclic"):
-        lc.arrow(producer).validate(schema, options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(producer).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert producer.pulls == 0 and producer.released == {"stream": 1, "schema": 1}
 
     too_deep = pa.int64()
     for _ in range(35):
         too_deep = pa.list_(too_deep)
     with pytest.raises(UnsupportedInputError, match="excessively deep"):
-        lc.arrow(None).check_schema(
+        lc.arrow.read(None).check_schema(
             schema, pa.schema([("items", too_deep)]), options=lc.ValidationOptions(max_errors=0)
         )
 
@@ -546,6 +546,6 @@ def test_nested_integer_prepared_bounds_and_membership_preserve_diagnostics():
         (("entries", 4, "interval"), "upper_bound"),
         (("entries", 4, "permitted"), "upper_bound"),
     ]
-    for report in (lc.arrow(batch).validate(schema), lc.records(rows).validate(schema)):
+    for report in (lc.arrow.read(batch).validate(schema), lc.records.read(rows).validate(schema)):
         assert report.error_count == len(expected)
         assert [(issue.path, issue.code) for issue in report.errors] == expected

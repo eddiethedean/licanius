@@ -20,7 +20,7 @@ See [model inheritance](SCHEMAS.md#share-fields-with-inheritance) for examples a
 
 ## An invalid metadata-stage report
 
-Compare the source names, order, and physical types with the declaration. Inspect `lc.arrow(table).check_schema(Model, table.schema).errors` when metadata is available. A `validate` call on incompatible data returns the same issues with `report.stage == "metadata"`, and `raise_for_errors()` raises `SchemaMismatchError` for it. Look at `report.truncated` before treating the issue sample as complete.
+Compare the source names, order, and physical types with the declaration. Inspect `lc.arrow.read(table).check_schema(Model, table.schema).errors` when metadata is available. A `validate` call on incompatible data returns the same issues with `report.stage == "metadata"`, and `raise_for_errors()` raises `SchemaMismatchError` for it. Look at `report.truncated` before treating the issue sample as complete.
 
 A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. For nested columns, check struct child order and types and use standard 32-bit-offset lists. [Worked Parquet example](PARQUET.md) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [Encoded declarations](ARROW.md#encoded-columns)
 
@@ -30,7 +30,7 @@ If your schema expects `Struct<city: Utf8, postalCode: Utf8>` for `shipping_addr
 
 Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary leaves require supported offset-based layouts. Malformed offsets and invalid UTF-8 in reachable Arrow strings are structural errors. Unsupported Arrow layouts can require explicit projection or conversion before validation. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
 
-For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records(rows).validate` raises `UnsupportedInputError`. Use `lc.record(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
+For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records.read(rows).validate` raises `UnsupportedInputError`. Use `lc.records.read_one(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
 A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report or `normalize` for a report and PyArrow output. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
 

@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Annotated, Generic, Iterable, TypedDict, TypeVar
 
 import licanius as lc
-import licanius_records as records
+import licanius.records as records
 import pytest
 
 
@@ -38,7 +38,7 @@ def test_arrow_export_type_error_is_not_retried(protocol, operation) -> None:
         return batch.__arrow_c_array__()
 
     source = type("Producer", (), {f"__arrow_c_{protocol}__": staticmethod(export)})()
-    reader = lc.arrow(source)
+    reader = lc.arrow.read(source)
     with reader:
         with pytest.raises(lc.ProducerError) as caught:
             getattr(reader, operation)(ProjectedEntry)
@@ -61,7 +61,7 @@ def test_arrow_normalizes_exports_with_no_schema_parameter(protocol) -> None:
         return batch.__arrow_c_array__()
 
     source = type("Producer", (), {f"__arrow_c_{protocol}__": staticmethod(export)})()
-    report, table = lc.arrow(source).normalize(ProjectedEntry)
+    report, table = lc.arrow.read(source).normalize(ProjectedEntry)
     assert report.valid and table.to_pylist() == [{"x": 1}]
     assert calls == [True]
 
@@ -87,7 +87,7 @@ def test_arrow_descriptor_failure_prevents_array_fallback(operation, model, summ
             return batch.__arrow_c_array__()
 
     with pytest.raises(lc.ProducerError) as caught:
-        getattr(lc.arrow(Source()), operation)(model, options=lc.ValidationOptions(summarize=summarize))
+        getattr(lc.arrow.read(Source()), operation)(model, options=lc.ValidationOptions(summarize=summarize))
     assert caught.value.__cause__ is failure
     assert events == ["bind"]
 
@@ -110,7 +110,7 @@ def test_arrow_summaries_bind_the_export_descriptor_once(protocol) -> None:
         return export
 
     source = type("Source", (), {f"__arrow_c_{protocol}__": property(bind)})()
-    report = lc.arrow(source).validate(Entry, options=lc.ValidationOptions(summarize=True))
+    report = lc.arrow.read(source).validate(Entry, options=lc.ValidationOptions(summarize=True))
     assert report.valid and events == ["bind", "export"]
 
 
@@ -143,9 +143,9 @@ def test_raw_arrow_metadata_summary_is_exact_at_small_caps(cap, protocol, nested
     source = type("Source", (), {f"__arrow_c_{protocol}__": export})()
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
     if protocol == "schema":
-        report = lc.arrow(None).check_schema(model, source, options=options)
+        report = lc.arrow.read(None).check_schema(model, source, options=options)
     else:
-        report = lc.arrow(source).validate(model, options=options)
+        report = lc.arrow.read(source).validate(model, options=options)
     assert exports == [protocol]
     assert report.status == "invalid" and report.stage == "metadata"
     assert report.rows_examined == 0 and report.error_count == 3 and len(report.errors) == cap
@@ -170,15 +170,16 @@ def test_arrow_list_output_charges_each_name_and_node_once(stream, values, cost)
         return pa.Table.from_batches([batch])
 
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
-        lc.arrow(source()).normalize(Model, max_output_bytes=cost - 1)
-    report, output = lc.arrow(source()).normalize(Model, max_output_bytes=cost)
+        lc.arrow.read(source()).normalize(Model, max_output_bytes=cost - 1)
+    report, output = lc.arrow.read(source()).normalize(Model, max_output_bytes=cost)
     assert report.valid and output.to_pylist() == [{"x": value} for value in values]
 
 
 @pytest.mark.parametrize(("storage", "cost"), [("dictionary", 275), ("run_end", 355)])
 def test_arrow_encoded_output_charges_child_nodes_and_buffers(storage, cost) -> None:
     pa = pytest.importorskip("pyarrow")
-    arrow = pytest.importorskip("licanius_arrow")
+    pytest.importorskip("licanius_arrow")
+    arrow = lc.arrow
     values = pa.array([10, 20], type=pa.int64())
     if storage == "dictionary":
         array = pa.DictionaryArray.from_arrays(pa.array([0, 1], type=pa.int8()), values)
@@ -187,7 +188,7 @@ def test_arrow_encoded_output_charges_child_nodes_and_buffers(storage, cost) -> 
         array = pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], type=pa.int16()), values)
         encoded = arrow.RunEndEncoded(lc.Int16)
     model = type("Encoded", (arrow.Model,), {"__annotations__": {"x": Annotated[int, encoded]}})
-    reader = lc.arrow(pa.table({"x": array}))
+    reader = lc.arrow.read(pa.table({"x": array}))
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
         reader.normalize(model, max_output_bytes=cost - 1)
     report, output = reader.normalize(model, max_output_bytes=cost)
@@ -211,7 +212,7 @@ class DictSubclass(dict):
     ],
 )
 def test_unsupported_row_collections_are_rejected_on_every_route(source, model, operation, coerce) -> None:
-    reader = lc.records(source)
+    reader = lc.records.read(source)
     with pytest.raises(lc.UnsupportedInputError):
         getattr(reader, operation)(model, coerce=coerce)
 
@@ -232,7 +233,7 @@ def test_iterator_setup_failure_poisons_reusable_session(operation, model, coerc
 
     source = type("Source", (), {"__iter__": property(fail) if descriptor else fail})()
 
-    class Reader(lc.RecordsReader):
+    class Reader(lc.records.Reader):
         reusable = True
 
         @contextmanager
@@ -257,13 +258,13 @@ def test_iterator_setup_failure_poisons_reusable_session(operation, model, coerc
 @pytest.mark.parametrize("budget", ["workspace", "output"])
 def test_known_budget_failures_do_not_claim_a_pass(adapter, opened, budget) -> None:
     if adapter == "records":
-        base, source = lc.RecordsReader, iter([{"x": 1}])
+        base, source = lc.records.Reader, iter([{"x": 1}])
     elif adapter == "json":
         pytest.importorskip("licanius_json")
-        base, source = lc.JsonReader, b'[{"x":1}]'
+        base, source = lc.json.Reader, b'[{"x":1}]'
     else:
         pa = pytest.importorskip("pyarrow")
-        base = lc.ArrowReader
+        base = lc.arrow.Reader
         batch = pa.record_batch({"x": [1]})
         source = pa.RecordBatchReader.from_batches(batch.schema, [batch])
 
@@ -300,7 +301,7 @@ def test_known_budget_failures_do_not_claim_a_pass(adapter, opened, budget) -> N
 
 
 def test_builtin_iterator_can_retry_after_preflight_failure() -> None:
-    reader = lc.records(iter([{"x": 1}]))
+    reader = lc.records.read(iter([{"x": 1}]))
     with pytest.raises(lc.MemoryBudgetError):
         reader.validate(Entry, options=lc.ValidationOptions(max_workspace_bytes=0))
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
@@ -329,7 +330,7 @@ def test_arrow_preflight_counts_projected_field_names(names, minimum) -> None:
             exports.append(True)
             return table.__arrow_c_stream__()
 
-    reader = lc.arrow(Source())
+    reader = lc.arrow.read(Source())
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
         reader.normalize(Model, names=names, max_output_bytes=minimum - 1)
     assert not reader.exhausted and exports == []
@@ -340,9 +341,9 @@ def test_arrow_preflight_counts_projected_field_names(names, minimum) -> None:
 @pytest.mark.parametrize(
     ("base", "settings_base"),
     [
-        (lc.RecordsReader, lc.RecordsSettings),
-        (lc.JsonReader, lc.JsonSettings),
-        (lc.ArrowReader, lc.ArrowSettings),
+        (lc.records.Reader, lc.records.Settings),
+        (lc.json.Reader, lc.json.Settings),
+        (lc.arrow.Reader, lc.arrow.Settings),
     ],
 )
 def test_custom_readers_require_their_specialized_settings(base, settings_base) -> None:
@@ -370,11 +371,11 @@ def test_custom_readers_require_their_specialized_settings(base, settings_base) 
 
 
 def test_specialized_settings_work_with_dataclass_fields_and_factories() -> None:
-    class TenantSettings(lc.RecordsSettings):
+    class TenantSettings(lc.records.Settings):
         tenant_id: int
 
     @dataclass(frozen=True, slots=True)
-    class TenantReader(lc.RecordsReader[TenantSettings]):
+    class TenantReader(lc.records.Reader[TenantSettings]):
         settings: TenantSettings
 
         @contextmanager
@@ -392,21 +393,21 @@ def test_specialized_settings_work_with_dataclass_fields_and_factories() -> None
 
 
 def test_ambiguous_reader_settings_declarations_are_rejected() -> None:
-    class LeftSettings(lc.RecordsSettings):
+    class LeftSettings(lc.records.Settings):
         left: int
 
-    class RightSettings(lc.RecordsSettings):
+    class RightSettings(lc.records.Settings):
         right: int
 
-    class Left(lc.RecordsReader[LeftSettings]):
+    class Left(lc.records.Reader[LeftSettings]):
         pass
 
-    class Right(lc.RecordsReader[RightSettings]):
+    class Right(lc.records.Reader[RightSettings]):
         pass
 
-    settings_type = TypeVar("settings_type", bound=lc.RecordsSettings)
+    settings_type = TypeVar("settings_type", bound=lc.records.Settings)
     with pytest.raises(TypeError, match="requires a concrete RecordsSettings type"):
-        class Unresolved(lc.RecordsReader[settings_type]):
+        class Unresolved(lc.records.Reader[settings_type]):
             pass
 
     with pytest.raises(TypeError, match="conflicting reader settings types"):
@@ -418,10 +419,10 @@ CursorT = TypeVar("CursorT")
 
 
 def test_indirect_reader_generic_arguments_preserve_specialized_settings() -> None:
-    class TenantSettings(lc.RecordsSettings):
+    class TenantSettings(lc.records.Settings):
         tenant_id: int
 
-    class Cursor(lc.RecordsReader[TenantSettings], Generic[CursorT]):
+    class Cursor(lc.records.Reader[TenantSettings], Generic[CursorT]):
         @contextmanager
         def open_source(self):
             yield [{"x": self.settings.tenant_id}]
@@ -439,11 +440,11 @@ def test_indirect_reader_generic_arguments_preserve_specialized_settings() -> No
 
 def test_record_factory_distinguishes_single_and_batch_readers() -> None:
     row = {"x": 1}
-    reader = records.record(row)
-    assert records.RecordReader is lc.RecordReader
-    assert isinstance(reader, lc.RecordReader)
+    reader = records.read_one(row)
+    assert records.SingleReader is lc.records.SingleReader
+    assert isinstance(reader, lc.records.SingleReader)
     assert isinstance(reader, lc.BaseReader)
-    assert not isinstance(reader, lc.RecordsReader)
+    assert not isinstance(reader, lc.records.Reader)
     report, output = reader.normalize(Entry)
     assert report.valid and output == row and output is not row
 
@@ -453,21 +454,21 @@ def test_typed_records_still_require_exact_dicts() -> None:
         x: int
 
     row: Row = {"x": 1}
-    report, output = records.record(row).normalize(Entry)
+    report, output = records.read_one(row).normalize(Entry)
     assert report.valid and output == row and output is not row
-    report, output = records.records([row]).normalize(Entry)
+    report, output = records.read([row]).normalize(Entry)
     assert report.valid and output == [row] and output[0] is not row
 
-    report, output = records.record(UserDict(row)).normalize(Entry)
+    report, output = records.read_one(UserDict(row)).normalize(Entry)
     assert report.status is lc.ValidationStatus.INVALID and output is None
     assert [issue.code for issue in report.errors] == [lc.DiagnosticCode.INVALID_ROW]
 
 
 def test_single_record_reader_accepts_specialized_settings() -> None:
-    class TenantSettings(records.RecordsSettings):
+    class TenantSettings(records.Settings):
         tenant_id: int
 
-    class Single(records.RecordReader[TenantSettings]):
+    class Single(records.SingleReader[TenantSettings]):
         settings = TenantSettings(tenant_id=42)
 
         @contextmanager
@@ -482,14 +483,14 @@ def test_single_record_reader_accepts_specialized_settings() -> None:
 @pytest.mark.parametrize("extra", [(Iterable[dict[str, object]],), (Iterable[dict[str, object]], list[dict[str, object]])])
 def test_records_reader_rejects_legacy_specialization(extra) -> None:
     with pytest.raises(TypeError, match="Too many arguments"):
-        lc.RecordsReader[(lc.RecordsSettings, *extra)]
+        lc.records.Reader[(lc.records.Settings, *extra)]
 
 
 def test_operation_members_and_report_operations_are_accepted() -> None:
     class OtherOperation(str, Enum):
         NORMALIZE = "normalize"
 
-    reader = lc.records([{"x": 1}])
+    reader = lc.records.read([{"x": 1}])
     report, _ = reader.normalize(Entry)
     assert report.operation is lc.ValidationOperation.NORMALIZE
     for inspect in (reader.check_support, reader.estimate_workspace):
@@ -515,11 +516,11 @@ def test_records_normalization_keeps_counting_after_invalid_input(coerce, nested
     output_limit = 64  # Only an empty output fits.
     rows = [bad] * 3
     opts = lc.ValidationOptions(max_errors=0, summarize=True)
-    report, result = lc.records(iter(rows)).normalize(model, coerce=coerce, options=opts, max_output_bytes=output_limit)
+    report, result = lc.records.read(iter(rows)).normalize(model, coerce=coerce, options=opts, max_output_bytes=output_limit)
     assert result is None and report.rows_examined == report.error_count == 3
     assert report.failure_summary[0].count == 3
     with pytest.raises(lc.LimitExceededError, match="max_rows"):
-        lc.records(iter(rows), max_rows=2).normalize(model, coerce=coerce, max_output_bytes=output_limit)
+        lc.records.read(iter(rows), max_rows=2).normalize(model, coerce=coerce, max_output_bytes=output_limit)
 
 
 def test_coercing_records_iterator_snapshots_and_charges_each_normalized_row() -> None:
@@ -529,7 +530,7 @@ def test_coercing_records_iterator_snapshots_and_charges_each_normalized_row() -
             row["x"] = value
             yield row
 
-    report, output = lc.records(rows()).normalize(Entry, coerce=True, max_output_bytes=370)
+    report, output = lc.records.read(rows()).normalize(Entry, coerce=True, max_output_bytes=370)
     assert report.valid and output == [{"x": 1}, {"x": 2}]
     assert output[0] is not output[1]
 
@@ -542,7 +543,7 @@ def test_arrow_stream_normalization_keeps_counting_after_invalid_input(coerce) -
 
     def reader(max_batches=None):
         source = pa.RecordBatchReader.from_batches(batch.schema, [batch] * 3)
-        return lc.arrow(source, max_batches=max_batches, text_sources={"x": lc.Utf8})
+        return lc.arrow.read(source, max_batches=max_batches, text_sources={"x": lc.Utf8})
 
     opts = lc.ValidationOptions(max_errors=0, summarize=True)
     report, result = reader().normalize(Entry, coerce=coerce, options=opts, max_output_bytes=65)
@@ -569,7 +570,7 @@ def test_arrow_stream_charges_entire_output_before_pulling_another_batch(coerce,
     exact = 274 if shared else 201
 
     def reader(batches):
-        return lc.arrow(pa.RecordBatchReader.from_batches(batch.schema, batches), text_sources={"x": lc.Utf8})
+        return lc.arrow.read(pa.RecordBatchReader.from_batches(batch.schema, batches), text_sources={"x": lc.Utf8})
 
     pulls = []
 
@@ -593,7 +594,7 @@ def test_arrow_text_metadata_rejects_unsupported_targets_before_export(target) -
         def __arrow_c_schema__(self):
             pytest.fail("unsupported metadata check tried to export the source")
 
-    reader = lc.arrow(None, text_sources={"x": lc.Utf8})
+    reader = lc.arrow.read(None, text_sources={"x": lc.Utf8})
     support = reader.check_support(model, operation="check_schema", coerce=True)
     report = reader.check_schema(model, Source(), coerce=True)
     assert not support.supported and report.unsupported == support.reason
@@ -609,7 +610,7 @@ def test_arrow_text_metadata_matches_validation_counts_order_and_source_indices(
         y: int
 
     batch = pa.record_batch([pa.array(["1"] if key == "x" else [2]) for key in columns], names=columns)
-    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    reader = lc.arrow.read(batch, text_sources={"x": lc.Utf8})
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
     metadata = reader.check_schema(Pair, batch.schema, coerce=True, options=options)
     scan = reader.validate(Pair, coerce=True, options=options)
@@ -623,7 +624,7 @@ def test_arrow_text_metadata_matches_validation_counts_order_and_source_indices(
 def test_arrow_projection_checks_ignored_duplicates_and_keeps_source_positions(operation, coerce) -> None:
     pa = pytest.importorskip("pyarrow")
     batch = pa.record_batch([pa.array([1]), pa.array([2]), pa.array([True])], names=["z", "z", "x"])
-    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    reader = lc.arrow.read(batch, text_sources={"x": lc.Utf8})
     options = lc.ValidationOptions(summarize=True)
     args = (batch.schema,) if operation == "check_schema" else ()
     report = getattr(reader, operation)(ProjectedEntry, *args, coerce=coerce, options=options)
@@ -639,7 +640,7 @@ def test_arrow_projection_checks_ignored_duplicates_and_keeps_source_positions(o
     ]
     # A unique ignored column still shifts the original coordinate.
     unique = pa.record_batch([pa.array([1]), pa.array([True])], names=["z", "x"])
-    scan = lc.arrow(unique, text_sources={"x": lc.Utf8}).validate(ProjectedEntry, coerce=coerce)
+    scan = lc.arrow.read(unique, text_sources={"x": lc.Utf8}).validate(ProjectedEntry, coerce=coerce)
     assert scan.error_count == 1 and scan.errors[0].source_index == 1
 
 
@@ -652,7 +653,7 @@ def test_arrow_metadata_reports_peak_scan_and_schema_reservations(nested, cap) -
         x: list[int]
 
     model = Nested if nested else Entry
-    reader = lc.arrow(pa.record_batch({"y": [1], "z": [2]}))
+    reader = lc.arrow.read(pa.record_batch({"y": [1], "z": [2]}))
     opts = lc.ValidationOptions(max_errors=cap, summarize=True)
     report = reader.validate(model, options=opts)
     used = report.workspace.managed_bytes
@@ -669,7 +670,7 @@ def test_arrow_metadata_reports_peak_scan_and_schema_reservations(nested, cap) -
 def test_records_reader_accepts_settings_specialization() -> None:
     from contextlib import nullcontext
 
-    class Batch(lc.RecordsReader[lc.RecordsSettings]):
+    class Batch(lc.records.Reader[lc.records.Settings]):
         def open_source(self):
             return nullcontext([{"x": 1}])
 
@@ -690,7 +691,7 @@ def test_arrow_metadata_merges_rejected_aliases_with_native_summary(cap) -> None
         names=["x", "z", "z", "y"],
     )
     opts = lc.ValidationOptions(max_errors=cap, summarize=True)
-    reader = lc.arrow(batch, text_sources={"x": lc.Utf8})
+    reader = lc.arrow.read(batch, text_sources={"x": lc.Utf8})
     metadata = reader.check_schema(Alias, batch.schema, coerce=True, options=opts)
     scan = reader.validate(Alias, coerce=True, options=opts)
     assert metadata.errors == scan.errors
@@ -718,7 +719,7 @@ def test_arrow_text_normalization_charges_sliced_shared_and_nullable_buffers() -
     exact = 64 + 2 + 64 + 2 * 64 + 8 + 1 + 8 + 9
 
     def reader():
-        return lc.arrow(pa.RecordBatchReader.from_batches(batch.schema, [batch]), text_sources={"x": lc.Utf8})
+        return lc.arrow.read(pa.RecordBatchReader.from_batches(batch.schema, [batch]), text_sources={"x": lc.Utf8})
 
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
         reader().normalize(Model, coerce=True, max_output_bytes=exact - 1)

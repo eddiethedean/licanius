@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from licanius import UInt64, ValidationModel, records
+from licanius import UInt64, ValidationModel
 
 
 class Event(ValidationModel):
@@ -43,7 +43,7 @@ def interrupt_unchanged_output():
     qty = int("1125899906842641")
     source = {"qty": qty}
     count = 1_000_000
-    reader = records([source] * count)
+    reader = lc.records.read([source] * count)
     original = sys.getrefcount(qty)
     copied = []
 
@@ -79,7 +79,7 @@ def run_interrupt_check(coerce_output):
         row = {"id": "12345", "unchanged": unchanged}
         row_count = 1_000_000
         rows = [row] * row_count
-        validate = lc.records(rows).normalize
+        validate = lc.records.read(rows).normalize
         original_references = sys.getrefcount(unchanged)
         output_counts = []
     else:
@@ -88,7 +88,7 @@ def run_interrupt_check(coerce_output):
         # A native iterator lets us check how far the scan went without Python
         # bytecode running between rows and handling the signal on its own.
         rows = itertools.repeat(row, row_count)
-        validate = lc.records(rows).validate
+        validate = lc.records.read(rows).validate
 
     def interrupt(signum, frame):
         if coerce_output:

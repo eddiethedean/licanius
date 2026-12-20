@@ -22,12 +22,12 @@ class Order(lc.ValidationModel):
     order_id: int
     quantity: lc.Field = lc.Int64().where(lc.Gt(0))
 
-report = lc.records([{"order_id": 7, "quantity": 2}]).validate(Order)
-report = lc.json(b'[{"order_id": 7, "quantity": 2}]').validate(Order)
+report = lc.records.read([{"order_id": 7, "quantity": 2}]).validate(Order)
+report = lc.json.read(b'[{"order_id": 7, "quantity": 2}]').validate(Order)
 table = pa.table({"order_id": [7], "quantity": [2]})
-report = lc.arrow(table).validate(Order)
+report = lc.arrow.read(table).validate(Order)
 
-reader = lc.record({"order_id": 7, "quantity": "2"})
+reader = lc.records.read_one({"order_id": 7, "quantity": "2"})
 strict = reader.validate(Order)                     # Invalid
 checked = reader.validate(Order, coerce=True)       # Valid
 report, row = reader.normalize(Order, coerce=True)  # {"order_id": 7, "quantity": 2}
@@ -49,10 +49,10 @@ Every `model` argument accepts a `ValidationModel` subclass or an immutable `Com
 
 | Factory | Source | Normalization result |
 |---|---|---|
-| `lc.record(row)` | One exact Python dict | One fresh dict |
-| `lc.records(rows)` | List or iterable of dicts, including a one-pass iterator | Fresh list of dicts accumulated in one pass |
-| `lc.json(data)` | Exact bytes containing a JSON array of objects | Fresh list of dicts |
-| `lc.arrow(source)` | Compatible CPU Arrow batch, table or stream | PyArrow table for supported layouts with ownership preserved after close |
+| `lc.records.read_one(row)` | One exact Python dict | One fresh dict |
+| `lc.records.read(rows)` | List or iterable of dicts, including a one-pass iterator | Fresh list of dicts accumulated in one pass |
+| `lc.json.read(data)` | Exact bytes containing a JSON array of objects | Fresh list of dicts |
+| `lc.arrow.read(source)` | Compatible CPU Arrow batch, table or stream | PyArrow table for supported layouts with ownership preserved after close |
 
 For Arrow conversion declare `text_sources` on the reader using [Python field names](#aliases-across-readers) and exact UTF-8 or Large UTF-8 layouts. Require a nonempty mapping for text conversion. Strict calls on the same reader ignore the mapping, so one reader serves both modes. Strict validation requires the declared physical types. No automatic cast, layout substitution or lossy timestamp conversion.
 
@@ -406,7 +406,7 @@ The estimate and failure layouts each use their own validator. An unknown estima
 
 ```python
 options = lc.ValidationOptions(max_errors=0, summarize=True)
-report = lc.records([
+report = lc.records.read([
     {"order_id": 1, "quantity": 0},
     {"order_id": 2, "quantity": -1},
 ]).validate(Order, options=options)
@@ -1005,7 +1005,7 @@ Compare the same metadata with the same binding rules, counts and ordered detail
 
 ```python
 options = lc.ValidationOptions(max_errors=0)
-reader = lc.arrow(pa.table({"order_id": [1]}))  # Order also requires quantity
+reader = lc.arrow.read(pa.table({"order_id": [1]}))  # Order also requires quantity
 metadata = pa.schema([("order_id", pa.int64())])
 check = reader.check_schema(Order, metadata, options=options)
 report, output = reader.normalize(Order, options=options)
@@ -1031,7 +1031,7 @@ Keep `raise_for_errors()` explicit. Return `None` on success. Raise `ValidationE
 
 ```python
 options = lc.ValidationOptions(max_workspace_bytes=8 * 1024**2, max_errors=10)
-reader = lc.records(cursor, max_rows=100_000)
+reader = lc.records.read(cursor, max_rows=100_000)
 report, orders = reader.normalize(
     Order, coerce=True, options=options, max_output_bytes=32 * 1024**2
 )
@@ -1074,7 +1074,7 @@ The single-record factory always checks one row. Count top-level records and JSO
 
 Count each logical Python occurrence even if immutable objects are reused. Build fresh mutable containers. Count decoded fields recursively. Exclude dropped fields, raw text replaced by decoding, reports and temporary validation storage. For Arrow include the full visible backing buffer where the producer gives its length. For C Data with no allocation length use the span through the last required byte from the exported base pointer, including offsets. Reject unsupported layouts whose required extent cannot be established safely. Hidden producer allocations are outside this measure. Release retained owners when discarding provisional output. Never copy or scan null payloads to compute charges.
 
-For example, `lc.record({"x": 1})` normalized to that single integer field costs `64 + 48 + 1 + 32 = 145` bytes. A records list containing it costs 217 bytes. Test exact fit and one byte less. An empty list costs 64 bytes. For a one-pass source, validate the current row or batch before charging its output. If that charge exceeds the ceiling, raise before the next pull. In-memory inputs can finish validation before reporting an output ceiling failure. After the first definitive invalid finding, discard provisional output and continue validation, input limits and diagnostic accounting.
+For example, `lc.records.read_one({"x": 1})` normalized to that single integer field costs `64 + 48 + 1 + 32 = 145` bytes. A records list containing it costs 217 bytes. Test exact fit and one byte less. An empty list costs 64 bytes. For a one-pass source, validate the current row or batch before charging its output. If that charge exceeds the ceiling, raise before the next pull. In-memory inputs can finish validation before reporting an output ceiling failure. After the first definitive invalid finding, discard provisional output and continue validation, input limits and diagnostic accounting.
 
 ## Reader settings
 
@@ -1099,18 +1099,18 @@ Reserve the settings constructor and lifecycle hooks so authors cannot accidenta
 
 ## Writing a reader
 
-Subclass `licanius_records.RecordsReader`, `licanius_json.JsonReader` or `licanius_arrow.ArrowReader` for the format you produce. Supply one context manager, `open_source()`, which yields one source for an open session. No registration, separate adapter class, validation loop or call to `super().__init__()` is required.
+Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` for the format you produce. Supply one context manager, `open_source()`, which yields one source for an open session. No registration, separate adapter class, validation loop or call to `super().__init__()` is required.
 
 ```python
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-import licanius_records as records
-import licanius_json as json
+import licanius.records as records
+import licanius.json as json
 
 @dataclass(frozen=True, slots=True)
-class Snapshot(records.RecordsReader):
+class Snapshot(records.Reader):
     rows: list[dict[str, object]]
     reusable = True
     reopenable = True
@@ -1119,7 +1119,7 @@ class Snapshot(records.RecordsReader):
         return nullcontext(self.rows)
 
 @dataclass(frozen=True, slots=True)
-class LockedOrders(json.JsonReader):
+class LockedOrders(json.Reader):
     path: Path
     lock: AbstractContextManager[object]
     reusable = True
@@ -1141,13 +1141,13 @@ The second reader holds the lock and file for both calls. Use a reusable lock su
 
 ### Custom reader settings
 
-**Agreed direction.** Each standard format reader provides one typed attribute named `settings` with an immutable default. A plain subclass of `RecordsReader` inherits a `RecordsSettings()` value even when it defines its own constructor. The subclass can supply a different class or instance value.
+**Agreed direction.** Each standard format reader provides one typed attribute named `settings` with an immutable default. A plain subclass of `lc.records.Reader` inherits a `lc.records.Settings()` value even when it defines its own constructor. The subclass can supply a different class or instance value.
 
 The `Snapshot` example above already inherits the records defaults. To give all instances of a subclass a different default, assign one value in the class body.
 
 ```python
 class SmallSnapshot(Snapshot):
-    settings = records.RecordsSettings(max_rows=1_000)
+    settings = records.Settings(max_rows=1_000)
 ```
 
 To let the caller choose settings, declare a field on the dataclass. The generated constructor handles it. The source hook and lifecycle flags here come from `Snapshot`.
@@ -1155,11 +1155,11 @@ To let the caller choose settings, declare a field on the dataclass. The generat
 ```python
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ConfigurableSnapshot(Snapshot):
-    settings: records.RecordsSettings = records.RecordsSettings()
+    settings: records.Settings = records.Settings()
 
 rows: list[dict[str, object]] = [{"order_id": 7, "quantity": 2}]
 reader = ConfigurableSnapshot(
-    rows, settings=records.RecordsSettings(max_rows=500)
+    rows, settings=records.Settings(max_rows=500)
 )
 assert reader.settings.max_rows == 500
 ```
@@ -1167,16 +1167,16 @@ assert reader.settings.max_rows == 500
 An ordinary class can expose only the arguments relevant to its users. It can assign `self.settings` directly during construction.
 
 ```python
-class CursorReader(records.RecordsReader):
+class CursorReader(records.Reader):
     def __init__(self, cursor: Iterator[dict[str, object]], *, max_rows: int):
         self.cursor = cursor
-        self.settings = records.RecordsSettings(max_rows=max_rows)
+        self.settings = records.Settings(max_rows=max_rows)
 
     def open_source(self) -> AbstractContextManager[Iterator[dict[str, object]]]:
         return nullcontext(self.cursor)  # The caller owns this iterator.
 ```
 
-The same pattern applies to `arrow.ArrowSettings` and `json.JsonSettings`. Built-in factories turn their typed keywords into these same values. A custom constructor chooses whether to accept a settings object or selected keywords. No constructor inspection, registration, or additional hook is required.
+The same pattern applies to `arrow.Settings` and `json.Settings`. Built-in factories turn their typed keywords into these same values. A custom constructor chooses whether to accept a settings object or selected keywords. No constructor inspection, registration, or additional hook is required.
 
 - A supplied value replaces the entire inherited default. To change one setting while retaining the others, use `dataclasses.replace(SmallSnapshot.settings, max_rows=500)`. Keep connection handles, locks and other source state on the instance. Keep `reusable` and `reopenable` on the reader and `options` on the operation.
 - Validate values at settings construction. Snapshot caller-owned mappings such as `formats` and `text_sources` into immutable entries. Shared defaults contain no counters, handles or mutable nested values.
@@ -1185,7 +1185,7 @@ The same pattern applies to `arrow.ArrowSettings` and `json.JsonSettings`. Built
 
 ### Extending the settings type
 
-**Agreed single-class direction.** Use `RecordsReader` when changing values such as `max_rows`. When adding new fields, extend the frozen settings dataclass and write `RecordsReader[PostgresSettings]`. The following example takes a factory that opens a managed cursor yielding dicts. Its argument is the number of records to fetch at a time.
+**Agreed single-class direction.** Use `lc.records.Reader` when changing values such as `max_rows`. When adding new fields, extend the frozen settings dataclass and write `lc.records.Reader[PostgresSettings]`. The following example takes a factory that opens a managed cursor yielding dicts. Its argument is the number of records to fetch at a time.
 
 <!-- typecheck -->
 ```python
@@ -1194,15 +1194,15 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Annotated
 import licanius as lc
-import licanius_records as records
+import licanius.records as records
 
 Cursor = AbstractContextManager[Iterator[dict[str, object]]]
 
-class PostgresSettings(records.RecordsSettings):
+class PostgresSettings(records.Settings):
     fetch_size: Annotated[int, lc.Gt(0)] = 1_000
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PostgresReader(records.RecordsReader[PostgresSettings]):
+class PostgresReader(records.Reader[PostgresSettings]):
     open_cursor: Callable[[int], Cursor]
     settings: PostgresSettings = PostgresSettings()
     reopenable = True
@@ -1215,20 +1215,19 @@ With `PostgresSettings(max_rows=50_000, fetch_size=500)`, the records adapter en
 
 | Reader declaration | Static type of `reader.settings` | Runtime value |
 |---|---|---|
-| `class Snapshot(RecordsReader)` | `RecordsSettings` | Shared immutable records default unless overridden |
-| `class PostgresReader(RecordsReader[PostgresSettings])` | `PostgresSettings` | Matching class default, dataclass field or constructor assignment supplied by the author |
+| `class Snapshot(lc.records.Reader)` | `lc.records.Settings` | Shared immutable records default unless overridden |
+| `class PostgresReader(lc.records.Reader[PostgresSettings])` | `PostgresSettings` | Matching class default, dataclass field or constructor assignment supplied by the author |
 | `class AuditReader(PostgresReader)` | `PostgresSettings` | Inherits the parent's setting or constructor requirement |
 
-The default type parameter tells the checker what type to expect. The reader supplies the value independently. A specialized reader must never fall back to a plain `RecordsSettings()`. If the extended settings require an argument, declare a required field such as `settings: TenantSettings` on the reader dataclass. Its constructor then requires the caller to supply that value. Licanius never calls an arbitrary settings constructor.
+The default type parameter tells the checker what type to expect. The reader supplies the value independently. A specialized reader must never fall back to a plain `lc.records.Settings()`. If the extended settings require an argument, declare a required field such as `settings: TenantSettings` on the reader dataclass. Its constructor then requires the caller to supply that value. Licanius never calls an arbitrary settings constructor.
 
 #### Typing and runtime checks
 
-- Use an invariant settings parameter with both its bound and default set to the format's settings class, for example `S = TypeVar("S", bound=RecordsSettings, default=RecordsSettings)`. Declare `settings: S` on the generic reader. Apply the same pattern to `ArrowReader` and `JsonReader`. Use `typing.TypeVar` on Python 3.13+ and `typing_extensions.TypeVar` on 3.11–3.12. Require `typing_extensions>=4.15,<5` only on those two minors. Keep the native source and output parameters on `BaseReader`.
-- A plain `RecordsReader` parameter in a function means `RecordsReader[RecordsSettings]`. Such a function could replace the attribute with a base value. To accept batch readers with different settings types, use `RecordsReader[S]` with a bounded type variable. Use the common reader interface for validation across source types.
-- The single-record factory returns a `RecordReader` with a mapping source and a dictionary output. `RecordsReader` has an iterable-of-mappings source and a list-of-dictionaries output. Use `RecordReader[S]` and `RecordsReader[S]` to specialize settings while keeping each source and output shape paired.
-- Both readers derive from `BaseReader`. An `isinstance(reader, RecordsReader)` check selects batch readers. Implement `open_source()` before instantiating a custom reader.
+- Use an invariant settings parameter with both its bound and default set to the format's settings class, for example `S = TypeVar("S", bound=lc.records.Settings, default=lc.records.Settings)`. Declare `settings: S` on the generic reader. Apply the same pattern to `lc.arrow.Reader` and `lc.json.Reader`. Use `typing.TypeVar` on Python 3.13+ and `typing_extensions.TypeVar` on 3.11–3.12. Require `typing_extensions>=4.15,<5` only on those two minors. Keep the native source and output parameters on `BaseReader`.
+- A plain `lc.records.Reader` parameter in a function means `lc.records.Reader[lc.records.Settings]`. Such a function could replace the attribute with a base value. To accept batch readers with different settings types, use `lc.records.Reader[S]` with a bounded type variable. Use the common reader interface for validation across source types.
+- The single-record factory returns a `lc.records.SingleReader` with a mapping source and a dictionary output. `lc.records.Reader` has an iterable-of-mappings source and a list-of-dictionaries output. Use `lc.records.SingleReader[S]` and `lc.records.Reader[S]` to specialize settings while keeping each source and output shape paired.
+- Both readers derive from `BaseReader`. An `isinstance(reader, lc.records.Reader)` check selects batch readers. Implement `open_source()` before instantiating a custom reader.
 - Format settings accept string and tuple paths. Reading `settings.formats` gives an immutable mapping with tuple paths. Arrow's `settings.text_sources` exposes the canonical text descriptor classes.
-- Existing three-argument `RecordsReader` specializations with valid pairings still work at runtime. Use the corresponding one-argument reader class in typed code. For utilities shared across both shapes, annotate against `BaseReader`.
 - At subclass creation, record the expected concrete settings class from the declared reader base. Supply the standard immutable default only for the standard specialization. Descendants inherit the resolved requirement. Reject ambiguous or unresolved reader specializations explicitly. Avoid relying on instance `__orig_class__` or evaluating string annotations. Preserve required fields and factories through dataclass processing, including `slots=True`.
 - Check the actual value against the expected class before preparation or explicit acquisition, including for untyped callers. Both type checkers can accept an ordinary subclass that forgets to initialize its attribute. Missing or mismatched settings must fail before `open_source()` runs. Preserve the existing settings binding and cleanup rules.
 
@@ -1275,7 +1274,7 @@ Run checks once per construction, including `dataclasses.replace()`. Reusing a v
 ```python
 PositiveCount = Annotated[int, lc.Gt(0)]
 
-class ImportSettings(records.RecordsSettings):
+class ImportSettings(records.Settings):
     tenant: str
     fetch_size: PositiveCount = 1_000
     workers: PositiveCount = 4
@@ -1314,7 +1313,7 @@ Invalid settings declarations raise `TypeError`. Invalid values raise `InvalidOp
 | `T \| None` for the above | Apply the rules for `T` to non-null values. A missing constructor argument still requires a default. |
 
 ```python
-class ConnectionSettings(records.RecordsSettings):
+class ConnectionSettings(records.Settings):
     host: Annotated[str, lc.NotBlank(), lc.MaxByteLength(255)]
     port: Annotated[int, lc.Range(1, 65_535)] = 5432
     mode: Annotated[str, lc.OneOf("read", "write")] = "read"
@@ -1361,16 +1360,16 @@ Every conforming reader accepts a plain `lc.ValidationModel` for strict validati
 |---|---|
 | `lc.ValidationModel` | Python aliases, signed and unsigned integers, Bool, finite floats, String, Binary, exact decimal precision and scale, dates, times, timestamps, durations, intervals, lists and nested models. Use the canonical layouts below. |
 | Shared constraints | Compatible exact comparisons, bounds, multiples, membership, length and text rules, list sizes, exact decimal coefficients and temporal ticks, row predicates and ordered dataset rules. |
-| `licanius_arrow.Model` | Base declarations plus explicit physical alternatives such as LargeUtf8, large binary, decimal storage widths, dictionary indices and run-end layouts within released support. Physical constraints belong here. |
-| `licanius_json.Model` | Base declarations and the JSON adapter family. |
-| `licanius_records.Model` | Base declarations and the records adapter family. |
+| `lc.arrow.Model` | Base declarations plus explicit physical alternatives such as LargeUtf8, large binary, decimal storage widths, dictionary indices and run-end layouts within released support. Physical constraints belong here. |
+| `lc.json.Model` | Base declarations and the JSON adapter family. |
+| `lc.records.Model` | Base declarations and the records adapter family. |
 
 Expose the existing adapter capabilities through the new declarations. [Additional adapter rules](phases/adapter-extensions.md) can use these same family checks in a future phase.
 
-Adapter packages directly export their reader classes, format, settings, model subclass and relevant declarations. Keep package import order irrelevant. Use an immutable family identifier on declarations, checked recursively at compile time even when a specialized type subclasses a base type. Allow one adapter family plus base declarations in a model hierarchy. Reject cross-family inheritance and misplaced constraints. A foreign nested model requires an explicit format boundary. Check actual required capabilities when preparing an adapter model that uses only base fields.
+Each reader namespace exports its reader classes, settings, model subclass and relevant declarations. Keep package import order irrelevant. Use an immutable family identifier on declarations, checked recursively at compile time even when a specialized type subclasses a base type. Allow one adapter family plus base declarations in a model hierarchy. Reject cross-family inheritance and misplaced constraints. A foreign nested model requires an explicit format boundary. Check actual required capabilities when preparing an adapter model that uses only base fields.
 
 ```python
-import licanius_arrow as arrow
+import licanius.arrow as arrow
 
 class Export(arrow.Model):
     label = arrow.LargeUtf8().where(lc.MinLength(1))
@@ -1411,10 +1410,10 @@ class Purchase(lc.ValidationModel):
     quantity: lc.Field = lc.Int64().alias("itemCount").where(lc.Gt(0))
 
 rows = [{"ORDER_ID": 7, "itemCount": 2}, {"orderId": 8, "itemCount": 3}]
-report, internal = lc.records(rows).normalize(Purchase)
+report, internal = lc.records.read(rows).normalize(Purchase)
 assert internal == [{"order_id": 7, "quantity": 2}, {"order_id": 8, "quantity": 3}]
 
-report, external = lc.records(rows).normalize(Purchase, names="alias")
+report, external = lc.records.read(rows).normalize(Purchase, names="alias")
 assert external == [{"orderId": 7, "itemCount": 2}, {"orderId": 8, "itemCount": 3}]
 ```
 
@@ -1467,17 +1466,17 @@ A partner can require exactly `orderId` while accepting either `quantity` or `it
 
 ```python
 row = {"orderId": 7, "itemCount": 2}
-report, result = lc.record(row).normalize(PartnerOrder)
+report, result = lc.records.read_one(row).normalize(PartnerOrder)
 assert result == {"order_id": 7, "quantity": 2}
 
-report, external = lc.record(row).normalize(PartnerOrder, names="alias")
+report, external = lc.records.read_one(row).normalize(PartnerOrder, names="alias")
 assert external == {"orderId": 7, "itemCount": 2}
-assert lc.record(external).validate(PartnerOrder).valid
+assert lc.records.read_one(external).validate(PartnerOrder).valid
 ```
 
 **Call scope.** Reject unknown modes, including Booleans and `None`, with `InvalidOptionError` before automatic source acquisition. Keep the choice local to the call. It leaves input matching, coercion, validation rules, diagnostic paths and the cached model unchanged. `validate()` has no output naming option.
 
-**Round trips.** `"alias"` always emits accepted names, so its output revalidates against the same model. The default `"python"` output suits application code. Reimporting it reports `forbidden_name` for each aliased field that does not set `allow_name=True`. Use a compatible reader for the output representation. For example, `lc.json(...).normalize(...)` returns records.
+**Round trips.** `"alias"` always emits accepted names, so its output revalidates against the same model. The default `"python"` output suits application code. Reimporting it reports `forbidden_name` for each aliased field that does not set `allow_name=True`. Use a compatible reader for the output representation. For example, `lc.json.read(...).normalize(...)` returns records.
 
 ### Nested output names
 
@@ -1486,7 +1485,7 @@ assert lc.record(external).validate(PartnerOrder).valid
 ```python
 from typing import Annotated
 import licanius as lc
-import licanius_json as json
+import licanius.json as json
 
 class Item(lc.ValidationModel):
     product_id: Annotated[int, lc.Alias("productId")]
@@ -1496,11 +1495,11 @@ class Basket(lc.ValidationModel):
     line_items: Annotated[list[Item], lc.Alias("lineItems")]
 
 row = {"lineItems": '[{"productId":7,"PRICE":12}]'}
-reader = lc.record(row, formats={"line_items": json.JsonFormat()})
+reader = lc.records.read_one(row, formats={"line_items": json.JsonFormat()})
 report, output = reader.normalize(Basket)
 assert output == {"line_items": [{"product_id": 7, "unit_price": 12}]}
 report, external = reader.normalize(Basket, names="alias")
-assert lc.record(external).validate(Basket).valid
+assert lc.records.read_one(external).validate(Basket).valid
 ```
 
 | Mode | Result for the basket |
@@ -1535,7 +1534,7 @@ Fluent methods such as `.where()`, `.nullable()` and `.alias()` preserve the con
 
 Static checks cover declared types and fixed choices such as temporal units and null policies. The compiler still verifies exact runtime types, numeric bounds, enum membership values, field references, adapter support and rules inside `Annotated` metadata. A field annotated only as `lc.Field` loses its specific rule domain. Use the `project=` class keyword to extend or exclude inherited fields in typed code. Both checkers validate the projection arguments. Compilation checks field names, ancestor relationships and compatibility with the inherited field. Class-body assignments using `extend()` and `exclude()` remain supported and can produce attribute override errors in type checkers.
 
-`ArrowReader.normalize()` exposes successful output through the `ArrowTable` protocol. Arrow sources retain a broad input type because the reader also accepts C Data and C Stream producers and allows schema checks without acquiring a source.
+`lc.arrow.Reader.normalize()` exposes successful output through the `lc.arrow.ArrowTable` protocol. Arrow sources retain a broad input type because the reader also accepts C Data and C Stream producers and allows schema checks without acquiring a source.
 
 ### Inheritance and projection
 
@@ -1576,7 +1575,7 @@ class Event(lc.ValidationModel):
     data: Details
 
 source = [{"data": '{"units":2}'}]
-reader = lc.records(source, formats={"data": json.JsonFormat()})
+reader = lc.records.read(source, formats={"data": json.JsonFormat()})
 report, output = reader.normalize(Event)  # [{"data": {"units": 2}}]
 ```
 
@@ -1600,7 +1599,7 @@ A format is an immutable description of how to interpret a value. Its private bi
 import json as std_json
 from typing import Annotated
 import licanius as lc
-import licanius_json as json
+import licanius.json as json
 
 class Counts(lc.ValidationModel, extra="ignore"):
     item_count: Annotated[int, lc.Alias("itemCount", accept=("qty",))]
@@ -1609,7 +1608,7 @@ class Receipt(lc.ValidationModel):
     data: Counts
 
 row = {"data": '{ "qty": "2", "internal": true }'}
-reader = lc.record(row, formats={"data": json.JsonFormat()})
+reader = lc.records.read_one(row, formats={"data": json.JsonFormat()})
 report, result = reader.normalize(Receipt, coerce=True, names="alias")
 assert report.valid and result == {"data": {"itemCount": 2}}
 
@@ -1635,13 +1634,13 @@ Use five coordinated Python distributions. Pin all dependencies between them to 
 
 | Distribution | Required Licanius dependencies | Responsibilities |
 |---|---|---|
-| `licanius-api` | None | Pure Python `licanius_api` module owning common reader and settings bases, models, declaration compiler, reports, exceptions, generated enums and private payload contracts |
-| `licanius-records` | `licanius-api` | Records reader, single-record and iterable factories, settings, format, model and wheel-local native binding |
-| `licanius-json` | `licanius-api` | JSON reader, settings, format, model and native binding |
-| `licanius-arrow` | `licanius-api` | Arrow reader, settings, format, model, physical declarations and native binding |
-| `licanius` | `licanius-api` and `licanius-records` | Pure Python facade re-exporting shared identities, `record` and `records`. Load `json` and `arrow` lazily |
+| `licanius-api` | None | Pure Python `licanius_api` with the shared interface and the `records`, `json` and `arrow` modules |
+| `licanius-records` | `licanius-api` | Native records implementation |
+| `licanius-json` | `licanius-api` | Native JSON implementation |
+| `licanius-arrow` | `licanius-api` | Native Arrow implementation |
+| `licanius` | `licanius-api` and `licanius-records` | Pure Python facade with the same types and reader factories as `licanius_api` |
 
-`licanius[json]` adds `licanius-json`. `licanius[arrow]` adds `licanius-arrow` and PyArrow. Direct adapter installs work without the facade or any sibling adapter. Expose `record` and `records` on `licanius_records`, `json` on `licanius_json` and `arrow` on `licanius_arrow`. Keep the same factory behavior and class identities across imports. A bare API install supplies definitions only. Each adapter binds its own native scalar helpers. A constrained direct `lc.BaseSettings` subclass binds the first installed adapter helper in the order records, JSON, Arrow, so a direct JSON or Arrow install needs no other adapter. Bind models to immutable descriptions and prepare executable native plans in the consuming wheel. Never exchange native pointers between wheels.
+`licanius[json]` adds `licanius-json`. `licanius[arrow]` adds `licanius-arrow` and PyArrow. For a direct adapter install, import `licanius_api as lc` and use the corresponding reader module. The modules are always importable and construct lazy readers. Native providers load when an operation needs them. Each adapter binds its own native scalar helpers. A constrained direct `lc.BaseSettings` subclass binds the first installed adapter helper in the order records, JSON, Arrow, so a direct JSON or Arrow install needs no other adapter. Bind models to immutable descriptions and prepare executable native plans in the consuming wheel. Never exchange native pointers between wheels.
 
 For embedded JSON in records, resolve the installed JSON format descriptor during preparation. Factor reusable parser code into a feature of the shared Rust engine and link it into both wheels and use the records operation's workspace and diagnostics. No import of an optional adapter during ordinary records validation, Python callbacks per cell or native handle transfer. Reject mismatched packages before acquisition. See the [coordinated distribution gates](RELEASING.md#013-reader-distribution-gates).
 
@@ -1655,10 +1654,10 @@ For embedded JSON in records, resolve the installed JSON format descriptor durin
 | `lc.Column("orderId")` on `order_id` | `lc.Alias("orderId")` keeps the exact key requirement. Add `allow_name=True` to also accept `order_id`. `normalize()` emits `order_id` by default and `orderId` with `names="alias"`. |
 | External names in `FieldRef` and Arrow `text_sources` | Use Python field names, including each nested field segment. Audit references when a spelling changes meaning. |
 | Per-operation `memory_budget`, `max_errors` and `summarize` | Pass `lc.ValidationOptions(max_workspace_bytes=..., max_errors=..., summarize=...)` as `options` |
-| `schema.records.validate_one(row)`, `schema.validate_rows(rows)` | `lc.record(row).validate(Model)`, `lc.records(rows).validate(Model)` |
-| `schema.arrow.validate(table)`, `schema.validate_many(table)` | `lc.arrow(table).validate(Model)` |
+| `schema.records.validate_one(row)`, `schema.validate_rows(rows)` | `lc.records.read_one(row).validate(Model)`, `lc.records.read(rows).validate(Model)` |
+| `schema.arrow.validate(table)`, `schema.validate_many(table)` | `lc.arrow.read(table).validate(Model)` |
 | `schema.json.coerce(data)`, `schema.coerce_rows(rows)` | Select the reader and call `normalize(Model, coerce=True)` |
-| `schema.arrow.validate_text`, `schema.arrow.coerce_text` | Declare source layouts on `lc.arrow` and pass `coerce=True` to `validate` or `normalize` |
+| `schema.arrow.validate_text`, `schema.arrow.coerce_text` | Declare source layouts on `lc.arrow.read` and pass `coerce=True` to `validate` or `normalize` |
 | `schema.check_support(adapter=..., operation=...)` | `reader.check_support(Model, operation=...)` with the same settings as execution |
 
 **Migration tradeoff.** A mechanical `Column` to `Alias` replacement accepts exactly the same input keys. Opt in to the Python name per field with `allow_name=True`. Code that reads normalized output by external key needs `names="alias"`. See [output naming](#output-names-and-round-trips).

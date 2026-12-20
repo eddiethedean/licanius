@@ -151,7 +151,7 @@ def build(adapter: str, engine: str, rows: int, scenario: str):
             import licanius as lc
             schema = licanius_schema()
             options = lc.ValidationOptions(max_errors=CAP)
-            return data, lambda d: lc.records(d).validate(schema, options=options).error_count, bad
+            return data, lambda d: lc.records.read(d).validate(schema, options=options).error_count, bad
         if engine == "pydantic":
             from pydantic import ValidationError
 
@@ -182,7 +182,7 @@ def build(adapter: str, engine: str, rows: int, scenario: str):
             import licanius as lc
             schema = licanius_schema()
             options = lc.ValidationOptions(max_errors=CAP)
-            return data, lambda d: lc.json(d).validate(schema, options=options).error_count, bad
+            return data, lambda d: lc.json.read(d).validate(schema, options=options).error_count, bad
         if engine == "pydantic":
             from pydantic import ValidationError
 
@@ -238,7 +238,7 @@ def build(adapter: str, engine: str, rows: int, scenario: str):
             import licanius as lc
             schema = licanius_schema()
             options = lc.ValidationOptions(max_errors=CAP)
-            return table, lambda t: lc.arrow(t, workers=1).validate(schema, options=options).error_count, bad
+            return table, lambda t: lc.arrow.read(t, workers=1).validate(schema, options=options).error_count, bad
         if engine == "pyarrow":
             import pyarrow.compute as pc
 

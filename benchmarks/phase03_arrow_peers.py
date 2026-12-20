@@ -169,7 +169,7 @@ def run_case(engine, workers, pattern):
         return sum((reduced[name][0].as_py() or 0) for name in FIELDS)
 
     validate = {
-        "licanius-direct": lambda table: lc.arrow(table, workers=workers).validate(
+        "licanius-direct": lambda table: lc.arrow.read(table, workers=workers).validate(
             licanius_schema, options=lc.ValidationOptions(max_errors=CAP)
         ),
         "polars-direct": lambda table: polars_count(pl.from_arrow(table, rechunk=False)),

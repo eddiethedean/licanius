@@ -1,6 +1,6 @@
 # Validate Python records
 
-Use `lc.record(row).validate` for one record or `lc.records(rows).validate` for a list or finite iterable. You do not need PyArrow, a model object for each row, or a list conversion for an iterator.
+Use `lc.records.read_one(row).validate` for one record or `lc.records.read(rows).validate` for a list or finite iterable. You do not need PyArrow, a model object for each row, or a list conversion for an iterator.
 
 ```python
 import licanius as lc
@@ -12,9 +12,9 @@ class Event(ValidationModel):
     active: bool
 
 schema = Event.compile()
-assert lc.record({"id": 1, "active": True}).validate(schema).valid
+assert lc.records.read_one({"id": 1, "active": True}).validate(schema).valid
 records = iter([{"id": 1, "active": True}, {"id": 0, "active": False}])
-report = lc.records(records).validate(schema)
+report = lc.records.read(records).validate(schema)
 assert report.rows_examined == 2
 assert report.error_count == 1
 assert report.errors[0].code == "lower_bound"
@@ -30,7 +30,7 @@ A nested issue's `path` contains Python field names and zero-based list indices,
 
 Use [nested model or TypedDict declarations](SCHEMAS.md#nested-models-and-lists) for reusable object shapes. Report-only calls preserve the original dictionaries and lists. [Normalize nested records](COERCION.md#output-and-memory) when you need converted values.
 
-Reuse a predicate-enabled schema with `lc.record(row).validate`, `lc.records(rows).validate`, or `lc.records(rows).normalize`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
+Reuse a predicate-enabled schema with `lc.records.read_one(row).validate`, `lc.records.read(rows).validate`, or `lc.records.read(rows).normalize`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
 
 ## JSON embedded in a field
 
@@ -38,7 +38,6 @@ Some sources store a nested value as a JSON string inside a record. Install the 
 
 ```python
 import licanius as lc
-import licanius_json
 
 
 class Item(lc.ValidationModel):
@@ -52,7 +51,7 @@ class Order(lc.ValidationModel):
 
 
 rows = [{"order_id": 1, "items": '[{"sku": "bolt", "quantity": 2}]'}]
-reader = lc.records(rows, formats={"items": licanius_json.JsonFormat()})
+reader = lc.records.read(rows, formats={"items": lc.json.JsonFormat()})
 report, normalized = reader.normalize(Order)
 assert report.valid
 assert normalized == [{"order_id": 1, "items": [{"sku": "bolt", "quantity": 2}]}]

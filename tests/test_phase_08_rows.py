@@ -11,7 +11,7 @@ from typing import Annotated
 import pytest
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 
 
 def schema_for(annotation):
@@ -126,7 +126,7 @@ def test_unsupported_rules_and_empty_lattice(annotation):
 ])
 def test_exact_singleton_must_be_in_one_of(base, constraint, member_rule, other, admitted, value):
     accepted = schema_for(Annotated[base, constraint, member_rule(other, admitted)])
-    assert lc.record({'value': value}).validate(accepted).valid
+    assert lc.records.read_one({'value': value}).validate(accepted).valid
     excludes = member_rule(other)
     for metadata in ((constraint, excludes), (excludes, constraint)):
         with pytest.raises(lc.SchemaError, match="conflicts with OneOf"):
@@ -150,7 +150,7 @@ def test_exact_singleton_must_be_in_one_of(base, constraint, member_rule, other,
 ])
 def test_whole_interval_rules_exclude_fixed_components(kind, singleton, other, constraints):
     schema = schema_for(Annotated[kind, *constraints, lc.OneOf(other, singleton)])
-    assert lc.record({'value': singleton}).validate(schema).valid
+    assert lc.records.read_one({'value': singleton}).validate(schema).valid
     for rule, label in ((lc.Ne(singleton), "Ne"), (lc.OneOf(other), "OneOf")):
         for metadata in ((*constraints, rule), (rule, *constraints)):
             with pytest.raises(lc.SchemaError, match=f"whole-interval {label} excludes the only tuple"):
@@ -189,12 +189,12 @@ def test_interval_component_types_take_precedence_over_overflow(interval, compon
 
         for cap in (0, 1, 10):
             check(
-                lc.records(batch).validate(
+                lc.records.read(batch).validate(
                     schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
                 ),
                 cap,
             )
-            report, output = lc.records(batch).normalize(
+            report, output = lc.records.read(batch).normalize(
                 schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=cap, summarize=True)
             )
             check(report, cap)
@@ -206,7 +206,7 @@ def test_whole_interval_ne_with_unconstrained_component():
     schema = schema_for(Annotated[
         lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.Ne(excluded),
     ])
-    report = lc.records([{'value': excluded}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
+    report = lc.records.read([{'value': excluded}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
     assert codes(report) == [(0, "forbidden_value", None)]
 
 
@@ -214,7 +214,7 @@ def test_whole_interval_one_of_with_unconstrained_component():
     schema = schema_for(Annotated[
         lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.OneOf(lc.DayTimeInterval(5, 1)),
     ])
-    report = lc.records([{'value': lc.DayTimeInterval(5, 0)}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
+    report = lc.records.read([{'value': lc.DayTimeInterval(5, 0)}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
     assert codes(report) == [(0, "not_in_set", None)]
 
 
@@ -227,8 +227,8 @@ def test_date_calendar_and_representations():
         days = value.toordinal() - 719163
         for dtype, factor in ((date, 1), (lc.Date32, 1), (lc.Date64, 86_400_000)):
             schema = schema_for(Annotated[dtype, lc.Eq(lc.Ticks(days * factor))])
-            assert lc.record({'value': value}).validate(schema).valid
-            assert codes(lc.record({'value': datetime.combine(value, time())}).validate(schema)) == [
+            assert lc.records.read_one({'value': value}).validate(schema).valid
+            assert codes(lc.records.read_one({'value': datetime.combine(value, time())}).validate(schema)) == [
                 (0, "type_mismatch", None),
             ]
     with pytest.raises(ValueError):
@@ -256,8 +256,8 @@ def test_temporal_components_from_serialized_state(annotation, constructor, stat
     row = {"value": value}
     schema = schema_for(annotation)
     expected = [(0, "out_of_range", None)]
-    assert codes(lc.record(row).validate(schema)) == expected
-    report, output = lc.records([row]).normalize(schema, coerce=True, names='alias')
+    assert codes(lc.records.read_one(row).validate(schema)) == expected
+    report, output = lc.records.read([row]).normalize(schema, coerce=True, names='alias')
     assert codes(report) == expected and output is None
 
 
@@ -273,9 +273,9 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
     epoch = datetime(1970, 1, 1)
     prior = epoch - timedelta(microseconds=1)
     nano = schema_for(Annotated[datetime, lc.Timestamp("ns"), lc.Eq(lc.Ticks(-1000))])
-    assert lc.record({"value": prior}).validate(nano).valid
+    assert lc.records.read_one({"value": prior}).validate(nano).valid
     assert codes(
-        lc.records(
+        lc.records.read(
             [
                 {"value": datetime.min},
                 {"value": datetime.max},
@@ -290,8 +290,8 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
         (3, "type_mismatch", None),
     ]
     utc = schema_for(Annotated[datetime, lc.Timestamp("ns", timezone="UTC")])
-    assert lc.record({'value': prior.replace(tzinfo=timezone.utc)}).validate(utc).valid
-    assert codes(lc.record({'value': prior}).validate(utc)) == [(0, "type_mismatch", None)]
+    assert lc.records.read_one({'value': prior.replace(tzinfo=timezone.utc)}).validate(utc).valid
+    assert codes(lc.records.read_one({'value': prior}).validate(utc)) == [(0, "type_mismatch", None)]
 
     for unit, expected in (("s", "precision_loss"), ("ms", "precision_loss"), ("us", None), ("ns", None)):
         marker = lc.Time32(unit) if unit in ("s", "ms") else lc.Time64(unit)
@@ -301,21 +301,21 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
             (timedelta, lc.Duration(unit), timedelta(microseconds=-1)),
         ):
             schema = schema_for(Annotated[representation, declaration])
-            report = lc.record({'value': value}).validate(schema, coerce=True)
+            report = lc.records.read_one({'value': value}).validate(schema, coerce=True)
             assert codes(report) == ([] if expected is None else [(0, expected, None)])
-            assert codes(lc.records([{'value': '0'}, {'value': 0}]).validate(schema, coerce=True)) == [
+            assert codes(lc.records.read([{'value': '0'}, {'value': 0}]).validate(schema, coerce=True)) == [
                 (0, "invalid_token" if representation is datetime else "type_mismatch", None),
                 (1, "type_mismatch", None),
             ]
     duration = schema_for(Annotated[timedelta, lc.Duration("us"), lc.MultipleOf(lc.Ticks(5))])
-    assert lc.records([{'value': timedelta(microseconds=i)} for i in (-5, 0, 5)]).validate(duration).valid
-    assert codes(lc.record({'value': timedelta(microseconds=-6)}).validate(duration)) == [
+    assert lc.records.read([{'value': timedelta(microseconds=i)} for i in (-5, 0, 5)]).validate(duration).valid
+    assert codes(lc.records.read_one({'value': timedelta(microseconds=-6)}).validate(duration)) == [
         (0, "not_multiple_of", None),
     ]
-    assert codes(lc.record({'value': timedelta.max}).validate(duration)) == [(0, "out_of_range", None)]
+    assert codes(lc.records.read_one({'value': timedelta.max}).validate(duration)) == [(0, "out_of_range", None)]
     clock = schema_for(Annotated[time, lc.Time64("ns")])
     for value in (time(tzinfo=ExplodingZone()), time(fold=1)):
-        assert codes(lc.record({'value': value}).validate(clock)) == [(0, "type_mismatch", None)]
+        assert codes(lc.records.read_one({'value': value}).validate(clock)) == [(0, "type_mismatch", None)]
 
 
 @pytest.mark.parametrize("scale", [-(1 << 31), -129, -2, 0, 2, 3, 128, (1 << 31) - 1])
@@ -333,7 +333,7 @@ def test_decimal_quantum_and_precision_ignore_context(scale):
             Decimal("NaN"), Decimal("sNaN"), Decimal("-Infinity"),
             Decimal((0, (7,) * 20_000, -scale)),
         )]
-        assert codes(lc.records(rows).validate(schema, coerce=True)) == [
+        assert codes(lc.records.read(rows).validate(schema, coerce=True)) == [
             (3, "not_multiple_of", None), (4, "out_of_range", None), (5, "type_mismatch", None),
             (6, "non_finite", None), (7, "non_finite", None), (8, "non_finite", None),
             (9, "out_of_range", None),
@@ -351,12 +351,12 @@ def test_component_precedence_path_summary_and_pickle():
                 (2, "lower_bound", "days")]
     schema = Period.compile()
     for cap in (0, 1, 100, 200):
-        report = lc.records(iter(rows)).validate(
+        report = lc.records.read(iter(rows)).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
         assert report.error_count == 3 and codes(report) == expected[:cap]
         assert [(count.code, count.count) for count in report.failure_summary] == [("lower_bound", 3)]
-        plan = lc.records([]).estimate_workspace(
+        plan = lc.records.read([]).estimate_workspace(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
         assert (
@@ -369,15 +369,15 @@ def test_component_precedence_path_summary_and_pickle():
     class Calendar(lca.Model):
         periods: list[Period]
 
-    issue, = lc.record({'periods': [rows[1]]}).validate(Calendar.compile()).errors
+    issue, = lc.records.read_one({'periods': [rows[1]]}).validate(Calendar.compile()).errors
     assert (issue.path, issue.component) == (("periods", 0, "value"), "milliseconds")
     assert pickle.loads(pickle.dumps(issue)) == issue
 
     whole = schema_for(Annotated[
         lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 86_399_999)), lc.Component("days", lc.Le(0)),
     ])
-    assert lc.record({'value': lc.DayTimeInterval(0, 86399999)}).validate(whole).valid
-    assert codes(lc.record({'value': lc.DayTimeInterval(1, -1)}).validate(whole)) == [
+    assert lc.records.read_one({'value': lc.DayTimeInterval(0, 86399999)}).validate(whole).valid
+    assert codes(lc.records.read_one({'value': lc.DayTimeInterval(1, -1)}).validate(whole)) == [
         (0, "not_equal", None),
     ]
 
@@ -397,18 +397,18 @@ def test_routes_preflight_and_normalization_is_atomic():
         value: Annotated[datetime, lc.Timestamp("s", timezone="+00:00")]
 
     for exact in (schema, ArrowOnly.compile()):
-        assert lc.json(b'[]').validate(exact).unsupported.feature == "json_exact_conversion"
-        assert lc.json(b"[]").estimate_workspace(exact).feature == "json_exact_conversion"
+        assert lc.json.read(b'[]').validate(exact).unsupported.feature == "json_exact_conversion"
+        assert lc.json.read(b"[]").estimate_workspace(exact).feature == "json_exact_conversion"
     arrow_only = ArrowOnly.compile()
-    report, output = lc.json(b'[]').normalize(arrow_only, coerce=True, names='alias')
+    report, output = lc.json.read(b'[]').normalize(arrow_only, coerce=True, names='alias')
     assert report.status == "unsupported" and output is None
-    assert lc.json(b'[]').normalize(schema, coerce=True, names='alias')[1] == []
-    assert lc.records(Untouched()).validate(arrow_only).unsupported.feature == "record_timestamp_timezone"
-    report, output = lc.records([]).normalize(arrow_only, coerce=True, names='alias')
+    assert lc.json.read(b'[]').normalize(schema, coerce=True, names='alias')[1] == []
+    assert lc.records.read(Untouched()).validate(arrow_only).unsupported.feature == "record_timestamp_timezone"
+    report, output = lc.records.read([]).normalize(arrow_only, coerce=True, names='alias')
     assert report.status == "unsupported" and output is None
-    plan = lc.records([]).estimate_workspace(schema, operation='normalize', coerce=True)
+    plan = lc.records.read([]).estimate_workspace(schema, operation='normalize', coerce=True)
     with pytest.raises(lc.MemoryBudgetError) as short:
-        lc.records([]).normalize(
+        lc.records.read([]).normalize(
             schema,
             coerce=True,
             names="alias",
@@ -417,7 +417,7 @@ def test_routes_preflight_and_normalization_is_atomic():
     assert short.value.required_bytes == plan.required_bytes
     first = {"posted at": date(2020, 1, 1), "amount": Decimal("1.20"), "count": "4"}
     rows = [first, {**first, "count": 4}]
-    report, output = lc.records(rows).normalize(
+    report, output = lc.records.read(rows).normalize(
         schema,
         coerce=True,
         names="alias",
@@ -427,7 +427,7 @@ def test_routes_preflight_and_normalization_is_atomic():
     assert output[0]["posted at"] == first["posted at"]
     assert output[0]["amount"] == first["amount"]
     assert output[1] == rows[1] and output[1] is not rows[1] and first["count"] == "4"
-    report, output = lc.records([first, {**first, "amount": Decimal("1.2")}]).normalize(
+    report, output = lc.records.read([first, {**first, "amount": Decimal("1.2")}]).normalize(
         schema, coerce=True, names="alias"
     )
     assert output is None and codes(report) == [(1, "type_mismatch", None)]
@@ -440,10 +440,10 @@ def test_wide_scalar_row_uses_single_byte_finding_slots():
     row = dict.fromkeys(fields, 0)
     row["col_50"] = "invalid"
     del row["col_100"]
-    estimate = lc.records([]).estimate_workspace(
+    estimate = lc.records.read([]).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=2, summarize=True)
     )
-    report = lc.records([row]).validate(
+    report = lc.records.read([row]).validate(
         schema,
         options=lc.ValidationOptions(max_errors=2, summarize=True, max_workspace_bytes=estimate.required_bytes),
     )
@@ -509,7 +509,7 @@ def test_decimal_row_predicates_match_integer_oracle(layout, maximum, scale, ste
             flags = context.flags.copy()
             for cap in (0, 1, 100, len(expected) + 1):
                 for summarize in (False, True):
-                    report = lc.records(iter(rows)).validate(
+                    report = lc.records.read(iter(rows)).validate(
                         schema, options=lc.ValidationOptions(max_errors=cap, summarize=summarize)
                     )
                     assert report.rows_examined == len(rows)
@@ -540,7 +540,7 @@ def test_decimal_fallback_preserves_rule_order(layout):
     )
     for rules, coefficient, code in predicates:
         schema = schema_for(Annotated[Decimal, marker, *rules])
-        assert codes(lc.record({'value': decimal_value(coefficient, 2)}).validate(schema)) == [(0, code, None)]
+        assert codes(lc.records.read_one({'value': decimal_value(coefficient, 2)}).validate(schema)) == [(0, code, None)]
 
 
 def test_decimal_shortcuts_nested_report_coercion_and_budgets():
@@ -560,7 +560,7 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
         {"amount": decimal_value(-(10**75 + 1), 2), "tax": decimal_value(10**38, 2)},
         {"tax": None, "unexpected": 1},
     ], "count": "5"}
-    report = lc.records(iter((good, bad))).validate(
+    report = lc.records.read(iter((good, bad))).validate(
         schema, coerce=True, options=lc.ValidationOptions(summarize=True)
     )
     assert [(issue.row, issue.path, issue.code) for issue in report.errors] == [
@@ -570,11 +570,11 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
         (1, ("entries", 1), "extra_field"),
     ]
     assert report.errors[-1].source_name == "unexpected"
-    report, normalized = lc.records([good]).normalize(schema, coerce=True, names='alias')
+    report, normalized = lc.records.read([good]).normalize(schema, coerce=True, names='alias')
     assert report.valid and normalized == [{"entries": [good_entry], "count": 4}]
     assert normalized[0]["entries"] == good["entries"] and normalized[0]["entries"] is not good["entries"]
     assert good_entry["amount"] is amount and good["count"] == "4"
-    report, normalized = lc.records([good, bad]).normalize(schema, coerce=True, names='alias')
+    report, normalized = lc.records.read([good, bad]).normalize(schema, coerce=True, names='alias')
     assert report.error_count == 4 and normalized is None
 
     class Uniterated:
@@ -583,28 +583,28 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
 
     for coerce, valid in ((False, {**good, "count": 4}), (True, good)):
         budget = (
-            lc.records([])
+            lc.records.read([])
             .estimate_workspace(schema, coerce=coerce, options=lc.ValidationOptions(summarize=True))
             .required_bytes
         )
-        report = lc.records(iter((valid,))).validate(
+        report = lc.records.read(iter((valid,))).validate(
             schema, coerce=coerce, options=lc.ValidationOptions(max_workspace_bytes=budget, summarize=True)
         )
         assert report.valid and report.workspace.managed_bytes == budget
         with pytest.raises(lc.MemoryBudgetError):
-            lc.records(Uniterated()).validate(
+            lc.records.read(Uniterated()).validate(
                 schema,
                 coerce=coerce,
                 options=lc.ValidationOptions(max_workspace_bytes=budget - 1, summarize=True),
             )
     budget = (
-        lc.records([])
+        lc.records.read([])
         .estimate_workspace(
             schema, operation="normalize", coerce=True, options=lc.ValidationOptions(summarize=True)
         )
         .required_bytes
     )
-    report, normalized = lc.records([good]).normalize(
+    report, normalized = lc.records.read([good]).normalize(
         schema,
         coerce=True,
         names="alias",
@@ -612,7 +612,7 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
     )
     assert report.valid and report.workspace.managed_bytes == budget and normalized is not None
     with pytest.raises(lc.MemoryBudgetError):
-        lc.records([good]).normalize(
+        lc.records.read([good]).normalize(
             schema,
             coerce=True,
             names="alias",
@@ -624,4 +624,4 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
 def test_decimal_nonnegative_includes_both_signed_zeros(layout):
     schema = schema_for(Annotated[Decimal, layout(2, 2), lc.Ge(lc.Coefficient(0))])
     rows = [{"value": Decimal(value)} for value in ("0.00", "-0.00", "-0.05", "0.05")]
-    assert codes(lc.records(rows).validate(schema)) == [(2, "lower_bound", None)]
+    assert codes(lc.records.read(rows).validate(schema)) == [(2, "lower_bound", None)]

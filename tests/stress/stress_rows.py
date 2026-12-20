@@ -41,14 +41,14 @@ def options(cap, budget=None):
 
 
 def estimate_rows(schema, cap, operation="validate", coerce=False):
-    return lc.records([]).estimate_workspace(schema, operation=operation, coerce=coerce, options=options(cap))
+    return lc.records.read([]).estimate_workspace(schema, operation=operation, coerce=coerce, options=options(cap))
 
 
 def row_report(row_count, cap):
     schema = StressRow.compile()
     estimate = estimate_rows(schema, cap)
     rows = (row for row, _ in islice(cycle(ROW_CASES), row_count))
-    report = lc.records(rows).validate(schema, options=options(cap, estimate.required_bytes))
+    report = lc.records.read(rows).validate(schema, options=options(cap, estimate.required_bytes))
     return report, estimate
 
 
@@ -81,11 +81,11 @@ def test_row_stream_budget_rejection_and_single_limit_probe():
             pytest.fail("row producer was touched during budget preflight")
 
     with pytest.raises(MemoryBudgetError) as budget:
-        lc.records(Untouched()).validate(schema, options=options(0, estimate.required_bytes - 1))
+        lc.records.read(Untouched()).validate(schema, options=options(0, estimate.required_bytes - 1))
     assert budget.value.required_bytes == estimate.required_bytes
 
     with pytest.raises(LimitExceededError) as caught:
-        lc.records(rows(), max_rows=limit).validate(schema, options=options(0, estimate.required_bytes))
+        lc.records.read(rows(), max_rows=limit).validate(schema, options=options(0, estimate.required_bytes))
     assert (caught.value.limit_name, caught.value.limit) == ("max_rows", limit)
     assert pulls == limit + 1
 
@@ -103,7 +103,7 @@ def test_large_normalization_preserves_sources_after_success_and_late_failure():
     budget = options(1, estimate.required_bytes)
 
     def normalize(rows, opts):
-        return lc.records(rows).normalize(schema, coerce=True, options=opts)
+        return lc.records.read(rows).normalize(schema, coerce=True, options=opts)
 
     with pytest.raises(MemoryBudgetError):
         normalize(source, options(1, estimate.required_bytes - 1))

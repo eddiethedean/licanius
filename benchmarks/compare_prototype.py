@@ -107,7 +107,7 @@ def worker(a):
                 "salary": pa.array(salary, mask=mask),
             }
         )
-        call = lambda: lc.arrow(data, workers=a.workers).validate(
+        call = lambda: lc.arrow.read(data, workers=a.workers).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2)
         )
     else:
@@ -135,7 +135,7 @@ def worker(a):
             prefix = [(n - 1, "age")]
         call = (
             (
-                lambda: lc.records(data).normalize(
+                lambda: lc.records.read(data).normalize(
                     schema,
                     coerce=True,
                     options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2),
@@ -143,7 +143,7 @@ def worker(a):
             )
             if output
             else (
-                lambda: lc.records(data).validate(
+                lambda: lc.records.read(data).validate(
                     schema,
                     coerce=coerce,
                     options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=64 * 1024**2),

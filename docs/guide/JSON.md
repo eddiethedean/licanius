@@ -1,6 +1,6 @@
 # Validate JSON
 
-Pass exact built-in `bytes` containing one UTF-8 JSON array to `lc.json(data).validate`. Licanius scans directly in Rust and supports both flat and nested records. Install the [JSON extra](INSTALL.md#raw-json).
+Pass exact built-in `bytes` containing one UTF-8 JSON array to `lc.json.read(data).validate`. Licanius scans directly in Rust and supports both flat and nested records. Install the [JSON extra](INSTALL.md#raw-json).
 
 The same scan supports typed predicates across fields in a record or within one list item. JSON reports identify failed rules with `rule_id`. [Typed predicates](PREDICATES.md)
 
@@ -23,16 +23,16 @@ schema = Order.compile()
 payload = b'[{"order_id":9007199254740993,"quantity":"3","expedited":false}]'
 original_payload = payload
 
-strict = lc.json(payload).validate(schema)
+strict = lc.json.read(payload).validate(schema)
 assert [(issue.field, issue.code) for issue in strict.errors] == [
     ("quantity", "type_mismatch"),
 ]
 
 # Coercibility checks use the same bytes and return a report only.
-assert lc.json(payload).validate(schema, coerce=True).valid
+assert lc.json.read(payload).validate(schema, coerce=True).valid
 
 # Normalization is explicit and returns output only after the whole document passes.
-report, rows = lc.json(payload, max_rows=1).normalize(schema, coerce=True)
+report, rows = lc.json.read(payload, max_rows=1).normalize(schema, coerce=True)
 assert report.valid
 assert rows == [
     {"order_id": 9007199254740993, "quantity": 3, "expedited": False},
@@ -43,7 +43,7 @@ late_failure = (
     b'[{"order_id":9007199254740993,"quantity":3,"expedited":false},'
     b'{"order_id":9007199254740994,"quantity":0,"expedited":true}]'
 )
-report, rows = lc.json(late_failure, max_rows=2).normalize(schema, coerce=True)
+report, rows = lc.json.read(late_failure, max_rows=2).normalize(schema, coerce=True)
 assert report.rows_examined == 2 and report.error_count == 1 and rows is None
 issue = report.errors[0]
 assert (issue.row, issue.field, issue.code) == (1, "quantity", "lower_bound")
@@ -74,18 +74,18 @@ class Cart(ValidationModel):
 
 cart_schema = Cart.compile()
 cart_bytes = b'[{"products":[{"quantity":1},{"quantity":"2"}]}]'
-issue, = lc.json(cart_bytes).validate(cart_schema).errors
+issue, = lc.json.read(cart_bytes).validate(cart_schema).errors
 assert issue.path == ("products", 1, "quantity")
 assert issue.render_path() == "products[1].quantity"
 assert issue.code == "type_mismatch"
 
-cart_report, carts = lc.json(cart_bytes).normalize(cart_schema, coerce=True)
+cart_report, carts = lc.json.read(cart_bytes).normalize(cart_schema, coerce=True)
 assert cart_report.valid
 assert carts == [{"products": [{"quantity": 1}, {"quantity": 2}]}]
 
 # Reserve the larger string cache for this nested output call.
-estimate = lc.json(b'[]', large_string_cache=True).estimate_workspace(cart_schema, operation="normalize", coerce=True)
-cart_report, carts = lc.json(cart_bytes, large_string_cache=True).normalize(cart_schema, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes))
+estimate = lc.json.read(b'[]', large_string_cache=True).estimate_workspace(cart_schema, operation="normalize", coerce=True)
+cart_report, carts = lc.json.read(cart_bytes, large_string_cache=True).normalize(cart_schema, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes))
 assert cart_report.workspace.managed_bytes == estimate.required_bytes
 ~~~
 
@@ -102,26 +102,26 @@ Use `estimate_workspace` for the same native reservation that the call will use.
 
 ~~~python
 import licanius as lc
-estimate = lc.json(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
-report = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=estimate.required_bytes))
+estimate = lc.json.read(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=100))
+report = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=estimate.required_bytes))
 assert report.workspace.managed_bytes == estimate.required_bytes
 
-output_estimate = lc.json(b'[]').estimate_workspace(schema, operation="normalize", coerce=True, options=lc.ValidationOptions(max_errors=100))
-report, rows = lc.json(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=output_estimate.required_bytes))
+output_estimate = lc.json.read(b'[]').estimate_workspace(schema, operation="normalize", coerce=True, options=lc.ValidationOptions(max_errors=100))
+report, rows = lc.json.read(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=output_estimate.required_bytes))
 ~~~
 
 The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Keys in schema order let the nested reader validate fields as it encounters them. When the order differs, the reader may revisit bounded ranges of the input to preserve diagnostic and normalized key order. Direct report-only scans run in Rust without building Python rows or scalar values. Complex naming and projection can require decoding the document into temporary Python objects, rewriting records and encoding them before native validation. The temporary objects and rewritten bytes are outside the managed native workspace budget. Bound the input document size in your application and measure the cost with the naming policy you use. [Bounded file example](PRODUCTION.md#validate-a-bounded-json-file)
 
 ## Validate before materializing rows
 
-This recipe also reuses `schema` and `payload` from the [order example](#validate-and-normalize-an-order-array). For batches that frequently fail near the end, call `lc.json(payload).validate(Model, coerce=True)` first. This checks conversions without constructing normalized output. Call `lc.json(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
+This recipe also reuses `schema` and `payload` from the [order example](#validate-and-normalize-an-order-array). For batches that frequently fail near the end, call `lc.json.read(payload).validate(Model, coerce=True)` first. This checks conversions without constructing normalized output. Call `lc.json.read(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
 
 ~~~python
 import licanius as lc
-report = lc.json(payload).validate(schema, coerce=True)
+report = lc.json.read(payload).validate(schema, coerce=True)
 rows = None
 if report.valid:
-    report, rows = lc.json(payload).normalize(schema, coerce=True)
+    report, rows = lc.json.read(payload).normalize(schema, coerce=True)
 ~~~
 
 Use the same schema, immutable payload, and validation options on both calls. The two calls have separate workspace estimates. Successful batches pay for an extra validation call. Strict JSON normalization on its own first validates and then produces Python output on success. Benchmark with your expected mix of valid and invalid batches.

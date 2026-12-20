@@ -74,7 +74,7 @@ def check_report(name, report, expected, names, cap):
 
 def python_case(name, count):
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     kind, variant, density = name.split(":")
     sparse = density == "sparse"
@@ -131,7 +131,7 @@ def python_case(name, count):
         for i in range(999, min(count, 1000 * CAP), 1000)
         for field, code in failing_fields
     ][:CAP] if sparse else [])
-    estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
+    estimate = lc.records.read([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
     example = rows[0]
     memory = {
         "workspace_estimate_bytes": estimate.required_bytes,
@@ -144,7 +144,7 @@ def python_case(name, count):
     }
 
     def call():
-        return lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
+        return lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
 
     def check(report):
         check_report(name, report, expected, names, CAP)
@@ -172,7 +172,7 @@ def prepare(name, ledger_rows):
             for row, path, code in prefix
         ])
         memory = {"fixture_sha256": fixture_hash}
-        phase08.record_workspace(memory, model.compile(), lc.records([]), case.max_errors)
+        phase08.record_workspace(memory, model.compile(), lc.records.read([]), case.max_errors)
         return call, lambda report: check_report(name, report, expected, names, case.max_errors), expected, memory
     if name.startswith("python-"):
         count = ledger_rows if name.startswith("python-ledger:") else 100_000

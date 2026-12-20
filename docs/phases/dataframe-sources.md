@@ -11,9 +11,9 @@ search:
 
 **Goal.** Make Polars, pandas and DuckDB results first-class Arrow sources. Certify each producer, read reusable frames more than once, and document exactly which Arrow types each library exports.
 
-**0.13 baseline.** `lc.arrow` already accepts any object with `__arrow_c_stream__` or `__arrow_c_array__`. Only PyArrow tables and record batches are treated as reusable. Any other producer gets one pass, even an immutable DataFrame. The [Arrow qualification milestone](../../ROADMAP.md#full-arrow-type-coverage-before-10) requires producer coverage for PyArrow, Polars and pandas on documented paths.
+**0.13 baseline.** `lc.arrow.read` already accepts any object with `__arrow_c_stream__` or `__arrow_c_array__`. Only PyArrow tables and record batches are treated as reusable. Any other producer gets one pass, even an immutable DataFrame. The [Arrow qualification milestone](../../ROADMAP.md#full-arrow-type-coverage-before-10) requires producer coverage for PyArrow, Polars and pandas on documented paths.
 
-**Agreed direction.** No new factory per library. `lc.arrow(df)` stays the one entry point. A wrapper per library would duplicate the Arrow route and hide the real contract, which is the exported Arrow stream. This phase changes `lc.arrow` behavior for certified types and adds documentation and tests.
+**Agreed direction.** No new factory per library. `lc.arrow.read(df)` stays the one entry point. A wrapper per library would duplicate the Arrow route and hide the real contract, which is the exported Arrow stream. This phase changes `lc.arrow.read` behavior for certified types and adds documentation and tests.
 
 ## Work
 

@@ -75,14 +75,14 @@ def worker(a):
         schema = build_licanius_model(lc, with_active=True)
         metadata.update(
             licanius_version=version("licanius"),
-            managed_bytes=lc.records([])
+            managed_bytes=lc.records.read([])
             .estimate_workspace(schema, options=lc.ValidationOptions(max_errors=CAP))
             .required_bytes,
             contract="full scan; exact failure count; ordered bounded report",
         )
 
         def call():
-            return lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
+            return lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=CAP))
 
         def verify(result):
             assert (

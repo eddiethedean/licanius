@@ -2,7 +2,7 @@
 
 Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp moving backward, or `GroupCount` and `GroupSum` to reconcile a run of rows with the same key. Licanius reads the rows in the order your producer supplies them. It never sorts the input.
 
-**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow` and call `validate`. Strict `normalize` runs the same ordered checks and returns a PyArrow table on success. Empty batches preserve state. A new call starts with no preceding value and no active group.
+**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow.read` and call `validate`. Strict `normalize` runs the same ordered checks and returns a PyArrow table on success. Empty batches preserve state. A new call starts with no preceding value and no active group.
 
 ## Reconcile account events
 
@@ -33,7 +33,7 @@ schema = Event.compile(dataset_rules=(
     lc.GroupSum("spending_limit", lc.FieldRef("cents"), by=keys, upper=10),
 ))
 
-def reconcile(source: lc.ArrowReader) -> None:
+def reconcile(source: lc.arrow.Reader) -> None:
     options = lc.ValidationOptions(max_errors=2, summarize=True)
     estimate = source.estimate_workspace(schema, options=options)
     if isinstance(estimate, lc.UnsupportedReason):
@@ -61,7 +61,7 @@ first = pa.record_batch([[7, 7], [10, 11], [4, 6]], names=columns)
 second = pa.record_batch([[7, 8], [13, 14], [1, 5]], names=columns)
 reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
 
-reconcile(lc.arrow(reader, workers=4))
+reconcile(lc.arrow.read(reader, workers=4))
 ```
 
 Expected output

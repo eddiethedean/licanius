@@ -155,7 +155,7 @@ def worker(args):
     started = perf_counter_ns()
     schema = model.compile(**declarations)
     compile_ns = perf_counter_ns() - started
-    factory = getattr(lc, args.route)
+    factory = getattr(lc, args.route).read
     operation = "normalize" if output else "validate"
     defaults = lc.ValidationOptions(max_errors=CAP)
 

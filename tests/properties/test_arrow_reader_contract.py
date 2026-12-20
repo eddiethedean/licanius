@@ -25,7 +25,7 @@ def test_arrow_text_budget_includes_schema_chunks_and_optional_bitmaps(chunks, n
         charge += 128 + ((len(chunk) + 7) // 8) * (1 + (None in chunk))
         arrays.append(pa.array([None if v is None else str(int(v)) for v in chunk], type=pa.string()))
     table = pa.table({"é": pa.chunked_array(arrays)})
-    reader = lc.arrow(table, text_sources={"enabled": lc.Utf8})
+    reader = lc.arrow.read(table, text_sources={"enabled": lc.Utf8})
     report, output = reader.normalize(Flags, coerce=True, names=names, max_output_bytes=charge)
     assert report.valid and output.column_names == [key]
     assert [array.to_pylist() for array in output.column(0).chunks] == chunks

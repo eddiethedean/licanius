@@ -34,7 +34,7 @@ from licanius import (
     UInt32,
     UInt64,
 )
-from licanius_arrow import Dictionary, RunEndEncoded, Model as ValidationModel
+from licanius.arrow import Dictionary, RunEndEncoded, Model as ValidationModel
 
 pa = pytest.importorskip("pyarrow")
 REQUIRE_PARALLEL = os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1"
@@ -83,8 +83,8 @@ def test_all_scalar_values_in_both_encodings(value_type, arrow_type):
     for marker, array in cases:
         schema = model(Annotated[value_type, marker, Eq(first), Nullable()]).compile()
         data = batch(array)
-        assert lc.arrow(None).check_schema(schema, data.schema).valid
-        report = lc.arrow(ArrayOnly(data)).validate(schema, options=lc.ValidationOptions(summarize=True))
+        assert lc.arrow.read(None).check_schema(schema, data.schema).valid
+        report = lc.arrow.read(ArrayOnly(data)).validate(schema, options=lc.ValidationOptions(summarize=True))
         assert report.error_count == 1
         assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == (
             (1, 0, "value", "not_equal"),
@@ -97,8 +97,8 @@ def test_dictionary_widths_and_ordered_metadata(key, key_type):
     schema = model(Annotated[UInt8, Dictionary(key), Range(1, 3)]).compile()
     for ordered in (False, True):
         data = batch(dictionary([1, 0, None, 0], [1, 4, 5], key_type, ordered=ordered))
-        assert lc.arrow(None).check_schema(schema, data.schema).valid
-        report = lc.arrow(data).validate(schema)
+        assert lc.arrow.read(None).check_schema(schema, data.schema).valid
+        report = lc.arrow.read(data).validate(schema)
         assert [(error.row, error.code) for error in report.errors] == [
             (0, "upper_bound"), (2, "null_not_allowed"),
         ]
@@ -108,7 +108,7 @@ def test_dictionary_widths_and_ordered_metadata(key, key_type):
 def test_run_end_widths_slices_and_empty_arrays(end, end_type):
     schema = model(Annotated[UInt8, RunEndEncoded(end), Range(2, 6)]).compile()
     source = runs([2, 5, 9, 12], [1, 3, 7, None], end_type)
-    report = lc.arrow(batch(source.slice(1, 10))).validate(
+    report = lc.arrow.read(batch(source.slice(1, 10))).validate(
         schema, options=lc.ValidationOptions(max_errors=6, summarize=True)
     )
     assert report.rows_examined == 10
@@ -118,7 +118,7 @@ def test_run_end_widths_slices_and_empty_arrays(end, end_type):
     ]
     assert report.error_count == 7 and report.truncated
     for empty in (source.slice(12, 0), runs([], [], end_type)):
-        assert lc.arrow(batch(empty)).validate(schema).rows_examined == 0
+        assert lc.arrow.read(batch(empty)).validate(schema).rows_examined == 0
 
 
 def test_dictionary_value_offsets_unused_values_and_empty_dictionary():
@@ -126,12 +126,12 @@ def test_dictionary_value_offsets_unused_values_and_empty_dictionary():
     values = pa.array([99, 0, 2, None, 89], type=pa.uint8()).slice(1, 4)
     keys = pa.array([0, 1, 1, 2, 0], type=pa.int16()).slice(1, 4)
     array = pa.DictionaryArray.from_arrays(keys, values)
-    report = lc.arrow(batch(array)).validate(schema, options=lc.ValidationOptions(summarize=True))
+    report = lc.arrow.read(batch(array)).validate(schema, options=lc.ValidationOptions(summarize=True))
     assert [(issue.row, issue.code) for issue in report.errors] == [
         (2, "null_not_allowed"), (3, "lower_bound"),
     ]
-    assert lc.arrow(batch(dictionary([], []))).validate(schema).valid
-    report = lc.arrow(batch(dictionary([None, None], []))).validate(schema)
+    assert lc.arrow.read(batch(dictionary([], []))).validate(schema).valid
+    report = lc.arrow.read(batch(dictionary([None, None], []))).validate(schema)
     assert report.error_count == 2
 
 
@@ -151,7 +151,7 @@ def test_dictionary_live_spans_preserve_sliced_prefix_and_summary(mostly_null, c
             code = {None: "null_not_allowed", 0: "lower_bound", 8: "upper_bound"}[value]
             expected.append((row, 0, "value", code))
     counts = Counter(item[3] for item in expected)
-    report = lc.arrow(ArrayOnly(batch(array))).validate(
+    report = lc.arrow.read(ArrayOnly(batch(array))).validate(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
     assert report.error_count == len(expected)
@@ -203,7 +203,7 @@ def test_large_float_dictionary_preserves_range_codes(protocol, value_null, comb
 
     for cap in (0, 1, 100, 1025):
         source = ArrayOnly(data) if protocol == "array" else pa.RecordBatchReader.from_batches(data.schema, [data])
-        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+        report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
         assert report.rows_examined == length
         assert report.error_count == len(expected)
         assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == tuple(expected[:cap])
@@ -220,7 +220,7 @@ def test_sliced_struct_root_applies_parent_offset_to_encoded_children():
         dictionary([1, 0, 1, 0, 1], [5, 0]),
         runs([2, 4, 5], [0, 2, 9]),
     ], names=["age", "score"])
-    report = lc.arrow(ArrayOnly(data.slice(1, 4))).validate(Root.compile())
+    report = lc.arrow.read(ArrayOnly(data.slice(1, 4))).validate(Root.compile())
     assert report.rows_examined == 4
     assert [(issue.row, issue.field_index, issue.code) for issue in report.errors] == [
         (0, 1, "lower_bound"), (1, 0, "lower_bound"),
@@ -267,24 +267,24 @@ def test_format_matches_width_value_and_encoding_without_fallback():
     ]
     for array, actual in examples:
         data = batch(array)
-        preflight = lc.arrow(None).check_schema(schema, data.schema)
+        preflight = lc.arrow.read(None).check_schema(schema, data.schema)
         assert preflight.errors[0].expected_type == "Dictionary<Int16, UInt8>"
         assert preflight.errors[0].actual_type == actual
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(data).validate(schema).raise_for_errors()
+            lc.arrow.read(data).validate(schema).raise_for_errors()
         assert (error.value.report.stage, error.value.report.error_count, error.value.report.errors) == (
             "metadata",
             preflight.error_count,
             preflight.errors,
         )
-    assert not lc.arrow(None).check_schema(model(UInt8).compile(), batch(dictionary([0], [1])).schema).valid
+    assert not lc.arrow.read(None).check_schema(model(UInt8).compile(), batch(dictionary([0], [1])).schema).valid
     assert (
-        not lc.arrow(None)
+        not lc.arrow.read(None)
         .check_schema(model(Annotated[UInt8, RunEndEncoded(Int64)]).compile(), batch(runs([1], [1])).schema)
         .valid
     )
     stacked = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), runs([1], [1]))
-    assert not lc.arrow(None).check_schema(schema, batch(stacked).schema).valid
+    assert not lc.arrow.read(None).check_schema(schema, batch(stacked).schema).valid
 
 
 @pytest.mark.parametrize("layout,expected", (("nested", "List"), ("timestamp", "Timestamp")))
@@ -297,13 +297,13 @@ def test_readable_unsupported_columns_preserve_schema_diagnostics(layout, expect
         data_type = pa.timestamp("ns", tz="Z" * 2048)
     data = batch(pa.array([], type=data_type))
     schema = model(UInt8).compile()
-    report = lc.arrow(None).check_schema(schema, data.schema)
+    report = lc.arrow.read(None).check_schema(schema, data.schema)
     assert report.error_count == 1
     assert report.errors[0].code == "physical_type"
     assert report.errors[0].actual_type == expected
     for source in (ArrayOnly(data), as_stream(data)):
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(source).validate(schema).raise_for_errors()
+            lc.arrow.read(source).validate(schema).raise_for_errors()
         assert (error.value.report.stage, error.value.report.error_count, error.value.report.errors) == (
             "metadata",
             report.error_count,
@@ -321,7 +321,7 @@ def test_encoded_arrow_storage_preserves_scalar_aliases():
         [dictionary([0], [3], pa.uint64(), pa.int64()), runs([1], [None], value_type=pa.float64())],
         names=["Value", "score"],
     )
-    assert lc.arrow(data).validate(schema).valid
+    assert lc.arrow.read(data).validate(schema).valid
 
 
 @pytest.mark.parametrize("layout", ("flat", "null_key", "null_value", "null_run"))
@@ -339,15 +339,15 @@ def test_arrow_nullability_flags_cannot_override_logical_nulls(layout, arrow_nul
     metadata = (*marker, Nullable()) if declared_nullable else marker
     schema = model(Annotated[UInt8, *metadata] if metadata else UInt8).compile()
     data = batch(array, arrow_nullable=arrow_nullable)
-    assert lc.arrow(None).check_schema(schema, data.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, data.schema).valid
     for source in (ArrayOnly(data), as_stream(data)):
-        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
+        report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
         assert report.error_count == (0 if declared_nullable else 2)
         assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == ()
         assert report.failure_summary == (
             () if declared_nullable else (FailureCount(0, "value", "null_not_allowed", 2),)
         )
-    report = lc.arrow(as_stream(data)).validate(schema, options=lc.ValidationOptions(max_errors=4, summarize=True))
+    report = lc.arrow.read(as_stream(data)).validate(schema, options=lc.ValidationOptions(max_errors=4, summarize=True))
     assert [issue.row for issue in report.errors] == ([] if declared_nullable else [1, 2])
 
 
@@ -417,7 +417,7 @@ def test_mixed_chunked_oracle_counts_and_prefix(mixed_oracle, workers, cap):
     batches, rows, errors, groups = mixed_oracle
     schema = Mixed.compile()
     source = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
-    report = lc.arrow(source, workers=workers).validate(
+    report = lc.arrow.read(source, workers=workers).validate(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
     assert report.rows_examined == rows
@@ -434,7 +434,7 @@ def test_repeated_arrow_issues_keep_bounded_source_names():
         value: Annotated[UInt8, Alias(source_name), Range(1, 4)]
 
     data = batch(pa.array([0, 0, 0], type=pa.uint8()), name=source_name)
-    report = lc.arrow(data).validate(Model.compile(), options=lc.ValidationOptions(summarize=True))
+    report = lc.arrow.read(data).validate(Model.compile(), options=lc.ValidationOptions(summarize=True))
     display = "value"  # 0.13 names fields by their Python name
     assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == tuple(
         (i, 0, display, "lower_bound") for i in range(3)
@@ -457,7 +457,7 @@ def test_dense_flat_prefix_and_window_fallback(failure_start):
         pa.array(good + [8] * failed, type=pa.uint8()),
         pa.array(good + [None] * failed, type=pa.float64()),
     ], names=["number", "age", "score"])
-    report = lc.arrow(data).validate(Flat.compile(), options=lc.ValidationOptions(max_errors=cap, summarize=True))
+    report = lc.arrow.read(data).validate(Flat.compile(), options=lc.ValidationOptions(max_errors=cap, summarize=True))
     fields = (("number", "lower_bound"), ("age", "upper_bound"), ("score", "null_not_allowed"))
     assert report.error_count == 3 * failed and report.truncated
     assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == tuple(
@@ -478,10 +478,10 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
         pa.DictionaryArray.from_arrays(pa.repeat(pa.scalar(0, type=pa.int16()), rows), pa.array([0], type=pa.uint8())),
         runs([rows], [8.0], value_type=pa.float64()),
     ], names=["number", "age", "score"])
-    estimate = lc.arrow(None, workers=workers).estimate_workspace(
+    estimate = lc.arrow.read(None, workers=workers).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
     )
-    report = lc.arrow(encoded, workers=workers).validate(
+    report = lc.arrow.read(encoded, workers=workers).validate(
         schema,
         options=lc.ValidationOptions(
             max_errors=cap, summarize=True, max_workspace_bytes=estimate.required_bytes
@@ -515,7 +515,7 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
 
     short = encoded.slice(0, 100)
     cap = 1_000_000
-    estimate = lc.arrow(None, workers=workers).estimate_workspace(
+    estimate = lc.arrow.read(None, workers=workers).estimate_workspace(
         schema, options=lc.ValidationOptions(max_errors=cap)
     )
     assert estimate.required_bytes < 64 * 1024**2
@@ -526,12 +526,12 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
             pytest.fail("the producer must remain untouched after budget failure")
 
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(Unavailable(), workers=workers).validate(
+        lc.arrow.read(Unavailable(), workers=workers).validate(
             schema,
             options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes - 1),
         )
     assert error.value.required_bytes == estimate.required_bytes
-    report = lc.arrow(short, workers=workers).validate(
+    report = lc.arrow.read(short, workers=workers).validate(
         schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
     )
     assert len(report.errors) == report.error_count == 300 and not report.truncated
@@ -557,7 +557,7 @@ def test_large_cap_skips_clean_fields_per_partition_and_batch(workers):
              (n, 1, "middle", "lower_bound"))
     for cap in (1024, 1025, 4096):
         data = pa.RecordBatchReader.from_batches(first.schema, [first, second])
-        report = lc.arrow(data, workers=workers).validate(
+        report = lc.arrow.read(data, workers=workers).validate(
             Sparse.compile(), options=lc.ValidationOptions(max_errors=cap)
         )
         assert report.error_count == len(cases)
@@ -588,7 +588,7 @@ def test_large_prefix_skips_flat_tiles_and_keeps_ordered_primary_codes(summarize
         [pa.array(numbers, type=pa.uint64()), pa.array(flags), pa.array(scores)],
         names=["number", "flag", "score"],
     )
-    report = lc.arrow(data).validate(
+    report = lc.arrow.read(data).validate(
         Sparse.compile(), options=lc.ValidationOptions(max_errors=1025, summarize=summarize)
     )
     assert tuple((e.row, e.field_index, e.field, e.code) for e in report.errors) == (
@@ -612,13 +612,13 @@ def test_large_cap_structural_report_keeps_exact_count_and_detail():
     schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
     cap = 1_000_000
     wrong = batch(dictionary([0], [1], pa.int32()))
-    estimate = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
+    estimate = lc.arrow.read(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=cap))
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(wrong).validate(
+        lc.arrow.read(wrong).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=estimate.required_bytes)
         )
     with pytest.raises(SchemaMismatchError) as mismatch:
-        lc.arrow(wrong).validate(
+        lc.arrow.read(wrong).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=error.value.required_bytes)
         ).raise_for_errors()
     assert mismatch.value.report.error_count == len(mismatch.value.report.errors) == 1
@@ -635,13 +635,13 @@ def test_run_counts_check_exact_overflow_without_expansion():
     constant = runs([rows], [1], pa.int64())
     bad = runs([rows], [0], pa.int64())
     data = pa.record_batch([bad, constant, constant], names=["a", "b", "c"])
-    report = lc.arrow(data).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=2, summarize=True))
+    report = lc.arrow.read(data).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=2, summarize=True))
     assert report.rows_examined == report.error_count == rows
     assert report.failure_summary == (FailureCount(0, "a", "not_equal", rows),)
     data = pa.record_batch([bad, bad, bad], names=["a", "b", "c"])
     with pytest.raises(CountOverflowError, match="error count overflow"):
-        lc.arrow(data, workers=8).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(data, workers=8).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=0))
     data = pa.record_batch([constant] * 3, names=["a", "b", "c"])
     stream = pa.RecordBatchReader.from_batches(data.schema, itertools.repeat(data, 3))
     with pytest.raises(CountOverflowError, match="row count overflow"):
-        lc.arrow(stream).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(stream).validate(Huge.compile(), options=lc.ValidationOptions(max_errors=0))

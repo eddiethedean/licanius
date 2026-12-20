@@ -77,7 +77,7 @@ def token_cases(distribution):
 
 def compile_schema(rules, width):
     import licanius as lc
-    import licanius_arrow as lca
+    import licanius.arrow as lca
 
     # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
     text = lca.LargeUtf8 if width == 64 else lc.Utf8
@@ -180,7 +180,7 @@ def prepare_text(scenario, engine):
                 return measured
 
             return (
-                lambda: lc.records(data).normalize(
+                lambda: lc.records.read(data).normalize(
                     schema, coerce=True, options=lc.ValidationOptions(max_errors=cap, summarize=True)
                 ),
                 verify_output,
@@ -199,7 +199,7 @@ def prepare_text(scenario, engine):
                 row["number"] = str(index)
             metadata["source_payload_bytes"] += sum(len(row["number"]) for row in data)
         return (
-            lambda: lc.records(data).validate(
+            lambda: lc.records.read(data).validate(
                 schema, coerce=mode == "coerce", options=lc.ValidationOptions(max_errors=cap, summarize=True)
             ),
             verify,
@@ -241,7 +241,7 @@ def prepare_text(scenario, engine):
     batches = [batch.slice(start, 165_007) for start in range(0, n, 165_007)] if surface == "chunked" else None
     def call():
         source = pa.RecordBatchReader.from_batches(batch.schema, batches) if batches else batch
-        return lc.arrow(source, workers=workers).validate(
+        return lc.arrow.read(source, workers=workers).validate(
             schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
         )
 
@@ -273,7 +273,7 @@ def prepare_membership(scenario):
     if surface == "records":
         data = [{"text": value, "raw": b"x"} for value in values]
         return (
-            lambda: lc.records(data).validate(schema, options=lc.ValidationOptions(summarize=True)),
+            lambda: lc.records.read(data).validate(schema, options=lc.ValidationOptions(summarize=True)),
             verify,
             metadata,
             None,
@@ -281,7 +281,7 @@ def prepare_membership(scenario):
     batch = pa.record_batch([pa.array(values), pa.array([b"x"] * n)], names=["text", "raw"])
     metadata["producer_buffer_bytes"] = batch.get_total_buffer_size()
     return (
-        lambda: lc.arrow(batch).validate(schema, options=lc.ValidationOptions(summarize=True)),
+        lambda: lc.arrow.read(batch).validate(schema, options=lc.ValidationOptions(summarize=True)),
         verify,
         metadata,
         None,
@@ -306,7 +306,7 @@ def prepare_unconstrained_utf8(scenario):
                     producer_buffer_bytes=batch.get_total_buffer_size(),
                     source_offset_bytes=column.buffers()[1].size, source_validity_bytes=0)
     return (
-        lambda: lc.arrow(batch, workers=workers).validate(schema, options=lc.ValidationOptions(max_errors=0)),
+        lambda: lc.arrow.read(batch, workers=workers).validate(schema, options=lc.ValidationOptions(max_errors=0)),
         verify,
         metadata,
         None,
@@ -328,7 +328,7 @@ def prepare(scenario, engine):
         def call():
             return compile_schema((lc.OneOf(*members), lc.Pattern(r"token[0-9]{4}", mode="full")), 32)
         def verify(schema):
-            require(lc.record({'text': members[-1], 'raw': b'x'}).validate(schema).valid,
+            require(lc.records.read_one({'text': members[-1], 'raw': b'x'}).validate(schema).valid,
                     "compiled schema rejected an allowed record")
             return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
         return call, verify, {"rows": 0}, None

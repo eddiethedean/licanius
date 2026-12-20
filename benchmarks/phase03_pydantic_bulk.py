@@ -55,7 +55,7 @@ def run_case(engine, scenario):
         schema = build_licanius_model(licanius, with_active=True)
 
         def validate():
-            return licanius.records(rows).validate(schema, options=licanius.ValidationOptions(max_errors=CAP))
+            return licanius.records.read(rows).validate(schema, options=licanius.ValidationOptions(max_errors=CAP))
     else:
         if engine == "pydantic-model":
             adapter = build_peers()["pydantic_strict_adapter"]

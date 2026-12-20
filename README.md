@@ -23,7 +23,7 @@ Use CPython 3.11 or later. The base install includes the native records adapter,
 
 ## <a name="quick-start"></a>Read a source
 
-Wrap the input in a reader, `lc.record`, `lc.records`, `lc.json` or `lc.arrow`, and pass your model to it. `validate` returns a report. `normalize` returns `(report, output)`, with output keyed by Python field names. Validation is strict unless you pass `coerce=True`.
+Create a reader with `lc.records.read_one()`, `lc.records.read()`, `lc.json.read()` or `lc.arrow.read()`. The reader consumes the input when you call an operation. `validate` returns a report. `normalize` returns `(report, output)`, with output keyed by Python field names. Validation is strict unless you pass `coerce=True`.
 
 ```python
 from typing import Annotated
@@ -37,7 +37,7 @@ class Order(lc.ValidationModel):
 
 
 rows = [{"orderId": 1, "quantity": 2}, {"orderId": 2, "quantity": "3"}]
-reader = lc.records(rows)
+reader = lc.records.read(rows)
 
 report = reader.validate(Order)
 print(report.error_count, report.errors[0].code)  # 1 type_mismatch
@@ -50,7 +50,7 @@ An aliased field accepts only its alias, so a row keyed `order_id` would report 
 
 ## Read your own source
 
-Subclass `RecordsReader`, `JsonReader` or `ArrowReader` and implement `open_source`. Use `with reader as session:` to keep one session open across several calls.
+Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. Use `with reader as session:` to keep one session open across several calls.
 
 ```python
 import csv
@@ -67,7 +67,7 @@ class Order(lc.ValidationModel):
 
 
 @dataclass(frozen=True)
-class CsvOrders(lc.RecordsReader):
+class CsvOrders(lc.records.Reader):
     text: str
 
     @contextmanager
@@ -101,7 +101,7 @@ rows = [
     {"order_id": 3, "quantity": 5},
 ]
 options = lc.ValidationOptions(max_errors=2, summarize=True)
-report = lc.records(rows).validate(Order, options=options)
+report = lc.records.read(rows).validate(Order, options=options)
 
 print(report.status, report.rows_examined, report.error_count, report.truncated)
 # invalid 3 3 True
@@ -160,9 +160,9 @@ arrow_schema = pa.schema([
 ])
 
 for reader in (
-    lc.records(orders),
-    lc.json(json.dumps(orders).encode()),
-    lc.arrow(pa.Table.from_pylist(orders, schema=arrow_schema)),
+    lc.records.read(orders),
+    lc.json.read(json.dumps(orders).encode()),
+    lc.arrow.read(pa.Table.from_pylist(orders, schema=arrow_schema)),
 ):
     issue = reader.validate(Order).errors[0]
     print(issue.render_path(), issue.code)  # products[1].quantity lower_bound

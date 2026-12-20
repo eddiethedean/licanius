@@ -48,7 +48,7 @@ class Packet(lc.ValidationModel):
 header_format = lc.decoder(
     HexDecoder(), source=str, max_input_bytes=64, max_decoded_bytes=32
 )
-reader = lc.record({"header": "CAFE"}, formats={"header": header_format})
+reader = lc.records.read_one({"header": "CAFE"}, formats={"header": header_format})
 report, packet = reader.normalize(Packet)
 assert report.valid and packet == {"header": bytes.fromhex("CAFE")}
 ```

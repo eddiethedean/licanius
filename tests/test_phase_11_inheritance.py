@@ -14,7 +14,7 @@ from typing import Annotated, ClassVar, Generic, TypeVar, no_type_check
 import pytest
 
 import licanius as lc
-import licanius_arrow as lca
+import licanius.arrow as lca
 
 
 class EventKey(lca.Model):
@@ -100,13 +100,13 @@ def test_multiple_inheritance_annotations_and_metadata(nested):
             class Wrapper(lca.Model):
                 items: list[model]
 
-            assert lc.record({'items': [row]}).validate(Wrapper.compile()).valid
+            assert lc.records.read_one({'items': [row]}).validate(Wrapper.compile()).valid
         else:
-            assert lc.record(row).validate(schema).valid
+            assert lc.records.read_one(row).validate(schema).valid
 
     extended = Extended.compile()
     row = {"active": True, "account.id": 0, "region": "r"}
-    assert lc.record(row).validate(extended).errors[0].code == "lower_bound"
+    assert lc.records.read_one(row).validate(extended).errors[0].code == "lower_bound"
 
 
 def test_annotated_classvar_preserves_its_slot_for_reintroduction():
@@ -117,10 +117,10 @@ def test_annotated_classvar_preserves_its_slot_for_reintroduction():
         sequence: int
 
     assert Hidden.compile().fields == ("account", "cents")
-    assert lc.record({'account.id': 1, 'cents': 1}).validate(Hidden.compile()).valid
+    assert lc.records.read_one({'account.id': 1, 'cents': 1}).validate(Hidden.compile()).valid
     restored = Restored.compile()
     assert restored.fields == ("account", "sequence", "cents")
-    report = lc.record({'account.id': 1, 'cents': 1}).validate(restored)
+    report = lc.records.read_one({'account.id': 1, 'cents': 1}).validate(restored)
     assert [(e.field_index, e.code) for e in report.errors] == [(1, "missing_field")]
 
 
@@ -176,19 +176,19 @@ def test_nested_base_and_child_bind_predicates(cap, route):
 
     def validate(schema, data):
         if route == "rows":
-            return lc.records(data).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+            return lc.records.read(data).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
         if route == "json":
-            return lc.json(json.dumps(data).encode()).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+            return lc.json.read(json.dumps(data).encode()).validate(schema, options=lc.ValidationOptions(max_errors=cap))
         pa = pytest.importorskip("pyarrow")
         fields = [("account.id", pa.uint64()), ("sequence", pa.uint64())]
         layout = pa.schema([
             ("header", pa.struct(fields)),
             ("payments", pa.list_(pa.struct([*fields, ("cents", pa.int64())]))),
         ])
-        assert lc.arrow(None).check_schema(schema, layout).valid
+        assert lc.arrow.read(None).check_schema(schema, layout).valid
         batch = pa.RecordBatch.from_pylist(data, schema=layout)
         source = batch if route == "batch" else pa.RecordBatchReader.from_batches(layout, [batch])
-        return lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
+        return lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=cap, summarize=True))
 
     for model in (Envelope, DirectEnvelope):
         schema = model.compile(predicates=predicates)
@@ -229,10 +229,10 @@ def test_excluded_slots_and_overrides_align_arrow_diagnostics():
     ])
     expected = [(0, "count", "float"), (1, "external.label", "str"), (2, "active", "bool")]
     for cap in (0, 1, 3, 100):
-        report = lc.arrow(None).check_schema(
+        report = lc.arrow.read(None).check_schema(
             Child.compile(), metadata, options=lc.ValidationOptions(max_errors=cap)
         )
-        assert report == lc.arrow(None).check_schema(
+        assert report == lc.arrow.read(None).check_schema(
             Direct.compile(), metadata, options=lc.ValidationOptions(max_errors=cap)
         )
         assert report.error_count == 3 and report.truncated == (cap < 3)
@@ -255,7 +255,7 @@ def test_failed_child_compile_can_retry_without_clearing_any_cache():
     Child.__annotations__["extra"] = str
     schema = Child.compile()
     assert schema.fields == ("original", "extra")
-    assert lc.record({'original': 1, 'extra': 'x'}).validate(schema).valid
+    assert lc.records.read_one({'original': 1, 'extra': 'x'}).validate(schema).valid
     assert Child.compile() is schema
 
 
@@ -275,7 +275,7 @@ def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
     class Repaired(Collision, Empty):
         key: int
 
-    assert lc.record({'id': 2, 'key': 1}).validate(Repaired.compile()).valid
+    assert lc.records.read_one({'id': 2, 'key': 1}).validate(Repaired.compile()).valid
     with pytest.raises(lc.SchemaError, match="reserved by both"):
         Collision.compile()
 
@@ -335,8 +335,8 @@ class Child(Parent):
     replace: Width
 """, "<child>", "exec", dont_inherit=True), vars(child))
     schema = child.Child.compile()
-    assert lc.record({'keep': 255, 'replace': 256}).validate(schema).valid
-    assert [e.field for e in lc.record({'keep': 256, 'replace': 256}).validate(schema).errors] == ["keep"]
+    assert lc.records.read_one({'keep': 255, 'replace': 256}).validate(schema).valid
+    assert [e.field for e in lc.records.read_one({'keep': 256, 'replace': 256}).validate(schema).errors] == ["keep"]
 
 
 def test_child_uses_only_live_declaring_invocation():
@@ -349,7 +349,7 @@ def test_child_uses_only_live_declaring_invocation():
         class Live(Parent):
             pass
 
-        assert lc.record({'value': 255}).validate(Live.compile()).valid
+        assert lc.records.read_one({'value': 255}).validate(Live.compile()).valid
         return Parent
 
     class Expired(declare()):
@@ -382,8 +382,8 @@ def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, c
 
         if cooperative:
             schema = Child.compile()
-            assert lc.record({'value': 255}).validate(schema).valid
-            assert lc.record({'value': 256}).validate(schema).errors[0].code == "out_of_range"
+            assert lc.records.read_one({'value': 255}).validate(schema).valid
+            assert lc.records.read_one({'value': 256}).validate(schema).errors[0].code == "out_of_range"
         else:
             with pytest.raises(lc.SchemaError, match="declaration scope"):
                 Child.compile()
@@ -393,7 +393,7 @@ def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, c
     child.clear_schema_cache()
     with pytest.raises(lc.SchemaError, match="declaration scope"):
         child.compile()
-    assert lc.record({'value': 256}).validate(evaluated.compile()).errors[0].code == "out_of_range"
+    assert lc.records.read_one({'value': 256}).validate(evaluated.compile()).errors[0].code == "out_of_range"
 
 
 def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monkeypatch):
@@ -410,7 +410,7 @@ def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monke
             pass
 
         schema = Child.compile()
-        assert lc.record({'value': 256}).validate(schema).errors[0].code == "out_of_range"
+        assert lc.records.read_one({'value': 256}).validate(schema).errors[0].code == "out_of_range"
         return Group.Parent, Child
 
     parent, child = factory()
@@ -448,8 +448,8 @@ def test_snapshot_identity_and_lifetime(parent_first):
     refs, cached, new = compile_family()
     gc.collect()
     assert all(ref() is None for ref in refs)
-    assert lc.record({'id': 256}).validate(new).valid
-    assert all(lc.record({'id': 256}).validate(schema).errors[0].code == "out_of_range"
+    assert lc.records.read_one({'id': 256}).validate(new).valid
+    assert all(lc.records.read_one({'id': 256}).validate(schema).errors[0].code == "out_of_range"
                for schema in cached)
 
 
@@ -457,15 +457,15 @@ def test_inherited_conversion_preserves_each_routes_output_order():
     schema = Payment.compile()
     rows = [{"cents": "4", "sequence": 10, "account.id": 7}]
     before = rows[0].copy()
-    assert not lc.records(rows).validate(schema).valid
-    report, output = lc.records(rows).normalize(schema, coerce=True, names='alias')
+    assert not lc.records.read(rows).validate(schema).valid
+    report, output = lc.records.read(rows).normalize(schema, coerce=True, names='alias')
     # 0.13 output follows model order.
     assert report.valid and list(output[0]) == ["account.id", "sequence", "cents"]
     assert output[0] == {**before, "cents": 4} and rows[0] == before
-    report, output = lc.json(json.dumps(rows).encode()).normalize(schema, coerce=True, names='alias')
+    report, output = lc.json.read(json.dumps(rows).encode()).normalize(schema, coerce=True, names='alias')
     assert report.valid and list(output[0]) == ["account.id", "sequence", "cents"]
     assert output[0]["cents"] == 4
-    report, output = lc.records(rows + [{"account.id": 7, "sequence": 11, "cents": "x"}]).normalize(
+    report, output = lc.records.read(rows + [{"account.id": 7, "sequence": 11, "cents": "x"}]).normalize(
         schema, coerce=True, names="alias"
     )
     assert not report.valid and output is None and rows[0] == before
@@ -524,8 +524,8 @@ def test_nested_limits_and_inherited_storage():
     class FlatAgain(Override):
         kind: str
 
-    assert lc.record({'kind': {'value': 4}}).validate(Override.compile()).valid
-    assert lc.record({'kind': 'text'}).validate(FlatAgain.compile()).valid
+    assert lc.records.read_one({'kind': {'value': 4}}).validate(Override.compile()).valid
+    assert lc.records.read_one({'kind': 'text'}).validate(FlatAgain.compile()).valid
 
     class CycleBase(lca.Model):
         value: Cycle
@@ -568,14 +568,14 @@ def test_inherited_arrow_text_conversion_and_preflight():
         pa.array([7], pa.uint64()), pa.array([10], pa.uint64()), pa.array(["4"]),
     ], names=["account.id", "sequence", "cents"])
     schema = Payment.compile()
-    assert not lc.arrow(None).check_schema(schema, pa_source.schema).valid
+    assert not lc.arrow.read(None).check_schema(schema, pa_source.schema).valid
     sources = {"cents": lc.Utf8}
-    assert lc.arrow(pa_source, text_sources=sources).validate(schema, coerce=True).valid
-    report, typed = lc.arrow(pa_source, text_sources=sources, max_batches=1).normalize(
+    assert lc.arrow.read(pa_source, text_sources=sources).validate(schema, coerce=True).valid
+    report, typed = lc.arrow.read(pa_source, text_sources=sources, max_batches=1).normalize(
         schema, coerce=True, names="alias"
     )
     assert report.valid and typed.to_pylist() == [{"account.id": 7, "sequence": 10, "cents": 4}]
-    assert lc.arrow(None).check_schema(schema, typed.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, typed.schema).valid
     assert pa_source.column(2).to_pylist() == ["4"]
     assert typed.column(0).chunk(0).buffers()[1].address == pa_source.column(0).buffers()[1].address
 
@@ -599,7 +599,7 @@ def test_combined_inherited_scalar_rule_budget_allows_replacement():
     Right.compile()
     with pytest.raises(lc.SchemaError, match="schema size limit"):
         TooLarge.compile()
-    assert lc.record({'first': '', 'second': 'x' * 4096}).validate(Replaced.compile()).valid
+    assert lc.records.read_one({'first': '', 'second': 'x' * 4096}).validate(Replaced.compile()).valid
 
 
 def test_inherited_dataset_rule_routes_and_release():
@@ -610,9 +610,9 @@ def test_inherited_dataset_rule_routes_and_release():
     schema = Payment.compile(dataset_rules=rules)
     parent = EventKey.compile(dataset_rules=rules)
     row = {"account.id": 7, "sequence": 1}
-    assert lc.record(row).validate(EventKey.compile()).valid
-    assert lc.record({**row, 'cents': 1}).validate(Payment.compile()).valid
-    assert lc.record(row).validate(parent).unsupported.feature == "ordered_dataset"
+    assert lc.records.read_one(row).validate(EventKey.compile()).valid
+    assert lc.records.read_one({**row, 'cents': 1}).validate(Payment.compile()).valid
+    assert lc.records.read_one(row).validate(parent).unsupported.feature == "ordered_dataset"
 
     class Untouched:
         def __iter__(self):
@@ -621,18 +621,18 @@ def test_inherited_dataset_rule_routes_and_release():
         def __arrow_c_stream__(self):
             pytest.fail("exported source during preflight")
 
-    budget = lc.arrow(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0)).required_bytes
+    budget = lc.arrow.read(None).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=0)).required_bytes
     with pytest.raises(lc.MemoryBudgetError):
-        lc.arrow(Untouched()).validate(
+        lc.arrow.read(Untouched()).validate(
             schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=budget - 1)
         )
-    text = lc.arrow(Untouched(), text_sources={"cents": lc.Utf8}, max_batches=1)
+    text = lc.arrow.read(Untouched(), text_sources={"cents": lc.Utf8}, max_batches=1)
     for result in (
-        lc.record({}).validate(schema),
-        lc.records(Untouched()).validate(schema, coerce=True),
-        lc.records(Untouched()).normalize(schema, coerce=True),
-        lc.json(b"malformed").validate(schema, coerce=True),
-        lc.json(b"malformed").normalize(schema, coerce=True),
+        lc.records.read_one({}).validate(schema),
+        lc.records.read(Untouched()).validate(schema, coerce=True),
+        lc.records.read(Untouched()).normalize(schema, coerce=True),
+        lc.json.read(b"malformed").validate(schema, coerce=True),
+        lc.json.read(b"malformed").normalize(schema, coerce=True),
         text.validate(schema, coerce=True),
         text.normalize(schema, coerce=True, max_output_bytes=0),
     ):
@@ -649,7 +649,7 @@ def test_inherited_dataset_rule_routes_and_release():
     batches = [batch, batch.slice(0, 0), batch]
     producer = TrackedStream(batches)
     assert (
-        lc.arrow(producer)
+        lc.arrow.read(producer)
         .validate(schema, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=budget))
         .error_count
         == 1
@@ -659,5 +659,5 @@ def test_inherited_dataset_rule_routes_and_release():
         batches, patch_batch=lambda value: replace(value, "n_children", -1), bad_batch=3,
     )
     with pytest.raises(lc.UnsupportedInputError):
-        lc.arrow(malformed).validate(schema, options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(malformed).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert malformed.released == producer.released

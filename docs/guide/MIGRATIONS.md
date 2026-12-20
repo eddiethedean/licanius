@@ -20,7 +20,7 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade to 0.13
 
-Use the 0.13 API and matching protocol 2 providers together. Compiled schemas describe the model. Create a reader for each source and pass the schema to its operations. For Rust C Data integrations, use `NestedSchema::arrow_import_schema` and `ArrowExecution::add_imported_batch` after checking the external schema and buffers.
+Import `licanius as lc` and use `lc.records`, `lc.json` and `lc.arrow` for adapter-specific functions, classes and declarations. When installing an adapter without the facade, import `licanius_api as lc` and use the same namespaces. Compiled schemas describe the model. Create a reader for each source and pass the schema to its operations. For Rust C Data integrations, use `NestedSchema::arrow_import_schema` and `ArrowExecution::add_imported_batch` after checking the external schema and buffers.
 
 0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. `validate` and Arrow's `check_schema` return a `ValidationReport`. `normalize` returns a report and its output. `check_support` returns a `SupportResult`, and `estimate_workspace` returns a `WorkspaceEstimate` or an `UnsupportedReason`. The old methods are removed without a compatibility period. [Reader design](../READERS.md) · [0.13.0 release notes](../releases/0.13.0.md)
 
@@ -32,20 +32,20 @@ python -m pip install --only-binary=:all: "licanius[arrow,json]==0.13.0"
 
 | 0.12 call | 0.13 call |
 |---|---|
-| `schema.validate_row(row)` | `lc.record(row).validate(Model)` |
-| `schema.validate_rows(rows, max_rows=n)` | `lc.records(rows, max_rows=n).validate(Model)` |
-| `schema.coerce_rows(rows)` | `lc.records(rows).normalize(Model, coerce=True)` |
-| `schema.validate_json(data, coerce=True)` | `lc.json(data).validate(Model, coerce=True)` |
-| `schema.coerce_json(data)` | `lc.json(data).normalize(Model, coerce=True)` |
-| `schema.validate_many(source, workers=4)` | `lc.arrow(source, workers=4).validate(Model)` |
-| `schema.validate_arrow_text(source, text_sources=m)` | `lc.arrow(source, text_sources=m).validate(Model, coerce=True)` |
-| `schema.coerce_arrow_text(source, text_sources=m, ...)` | `lc.arrow(source, text_sources=m).normalize(Model, coerce=True)` |
-| `schema.check_schema(metadata)` | `lc.arrow(source).check_schema(Model, metadata)` |
+| `schema.validate_row(row)` | `lc.records.read_one(row).validate(Model)` |
+| `schema.validate_rows(rows, max_rows=n)` | `lc.records.read(rows, max_rows=n).validate(Model)` |
+| `schema.coerce_rows(rows)` | `lc.records.read(rows).normalize(Model, coerce=True)` |
+| `schema.validate_json(data, coerce=True)` | `lc.json.read(data).validate(Model, coerce=True)` |
+| `schema.coerce_json(data)` | `lc.json.read(data).normalize(Model, coerce=True)` |
+| `schema.validate_many(source, workers=4)` | `lc.arrow.read(source, workers=4).validate(Model)` |
+| `schema.validate_arrow_text(source, text_sources=m)` | `lc.arrow.read(source, text_sources=m).validate(Model, coerce=True)` |
+| `schema.coerce_arrow_text(source, text_sources=m, ...)` | `lc.arrow.read(source, text_sources=m).normalize(Model, coerce=True)` |
+| `schema.check_schema(metadata)` | `lc.arrow.read(source).check_schema(Model, metadata)` |
 | `schema.estimate_workspace(mode=...)` | `reader.estimate_workspace(Model, operation=..., coerce=...)` |
 | `schema.check_support(adapter=...)` | `reader.check_support(Model, operation=...)` |
 | `max_errors=`, `memory_budget=`, `summarize=` | `options=lc.ValidationOptions(max_errors=..., max_workspace_bytes=..., summarize=...)` |
 | `lc.Column("name")` | `lc.Alias("name")`, plus `allow_name=True` to also accept the Python name |
-| `lc.LargeUtf8`, `lc.Decimal32`–`lc.Decimal256`, `lc.Dictionary`, `lc.RunEndEncoded` | The same names in `licanius_arrow`, on a model derived from `licanius_arrow.Model` |
+| `lc.LargeUtf8`, `lc.Decimal32`–`lc.Decimal256`, `lc.Dictionary`, `lc.RunEndEncoded` | The same names in `lc.arrow`, on a model derived from `lc.arrow.Model` |
 | `SchemaReport`, `SchemaIssue` | A metadata-stage `ValidationReport` and its `ValidationIssue` values |
 
 Review these behavior changes before switching:
@@ -58,7 +58,7 @@ Review these behavior changes before switching:
 - Records and JSON return an unsupported report for ordered dataset rules. JSON and calls with an embedded `formats` decoder return one for `summarize=True`.
 - `normalize()` output is bounded by `max_output_bytes`, which defaults to `lc.DEFAULT_MAX_OUTPUT_BYTES` (256 MiB). A larger result raises `LimitExceededError` instead of returning. Pass a higher limit if your 0.12 pipeline normalized larger batches. [Output limits](RESOURCES.md#output-limits)
 - Records and JSON resolve single-spelling aliases natively on flat scalar models without predicates or summaries. Aliases on nested models, aliases combined with predicates or records summaries, alternative spellings, ignored extras, exclusions and embedded formats on records still use a Python pre-pass. JSON and Arrow return an unsupported report for an embedded format, including a model default; clear the default with `formats={name: None}` to read those fields natively. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
-- Arrow-only declarations need a model derived from `licanius_arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
+- Arrow-only declarations need a model derived from `lc.arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
 
 ```python
 from typing import Annotated
@@ -70,7 +70,7 @@ class Order(lc.ValidationModel):
     qty: Annotated[lc.Int64, lc.Ge(1)]
 
 
-reader = lc.records([{"qty": 3}, {"qty": 0}])
+reader = lc.records.read([{"qty": 3}, {"qty": 0}])
 options = lc.ValidationOptions(max_errors=1)
 estimate = reader.estimate_workspace(Order, options=options)
 report = reader.validate(
@@ -82,7 +82,7 @@ assert report.errors[0].code == "lower_bound"
 
 ordered = Order.compile(dataset_rules=(lc.Monotonic("order", lc.FieldRef("qty")),))
 source = iter([{"qty": 3}])
-reader = lc.records(source)
+reader = lc.records.read(source)
 decision = reader.check_support(ordered)
 report = reader.validate(ordered, options=lc.ValidationOptions(max_errors=0))
 assert report.status == "unsupported"
@@ -108,7 +108,7 @@ Install the Arrow adapter to define models that use Arrow-specific storage types
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as arrow
+import licanius.arrow as arrow
 
 
 class Reading(arrow.Model):
@@ -177,7 +177,7 @@ For Python and JSON, explicitly enable coercion to accept strings for Date32, na
 
 ## Move from decoded Python records to flat JSON
 
-Use `lc.json(payload).validate(schema)` when you already have immutable UTF-8 bytes containing one array of flat objects. Use `lc.records(rows).validate(schema)` when an upstream decoder supplies dictionaries, when you need grouped failure counts, or when the application intentionally applies its own JSON decoding or framing policy.
+Use `lc.json.read(payload).validate(schema)` when you already have immutable UTF-8 bytes containing one array of flat objects. Use `lc.records.read(rows).validate(schema)` when an upstream decoder supplies dictionaries, when you need grouped failure counts, or when the application intentionally applies its own JSON decoding or framing policy.
 
 For well-formed input with unique keys, compare exact counts and ordered findings on representative fixtures. The following example also exercises explicit normalization, token types, duplicate keys, framing, and caller limits.
 
@@ -195,22 +195,22 @@ class Order(lc.ValidationModel):
 
 schema = Order.compile()
 payload = b'[{"order_id":9007199254740993,"quantity":3},{"order_id":2,"quantity":0}]'
-before = lc.records(json.loads(payload)).validate(schema, options=lc.ValidationOptions(max_errors=1))
-after = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
+before = lc.records.read(json.loads(payload)).validate(schema, options=lc.ValidationOptions(max_errors=1))
+after = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
 assert (before.rows_examined, before.error_count, before.errors) == (
     after.rows_examined, after.error_count, after.errors
 )
-assert lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 1
+assert lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 1
 
 convertible = b'[{"order_id":9007199254740993,"quantity":"3"}]'
-assert lc.json(convertible).validate(schema).errors[0].code == "type_mismatch"
-assert lc.json(convertible).validate(schema, coerce=True).valid
-report, normalized = lc.json(convertible).normalize(schema, coerce=True)
+assert lc.json.read(convertible).validate(schema).errors[0].code == "type_mismatch"
+assert lc.json.read(convertible).validate(schema, coerce=True).valid
+report, normalized = lc.json.read(convertible).normalize(schema, coerce=True)
 assert report.valid and normalized == [{"order_id": 9007199254740993, "quantity": 3}]
-assert lc.json(payload).normalize(schema, coerce=True)[1] is None
+assert lc.json.read(payload).normalize(schema, coerce=True)[1] is None
 
 fraction_token = b'[{"order_id":1,"quantity":3.0}]'
-assert lc.json(fraction_token).validate(schema).errors[0].code == "type_mismatch"
+assert lc.json.read(fraction_token).validate(schema).errors[0].code == "type_mismatch"
 
 duplicate = b'[{"order_id":1,"quantity":0},{"order_id":2,"quantity":3,"quantity":4}]'
 assert json.loads(duplicate)[1]["quantity"] == 4
@@ -220,14 +220,14 @@ for bad_document, expected_code in (
     (b'{"order_id":1,"quantity":3}', "invalid_framing"),
 ):
     try:
-        lc.json(bad_document).validate(schema)
+        lc.json.read(bad_document).validate(schema)
     except lc.JsonDocumentError as exc:
         assert exc.code == expected_code
     else:
         raise AssertionError("Expected a document error")
 
 try:
-    lc.json(payload, max_rows=1).validate(schema)
+    lc.json.read(payload, max_rows=1).validate(schema)
 except lc.LimitExceededError as exc:
     assert (exc.limit_name, exc.limit) == ("max_rows", 1)
 else:

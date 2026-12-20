@@ -14,9 +14,9 @@ class Reading(ValidationModel):
 
 schema = Reading.compile()
 rows = [{"percent": "25", "temperature": "12.5", "active": "true"}]
-assert not lc.records(rows).validate(schema).valid
-assert lc.records(rows).validate(schema, coerce=True).valid
-report, normalized = lc.records(rows).normalize(schema, coerce=True)
+assert not lc.records.read(rows).validate(schema).valid
+assert lc.records.read(rows).validate(schema, coerce=True).valid
+report, normalized = lc.records.read(rows).normalize(schema, coerce=True)
 assert report.valid
 assert normalized == [{"percent": 25, "temperature": 12.5, "active": True}]
 assert rows[0]["percent"] == "25"
@@ -66,20 +66,20 @@ class Invoice(lc.ValidationModel):
 
 schema = Invoice.compile()
 rows = [{"issued": "2024-02-29", "amount": "1.2"}]
-report, normalized = lc.records(rows).normalize(schema, coerce=True)
+report, normalized = lc.records.read(rows).normalize(schema, coerce=True)
 assert report.valid
 assert normalized == [{"issued": date(2024, 2, 29), "amount": Decimal("1.20")}]
 assert normalized is not None
 amount = normalized[0]["amount"]
 assert isinstance(amount, Decimal)
 assert amount.as_tuple().exponent == -2
-assert lc.json(b'[{"issued":"2024-02-29","amount":"1.2"}]').normalize(schema, coerce=True)[1] == normalized
+assert lc.json.read(b'[{"issued":"2024-02-29","amount":"1.2"}]').normalize(schema, coerce=True)[1] == normalized
 ```
 
-The last line needs the JSON extra. `lc.Decimal` works with the base install. Use `licanius_arrow.Decimal32`–`Decimal256` on a `licanius_arrow.Model` only when you need to pin the Arrow storage width.
+The last line needs the JSON extra. `lc.Decimal` works with the base install. Use `lc.arrow.Decimal32`–`Decimal256` on a `lc.arrow.Model` only when you need to pin the Arrow storage width.
 
 ## Output and memory
 
-Use `lc.record(row).validate(Model, coerce=True)` or `lc.records(rows).validate(Model, coerce=True)` when only the report is needed. `lc.records(rows).normalize` returns `(report, normalized)`; the normalized list is `None` for invalid input. The output is a fresh list with fresh dictionaries and nested lists, even when every value was already canonical. The default uses Python field names. Pass `names="alias"` to use declared aliases. Nested containers must already have the declared shape.
+Use `lc.records.read_one(row).validate(Model, coerce=True)` or `lc.records.read(rows).validate(Model, coerce=True)` when only the report is needed. `lc.records.read(rows).normalize` returns `(report, normalized)`; the normalized list is `None` for invalid input. The output is a fresh list with fresh dictionaries and nested lists, even when every value was already canonical. The default uses Python field names. Pass `names="alias"` to use declared aliases. Nested containers must already have the declared shape.
 
 Normalized output allocates Python objects and can grow with record count. It is not part of the managed native workspace limit. Estimate with the reader and the same `operation` and `coerce` as the call, for example `reader.estimate_workspace(Model, operation="normalize", coerce=True)`. The output itself is bounded by `max_output_bytes`. JSON normalization returns new Python rows only after a successful call. [Memory and diagnostics](RESOURCES.md) · [Nested JSON example](JSON.md#validate-nested-order-items)

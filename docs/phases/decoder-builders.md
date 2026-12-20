@@ -241,7 +241,7 @@ class DisplayReadings(lc.ValidationModel):
 payload = bytes.fromhex("00 00 2c 01")
 decoder = WordDecoder()
 assert decoder.decode(payload) == [0, 300]
-reader = lc.record({"samples": payload}, formats={"samples": lc.decoder(decoder, source=bytes)})
+reader = lc.records.read_one({"samples": payload}, formats={"samples": lc.decoder(decoder, source=bytes)})
 assert reader.validate(RawReadings).valid
 report = reader.validate(DisplayReadings)
 assert report.error_count == 2

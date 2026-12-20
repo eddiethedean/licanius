@@ -120,7 +120,7 @@ def main():
             schema = compile_predicates() if args.engine == "predicates" else Order.compile()
 
             def call():
-                return lc.arrow(batch, workers=args.workers).validate(
+                return lc.arrow.read(batch, workers=args.workers).validate(
                     schema, options=lc.ValidationOptions(max_errors=args.cap)
                 )
         else:
@@ -133,7 +133,7 @@ def main():
                 records = [{"ordered": 4, "shipped": index % 5} for index in range(args.rows)]
 
                 def call():
-                    return lc.records(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
+                    return lc.records.read(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
             elif args.route == "json":
                 records = json.dumps([
                     {"ordered": 4, "shipped": index % 5} for index in range(args.rows)
@@ -141,7 +141,7 @@ def main():
                 source_bytes = len(records)
 
                 def call():
-                    return lc.json(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
+                    return lc.json.read(records).validate(schema, options=lc.ValidationOptions(max_errors=args.cap))
             else:
                 batch = pa.record_batch([
                     pa.array(np.full(args.rows, 4, dtype=np.int64)),
@@ -151,7 +151,7 @@ def main():
                 text_sources = {"shipped": lc.Utf8}
 
                 def call():
-                    return lc.arrow(batch, text_sources=text_sources, workers=args.workers).validate(
+                    return lc.arrow.read(batch, text_sources=text_sources, workers=args.workers).validate(
                         schema, coerce=True, options=lc.ValidationOptions(max_errors=args.cap)
                     )
 

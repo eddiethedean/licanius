@@ -196,8 +196,8 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         (1, 2, "label", "missing_field"),
     ]
 
-    row_strict = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=3, summarize=True))
-    json_strict = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=3))
+    row_strict = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=3, summarize=True))
+    json_strict = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=3))
     _check_report(row_strict, strict_issues, 4)
     _check_report(json_strict, strict_issues, 4)
     _check_summary(row_strict, 4)
@@ -206,23 +206,23 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         *strict_issues,
         (1, 2, "label", "missing_field"),
     ]
-    row_strict_full = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=5, summarize=True))
-    json_strict_full = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=5))
+    row_strict_full = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=5, summarize=True))
+    json_strict_full = lc.json.read(payload).validate(schema, options=lc.ValidationOptions(max_errors=5))
     _check_report(row_strict_full, strict_full_issues, 4)
     _check_report(json_strict_full, strict_full_issues, 4)
 
-    row_coercion = lc.records(rows).validate(
+    row_coercion = lc.records.read(rows).validate(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
     )
-    json_coercion = lc.json(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=3))
+    json_coercion = lc.json.read(payload).validate(schema, coerce=True, options=lc.ValidationOptions(max_errors=3))
     _check_report(row_coercion, coercion_issues, 3)
     _check_report(json_coercion, coercion_issues, 3)
     _check_summary(row_coercion, 3)
 
-    row_output_report, row_output_failure = lc.records(rows).normalize(
+    row_output_report, row_output_failure = lc.records.read(rows).normalize(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
     )
-    json_output_report, json_output_failure = lc.json(payload).normalize(
+    json_output_report, json_output_failure = lc.json.read(payload).normalize(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
     )
     _check_report(row_output_report, coercion_issues, 3)
@@ -231,10 +231,10 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
 
     valid_rows = [{"label": "ready", "quantity": "2", "ident": 9007199254740993}]
     valid_payload = b'[{"label":"ready","quantity":"2","ident":9007199254740993}]'
-    row_success_report, row_success = lc.records(valid_rows).normalize(
+    row_success_report, row_success = lc.records.read(valid_rows).normalize(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
     )
-    json_success_report, json_success = lc.json(valid_payload).normalize(
+    json_success_report, json_success = lc.json.read(valid_payload).normalize(
         schema, coerce=True, options=lc.ValidationOptions(max_errors=3)
     )
     _check_report(row_success_report, [], 0, expected_rows=1)
@@ -252,7 +252,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         "quantity": pa.array([0, 1], type=pa.uint16()),
         "label": pa.array(["ok", "ready"], type=pa.string()),
     })
-    arrow_report = lc.arrow(arrow_source).validate(
+    arrow_report = lc.arrow.read(arrow_source).validate(
         schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
     )
     arrow_issues = [(0, 1, "quantity", "lower_bound")]
@@ -260,8 +260,8 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     _check_summary(arrow_report, 1)
 
     options = lc.ValidationOptions(max_errors=3)
-    estimates = {"arrow": asdict(lc.arrow(None).estimate_workspace(schema, options=options))}
-    for name, reader in (("rows", lc.records([])), ("json", lc.json(b"[]"))):
+    estimates = {"arrow": asdict(lc.arrow.read(None).estimate_workspace(schema, options=options))}
+    for name, reader in (("rows", lc.records.read([])), ("json", lc.json.read(b"[]"))):
         estimates[name] = asdict(reader.estimate_workspace(schema, options=options))
         estimates[name + "_coerce"] = asdict(reader.estimate_workspace(schema, coerce=True, options=options))
         estimates[name + "_output"] = asdict(reader.estimate_workspace(
@@ -270,22 +270,22 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     estimates.update(
         {
             "arrow_summarize": asdict(
-                lc.arrow(None).estimate_workspace(
+                lc.arrow.read(None).estimate_workspace(
                     schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
                 )
             ),
             "rows_summarize": asdict(
-                lc.records([]).estimate_workspace(
+                lc.records.read([]).estimate_workspace(
                     schema, options=lc.ValidationOptions(max_errors=3, summarize=True)
                 )
             ),
             "rows_coerce_summarize": asdict(
-                lc.records([]).estimate_workspace(
+                lc.records.read([]).estimate_workspace(
                     schema, coerce=True, options=lc.ValidationOptions(max_errors=3, summarize=True)
                 )
             ),
             "rows_output_summarize": asdict(
-                lc.records([]).estimate_workspace(
+                lc.records.read([]).estimate_workspace(
                     schema,
                     operation="normalize",
                     coerce=True,
@@ -321,7 +321,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
 
     json_only_estimate = estimates["json"]
     try:
-        lc.json(valid_payload).validate(
+        lc.json.read(valid_payload).validate(
             schema,
             options=lc.ValidationOptions(
                 max_errors=3, max_workspace_bytes=json_only_estimate["required_bytes"] - 1
@@ -343,7 +343,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     )
 
     try:
-        lc.json(b'[]x').validate(schema)
+        lc.json.read(b'[]x').validate(schema)
     except licanius.JsonDocumentError as error:
         document_error = {
             "class": type(error).__name__,
@@ -365,11 +365,11 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     )
 
     signatures = {
-        name: str(inspect.signature(getattr(licanius.JsonReader, name)))
+        name: str(inspect.signature(getattr(licanius.json.Reader, name)))
         for name in ("estimate_workspace", "validate", "normalize")
     }
     for name in ("validate", "normalize"):
-        method = getattr(licanius.JsonReader, name)
+        method = getattr(licanius.json.Reader, name)
         _require(pickle_round_trip(method) is method, f"{name} did not survive pickle round trip")
 
     return {
@@ -483,35 +483,35 @@ def _dispatch_timings(
         "cached_compile": (model.compile, lambda result: _require(
             result is cached_schema, "cached compile returned a different schema",
         )),
-        "estimate_arrow": (lambda: lc.arrow(None).estimate_workspace(schema), lambda result: _require(
+        "estimate_arrow": (lambda: lc.arrow.read(None).estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "Arrow estimate was empty",
         )),
-        "estimate_rows": (lambda: lc.records([]).estimate_workspace(schema), lambda result: _require(
+        "estimate_rows": (lambda: lc.records.read([]).estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "row estimate was empty",
         )),
-        "estimate_json": (lambda: lc.json(b'[]').estimate_workspace(schema), lambda result: _require(
+        "estimate_json": (lambda: lc.json.read(b'[]').estimate_workspace(schema), lambda result: _require(
             result.required_bytes > 0, "JSON estimate was empty",
         )),
-        "check_schema": (lambda: lc.arrow(None).check_schema(schema, metadata), lambda result: _require(
+        "check_schema": (lambda: lc.arrow.read(None).check_schema(schema, metadata), lambda result: _require(
             result.valid, "schema check rejected the matching schema",
         )),
-        "arrow_validate": (lambda: lc.arrow(table).validate(schema), lambda result: require_report(
+        "arrow_validate": (lambda: lc.arrow.read(table).validate(schema), lambda result: require_report(
             result, "Arrow validation",
         )),
-        "validate_row": (lambda: lc.record(row).validate(schema), lambda result: require_report(
+        "validate_row": (lambda: lc.records.read_one(row).validate(schema), lambda result: require_report(
             result, "single-row validation",
         )),
-        "records_validate": (lambda: lc.records(strict_rows).validate(schema), lambda result: require_report(
+        "records_validate": (lambda: lc.records.read(strict_rows).validate(schema), lambda result: require_report(
             result, "row validation",
         )),
-        "records_normalize": (lambda: lc.records(rows).normalize(schema, coerce=True), lambda result: (
+        "records_normalize": (lambda: lc.records.read(rows).normalize(schema, coerce=True), lambda result: (
             require_report(result[0], "row normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "row normalization"),
         )),
-        "json_validate": (lambda: lc.json(payload).validate(schema), lambda result: require_report(
+        "json_validate": (lambda: lc.json.read(payload).validate(schema), lambda result: require_report(
             result, "JSON validation",
         )),
-        "json_normalize": (lambda: lc.json(output_payload).normalize(schema, coerce=True), lambda result: (
+        "json_normalize": (lambda: lc.json.read(output_payload).normalize(schema, coerce=True), lambda result: (
             require_report(result[0], "JSON normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "JSON normalization"),
         )),
@@ -578,43 +578,43 @@ def _scalar_batch_timings(
     options = {"max_errors": 100}
     cases = {
         "prepared_rows": (
-            lambda: lc.records(canonical).validate(
+            lambda: lc.records.read(canonical).validate(
                 schema, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             False,
         ),
         "numeric_rows_report": (
-            lambda: lc.records(numeric).validate(
+            lambda: lc.records.read(numeric).validate(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             False,
         ),
         "text_rows_report": (
-            lambda: lc.records(strings).validate(
+            lambda: lc.records.read(strings).validate(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             False,
         ),
         "numeric_rows_output": (
-            lambda: lc.records(numeric).normalize(
+            lambda: lc.records.read(numeric).normalize(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             True,
         ),
         "numeric_json_report": (
-            lambda: lc.json(numeric_json).validate(
+            lambda: lc.json.read(numeric_json).validate(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             False,
         ),
         "text_json_report": (
-            lambda: lc.json(text_json).validate(
+            lambda: lc.json.read(text_json).validate(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             False,
         ),
         "numeric_json_output": (
-            lambda: lc.json(numeric_json).normalize(
+            lambda: lc.json.read(numeric_json).normalize(
                 schema, coerce=True, options=lc.ValidationOptions(max_errors=options["max_errors"])
             ),
             True,

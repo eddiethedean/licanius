@@ -11,7 +11,7 @@ search:
 
 **Goal.** Validate and normalize CSV bytes natively, without building a Python row per record. Every CSV cell is text, so typed fields use the released explicit conversion grammar.
 
-**0.13 baseline.** Python callers use `csv.reader` and `lc.records(..., coerce=True)` or the planned [tuples reader](tuples-reader.md). The [research ledger](../RESEARCH.md) measured a prototype native CSV path but requires fresh evidence and equivalence tests.
+**0.13 baseline.** Python callers use `csv.reader` and `lc.records.read(..., coerce=True)` or the planned [tuples reader](tuples-reader.md). The [research ledger](../RESEARCH.md) measured a prototype native CSV path but requires fresh evidence and equivalence tests.
 
 ```python
 import licanius as lc
@@ -63,6 +63,6 @@ Scratch is bounded by one record. Reserve `max_record_bytes` plus the field offs
 - **Parsing.** Every quoting rule, CR, LF and CRLF inside and outside quotes, final terminators, empty lines, BOM, invalid UTF-8 and every chunk split position of small fixtures.
 - **Conversion parity.** The Arrow text conversion matrix through CSV, with the same codes.
 - **Header and arity.** Duplicates, aliases, supplied headers, short and long records at first, middle and last positions.
-- **Performance.** 1M records report-only and with output, against `csv.reader` plus `lc.records(coerce=True)` and against PyArrow and Polars CSV readers plus `lc.arrow`, noting their different acceptance rules.
+- **Performance.** 1M records report-only and with output, against `csv.reader` plus `lc.records.read(coerce=True)` and against PyArrow and Polars CSV readers plus `lc.arrow.read`, noting their different acceptance rules.
 
 Gates: V1 parsing and document errors, V2 header, arity and diagnostics, V3 conversion parity, V4 resources and lifecycle, V5 distribution of the new wheel on all eight targets, V6 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).

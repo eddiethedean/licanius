@@ -13,7 +13,7 @@ from arrow_ffi import _CArrowArray, _CArrowArrayStream, _CArrowSchema
 from licanius import (
     Int16, Int32, LimitExceededError, Range, SchemaMismatchError, UInt8, UInt64, UnsupportedInputError,
 )
-from licanius_arrow import Dictionary, RunEndEncoded, Model as ValidationModel
+from licanius.arrow import Dictionary, RunEndEncoded, Model as ValidationModel
 from test_phase_04 import batch, dictionary, runs
 
 pa = pytest.importorskip("pyarrow")
@@ -187,7 +187,7 @@ def test_malformed_encoding_fails_with_exactly_once_release(protocol, case, expe
     patch = lambda root: malformed(root, case)
     source = TrackedArray(data, patch_batch=patch) if protocol == "array" else TrackedStream([data], patch_batch=patch)
     with pytest.raises(UnsupportedInputError, match=expected) as caught:
-        lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=0))
     assert len(str(caught.value).encode()) <= 1024
     assert source.released == ({"batch": 1, "schema": 1, "stream": 1} if protocol == "stream" else {"batch": 1, "schema": 1})
 
@@ -214,7 +214,7 @@ def test_dictionary_key_span_rejected_before_bitmap_access(protocol):
 
     source = TrackedArray(data, patch_batch=patch) if protocol == "array" else TrackedStream([data], patch_batch=patch)
     with pytest.raises(UnsupportedInputError, match="value buffer span overflow"):
-        lc.arrow(source).validate(DictField.compile(), options=lc.ValidationOptions(max_errors=0))
+        lc.arrow.read(source).validate(DictField.compile(), options=lc.ValidationOptions(max_errors=0))
     expected_releases = {"batch": 1, "schema": 1}
     if protocol == "stream":
         expected_releases["stream"] = 1
@@ -237,9 +237,9 @@ def test_dictionary_sparse_validity_still_checks_live_key_spans(protocol, bad_li
     schema = DictField.compile()
     if bad_live_key:
         with pytest.raises(UnsupportedInputError, match="key outside the dictionary"):
-            lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=0))
+            lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=0))
     else:
-        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
+        report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(max_errors=1))
         assert report.error_count == 1
         assert [(issue.row, issue.code) for issue in report.errors] == [(null_row, "null_not_allowed")]
     assert source.released == ({"batch": 1, "schema": 1, "stream": 1} if protocol == "stream" else {"batch": 1, "schema": 1})
@@ -265,13 +265,13 @@ def test_flat_validity_count_in_mixed_batch(protocol, null_count):
         releases = {"batch": 1, "schema": 1, "stream": 1}
     schema = Mixed.compile()
     if null_count == -1:
-        report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(summarize=True))
+        report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(summarize=True))
         assert report.error_count == 1
         assert [(e.row, e.field, e.code) for e in report.errors] == [(0, "value", "null_not_allowed")]
         assert [group.count for group in report.failure_summary] == [1]
     else:
         with pytest.raises(UnsupportedInputError, match="validity disagrees with the declared null count"):
-            lc.arrow(source).validate(schema)
+            lc.arrow.read(source).validate(schema)
     assert source.released == releases
 
 
@@ -286,14 +286,14 @@ def test_unaligned_flat_buffers_preserve_inherited_validation(protocol):
     values.validate(full=True)
     data = batch(values)
     schema = Flat.compile()
-    assert lc.arrow(None).check_schema(schema, data.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, data.schema).valid
     if protocol == "array":
         source = TrackedArray(data)
         releases = {"batch": 1, "schema": 1}
     else:
         source = TrackedStream([data])
         releases = {"batch": 1, "schema": 1, "stream": 1}
-    report = lc.arrow(source).validate(schema, options=lc.ValidationOptions(summarize=True))
+    report = lc.arrow.read(source).validate(schema, options=lc.ValidationOptions(summarize=True))
     assert report.error_count == 2
     assert [(issue.row, issue.code) for issue in report.errors] == [
         (0, "upper_bound"), (1, "lower_bound"),
@@ -309,7 +309,7 @@ def test_late_malformed_empty_batch_and_excess_batch_probe(limit):
                            patch_batch=lambda root: malformed(root, "nonincreasing ends"))
     expected = UnsupportedInputError if limit is None else LimitExceededError
     with pytest.raises(expected):
-        lc.arrow(source, max_batches=limit).validate(RunField.compile(), options=lc.ValidationOptions(max_errors=1))
+        lc.arrow.read(source, max_batches=limit).validate(RunField.compile(), options=lc.ValidationOptions(max_errors=1))
     assert source.pulls == source.released["batch"] == 2
     assert source.released["stream"] == source.released["schema"] == 1
 
@@ -317,7 +317,7 @@ def test_late_malformed_empty_batch_and_excess_batch_probe(limit):
 def test_null_key_payload_is_ignored():
     data = batch(dictionary([0, None, 0], [3]))
     source = TrackedArray(data, patch_batch=lambda root: malformed(root, "negative key"))
-    report = lc.arrow(source).validate(DictField.compile())
+    report = lc.arrow.read(source).validate(DictField.compile())
     assert [(issue.row, issue.code) for issue in report.errors] == [(1, "null_not_allowed")]
     assert source.released == {"batch": 1, "schema": 1}
 
@@ -338,15 +338,15 @@ def patch_extension(root, location):
 def test_root_extension_rejects_metadata_and_data_before_consumption():
     data = batch(dictionary([0], [2]))
     schema = DictField.compile()
-    assert lc.arrow(None).check_schema(schema, data.schema).valid
-    assert lc.arrow(data).validate(schema).valid
+    assert lc.arrow.read(None).check_schema(schema, data.schema).valid
+    assert lc.arrow.read(data).validate(schema).valid
     marked = data.replace_schema_metadata({b"ARROW:extension:name": b"custom.root"})
     with pytest.raises(UnsupportedInputError, match="root may not be an extension type"):
-        lc.arrow(None).check_schema(schema, marked.schema)
+        lc.arrow.read(None).check_schema(schema, marked.schema)
     array, stream = TrackedArray(marked), TrackedStream([marked])
     for source in (array, stream):
         with pytest.raises(UnsupportedInputError, match="root may not be an extension type"):
-            lc.arrow(source).validate(schema)
+            lc.arrow.read(source).validate(schema)
     assert array.released == {"schema": 1}
     array.capsules = None
     assert array.released == {"schema": 1, "batch": 1}
@@ -359,7 +359,7 @@ def test_raw_extension_markers_are_rejected_before_consumption(location):
         data, schema = batch(dictionary([0], [2])), DictField.compile()
     else:
         data, schema = batch(runs([1], [2])), RunField.compile()
-    assert lc.arrow(None).check_schema(schema, data.schema).valid
+    assert lc.arrow.read(None).check_schema(schema, data.schema).valid
     patch = lambda root: patch_extension(root, location)
     capsule = data.schema.__arrow_c_schema__()
     tracked = Tracked()
@@ -369,7 +369,7 @@ def test_raw_extension_markers_are_rejected_before_consumption(location):
         def __arrow_c_schema__(self):
             return capsule
 
-    report = lc.arrow(None).check_schema(schema, Metadata())
+    report = lc.arrow.read(None).check_schema(schema, Metadata())
     assert report.error_count == 1 and not report.valid
     assert report.errors[0].actual_type.endswith(" (extension)")
     assert tracked.released == {"schema": 1}
@@ -377,7 +377,7 @@ def test_raw_extension_markers_are_rejected_before_consumption(location):
     array, stream = TrackedArray(data, patch_schema=patch), TrackedStream([data], patch_schema=patch)
     for source in (array, stream):
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(source).validate(schema).raise_for_errors()
+            lc.arrow.read(source).validate(schema).raise_for_errors()
         assert (error.value.report.stage, error.value.report.error_count, error.value.report.errors) == (
             "metadata",
             report.error_count,
@@ -395,7 +395,7 @@ def test_raw_schema_arity_fails_before_arrow_decoder(protocol):
     patch = lambda root: replace(child(root, 0), "n_children", 1)
     source = TrackedArray(data, patch_schema=patch) if protocol == "array" else TrackedStream([data], patch_schema=patch)
     with pytest.raises(UnsupportedInputError, match="wrong Arrow schema child count"):
-        lc.arrow(source).validate(RunField.compile())
+        lc.arrow.read(source).validate(RunField.compile())
     if protocol == "array":
         assert source.released == {"schema": 1}
         source.capsules = None

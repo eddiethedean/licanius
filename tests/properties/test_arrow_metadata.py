@@ -85,7 +85,7 @@ def test_metadata_matches_operations(layout, length, data):
             live = TrackedArrowStream(
                 pa.RecordBatchReader.from_batches(schema, [batch])
             )
-            reader = lc.arrow(live)
+            reader = lc.arrow.read(live)
             metadata = reader.check_schema(Row, schema, options=options)
             assert (
                 not reader.exhausted
@@ -151,7 +151,7 @@ def test_nested_metadata_coordinates(length, cap, name):
     options = lc.ValidationOptions(max_errors=cap, summarize=True)
     # A differing nested physical layout is attributed to the containing column.
     expected_code = "physical_type"
-    reader = lc.arrow(batch)
+    reader = lc.arrow.read(batch)
     for report in (
         reader.check_schema(Nested, batch.schema, options=options),
         reader.validate(Nested, options=options),

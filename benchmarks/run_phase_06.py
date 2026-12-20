@@ -211,13 +211,13 @@ def installed_worker(args) -> int:
     def call():
         if args.engine == "native":
             if args.mode == "output":
-                return licanius.json(payload).normalize(schema, coerce=True, options=options)
-            return licanius.json(payload).validate(schema, coerce=args.mode == 'coerce', options=options)
+                return licanius.json.read(payload).normalize(schema, coerce=True, options=options)
+            return licanius.json.read(payload).validate(schema, coerce=args.mode == 'coerce', options=options)
 
         decoded = json.loads(payload)
         if args.mode == "output":
-            return licanius.records(decoded).normalize(schema, coerce=True, options=options)
-        return licanius.records(decoded).validate(schema, coerce=args.mode == 'coerce', options=options)
+            return licanius.records.read(decoded).normalize(schema, coerce=True, options=options)
+        return licanius.records.read(decoded).validate(schema, coerce=args.mode == 'coerce', options=options)
 
     def unpack(result):
         return result if args.mode == "output" else (result, None)

@@ -29,7 +29,7 @@ def mismatched_metadata():
 
 @pytest.mark.parametrize("cap", [0, 1, 7, 100])
 def test_schema_name_index_preserves_exact_count_and_diagnostic_prefix(cap):
-    report = lc.arrow(None).check_schema(
+    report = lc.arrow.read(None).check_schema(
         Expected.compile(), mismatched_metadata(), options=lc.ValidationOptions(max_errors=cap)
     )
     expected = [
@@ -59,7 +59,7 @@ def test_repeated_unexpected_column_keeps_first_extra_field_issue(cap):
 
     schema = Reading.compile()
     batch = pa.record_batch([[1], [1], [1]], names=["x", "y", "y"])
-    report = lc.arrow(None).check_schema(schema, batch.schema, options=lc.ValidationOptions(max_errors=cap))
+    report = lc.arrow.read(None).check_schema(schema, batch.schema, options=lc.ValidationOptions(max_errors=cap))
     assert report.error_count == 2
     assert report.truncated == (cap < 2)
     assert [(issue.code, issue.source_index) for issue in report.errors] == [
@@ -68,7 +68,7 @@ def test_repeated_unexpected_column_keeps_first_extra_field_issue(cap):
     ][:cap]
 
     with pytest.raises(SchemaMismatchError) as error:
-        lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap)).raise_for_errors()
+        lc.arrow.read(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap)).raise_for_errors()
     validation_report = error.value.report
     assert validation_report.error_count == report.error_count
     assert validation_report.truncated == report.truncated
@@ -83,11 +83,11 @@ def test_wide_type_only_mismatch_uses_no_name_lookup_workspace(cap):
     matching = pa.schema([(name, pa.uint64()) for name in names])
     mismatch = matching.set(0, pa.field(names[0], pa.uint32()))
     budget = (
-        lc.arrow(None)
+        lc.arrow.read(None)
         .check_schema(schema, matching, options=lc.ValidationOptions(max_errors=cap))
         .workspace.managed_bytes
     )
-    report = lc.arrow(None).check_schema(
+    report = lc.arrow.read(None).check_schema(
         schema, mismatch, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
     )
     assert report.error_count == 1
@@ -99,9 +99,9 @@ def test_wide_type_only_mismatch_uses_no_name_lookup_workspace(cap):
 def test_metadata_name_workspace_budget_exact_fit_and_one_byte_short():
     schema = Expected.compile()
     metadata = mismatched_metadata()
-    report = lc.arrow(None).check_schema(schema, metadata)
+    report = lc.arrow.read(None).check_schema(schema, metadata)
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(None).check_schema(
+        lc.arrow.read(None).check_schema(
             schema,
             metadata,
             options=lc.ValidationOptions(max_workspace_bytes=report.workspace.managed_bytes - 1),
@@ -109,7 +109,7 @@ def test_metadata_name_workspace_budget_exact_fit_and_one_byte_short():
     assert error.value.required_bytes == report.workspace.managed_bytes
     assert error.value.budget_bytes == report.workspace.managed_bytes - 1
     assert (
-        lc.arrow(None)
+        lc.arrow.read(None)
         .check_schema(
             schema, metadata, options=lc.ValidationOptions(max_workspace_bytes=report.workspace.managed_bytes)
         )
@@ -122,10 +122,10 @@ def test_metadata_name_workspace_budget_exact_fit_and_one_byte_short():
 def test_oversized_names_use_fixed_lookup_capacity_and_bounded_rendering(cap):
     schema = Expected.compile()
     short = pa.schema([(name, pa.uint64()) for name in ("a", "b", "c", "d", "é")])
-    control = lc.arrow(None).check_schema(schema, short, options=lc.ValidationOptions(max_errors=cap))
+    control = lc.arrow.read(None).check_schema(schema, short, options=lc.ValidationOptions(max_errors=cap))
     long = short.set(4, pa.field("é" * (512 * 1024), pa.uint64()))
     budget = control.workspace.managed_bytes
-    report = lc.arrow(None).check_schema(
+    report = lc.arrow.read(None).check_schema(
         schema, long, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=budget)
     )
     assert report.workspace.categories == control.workspace.categories
@@ -135,7 +135,7 @@ def test_oversized_names_use_fixed_lookup_capacity_and_bounded_rendering(cap):
     if cap == 2:
         assert report.errors[1].source_name == "é" * 126 + "…"
     with pytest.raises(MemoryBudgetError) as error:
-        lc.arrow(None).check_schema(
+        lc.arrow.read(None).check_schema(
             schema, long, options=lc.ValidationOptions(max_errors=cap, max_workspace_bytes=budget - 1)
         )
     assert error.value.required_bytes == budget
@@ -146,9 +146,9 @@ def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     schema = Expected.compile()
     metadata = mismatched_metadata()
     batch = pa.RecordBatch.from_arrays([pa.array([], type=f.type) for f in metadata], schema=metadata)
-    report = lc.arrow(None).check_schema(schema, metadata)
+    report = lc.arrow.read(None).check_schema(schema, metadata)
     budget = (
-        lc.arrow(None, workers=4)
+        lc.arrow.read(None, workers=4)
         .estimate_workspace(schema, options=lc.ValidationOptions(summarize=True))
         .required_bytes
     )
@@ -167,13 +167,13 @@ def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
         return ArrayOnly()
 
     with pytest.raises(MemoryBudgetError) as short:
-        lc.arrow(source(), workers=4).validate(
+        lc.arrow.read(source(), workers=4).validate(
             schema, options=lc.ValidationOptions(summarize=True, max_workspace_bytes=budget - 1)
         )
     assert short.value.required_bytes == budget
     assert short.value.budget_bytes == budget - 1
     with pytest.raises(SchemaMismatchError) as mismatch:
-        lc.arrow(source(), workers=4).validate(
+        lc.arrow.read(source(), workers=4).validate(
             schema, options=lc.ValidationOptions(summarize=True, max_workspace_bytes=budget)
         ).raise_for_errors()
     assert (mismatch.value.report.stage, mismatch.value.report.error_count, mismatch.value.report.errors) == (
@@ -189,7 +189,7 @@ def test_float_schema_mismatch_preserves_canonical_types_and_annotation_alias(an
     schema = reading.compile()
     batch = pa.record_batch([pa.array([1.5], type=pa.float32())], names=["salary"])
 
-    report = lc.arrow(None).check_schema(schema, batch.schema)
+    report = lc.arrow.read(None).check_schema(schema, batch.schema)
     (issue,) = report.errors
     assert (
         issue.code,
@@ -207,7 +207,7 @@ def test_float_schema_mismatch_preserves_canonical_types_and_annotation_alias(an
         assert "annotation_alias='float'" in repr(issue)
     for source in (ArrayOnly(batch), as_stream(batch)):
         with pytest.raises(SchemaMismatchError) as error:
-            lc.arrow(source).validate(schema).raise_for_errors()
+            lc.arrow.read(source).validate(schema).raise_for_errors()
         assert error.value.report.errors == report.errors
 
 
@@ -230,8 +230,8 @@ def test_wrapped_aliases_follow_declaration_indices_in_bounded_schema_issues():
         ("raw", pa.large_binary()), ("count", pa.int32()),
     ])
     schema = Reading.compile()
-    canonical = lc.arrow(None).check_schema(Explicit.compile(), metadata)
-    full = lc.arrow(None).check_schema(schema, metadata)
+    canonical = lc.arrow.read(None).check_schema(Explicit.compile(), metadata)
+    full = lc.arrow.read(None).check_schema(schema, metadata)
     assert [(issue.code, issue.annotation_alias) for issue in full.errors] == [
         ("field_order", None),
         ("field_order", None),
@@ -242,13 +242,13 @@ def test_wrapped_aliases_follow_declaration_indices_in_bounded_schema_issues():
     ]
     assert [issue.annotation_alias for issue in canonical.errors] == [None] * full.error_count
     for cap in (0, 1, 4, 100):
-        report = lc.arrow(None).check_schema(schema, metadata, options=lc.ValidationOptions(max_errors=cap))
+        report = lc.arrow.read(None).check_schema(schema, metadata, options=lc.ValidationOptions(max_errors=cap))
         assert report.errors == full.errors[:cap]
         assert report.error_count == canonical.error_count
         assert report.truncated == (cap < report.error_count)
         assert (
             report.workspace.managed_bytes
-            == lc.arrow(None)
+            == lc.arrow.read(None)
             .check_schema(Explicit.compile(), metadata, options=lc.ValidationOptions(max_errors=cap))
             .workspace.managed_bytes
         )

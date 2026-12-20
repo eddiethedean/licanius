@@ -154,7 +154,7 @@ def report_route(engine, case, payload):
         decode = json.loads
 
     def run():
-        reader = lc.json(payload) if engine == "native" else lc.records(decode(payload))
+        reader = lc.json.read(payload) if engine == "native" else lc.records.read(decode(payload))
         if output:
             return reader.normalize(schema, coerce=True, options=options)
         return reader.validate(schema, coerce=coerce, options=options)

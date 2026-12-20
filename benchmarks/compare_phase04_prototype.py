@@ -95,7 +95,7 @@ def scalar_fields(lc):
 
 
 def prepare_arrow(lc, family, pattern, rows, cap, encoded):
-    import licanius_arrow as lca
+    import licanius.arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -154,18 +154,18 @@ def prepare(scenario, engine):
             metadata["input_bytes"] = len(data)
             metadata["input_sha256"] = hashlib.sha256(data).hexdigest()
         base = lc.ValidationModel
-        factory = lc.json if family == "json" else lc.records
+        factory = lc.json.read if family == "json" else lc.records.read
         def call():
             return factory(data).validate(schema, coerce=pattern == "coerce", options=options)
     else:
-        import licanius_arrow as lca
+        import licanius.arrow as lca
         data, fields, annotations, groups, prefix = prepare_arrow(
             lc, family, pattern, rows, cap, layout == "encoded",
         )
         metadata["producer_buffer_bytes"] = data.get_total_buffer_size()
         base = lca.Model
         def call():
-            return lc.arrow(data, workers=workers).validate(schema, options=options)
+            return lc.arrow.read(data, workers=workers).validate(schema, options=options)
 
     schema = type("Comparison", (base,), {"__annotations__": annotations}).compile()
     groups = {key: value for key, value in groups.items() if value}
