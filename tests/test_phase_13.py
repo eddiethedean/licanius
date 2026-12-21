@@ -1912,6 +1912,7 @@ def test_flat_json_signed_integer_rejects_bad_boundaries_after_cap(token: bytes)
 @pytest.mark.parametrize("size,change", [
     (1023, None), (1024, None), (8191, 32), (8192, 31), (8193, 32), (8193, 33),
     (8193, 8192), (8193, None), (12289, None), (65536, None), (65536, 65535), (98305, None),
+    (4095, None), (4096, None), (16383, None), (16384, None),
 ])
 def test_large_single_field_output_has_independent_rows_and_preserves_values(
     size: int, change: int | None, coerce: bool,
@@ -2119,3 +2120,32 @@ def test_flat_json_scalar_parsing_keeps_document_and_output_checks() -> None:
     assert report.valid and rows == [{"qty": 3}, {"qty": 4}] * 2048
     with pytest.raises(lc.JsonDocumentError):
         lc.json.read(payload[:-1] + b',{"qty":1e}]').validate(Line, options=lc.ValidationOptions(max_errors=0))
+
+
+def test_reversed_nested_record_maps_values_by_name_before_emitting_findings() -> None:
+    class Pair(lc.ValidationModel):
+        low: Annotated[int, lc.Ge(10)]
+        high: Annotated[int, lc.Le(2)]
+
+    class Row(lc.ValidationModel):
+        pair: Pair
+
+    source = [
+        {"pair": {"high": 1, "low": 11}},
+        {"pair": {"high": 7, "low": 3}},
+        {"pair": {"other": 1, "low": 11}},
+    ]
+    reader = lc.records.read(source)
+    options = lc.ValidationOptions(max_errors=3, summarize=True)
+    required = reader.estimate_workspace(Row, options=options).required_bytes
+    assert required is not None
+    report = reader.validate(Row, options=dataclasses.replace(options, max_workspace_bytes=required))
+    assert report.error_count == 4 and report.rows_examined == 3
+    assert [(issue.row, issue.code, issue.path) for issue in report.errors] == [
+        (1, "lower_bound", ("pair", "low")),
+        (1, "upper_bound", ("pair", "high")),
+        (2, "missing_field", ("pair", "high")),
+    ]
+    assert tuple(source[0]["pair"]) == ("high", "low")
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.validate(Row, options=dataclasses.replace(options, max_workspace_bytes=required - 1))

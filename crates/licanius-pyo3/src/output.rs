@@ -16,12 +16,37 @@ const SMALL_SCALAR: u64 = 32;
 const TEMPORAL: u64 = 64;
 const DECIMAL: u64 = 128;
 const TEXT_BASE: u64 = 64;
-const SHARED_KEYS_MIN_ROWS: usize = 8192;
 const SHARED_KEYS_INITIAL_ROWS: usize = 32;
 
 #[cfg(not(Py_GIL_DISABLED))]
 #[allow(unsafe_code)]
 mod copies;
+
+/// Select the dictionary layout once per uniform output. Small outputs
+/// avoid the cost of constructing a class to share keys across instances.
+#[inline]
+fn use_shared_record_keys(py: Python<'_>, count: usize) -> bool {
+    if cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        not(Py_GIL_DISABLED)
+    )) {
+        return count >= 16_384;
+    }
+    if count >= 8192 {
+        return true;
+    }
+    if cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        not(Py_GIL_DISABLED)
+    )) && count >= 4096
+    {
+        let version = py.version_info();
+        return (version.major, version.minor) == (3, 11);
+    }
+    false
+}
 
 /// Materialize a fully validated uniform list after the complete output fits.
 /// The supplied key and value are independently owned immutable scalars.
@@ -53,7 +78,7 @@ pub fn repeat_flat_record<'py>(
     } else {
         PyList::empty(py)
     };
-    let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
+    let (template, start) = if use_shared_record_keys(py, count) {
         // Fill a few instances so CPython can settle the size of its shared
         // key layout. Every dictionary goes into the returned list.
         let row_type = py
