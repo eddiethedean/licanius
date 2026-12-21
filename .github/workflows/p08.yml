@@ -1,4 +1,4 @@
-name: PR 150 Nested Records Final P08
+name: PR 150 P08 Same-host Records Diagnostics
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,14 +73,43 @@ jobs:
               shutil.copy2(src, root / "candidate-wheels" / name)
           shutil.copy2(manifest_file, root / "evidence/manifest.json")
           CHECK_WHEELS
-      - name: Build the optimized records wheel
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50803812330
+          name: candidate-native-manylinux-x86_64
+          path: ${{ runner.temp }}/head
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50803812330
+          name: candidate-source
+          path: ${{ runner.temp }}/head
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50804015796
+          name: p08-linux-1
+          path: ${{ runner.temp }}/old-probe
+      - name: Verify all three sets of 0.13 wheels
         run: |
-          rustup toolchain install 1.96.0 --profile minimal
-          python -m pip install -r requirements-build.txt
-          python scripts/build_adapter_wheels.py --native-only --out "$RUNNER_TEMP/optimized"
-          rm "$RUNNER_TEMP"/candidate-wheels/licanius_records-*.whl
-          cp "$RUNNER_TEMP"/optimized/licanius_records-*.whl "$RUNNER_TEMP/candidate-wheels"
-          sha256sum "$RUNNER_TEMP"/candidate-wheels/*.whl > "$RUNNER_TEMP/evidence/tested-candidate-wheels.sha256"
+          cd "$RUNNER_TEMP"
+          mv candidate-wheels previous-wheels
+          cp -r old-probe/candidate-wheels probe-wheels
+          mkdir candidate-wheels
+          cp head/*.whl candidate-wheels/
+          python - <<'VERIFY'
+          from pathlib import Path
+          import hashlib,json
+          digest = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
+          for wheel in Path("candidate-wheels").glob("*.whl"):
+              assert json.loads((Path("head")/(wheel.name+".provenance.json")).read_text()) == dict(commit="10c3889d90fb98794ca5110b815fd671418047df", sha256=digest(wheel))
+          assert len(list(Path("candidate-wheels").glob("*.whl"))) == 5
+          assert digest(next(Path("candidate-wheels").glob("licanius_records-*.whl"))) == "0d776cd5dde233389ae03f8d5f3f05591b476bc2dd3922abc89acae3c532b563"
+          assert len(list(Path("probe-wheels").glob("*.whl"))) == 5
+          for wheel in Path("probe-wheels").glob("*.whl"):
+              assert digest(wheel) == ("5d5de3d47143afbb1f2bb447b36bc099c898b6af960a8bbcb7353bb303e1882b" if wheel.name.startswith("licanius_records-") else digest(Path("previous-wheels")/wheel.name))
+          VERIFY
       - name: Verify baseline hashes and install both wheel sets
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
@@ -94,27 +123,20 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline candidate; do
+          for build in baseline previous probe candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
-          taskset -c "$cpu" python .github/p08/isolate.py "$RUNNER_TEMP"
-          if [[ "${{ matrix.replicate }}" == 1 || "${{ matrix.replicate }}" == 2 ]]; then
-            d="$RUNNER_TEMP"
-            for build in baseline candidate; do
-              python -m venv --system-site-packages "$d/$build-env"
-              "$d/$build-env/bin/python" -m pip install --no-index --no-deps "$d/$build-wheels"/*.whl
-            done
-            python .github/p08/sample-nested-orders-new.py --baseline "$d/baseline-env/bin/python" --candidate "$d/candidate-env/bin/python" --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" --repeat 3 --seed 31 --routes records --output "$d/evidence/nested.json"
-          fi
+          (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
+          taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: p08-linux-${{ matrix.replicate }}
           path: |
             ${{ runner.temp }}/evidence/
-            ${{ runner.temp }}/candidate-wheels/
+
           if-no-files-found: error
