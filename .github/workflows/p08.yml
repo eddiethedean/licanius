@@ -1,4 +1,4 @@
-name: PR 150 P08 EPYC 7763 Repeat on Exact Wheels
+name: PR 150 P08 EPYC 7763 Controls on Exact Wheels
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Identify runner
         id: cpu
@@ -141,11 +141,14 @@ jobs:
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
-      - name: Repeat original publication and normalization controls on AMD
+      - name: Check mixed, late, and uniform normalization on Milan
         if: steps.cpu.outputs.amd == 'yes'
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           taskset -c "$cpu" python .github/p08/output_cost.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/late-check.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/controls.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/arrow-conversion.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always() && steps.cpu.outputs.amd == 'yes'
         with:
