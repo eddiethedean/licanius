@@ -13,6 +13,7 @@ from __future__ import annotations
 from functools import cache as _memo
 from functools import lru_cache
 import sys
+import threading
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -447,6 +448,9 @@ def _preflight(
 
 
 _PREPARED_LIMIT = 32
+# Serializes changes to CompiledSchema._prepared. Lookups stay lock-free;
+# eviction iterates the dict, so every insert and eviction holds this lock.
+_PREPARED_LOCK = threading.Lock()
 
 
 def _settings_key(settings: object) -> object:
@@ -508,9 +512,15 @@ def cached_prepare(
         return _prepare_operation(schema, adapter, settings, req, single)
     if prepared is None:
         prepared = _prepare_operation(schema, adapter, settings, req, single)
-        if len(cache) >= _PREPARED_LIMIT:
-            cache.pop(next(iter(cache)), None)
-        cache[key] = prepared
+        with _PREPARED_LOCK:
+            existing = cache.get(key)
+            if existing is not None:
+                # Another thread prepared the same operation first; share it.
+                prepared = existing
+            else:
+                if len(cache) >= _PREPARED_LIMIT:
+                    cache.pop(next(iter(cache)), None)
+                cache[key] = prepared
     return cast("Prepared | UnsupportedReason", prepared)
 
 

@@ -214,3 +214,55 @@ def test_resources_summary_option_and_missing_alias_description():
     issue, = report.errors
     assert (issue.path, issue.source_name) == (("shipping_address", "postal_code"), None)
     assert report.failure_summary == (lc.FailureCount(0, "shipping_address", "missing_field", 1),)
+
+
+def test_prepared_cache_eviction_tolerates_concurrent_inserts():
+    import threading
+
+    from licanius_api import _routes
+
+    class Item(lc.ValidationModel):
+        id: int
+
+    schema = Item.compile()
+    rows = [{"id": 1}]
+
+    def validate(limit):
+        return lc.records.read(rows, max_rows=limit).validate(schema)
+
+    # One slot stays free, as after another thread's eviction.
+    for limit in range(1, _routes._PREPARED_LIMIT):
+        assert validate(limit).valid
+    main = threading.get_ident()
+    inserter_done = threading.Event()
+    errors = []
+
+    def insert_other():
+        try:
+            assert validate(10_000).valid
+        except BaseException as error:  # noqa: BLE001 - reported below
+            errors.append(error)
+        finally:
+            inserter_done.set()
+
+    class RacingCache(dict):
+        raced = False
+
+        def __len__(self):
+            # The main thread decides to evict while another thread still
+            # sees the free slot and inserts without evicting.
+            return super().__len__() + (threading.get_ident() == main and not RacingCache.raced)
+
+        def __iter__(self):
+            iterator = super().__iter__()
+            if threading.get_ident() == main and not RacingCache.raced:
+                RacingCache.raced = True
+                threading.Thread(target=insert_other).start()
+                inserter_done.wait(0.5)
+            return iterator
+
+    object.__setattr__(schema, "_prepared", RacingCache(schema._prepared))
+    assert validate(20_000).valid
+    assert inserter_done.wait(5)
+    assert not errors
+    assert dict.__len__(schema._prepared) <= _routes._PREPARED_LIMIT
