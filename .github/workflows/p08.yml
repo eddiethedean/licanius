@@ -1,4 +1,4 @@
-name: PR 150 0.13.0 Release Candidate P08
+name: PR 150 0.13.0 Ownership-Matched Normalization
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,17 +21,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
-      - name: Select full series and AMD controls
+      - name: Select AMD runners
         id: cpu
         run: |
           lscpu
-          if [[ "$REPLICATE" -le 2 ]] || grep -Eq 'EPYC 7763|EPYC 9V45' /proc/cpuinfo; then
+          if grep -Eq 'EPYC 7763|EPYC 9V74' /proc/cpuinfo; then
             echo "matched=yes" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          REPLICATE: ${{ matrix.replicate }}
       - uses: actions/checkout@v4
         if: steps.cpu.outputs.matched == 'yes'
         with:
@@ -138,36 +136,18 @@ jobs:
           for build in baseline previous candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
-      - name: Isolate public and native predicate costs
+      - name: Compare independent output after last-row changes
         if: steps.cpu.outputs.matched == 'yes'
-        run: |
-          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
-          (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
-      - name: Repeat the four reported Arrow controls
-        if: steps.cpu.outputs.matched == 'yes'
-        run: |
-          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" python .github/p08/arrow-conversion.py "$RUNNER_TEMP"
-      - name: Compare normalization with mixed input, fresh and open readers, and cap zero
-        if: steps.cpu.outputs.matched == 'yes'
-        run: |
-          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" python .github/p08/controls.py "$RUNNER_TEMP"
-          taskset -c "$cpu" python .github/p08/output_cost.py "$RUNNER_TEMP"
-          taskset -c "$cpu" python .github/p08/late-check.py "$RUNNER_TEMP"
-      - name: Rerun the standard and million-order cases
-        if: ${{ steps.cpu.outputs.matched == 'yes' && (matrix.replicate == 1 || matrix.replicate == 2) }}
         run: |
           d="$RUNNER_TEMP"
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" python .github/p08/paired.py "$d"
+          echo "Pinned CPU $cpu" >> "$d/evidence/environment.txt"
+          (cd "$d" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
           for build in baseline candidate; do
             python -m venv --system-site-packages "$d/$build-env"
             "$d/$build-env/bin/python" -m pip install --no-index --no-deps "$d/$build-wheels"/*.whl
           done
-          taskset -c "$cpu" python .github/p08/sample-nested-orders-new.py --baseline "$d/baseline-env/bin/python" --candidate "$d/candidate-env/bin/python" --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" --repeat 3 --seed 31 --output "$d/evidence/nested.json"
+          taskset -c "$cpu" python .github/p08/normalize-ownership.py "$d/baseline-env/bin/python" "$d/candidate-env/bin/python" "$d/evidence/normalize-ownership.json"
       - uses: actions/upload-artifact@v4
         if: always() && steps.cpu.outputs.matched == 'yes'
         with:
