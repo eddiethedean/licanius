@@ -48,11 +48,12 @@ pub(super) fn schema_column_names<'py>(
     spellings: &Bound<'py, pyo3::types::PyTuple>,
     budget: usize,
 ) -> PyResult<(usize, Bound<'py, pyo3::types::PyList>)> {
-    capsule::inspect_schema_capsule(capsule, |schema| {
-        let record = RecordSchema::new(schema)
-            .map_err(|error| map_core_error(capsule.py(), error, budget))?;
-        record.column_names(spellings, budget)
-    })
+    // Consume this temporary view so a Python exception can retain the
+    // capsule object without retaining the producer's metadata.
+    let schema = take_schema_capsule(capsule.py(), capsule)?;
+    let record =
+        RecordSchema::new(&schema).map_err(|error| map_core_error(capsule.py(), error, budget))?;
+    record.column_names(spellings, budget)
 }
 
 /// Arrow import layout cached independently from Python field-key ownership.
@@ -63,7 +64,7 @@ pub(super) struct ArrowSchemaState {
 }
 
 impl ArrowSchemaState {
-    fn import_schema(
+    pub(crate) fn import_schema(
         &self,
         schema: &CompiledSchema,
         nested: Option<&licanius_core::nested::NestedSchema>,

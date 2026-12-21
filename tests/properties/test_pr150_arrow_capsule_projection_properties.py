@@ -5,7 +5,9 @@ import pytest
 
 from test_pr150_arrow_capsule_projection import (
     assert_alternate_nul_is_unsupported, assert_capsule_schema_is_authoritative,
-    assert_failed_normalization_releases_exports, assert_ignored_nested_name_rejected, assert_null_root_precedence,
+    assert_failed_normalization_releases_exports, assert_ignored_nested_name_rejected,
+    assert_name_budget_releases_schema, assert_null_root_precedence,
+    assert_original_child_layout_checked, assert_output_failure_releases_batches,
     assert_opaque_extension_mismatch, assert_wide_binding_reserves_workspace,
     assert_sliced_root, assert_visible_limit_skips_schema,
 )
@@ -56,8 +58,8 @@ def test_source_width_drives_a_checked_name_binding_peak(width, transport):
 @given(st.data(), st.sampled_from(("array", "stream")))
 def test_struct_root_slices_preserve_the_logical_span_and_buffer(data, transport):
     rows = data.draw(st.lists(st.integers(-100, 100), min_size=2, max_size=20))
-    offset = data.draw(st.integers(1, len(rows) - 1))
-    length = data.draw(st.integers(1, len(rows) - offset))
+    offset = data.draw(st.integers(0, len(rows)))
+    length = data.draw(st.integers(0, len(rows) - offset))
     assert_sliced_root(pytest.importorskip("pyarrow"), rows, offset, length, transport)
 
 
@@ -70,3 +72,28 @@ def test_arrow_failure_releases_producer_owners_before_exception_handler(size, c
 @given(st.integers(0, 6), DATA_OPS)
 def test_visible_stream_limits_take_precedence_over_excess_batch_schema(batches, operation):
     assert_visible_limit_skips_schema(pytest.importorskip("pyarrow"), batches, operation)
+
+
+@given(st.data(), st.sampled_from(("array", "stream")))
+def test_normalization_rejects_invalid_null_counts_across_root_windows(data, transport):
+    values = data.draw(st.lists(st.integers(-20, 20), min_size=2, max_size=15))
+    values[data.draw(st.integers(0, len(values) - 1))] = None
+    declared_nulls = data.draw(st.integers(2, len(values)))
+    offset = data.draw(st.integers(0, len(values) - 1))
+    length = data.draw(st.integers(1, len(values) - offset))
+    assert_original_child_layout_checked(
+        pytest.importorskip("pyarrow"), values, declared_nulls, offset, length, transport,
+    )
+
+
+@given(st.integers(32, 160), st.sampled_from((
+    ("check_schema", "metadata"), ("validate", "array"), ("validate", "stream"),
+    ("normalize", "array"), ("normalize", "stream"),
+)))
+def test_binding_budget_failure_drops_the_schema_even_when_retaining_the_error(width, route):
+    assert_name_budget_releases_schema(pytest.importorskip("pyarrow"), width, *route)
+
+
+@given(st.integers(1, 6), st.booleans(), st.sampled_from(("assembly", "projection")))
+def test_failed_normalized_table_construction_releases_every_input_batch(batches, coerce, stage):
+    assert_output_failure_releases_batches(pytest.importorskip("pyarrow"), batches, coerce, stage)

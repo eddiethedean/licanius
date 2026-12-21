@@ -20,10 +20,6 @@ open_raw_stream = _native.open_raw_stream
 schema_column_names = _native.schema_column_names
 
 
-def next_array(source, schema, probe):
-    return source.next_array(schema, probe)
-
-
 def _plan(schema):
     scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]
     predicates = [
@@ -154,6 +150,9 @@ class _Provider:
 
     def validate(self, schema, options):
         return _prepare(schema, options, "validate_many", self._get_plan)
+
+    def next_checked_array(self, schema, options):
+        return self._get_plan(schema).next_checked_array
 
     def check_schema(self, schema, options):
         return _prepare(schema, options, "check_schema", self._get_plan)

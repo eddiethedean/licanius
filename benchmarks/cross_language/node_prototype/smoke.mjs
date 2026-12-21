@@ -41,7 +41,12 @@ assert.deepEqual(ipc, originalBytes);
 
 const report = validator.validatePrepared(prepared);
 assert.equal(validator.validatePrepared(prepared, { memoryBudget: report.managedBytes }).errorCount, 3);
+assert.equal(validator.validateTable(table, { memoryBudget: report.managedBytes }).errorCount, 3);
 assert.throws(() => validator.validatePrepared(prepared, { memoryBudget: report.managedBytes - 1 }), /workspace/);
+const guardedTable = new Proxy(table, {
+  get() { throw new Error("table accessed before the budget check"); },
+});
+assert.throws(() => validator.validateTable(guardedTable, { memoryBudget: report.managedBytes - 1 }), /workspace/);
 assert.throws(() => validator.validateIpc(ipc, { memoryBudget: 0 }), /workspace/);
 assert.throws(() => validator.validateTable(table, { memoryBudget: 0 }), /workspace/);
 assert.throws(() => validator.validatePrepared(prepared, { summarize: true }), /prototype options/);

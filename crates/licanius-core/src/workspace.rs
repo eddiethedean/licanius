@@ -48,6 +48,24 @@ impl WorkspacePlan {
         Self::plan(fields, max_errors, workers, summarize, false, max_errors)
     }
 
+    /// Plan preflight using the same compiled schema and options as execution.
+    ///
+    /// ```
+    /// use licanius_core::{ArrowExecution, CompiledSchema, CoreError, WorkspacePlan};
+    ///
+    /// fn reserve(schema: &CompiledSchema) -> Result<(), CoreError> {
+    ///     let plan = WorkspacePlan::for_arrow_schema(schema, 100, 1, false)?;
+    ///     let _ = ArrowExecution::try_new(schema, 100, 1, false, plan.required_bytes)?;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use licanius_core::WorkspacePlan;
+    ///
+    /// // A field count lacks the layout information needed for this estimate.
+    /// let _ = WorkspacePlan::for_arrow_schema(3, 100, 1, false);
+    /// ```
     pub fn for_arrow_schema(
         schema: &CompiledSchema,
         max_errors: usize,

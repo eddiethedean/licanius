@@ -698,3 +698,35 @@ def check_arrow_capsule_projection(source: object, metadata: object) -> None:
     budget = reader.estimate_workspace(AlternateCount, operation="check_schema")
     assert_type(budget, lc.WorkspaceEstimate | lc.UnsupportedReason)
     assert_type(report.workspace.managed_bytes, int)
+
+
+def check_arrow_normalization_boundaries(source: object, metadata: object) -> None:
+    reader = arrow.read(source)
+    # A sliced root still returns the same report and table types.
+    report, table = reader.normalize(ProjectedCount)
+    assert_type(report.rows_examined, int)
+    assert_type(table, arrow.ArrowTable | None)
+
+    # Original buffer layout failures propagate separately from data findings.
+    try:
+        assert_type(reader.normalize(ProjectedCount)[0], lc.ValidationReport)
+    except lc.UnsupportedInputError as invalid_layout:
+        assert_type(invalid_layout, lc.UnsupportedInputError)
+
+    # Schema-derived workspace can fail before any batch is inspected.
+    try:
+        reader.check_schema(ProjectedCount, metadata, options=lc.ValidationOptions(max_workspace_bytes=1024))
+    except lc.MemoryBudgetError as too_wide:
+        assert_type(too_wide.required_bytes, int | None)
+        assert_type(too_wide.budget_bytes, int)
+
+    try:
+        assert_type(reader.normalize(AlternateCount, names="alias")[1], arrow.ArrowTable | None)
+    except MemoryError as output_allocation:
+        assert_type(output_allocation, MemoryError)
+
+    # Feed an exact schema-based workspace estimate back into execution.
+    estimate = reader.estimate_workspace(ProjectedCount, operation="validate")
+    if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
+        options = lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)
+        assert_type(reader.validate(ProjectedCount, options=options).workspace.managed_bytes, int)

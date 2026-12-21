@@ -377,3 +377,11 @@ def reject_arrow_capsule_projection_types(reader: arrow.Reader, metadata: object
     lc.Alias("number", accept=("COUNT", 1))  # error
     reader.check_schema(ProjectedCount, metadata, max_workspace_bytes=512)  # error
     normalized: arrow.ArrowTable = reader.normalize(ProjectedCount)  # error
+
+
+def reject_arrow_normalization_boundary_types(reader: arrow.Reader, metadata: object) -> None:
+    output_rows: list[dict[str, int]] = reader.normalize(ProjectedCount)[1]  # error
+    invalid_layout: lc.ValidationError = lc.UnsupportedInputError("invalid Arrow child")  # error
+    reader.check_schema(ProjectedCount, metadata, options=lc.ValidationOptions(max_workspace_bytes="1024"))  # error
+    failed_projection: lc.ValidationReport = MemoryError("could not allocate typed Arrow output")  # error
+    reader.validate(ProjectedCount, options=reader.estimate_workspace(ProjectedCount))  # error

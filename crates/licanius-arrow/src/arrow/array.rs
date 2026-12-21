@@ -79,8 +79,7 @@ fn storage_field(
 }
 
 pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyResult<RecordBatch> {
-    let canonicalize_empty =
-        check_record(&array, &schema.logical).map_err(NativeUnsupportedInputError::new_err)?;
+    let canonicalize_empty = check_record(&array, schema)?;
     let data_type = DataType::Struct(schema.storage.fields().clone());
     let data = if canonicalize_empty {
         let owner = Arc::new(array);
@@ -307,7 +306,11 @@ impl Validity<'_> {
     }
 }
 
-fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
+pub(super) fn check_record(array: &FFI_ArrowArray, schema: &ImportSchema) -> PyResult<bool> {
+    check_record_layout(array, &schema.logical).map_err(NativeUnsupportedInputError::new_err)
+}
+
+fn check_record_layout(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
     let root = ArrayView::new(array)?;
     root.shape(1, schema.fields().len(), false)?;
     check_record_nulls(&root)?;

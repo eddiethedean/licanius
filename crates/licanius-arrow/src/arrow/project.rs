@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 
 use super::{
-    array, capsule, metadata,
+    ImportSchema, array, capsule, metadata,
     stream::{BatchInput, RecordStream},
 };
 use crate::NativeUnsupportedInputError;
@@ -150,6 +150,37 @@ impl RawSource {
             selection: selected.selection.clone(),
         }))
     }
+
+    pub(crate) fn next_checked_array<'py>(
+        &mut self,
+        py: Python<'py>,
+        projected: &SourceSchema,
+        layout: &ImportSchema,
+        probe: bool,
+    ) -> PyResult<(bool, Option<Bound<'py, PyCapsule>>)> {
+        if !Arc::ptr_eq(&self.schema.borrow(py).schema, &projected.schema) {
+            return Err(NativeUnsupportedInputError::new_err(
+                "Arrow projection belongs to another source",
+            ));
+        }
+        let Some(source) = self.source.get_mut().expect("Arrow source state").as_mut() else {
+            return Ok((false, None));
+        };
+        let Some(array) = source.next_array()? else {
+            return Ok((false, None));
+        };
+        if probe {
+            return Ok((true, None));
+        }
+        let array =
+            array::export_projection(array, projected.fields, projected.selection.as_deref())
+                .map_err(NativeUnsupportedInputError::new_err)?;
+        array::check_record(&array, layout)?;
+        Ok((
+            true,
+            Some(PyCapsule::new_with_value(py, array, c"arrow_array")?),
+        ))
+    }
 }
 
 #[pymethods]
@@ -167,32 +198,6 @@ impl RawSource {
         }
         self.selection = Some(projected);
         Ok(())
-    }
-
-    fn next_array<'py>(
-        &mut self,
-        py: Python<'py>,
-        projected: &SourceSchema,
-        probe: bool,
-    ) -> PyResult<(bool, bool, Option<Bound<'py, PyCapsule>>)> {
-        let Some(source) = self.source.get_mut().expect("Arrow source state").as_mut() else {
-            return Ok((false, false, None));
-        };
-        let array = source.next_array()?;
-        let Some(array) = array else {
-            return Ok((false, false, None));
-        };
-        if probe {
-            return Ok((true, false, None));
-        }
-        let array =
-            array::export_projection(array, projected.fields, projected.selection.as_deref())
-                .map_err(NativeUnsupportedInputError::new_err)?;
-        Ok((
-            true,
-            array.offset() != 0,
-            Some(PyCapsule::new_with_value(py, array, c"arrow_array")?),
-        ))
     }
 
     fn close(&mut self, py: Python<'_>) {

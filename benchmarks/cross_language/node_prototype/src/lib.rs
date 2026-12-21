@@ -115,8 +115,8 @@ impl Validator {
     #[napi]
     pub fn check_budget(&self, options: Option<Options>) -> Result<()> {
         let request = RunOptions::parse(options)?;
-        let plan = WorkspacePlan::new(
-            self.schema.fields().len(),
+        let plan = WorkspacePlan::for_arrow_schema(
+            &self.schema,
             request.cap,
             request.workers,
             false,

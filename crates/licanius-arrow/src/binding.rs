@@ -5,12 +5,13 @@ use licanius_core::{
 use licanius_pyo3::estimate::workspace_estimate_to_dict;
 use pyo3::{
     prelude::*,
-    types::{PyDict, PyList, PyTuple},
+    types::{PyCapsule, PyDict, PyList, PyTuple},
 };
 
 use std::collections::HashSet;
 
 use crate::{
+    arrow::project::{RawSource, SourceSchema},
     arrow::{self, ArrowRequest, ArrowSchemaState, SchemaRequest},
     schema::{
         self, NativeDatasetRule, NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration,
@@ -118,6 +119,17 @@ impl ArrowPlan {
                 summarize,
             },
         )
+    }
+
+    fn next_checked_array<'py>(
+        &self,
+        py: Python<'py>,
+        mut source: PyRefMut<'py, RawSource>,
+        projected: &SourceSchema,
+        probe: bool,
+    ) -> PyResult<(bool, Option<Bound<'py, PyCapsule>>)> {
+        let layout = self.arrow.import_schema(&self.schema, self.nested.as_ref());
+        source.next_checked_array(py, projected, layout, probe)
     }
 
     #[getter]

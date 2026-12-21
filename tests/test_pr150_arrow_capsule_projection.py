@@ -319,8 +319,103 @@ def assert_sliced_root(pa, rows, offset, length, transport):
 
 
 @pytest.mark.parametrize("transport", ["array", "stream"])
-def test_sliced_record_root_normalizes_without_copying(transport):
-    assert_sliced_root(pytest.importorskip("pyarrow"), [4, 6, 8, 9], 1, 2, transport)
+@pytest.mark.parametrize(("offset", "length"), [(0, 0), (0, 2), (1, 2)])
+def test_sliced_record_root_normalizes_without_copying(transport, offset, length):
+    assert_sliced_root(pytest.importorskip("pyarrow"), [4, 6, 8, 9], offset, length, transport)
+
+
+def assert_original_child_layout_checked(pa, values, declared_nulls, offset, length, transport):
+    class Nullable(lc.ValidationModel, extra="ignore"):
+        count: int | None
+
+    valid = pa.array(values, type=pa.int64())
+    child = pa.Array.from_buffers(pa.int64(), len(valid), valid.buffers(), null_count=declared_nulls)
+    root = pa.StructArray.from_arrays([valid, child], names=["ignored", "count"]).slice(offset, length)
+    for operation in ("validate", "normalize"):
+        source = ArraySource(root) if transport == "array" else StreamSource(pa.chunked_array([root]))
+        with pytest.raises(lc.UnsupportedInputError, match="validity disagrees with the declared null count"):
+            getattr(lc.arrow.read(source), operation)(Nullable)
+
+
+@pytest.mark.parametrize("transport", ["array", "stream"])
+def test_normalization_checks_the_original_child_header_before_slicing(transport):
+    assert_original_child_layout_checked(pytest.importorskip("pyarrow"), [5, None, 2], 2, 1, 1, transport)
+
+
+def assert_name_budget_releases_schema(pa, width, operation, transport):
+    from arrow_ffi import _CArrowSchema, _count_arrow_capsule_release
+    from test_phase_04_ffi import TrackedStream
+    from test_phase_08_arrow import ArrayOnly
+
+    batch = pa.record_batch({"count": [1], **{f"ignored{i}": [i] for i in range(width)}})
+    options = lc.ValidationOptions(max_errors=0)
+    plan = lc.arrow.read(None).estimate_workspace(Projected, operation=operation, options=options)
+    tight = lc.ValidationOptions(max_errors=0, max_workspace_bytes=plan.required_bytes)
+    if operation == "check_schema":
+        capsule = batch.schema.__arrow_c_schema__()
+        releases, callback = _count_arrow_capsule_release(capsule, b"arrow_schema", _CArrowSchema)
+
+        class Metadata:
+            def __arrow_c_schema__(self):
+                return capsule
+
+        with pytest.raises(lc.MemoryBudgetError) as caught:
+            lc.arrow.read(None).check_schema(Projected, Metadata(), options=tight)
+        assert caught.value.required_bytes > plan.required_bytes
+        assert releases == [1] and callback
+    else:
+        source = ArrayOnly(batch) if transport == "array" else TrackedStream([batch])
+        with pytest.raises(lc.MemoryBudgetError) as caught:
+            getattr(lc.arrow.read(source), operation)(Projected, options=tight)
+        assert caught.value.required_bytes > plan.required_bytes
+        assert source.released == {"schema": 1, "batch" if transport == "array" else "stream": 1}
+        assert source.pulls == 0
+
+
+@pytest.mark.parametrize(("operation", "transport"), [
+    ("check_schema", "metadata"), ("validate", "array"), ("validate", "stream"),
+    ("normalize", "array"), ("normalize", "stream"),
+])
+def test_name_binding_budget_error_releases_the_exported_schema(operation, transport):
+    assert_name_budget_releases_schema(pytest.importorskip("pyarrow"), 100, operation, transport)
+
+
+def assert_output_failure_releases_batches(pa, batches, coerce, stage):
+    from unittest.mock import patch
+    from test_phase_04_ffi import TrackedStream
+
+    class Output(lc.ValidationModel, extra="ignore"):
+        amount: Annotated[int, lc.Alias("number")]
+        count: int
+
+    batch = pa.record_batch({"number": ["1"] if coerce else [1], "count": [2], "ignored": [3]})
+    source = TrackedStream([batch] * batches)
+    original = pa.Table
+
+    class FailingTable:
+        @staticmethod
+        def from_batches(batches, schema):
+            if stage == "assembly":
+                raise MemoryError("injected assembly failure")
+            return original.from_batches(batches, schema=schema)
+
+        @staticmethod
+        def from_arrays(arrays, *, schema):
+            assert schema.names == ["amount", "count"]
+            raise MemoryError("injected projection failure")
+
+    with patch.object(pa, "Table", FailingTable), pytest.raises(MemoryError) as caught:
+        lc.arrow.read(source, text_sources={"amount": lc.Utf8}).normalize(Output, coerce=coerce)
+    assert caught.value.__traceback__ is not None
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert source.released == {"batch": batches, "schema": 1, "stream": 1}
+
+
+@pytest.mark.parametrize("coerce", [False, True])
+@pytest.mark.parametrize("stage", ["assembly", "projection"])
+def test_output_construction_failure_releases_batches_with_exception_retained(coerce, stage):
+    assert_output_failure_releases_batches(pytest.importorskip("pyarrow"), 2, coerce, stage)
 
 
 @pytest.mark.parametrize("model", [Row, Projected])
