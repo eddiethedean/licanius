@@ -179,7 +179,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-On an Apple M4 Pro with CPython 3.11, the revised 0.13.0 candidate reduced median paired validation time by 21.0% versus 0.12.2 for one million nested Python records with sparse failures. Earlier tests found slower normalization of unchanged records on some AMD EPYC hosts. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
+On an Apple M4 Pro with CPython 3.11, the published 0.13.0 wheels cut paired median validation time by 23.3% versus 0.12.2 for one million nested Python records with sparse failures. Normalizing 65,536 unchanged single-field records took 9.4% longer on an EPYC 7763 runner and 7.7% longer on an EPYC 9V74 runner. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
 
 ## Compatibility
 

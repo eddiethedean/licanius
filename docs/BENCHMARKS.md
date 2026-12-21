@@ -4,9 +4,11 @@ Compare validation calls on Arrow data, Python records, and JSON. Each table ide
 
 ## 0.13.0 reader benchmarks
 
-On an Apple M4 Pro with CPython 3.11, the revised 0.13.0 candidate reduced median paired validation time by 21.0% versus 0.12.2 for one million nested Python records with sparse failures. Earlier tests found slower normalization of unchanged records on some AMD EPYC hosts. The chart shows earlier Linux runs. [Revised measurements](releases/0.13.0.md#p08-rerun) · [Linux runs](releases/0.13.0.md#linux-x86_64-benchmarks) · [Known performance differences](releases/0.13.0.md#known-performance-differences)
+The published 0.13.0 wheels ran one million sparse nested Python records 23.3% faster than 0.12.2 on Apple M4 Pro with CPython 3.11. The same workload ran 16.9–25.1% faster on two Linux jobs. These are paired median changes. For unchanged single-field normalization at 65,536 rows, the final wheels took 9.4% longer on the EPYC 7763 job and 7.7% longer on the EPYC 9V74 job. The 0.13.0 call returns independent dictionaries. [Release-commit measurements](releases/0.13.0.md#release-commit-measurements) · [Known performance differences](releases/0.13.0.md#known-performance-differences)
 
-![Two Linux comparisons with the 15% investigation line. Unchanged-record normalization remains above the line.](benchmark-graphics/phase-0.13.0-linux-review.svg)
+The chart below shows earlier Linux candidate runs, when both measured unchanged-record sizes crossed the 15% investigation threshold. [Earlier Linux measurements](releases/0.13.0.md#linux-x86_64-benchmarks)
+
+![Two earlier Linux candidate comparisons with unchanged-record normalization above the 15% investigation line.](benchmark-graphics/phase-0.13.0-linux-review.svg)
 
 ## 0.12.1 adapter comparison
 

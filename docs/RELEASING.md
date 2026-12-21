@@ -94,10 +94,10 @@ Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 wit
    (cd "$bundle" && shasum -a 256 -c digests.sha256)
    ```
 
-3. Resolve the [open gates](releases/0.13.0.md#candidate-evidence) before authorizing the reviewed bundle. Approval must identify the exact release commit and manifest digest. The protected tag identifies the approved commit. If the merge creates a new commit, build and verify the bundle from that revision before publication.
+3. Review the [phase gates](phases/0.13.md#completion-evidence) and resolve any outstanding findings before authorizing the bundle. Approval must identify the exact release commit and manifest digest. The protected tag identifies the approved commit. If the merge creates a new commit, build and verify the bundle from that revision before publication.
 4. Follow the coordinated procedure for the approved bundle. Publish and verify the shared crates in dependency order. Publish the `licanius-api` source archive and wheel before the native adapters, and the facade after its dependencies. Compare public file hashes with the manifest before completing the release record. Run the public installation and documentation smoke workflow on the published ref.
 
-The legacy tag workflow rejects 0.13 tags. Publication uses the separately authorized coordinated path.
+The legacy tag workflow rejects 0.13 tags. Publication uses the separately authorized coordinated path. The [0.13.0 publication record](releases/0.13.0.md#publication) links to the completed workflow and the verified bundle manifest.
 
 ## Planned npm release gates
 

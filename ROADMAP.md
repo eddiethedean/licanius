@@ -279,6 +279,8 @@ The [0.12 implementation plan](docs/phases/0.12.md) breaks the [architecture red
 
 > **User story** As a Python developer, I want to pass one model to any compatible reader, wrap my own source with a context manager and request normalized output explicitly.
 
+**Published December 21, 2026 UTC.** All 34 distribution files were independently verified against the release manifest. [Publication record](docs/releases/0.13.0.md#publication)
+
 The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defines the [breaking API](docs/READERS.md). [ADR-045](docs/DECISIONS.md#adr-045--2026-12-18--phase-013-implementation-baseline) records the design decisions. The [0.13.0 release notes](docs/releases/0.13.0.md) cover the reader API and its known limitations. The phase record tracks [gate evidence](docs/phases/0.13.md#completion-evidence). Make the reader the public adapter. Accept a model class or an optional compiled snapshot. Support base models everywhere and expose adapter-specific types in the typed reader modules. Remove the old execution entry points without a compatibility period.
 
 - **13A — declarations and typing.** Verify mixed declarations, parameterized constraints, adapter boundaries, inheritance, exclusions and per-model extra policies against independent schema expectations and plugin-free typing examples. Check [reader settings](docs/READERS.md#reader-settings) for frozen construction, scalar constraints, inherited validation and replacement.
@@ -426,4 +428,4 @@ Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet
 
 ## Next work
 
-The next planned phase after the 0.13.0 reader-first API is 0.14.0 portable validation contracts. [0.13.0 release notes](docs/releases/0.13.0.md) · [0.13.0 review evidence](docs/releases/0.13.0.md#candidate-evidence) · [0.14.0 plan](#0140--portable-validation-contracts)
+The 0.13.0 reader-first API is published. The next planned phase is 0.14.0 portable validation contracts. [0.13.0 publication record](docs/releases/0.13.0.md#publication) · [0.14.0 plan](#0140--portable-validation-contracts)
