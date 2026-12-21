@@ -451,8 +451,14 @@ class RecordsSettings(BaseSettings):
         formats: Formats | None = None
 
 
-class ColumnsSettings(RecordsSettings):
-    """Column mapping reader settings."""
+class ColumnsSettings(BaseSettings):
+    """Column mapping reader settings: an optional row ceiling and field formats."""
+
+    max_rows: Size | None = None
+    if typing.TYPE_CHECKING:
+        formats: _FormatsField = _FormatsField()
+    else:
+        formats: Formats | None = None
 
 
 class JsonSettings(BaseSettings):

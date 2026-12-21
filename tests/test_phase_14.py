@@ -410,3 +410,56 @@ def test_prebound_nested_columns_retain_only_nested_extras():
     ]
     assert cols.failure_summary == rows.failure_summary
     assert cols.workspace.managed_bytes <= rows.workspace.managed_bytes
+
+
+@pytest.mark.parametrize("rule", [
+    True, None, "junk", [], {"kind": "i64", "value": "1"}, {"kind": "physical_type", "name": "utf8"},
+    {"kind": "coefficient", "value": {"kind": "i64", "value": "1"}},
+    {"kind": "component", "name": "days", "rule": True},
+])
+@pytest.mark.parametrize("excluded", [False, True])
+def test_reject_declarations_that_are_not_rules(rule, excluded):
+    class Base(lc.ValidationModel):
+        keep: int
+        drop: Annotated[int, lc.Gt(0)]
+
+    class Project(Base, project={"drop": lc.exclude()}):
+        pass
+
+    contract = json.loads(lc.export_contract((Project if excluded else Base).compile()))
+    field = contract["root"]["excluded"][0] if excluded else contract["root"]["fields"][1]
+    assert field["name"] == "drop"
+    assert lc.load_contract(json.dumps(contract).encode()).fields
+    field["rules"].append(rule)
+    with pytest.raises(lc.SchemaError):
+        lc.load_contract(json.dumps(contract).encode())
+
+
+def test_default_limits_load_every_default_export():
+    def schema(count):
+        return lc.compile_schema(tuple(
+            lc.RuntimeField(f"f{index}", lc.Int64().where(lc.OneOf(*range(4000)))) for index in range(count)
+        ))
+
+    # Many short literals need the most parser scratch per encoded byte.
+    artifact = lc.export_contract(schema(17))
+    assert len(artifact) > 0.95 * lc.ContractLimits().max_artifact_bytes
+    assert len(lc.load_contract(artifact).fields) == 17
+    with pytest.raises(lc.LimitExceededError) as error:
+        lc.export_contract(schema(18))
+    assert error.value.limit_name == "max_artifact_bytes"
+
+
+def test_reader_settings_reject_the_other_python_reader():
+    class Rows(lc.records.Reader):
+        def open_source(self):
+            raise AssertionError("settings must be checked first")
+
+    class Columns(lc.columns.Reader):
+        def open_source(self):
+            raise AssertionError("settings must be checked first")
+
+    for reader, settings in ((Rows(), lc.columns.Settings(max_rows=1)), (Columns(), lc.records.Settings(max_rows=1))):
+        reader.settings = settings
+        with pytest.raises(lc.InvalidOptionError):
+            reader.validate(Line)

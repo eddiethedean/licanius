@@ -281,11 +281,26 @@ class Decoder:
         # Keep temporary declaration classes alive until all native modes are lowered.
         self.models: list[type] = []
 
-    def value(self, value: object, *, rules: bool = False) -> Any:
+    def rule(self, value: object) -> Any:
+        """Decode a field rule, rejecting literals and predicate declarations."""
+        tagged = _mapping(value)
+        tag = tagged["kind"]
+        if tag == "one_of":
+            return t.OneOf(*(self.value(item) for item in _list(_keys(tagged, "kind", "values")["values"])))
+        if tag not in _RULES:
+            raise SchemaError("unknown portable rule tag")
+        cls, members = _RULES[tag]
+        _keys(tagged, "kind", *members)
+        return cls(**{
+            name: self.rule(tagged[name]) if tag == "component" and name == "rule" else self.value(tagged[name])
+            for name in members
+        })
+
+    def value(self, value: object) -> Any:
         if value is None or type(value) in (str, bool):
             return value
         if type(value) is list:
-            return tuple(self.value(item, rules=rules) for item in value)
+            return tuple(self.value(item) for item in value)
         tagged = _mapping(value)
         tag = tagged["kind"]
         if tag in _INTEGER_BITS:
@@ -317,14 +332,11 @@ class Decoder:
         if tag in ("all", "any"):
             combine = pred.AllOf if tag == "all" else pred.AnyOf
             return combine(*(self.value(item) for item in _list(_keys(tagged, "kind", "expressions")["expressions"])))
-        if tag == "one_of" and rules:
-            return t.OneOf(*(self.value(item) for item in _list(_keys(tagged, "kind", "values")["values"])))
-        catalog = _RECORDS if rules else _VALUES
-        if tag not in catalog:
+        if tag not in _VALUES:
             raise SchemaError("unknown portable declaration tag")
-        cls, members = catalog[tag]
+        cls, members = _VALUES[tag]
         _keys(tagged, "kind", *members)
-        return cls(**{name: self.value(tagged[name], rules=rules) for name in members})
+        return cls(**{name: self.value(tagged[name]) for name in members})
 
     def annotation(
         self, raw: object, rules: object, nullable: object, depth: int, *, arrow_decimal: bool = False,
@@ -332,7 +344,7 @@ class Decoder:
         node = _mapping(raw)
         tag = node["kind"]
         primitive: object
-        metadata = [self.value(rule, rules=True) for rule in _list(rules)]
+        metadata = [self.rule(rule) for rule in _list(rules)]
         if _flag(nullable):
             metadata.append(Nullable())
         if tag == "struct":
