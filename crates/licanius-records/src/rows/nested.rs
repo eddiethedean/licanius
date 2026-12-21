@@ -3,11 +3,11 @@ use crate::row_engine as licanius_core;
 
 use std::mem::size_of;
 
-use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
+use licanius_core::nested::{Field, MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
 use licanius_core::predicate::{Capture, Operand, Scope, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyAny, PyDict, PyInt, PyList, PyString, PyTuple};
 use std::cmp::Ordering;
 
 use super::workspace::bounded_extra_name;
@@ -21,6 +21,7 @@ use licanius_pyo3::text::TextScratch;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
+type OrderedItems<'py> = [Option<Bound<'py, PyAny>>; 2];
 
 enum PendingExtra {
     Name(Py<PyString>),
@@ -337,34 +338,46 @@ impl NestedRows<'_> {
             return Err(internal_error("expected a compiled nested struct"));
         };
         enter_container(value.as_ptr() as usize, active, path_len)?;
-        // A matching singleton has no siblings to reorder or extras to defer.
-        // Keep the value alive directly while descending. Predicates and output
-        // still use the general path for operand capture and reconstruction.
-        if !OUTPUT
-            && config.schema.predicates().is_none()
-            && let [field] = fields.as_slice()
-            && value.len() == 1
-            && let Some((key, item)) = value.iter().next()
-            && let Ok(key) = key.cast_exact::<PyString>()
-            && lookup_key(key, *max_key_chars, |name| {
-                (name == self.0.name(field.name_id)).then_some(0)
-            })?
-            .is_some()
-        {
-            workspace.descend(path_len, Segment::Field(field.name_id))?;
-            let result = self.scan_node::<COERCE, OUTPUT>(
-                &field.node,
-                &item,
-                root_field.or(Some(0)),
-                path_len + 1,
-                slot_start + 1,
-                active,
-                config,
-                workspace,
-                false,
-            );
+        let scope = config.schema.predicates().and_then(|plan| {
+            if path_len == 0 {
+                Some(plan.row())
+            } else {
+                plan.item(&workspace.path[..path_len])
+            }
+        });
+        let position = workspace.issues.len();
+        // Prove the layout before updating findings or predicate operands.
+        // Keep strong references across recursion and release the iterator first.
+        if !OUTPUT && let Some(items) = self.ordered_items(fields, value, *max_key_chars)? {
+            let mut valid = true;
+            for (index, (field, item)) in fields.iter().zip(items.into_iter().flatten()).enumerate()
+            {
+                workspace.descend(path_len, Segment::Field(field.name_id))?;
+                valid &= self
+                    .scan_field::<COERCE, OUTPUT>(
+                        &field.node,
+                        &item,
+                        root_field.or(Some(index as u32)),
+                        path_len + 1,
+                        slot_start + fields.len(),
+                        active,
+                        config,
+                        workspace,
+                        false,
+                    )?
+                    .0;
+            }
+            if let Some(scope) = scope {
+                valid &= workspace.finish_predicates(
+                    value.py(),
+                    scope,
+                    root_field,
+                    path_len,
+                    position,
+                )?;
+            }
             leave_container(active, path_len);
-            return result;
+            return Ok((valid, None));
         }
         for slot in workspace
             .slots
@@ -402,7 +415,7 @@ impl NestedRows<'_> {
                     ));
                 };
                 *slot = Some(DictEntry {
-                    value: item.clone().unbind(),
+                    value: item.unbind(),
                     replacement: None,
                 });
             } else {
@@ -424,14 +437,6 @@ impl NestedRows<'_> {
                 valid = false;
             }
         }
-        let scope = config.schema.predicates().and_then(|plan| {
-            if path_len == 0 {
-                Some(plan.row())
-            } else {
-                plan.item(&workspace.path[..path_len])
-            }
-        });
-        let position = workspace.issues.len();
         let mut any_changed = false;
         for (index, field) in fields.iter().enumerate() {
             workspace.descend(path_len, Segment::Field(field.name_id))?;
@@ -442,37 +447,7 @@ impl NestedRows<'_> {
                 valid = false;
                 continue;
             };
-            if let Some(plan) = config.schema.predicates()
-                && let Some((is_row, capture)) = plan.capture(&workspace.path[..=path_len])
-            {
-                let value = entry.value.bind(value.py());
-                match capture {
-                    Capture::Leaf {
-                        slot,
-                        leaf,
-                        nullable,
-                    } => {
-                        let operand = if value.is_none() {
-                            if *nullable {
-                                Operand::Null
-                            } else {
-                                Operand::Unavailable
-                            }
-                        } else {
-                            Self::operand::<COERCE>(value, *leaf, config, &mut workspace.text)?
-                        };
-                        workspace.operands_mut(is_row)[*slot] = operand;
-                    }
-                    Capture::NullableStruct(slots) if value.is_none() => {
-                        let operands = workspace.operands_mut(is_row);
-                        for &slot in slots {
-                            operands[slot] = Operand::Null;
-                        }
-                    }
-                    Capture::NullableStruct(_) => {}
-                }
-            }
-            let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
+            let (child_valid, replacement) = self.scan_field::<COERCE, OUTPUT>(
                 &field.node,
                 entry.value.bind(value.py()),
                 child_root,
@@ -488,7 +463,9 @@ impl NestedRows<'_> {
                 entry.replacement = Some(replacement);
                 any_changed = true;
             }
-            workspace.slots[slot_index] = Some(entry);
+            if OUTPUT {
+                workspace.slots[slot_index] = Some(entry);
+            }
         }
         workspace.retain_extras(pending_start, root_field, path_len, value.py())?;
         if let Some(scope) = scope {
@@ -519,6 +496,111 @@ impl NestedRows<'_> {
             }
         }
         Ok((true, Some(rebuilt.into_any().unbind())))
+    }
+
+    #[inline]
+    fn ordered_items<'py>(
+        &self,
+        fields: &[Field],
+        value: &Bound<'py, PyDict>,
+        max_key_chars: usize,
+    ) -> PyResult<Option<OrderedItems<'py>>> {
+        if !matches!(fields.len(), 1 | 2) || value.len() != fields.len() {
+            return Ok(None);
+        }
+        let mut items = [None, None];
+        let mut entries = value.iter();
+        for (field, item) in fields.iter().zip(&mut items) {
+            let Some((key, child)) = entries.next() else {
+                return Ok(None);
+            };
+            let Ok(key) = key.cast_exact::<PyString>() else {
+                return Ok(None);
+            };
+            if lookup_key(key, max_key_chars, |name| {
+                (name == self.0.name(field.name_id)).then_some(0)
+            })?
+            .is_none()
+            {
+                return Ok(None);
+            }
+            *item = Some(child);
+        }
+        Ok(entries.next().is_none().then_some(items))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scan_field<const COERCE: bool, const OUTPUT: bool>(
+        &self,
+        node: &Node,
+        value: &Bound<'_, PyAny>,
+        root_field: Option<u32>,
+        path_len: usize,
+        slot_start: usize,
+        active: &mut [usize; MAX_SCHEMA_DEPTH],
+        config: RowValidationConfig<'_>,
+        workspace: &mut Workspace,
+        build_output: bool,
+    ) -> PyResult<(bool, Option<Py<PyAny>>)> {
+        if let Some(plan) = config.schema.predicates()
+            && let Some((is_row, capture)) = plan.capture(&workspace.path[..path_len])
+        {
+            match capture {
+                Capture::Leaf {
+                    slot,
+                    leaf,
+                    nullable,
+                } => {
+                    // A prepared Int64 range uses the same exact Python
+                    // integer for the predicate operand and the field check.
+                    if !COERCE
+                        && !OUTPUT
+                        && config.exact_rows.get(*leaf).is_none_or(Option::is_none)
+                        && let RowRule::I64(lo, hi) = config.row_rules[*leaf]
+                        && let Ok(integer) = value.cast_exact::<PyInt>()
+                        && let Ok(integer) = integer.extract::<i64>()
+                    {
+                        #[cfg(test)]
+                        crate::row_engine::count_python_operand();
+                        let code = super::scalar::range_code(integer, lo, hi);
+                        workspace.operands_mut(is_row)[*slot] =
+                            Operand::scalar(code, ScalarValue::Signed(integer));
+                        if let Some(code) = code {
+                            workspace.record(root_field, code, path_len)?;
+                        }
+                        return Ok((code.is_none(), None));
+                    }
+                    let operand = if value.is_none() {
+                        if *nullable {
+                            Operand::Null
+                        } else {
+                            Operand::Unavailable
+                        }
+                    } else {
+                        Self::operand::<COERCE>(value, *leaf, config, &mut workspace.text)?
+                    };
+                    workspace.operands_mut(is_row)[*slot] = operand;
+                }
+                Capture::NullableStruct(slots) if value.is_none() => {
+                    let operands = workspace.operands_mut(is_row);
+                    for &slot in slots {
+                        operands[slot] = Operand::Null;
+                    }
+                }
+                Capture::NullableStruct(_) => {}
+            }
+        }
+        self.scan_node::<COERCE, OUTPUT>(
+            node,
+            value,
+            root_field,
+            path_len,
+            slot_start,
+            active,
+            config,
+            workspace,
+            build_output,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

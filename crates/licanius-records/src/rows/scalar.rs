@@ -30,7 +30,7 @@ pub(crate) enum RowRule {
 }
 
 #[inline]
-fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
+pub(super) fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
     if value < lo {
         Some(ErrorCode::LowerBound)
     } else if value > hi {
