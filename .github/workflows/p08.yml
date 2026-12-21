@@ -1,4 +1,4 @@
-name: PR 150 P08 Normalization AMD fusion
+name: PR 150 P08 Normalization AMD lookahead
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,10 +77,10 @@ jobs:
           cp LICENSE crates/licanius-records/LICENSES/
           out=crates/licanius-pyo3/src/output/copies.rs
           scan=crates/licanius-records/src/rows/mod.rs
-          for build in small medium large; do
+          for build in simple ahead delayed; do
             cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
             git restore -- "$out" "$scan" crates/licanius-pyo3/src/output.rs
-            python .github/p08/fusion.py "$build"
+            python .github/p08/lookahead.py "$build"
             git diff -- crates > "$RUNNER_TEMP/evidence/$build.diff"
             (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
             test "$(ls "$RUNNER_TEMP/$build-wheels"/licanius_records-*.whl | wc -l)" = 1
@@ -98,7 +98,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline candidate small medium large; do
+          for build in baseline candidate simple ahead delayed; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Measure allocation strategies and page faults
@@ -106,7 +106,7 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/fusion_compare.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/lookahead_compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
