@@ -2022,6 +2022,52 @@ def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
         assert findings(report) == [(1025, "qty", "lower_bound"), (1026, None, "extra_field")]
 
 
+@pytest.mark.parametrize("coerce", [False, True])
+def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -> None:
+    class Line(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Ge(1)]
+
+    schema = Line.compile()
+    source = [{"qty": 3} for _ in range(65_536)]
+    reader = lc.records.read(source)
+    required = reader.estimate_workspace(schema, operation="normalize", coerce=coerce).required_bytes
+    assert required is not None
+    opts = lc.ValidationOptions(max_workspace_bytes=required)
+    limit = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
+
+    def normalize():
+        report, result = reader.normalize(schema, coerce=coerce, options=opts, max_output_bytes=limit)
+        assert report.valid and report.rows_examined == len(source)
+        assert report.workspace.managed_bytes == required
+        assert type(result) is list and result == source
+        assert all(type(row) is dict for row in result)
+        return result
+
+    first = normalize()
+    second = normalize()
+    assert len({id(row) for group in (source, first, second) for row in group}) == 3 * len(source)
+    # Compare with this interpreter's one-field layout, without assuming
+    # a byte size, allocator, or that the interpreter shares keys at all.
+    class Empty:
+        pass
+
+    examples = [vars(Empty()) for _ in range(64)]
+    examples[-1]["qty"] = 3
+    assert sys.getsizeof(first[-1]) <= sys.getsizeof(examples[-1].copy())
+    for index, row in enumerate(first):
+        row["qty"] = index
+    for index in (0, 31, 32, 1023, 1024, 32768, 65535):
+        second[index]["extra"] = index
+        assert second[index] == {"qty": 3, "extra": index}
+        second[index].clear()
+    assert all(row == {"qty": i} for i, row in enumerate(first))
+    assert source == [{"qty": 3}] * len(source)
+    source[-1]["qty"] = 0
+    report, output = reader.normalize(schema, coerce=coerce, options=opts, max_output_bytes=limit)
+    assert output is None and findings(report) == [(65535, "qty", "lower_bound")]
+    assert first[-1] == {"qty": 65535} and second[-1] == {}
+
+
 def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
     class Line(lc.ValidationModel):
         quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]

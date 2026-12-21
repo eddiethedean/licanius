@@ -79,19 +79,26 @@ pub fn repeat_flat_record<'py>(
         PyList::empty(py)
     };
     let (template, start) = if use_shared_record_keys(py, count) {
-        // Fill a few instances so CPython can settle the size of its shared
-        // key layout. Every dictionary goes into the returned list.
+        // Let CPython size the shared layout before inserting the sole key.
+        // Inserting it on the first instance can leave an extra value slot
+        // in every subsequent copy. All instances contribute actual output.
         let row_type = py
             .get_type::<PyType>()
             .call1(("_NormalizedRow", (), PyDict::new(py)))?
             .cast_into_exact::<PyType>()?;
         for index in 0..SHARED_KEYS_INITIAL_ROWS {
-            let row = instance_dict(&row_type, key, value)?;
+            let row = instance_dict(&row_type)?;
             if cfg!(Py_GIL_DISABLED) {
                 output.set_item(index, row)?;
             } else {
                 output.append(row)?;
             }
+        }
+        for index in 0..SHARED_KEYS_INITIAL_ROWS {
+            output
+                .get_item(index)?
+                .cast_into_exact::<PyDict>()?
+                .set_item(key, value)?;
         }
         (
             output
@@ -119,17 +126,11 @@ pub fn repeat_flat_record<'py>(
     Ok(Some(output.unbind()))
 }
 
-fn instance_dict<'py>(
-    row_type: &Bound<'py, PyType>,
-    key: impl IntoPyObject<'py>,
-    value: impl IntoPyObject<'py>,
-) -> PyResult<Bound<'py, PyDict>> {
-    let item = row_type
+fn instance_dict<'py>(row_type: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyDict>> {
+    Ok(row_type
         .call0()?
         .getattr(pyo3::intern!(row_type.py(), "__dict__"))?
-        .cast_into_exact::<PyDict>()?;
-    item.set_item(key, value)?;
-    Ok(item)
+        .cast_into_exact::<PyDict>()?)
 }
 
 #[allow(unsafe_code)]
@@ -490,7 +491,9 @@ fn copy_prefix<'py>(
         let Some((key, value)) = row.iter().next() else {
             return Ok(index);
         };
-        output.set_item(index, instance_dict(row_type, key, value)?)?;
+        let item = instance_dict(row_type)?;
+        item.set_item(key, value)?;
+        output.set_item(index, item)?;
     }
     let template = output.get_item(INITIAL - 1)?.cast_into_exact::<PyDict>()?;
     let Some((key, value)) = template.iter().next() else {
