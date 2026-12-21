@@ -2068,7 +2068,7 @@ def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -
     assert first[-1] == {"qty": 65535} and second[-1] == {}
 
 
-@pytest.mark.parametrize("index", [1, 8, 9, 1023, 1024, 65528, 65535])
+@pytest.mark.parametrize("index", [1, 4, 5, 8, 9, 1023, 1024, 65528, 65532, 65533, 65535])
 def test_uniform_record_scan_checks_every_dictionary_and_tail(index: int) -> None:
     class Line(lc.ValidationModel):
         qty: Annotated[lc.Int64, lc.Ge(1)]
