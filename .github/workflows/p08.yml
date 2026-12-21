@@ -1,4 +1,4 @@
-name: PR 150 Release Candidate P08
+name: PR 150 Nested Records Final P08
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
