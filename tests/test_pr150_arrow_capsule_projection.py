@@ -530,3 +530,26 @@ assert 'pyarrow' not in sys.modules
         cwd=Path(__file__).parent, capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("raised", ["unsupported", "arrow"])
+def test_typed_output_failures_keep_their_type_and_reader(monkeypatch, raised):
+    pa = pytest.importorskip("pyarrow")
+    from licanius_api import _routes
+
+    error = lc.UnsupportedInputError("output") if raised == "unsupported" else pa.ArrowInvalid("output")
+
+    def fail(*args, **kwargs):
+        raise error
+
+    table = pa.table({"count": pa.array([1, 2], type=pa.int64())})
+    with lc.arrow.read(table) as reader:
+        monkeypatch.setattr(_routes, "_project_arrow", fail)
+        expected = lc.UnsupportedInputError
+        with pytest.raises(expected, match="output") as caught:
+            reader.normalize(Row)
+        assert caught.value.__cause__ is None and caught.value.__context__ is None
+        monkeypatch.undo()
+        # A construction failure is not a producer failure, so the reader stays usable.
+        report, output = reader.normalize(Row)
+        assert report.valid and output.column("count").to_pylist() == [1, 2]

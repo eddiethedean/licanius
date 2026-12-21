@@ -1845,10 +1845,15 @@ def prepare_arrow(
             failure: BaseException = LimitExceededError(error.limit_name, error.limit)
         except MemoryError:
             failure = MemoryError("could not allocate typed Arrow output")
-        except Exception:
-            failure = ProducerError("could not construct typed Arrow output")
+        except pa.ArrowException as error:
+            # PyArrow rejected a layout while building the output; the source
+            # itself is not at fault, so keep a reusable reader usable.
+            failure = UnsupportedInputError(f"could not construct typed Arrow output: {error}")
         except BaseException as error:
+            # Keep the original type and message. Licanius errors other than
+            # producer failures leave a reusable reader open.
             failure = error.with_traceback(None)
+            failure.__cause__ = failure.__context__ = None
         finally:
             del table, output
             if batches is not None:
