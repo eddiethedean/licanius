@@ -345,9 +345,9 @@ def test_uniform_scan_preserves_signed_zero_across_group_and_tail(tail, offset, 
 @example(16383, 9, False)
 def test_uniform_copy_resumes_with_changed_value_and_distinct_tail(index, quantity, coerce):
     original = {"quantity": 1}
-    rows = [original] * 16385
+    rows = [original] * 17409
     rows[index] = {"quantity": str(quantity) if coerce else quantity}
-    rows[-1] = {"quantity": quantity + 1}
+    rows[16384] = {"quantity": quantity + 1}
     reader = lc.records.read(rows)
     exact = 64 + len(rows) * (8 + 64 + 48 + len("quantity") + 32)
     report, result = reader.normalize(Product, coerce=coerce, max_output_bytes=exact)
@@ -355,8 +355,9 @@ def test_uniform_copy_resumes_with_changed_value_and_distinct_tail(index, quanti
     assert len(set(map(id, result))) == len(rows)
     assert result[:index] == [original] * index
     assert result[index] == {"quantity": quantity}
-    assert result[index + 1:-1] == [original] * (len(rows) - index - 2)
-    assert result[-1] == {"quantity": quantity + 1}
+    assert result[index + 1:16384] == [original] * (16383 - index)
+    assert result[16384] == {"quantity": quantity + 1}
+    assert result[16385:] == [original] * 1024
     result[index].clear()
     assert rows[index] == {"quantity": str(quantity) if coerce else quantity}
     assert result[index - 1] == original == {"quantity": 1}
