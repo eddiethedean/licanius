@@ -1,10 +1,14 @@
 """Licanius: strict, bounded validation for Python records, JSON and Arrow data.
 
 The facade re-exports the shared reader-first API from ``licanius_api``. The
-records adapter is installed with it. Install ``licanius[json]`` or
+records and columns adapters are installed with it. Install ``licanius[json]`` or
 ``licanius[arrow]`` for the other readers. Reader modules are always available. Operations
 load native adapters on demand.
 """
+
+from pkgutil import extend_path
+
+__path__ = extend_path(__path__, __name__)
 
 from licanius_api import (
     DEFAULT_MAX_OUTPUT_BYTES as DEFAULT_MAX_OUTPUT_BYTES,
@@ -18,7 +22,13 @@ from licanius_api import (
     Bool as Bool,
     Coefficient as Coefficient,
     Compare as Compare,
+    ColumnLengthError as ColumnLengthError,
     CompiledSchema as CompiledSchema,
+    ContractLimits as ContractLimits,
+    RuntimeField as RuntimeField,
+    compile_schema as compile_schema,
+    export_contract as export_contract,
+    load_contract as load_contract,
     Component as Component,
     Contains as Contains,
     CountOverflowError as CountOverflowError,
@@ -125,4 +135,4 @@ from licanius_api import (
 )
 from licanius_api import __all__ as __all__, __version__ as __version__
 
-from . import arrow as arrow, json as json, records as records
+from . import arrow as arrow, columns as columns, json as json, records as records

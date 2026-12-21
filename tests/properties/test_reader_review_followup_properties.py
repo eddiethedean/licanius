@@ -157,7 +157,7 @@ def test_embedded_integer_findings_ignore_cpython_digit_setting(digits, negative
 
 
 @given(st.sampled_from((
-    ("columns", "read"), ("json", "read_lines"), ("records", "read_tuples"),
+    ("json", "read_lines"), ("records", "read_tuples"),
     ("records", "read_objects"), ("arrow", "read_parquet"),
 )))
 def test_planned_readers_are_documented_under_their_adapter_namespace(reader):

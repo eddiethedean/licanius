@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin==1.14.1"]
+build-backend = "maturin"
+
+[project]
+name = "licanius.columns"
+version = "0.14.0"
+description = "Native validation of Python columns for Licanius"
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
+dependencies = ["licanius.api==0.14.0"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "licanius_columns._columns_native"
+features = ["pyo3/abi3-py311"]
+include = [{ path = "LICENSES/**/*", format = "sdist" }]

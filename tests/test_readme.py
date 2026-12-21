@@ -161,7 +161,9 @@ def test_install_pins_match_documentation_version():
     for path in ("README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
         assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {docs_version}
-        assert f'python -m pip install --only-binary=:all: "licanius=={docs_version}"' in content
+        assert re.search(
+            rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(docs_version)}"', content,
+        )
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
     assert f'licanius-core = "={docs_version}"' in rust
     assert f"https://docs.rs/licanius-core/{docs_version}/" in rust

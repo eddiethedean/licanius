@@ -1,11 +1,11 @@
 # API reference
 
-This reference covers Licanius 0.13.0. Python records work with the base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers the Licanius 0.14.0 candidate. Python records and columns work with the candidate base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
 | Share fields across models or override a field | [Model inheritance](#model-inheritance) |
-| Choose a reader for records, JSON or Arrow | [Readers](#readers) |
+| Choose a reader for records, columns, JSON or Arrow | [Readers](#readers) |
 | Validate any source and get a report | [validate](#validate) |
 | Return a normalized copy, optionally with coercion | [normalize](#normalize) |
 | Check order, sequence steps, counts and totals across batches | [Ordered dataset rules](#ordered-dataset-rules) |
@@ -195,6 +195,24 @@ ceiling and shows one effective worker for nonempty input or zero for empty inpu
 
 Construct using `Model.compile()`, with optional `predicates` and `dataset_rules` tuples. `fields` is a tuple of Python field names in final schema order, including inherited fields. `model_name` is the name of the class you compiled. The object is immutable. Pass it to any reader method in place of the model class.
 
+### Portable schemas and runtime fields
+
+`export_contract(schema, *, limits=ContractLimits())` returns deterministic version 1 JSON bytes. `load_contract(data, *, limits=ContractLimits())` checks exact immutable bytes and returns a compiled schema. It preserves `model_name`, field order, names, physical types and supported rules. Export and load apply the same expanded compiler limits to nested declarations.
+
+`compile_schema(fields, *, extra="forbid", limits=ContractLimits())` takes a nonempty tuple of `RuntimeField(name, declaration)` objects. Supply a built-in scalar descriptor such as `Int64().where(Gt(0)).alias("qty")`. Runtime schemas have the display name `RuntimeSchema`.
+
+`ContractLimits` sets the artifact length, JSON depth, field count, metadata bytes and managed scratch ceilings. Invalid options raise `InvalidOptionError`. Invalid schemas or wire data raise `SchemaError`. Configurable size limits raise `LimitExceededError`, and insufficient managed scratch raises `MemoryBudgetError`. An installed native adapter supplies schema compilation and validation checks. See the [format and limits](phases/0.14.md#portable-artifact-version-1) for the candidate.
+
+```python
+import licanius.api as api
+import licanius.columns as columns
+
+schema = api.compile_schema((api.RuntimeField("quantity", api.Int64().where(api.Gt(0))),))
+loaded = api.load_contract(api.export_contract(schema))
+report, result = columns.read({"quantity": [1, 2]}).normalize(loaded)
+assert report.valid and result == {"quantity": [1, 2]}
+```
+
 ## Readers
 
 Choose a reader for the source and pass it a model. Every `model` argument accepts a `ValidationModel` subclass or a `CompiledSchema` from `Model.compile(predicates=..., dataset_rules=...)`. The default class plan is compiled once per class and cached on the class. `Model.clear_schema_cache()` drops it.
@@ -203,12 +221,13 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 |---|---|---|
 | `lc.records.read_one(row, *, formats=None)` | One exact Python `dict` | One fresh `dict` |
 | `lc.records.read(rows, *, max_rows=None, formats=None)` | A list or iterable of dicts, including a one-pass iterator | A fresh list of dicts |
+| `lc.columns.read(data, *, max_rows=None, formats=None)` | Exact dict of equal-length exact lists or tuples | A fresh dict of fresh lists |
 | `lc.json.read(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `lc.arrow.read(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
 The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records.
 
-All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Each accepts a single settings type parameter.
+All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Subclass `lc.columns.Reader` for an exact mapping of columns. Each accepts a single settings type parameter.
 
 Use `isinstance(reader, lc.records.SingleReader)` for a single record or `isinstance(reader, lc.records.Reader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
 
@@ -218,7 +237,11 @@ Arrow normalization returns a PyArrow table on success. Its static type is `lc.a
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 
-All three modules are importable in the base installation. Calling a JSON operation requires `licanius-json`, and calling an Arrow operation requires `licanius-arrow`. The factory keywords populate `lc.records.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
+All four reader modules are importable in the base installation. Calling a JSON operation requires `licanius.json`, and calling an Arrow operation requires `licanius.arrow`. Direct installs expose the matching dotted import and `licanius.api`. The factory keywords populate `lc.records.Settings`, `lc.columns.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
+
+### Column inputs
+
+Every column counts toward the common length, including ignored or excluded columns. A non-string key or value other than an exact list or tuple raises `UnsupportedInputError`. A ragged mapping raises `ColumnLengthError` with `column_name`, `expected_length` and `actual_length`. The reader resolves required column names, accepted aliases and extras before accessing cells. Name findings use schema scope and metadata stage. Cell findings use zero-based row indices. Output lists follow model order and are charged by their actual shape.
 
 ### validate
 

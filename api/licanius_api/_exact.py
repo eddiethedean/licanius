@@ -1,15 +1,17 @@
 """Storage declarations and schema literals for exact fixed-width values."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._field import _SimpleType
+from ._field import Field, _SimpleType
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
     from ._field import Nullable
-    from ._types import _OrderedRule
+    from ._types import Component, Eq, Ne, OneOf, _OrderedRule
 
 
 TimeUnit = Literal["s", "ms", "us", "ns"]
@@ -86,11 +88,33 @@ class Decimal256(_Decimal):
     __slots__ = ()
 
 
+class _IntervalField(Field[
+    "Eq[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | "
+    "Ne[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | "
+    "OneOf[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | Component | Nullable"
+]):
+    """A field declaration separate from the interval's cell representation."""
+
+    __slots__ = ("_interval",)
+
+    def __init__(self, interval: type[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval]):
+        self._interval = interval
+
+    def _base_annotation(self) -> object:
+        return self._interval
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class YearMonthInterval(_TypedDeclaration):
     """Signed calendar months."""
 
     months: int
+
+
+    @classmethod
+    def field(cls) -> _IntervalField:
+        """Declare a field with this exact interval type."""
+        return _IntervalField(cls)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -101,6 +125,12 @@ class DayTimeInterval(_TypedDeclaration):
     milliseconds: int
 
 
+    @classmethod
+    def field(cls) -> _IntervalField:
+        """Declare a field with this exact interval type."""
+        return _IntervalField(cls)
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class MonthDayNanoInterval(_TypedDeclaration):
     """Signed calendar months, days and nanoseconds."""
@@ -108,6 +138,12 @@ class MonthDayNanoInterval(_TypedDeclaration):
     months: int
     days: int
     nanoseconds: int
+
+
+    @classmethod
+    def field(cls) -> _IntervalField:
+        """Declare a field with this exact interval type."""
+        return _IntervalField(cls)
 
 
 @dataclass(frozen=True, slots=True, eq=False)

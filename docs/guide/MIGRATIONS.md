@@ -18,6 +18,18 @@ Pin the installed version and compare reports on representative input before cha
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
 
+## Upgrade to 0.14
+
+Build and install the [coordinated candidate](INSTALL.md#install-the-014-candidate).
+The facade pulls in the columns adapter. Hyphenated and dotted package
+requirements resolve to the same distribution, including for dependencies
+in existing project metadata. Use the dotted imports beside
+`licanius.api`, or keep the facade and `licanius_api` import paths.
+
+To go back to 0.13, uninstall `licanius.columns`, install
+`licanius==0.13.0` and reinstall any optional adapters at the same version.
+Run `python -m pip check` and verify the imports in a fresh interpreter.
+
 ## Upgrade to 0.13
 
 Import `licanius as lc` and use `lc.records`, `lc.json` and `lc.arrow` for adapter-specific functions, classes and declarations. When installing an adapter without the facade, import `licanius_api as lc` and use the same namespaces. Compiled schemas describe the model. Create a reader for each source and pass the schema to its operations. For Rust C Data integrations, use `NestedSchema::arrow_import_schema` and `ArrowExecution::add_imported_batch` after checking the external schema and buffers.

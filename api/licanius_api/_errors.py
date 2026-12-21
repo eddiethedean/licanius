@@ -44,6 +44,19 @@ class JsonDocumentError(LicaniusError, ValueError):
         return type(self), (self.code, self.byte_offset), state
 
 
+class ColumnLengthError(LicaniusError, ValueError):
+    """Columns in a mapping have different lengths."""
+
+    def __init__(self, column_name: str, expected_length: int, actual_length: int):
+        self.column_name = column_name
+        self.expected_length = expected_length
+        self.actual_length = actual_length
+        super().__init__(f"column {column_name!r} has length {actual_length}, expected {expected_length}")
+
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...]]:
+        return type(self), (self.column_name, self.expected_length, self.actual_length)
+
+
 class UnsupportedInputError(LicaniusError):
     """A source does not expose a supported representation."""
 

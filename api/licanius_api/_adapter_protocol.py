@@ -90,7 +90,7 @@ class SchemaDescription:
         )
 
 
-AdapterName: TypeAlias = Literal["records", "json", "arrow"]
+AdapterName: TypeAlias = Literal["records", "columns", "json", "arrow"]
 OptionValue: TypeAlias = int | bool | str | None | tuple[tuple[str, str], ...]
 
 

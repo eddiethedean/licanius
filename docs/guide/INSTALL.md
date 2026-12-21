@@ -2,7 +2,7 @@
 
 Use standard GIL-enabled CPython. The base installation includes the pure Python interface and native records adapter. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
-These commands install 0.13.0. The base install contains `licanius`, `licanius-api` and `licanius-records`. Add the extras for the formats you use and keep the installed Licanius packages on the same version. Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.13.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)
+These commands install the Phase 0.14 candidate from a local wheel directory. The base install contains `licanius`, `licanius.api`, `licanius.records` and `licanius.columns`. Add the extras for the formats you use and keep the installed Licanius packages on the same version. Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.14.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)
 
 ## Install in a virtual environment
 
@@ -22,21 +22,37 @@ These commands install 0.13.0. The base install contains `licanius`, `licanius-a
 
 Check `python --version` inside the environment. When activation is unavailable, substitute the environment executable for `python` below. On PowerShell use `.\.venv\Scripts\python.exe`. On macOS and Linux use `.venv/bin/python`.
 
-### Python records
+### Install the 0.14 candidate
+
+Build the candidate wheelhouse with the [contributor commands](../../CONTRIBUTING.md#local-setup-and-checks).
+Install the facade or one native adapter from those wheels with exact pins.
+
+```sh
+python -m pip install --no-index --find-links dist "licanius==0.14.0"
+python -m pip install --no-index --find-links dist "licanius.columns==0.14.0"
+```
+
+The base candidate includes records and columns. In a standalone environment,
+install one of `licanius.records`, `licanius.columns`, `licanius.json` or
+`licanius.arrow` and import its matching dotted module. The adapter installs
+`licanius.api` as a dependency. Include the typing backport in the wheelhouse
+on Python 3.11–3.12. See the [candidate publication status](../releases/0.14.0.md#publication).
+
+## Python records
 
 The base distribution includes records support, including on native Windows ARM64. On Python 3.11 and 3.12, pip also installs `typing_extensions`. Include its wheel when preparing an offline installation for those versions.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.13.0"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-Expected output is `0.13.0`. [Validate Python dictionaries](QUICKSTART.md#python-records)
+Expected output is `0.14.0`. [Validate Python dictionaries](QUICKSTART.md#python-records)
 
 ### Raw JSON
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius[json]==0.13.0"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius[json]==0.14.0"
 ~~~
 
 [Validate JSON](QUICKSTART.md#flat-json)
@@ -46,21 +62,21 @@ python -m pip install --only-binary=:all: "licanius[json]==0.13.0"
 The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius[arrow]==0.13.0" "pyarrow==23.0.1"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius[arrow]==0.14.0" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ~~~
 
-Expected output is `0.13.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
+Expected output is `0.14.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
 
 ### Use a direct Arrow producer
 
 With a compatible CPU C Data or C Stream producer such as Polars, install the matching Arrow adapter directly. This works for validation, metadata checks and report-only text conversion. Install PyArrow as well to return typed tables.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.13.0" "licanius-arrow==0.13.0"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0" "licanius.arrow==0.14.0"
 ~~~
 
-Import `licanius as lc` and call `lc.arrow.read()` with your producer. If you install only `licanius-arrow` and its `licanius-api` dependency, use `import licanius_api as lc`.
+Import `licanius.arrow` and call its `read()` factory with your producer. Import `licanius.api` for shared declarations.
 
 [Polars example](ARROW.md#validate-a-polars-dataframe)
 
@@ -86,19 +102,19 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 1. Run `python --version` and `python -m pip --version` inside the environment used by the application.
 2. Upgrade pip in that environment if it is old. Run `python -m pip debug --verbose` and compare the compatible wheel tags to the table.
-3. Install the records-only base first. If PyArrow is unavailable, matching `licanius` and `licanius-arrow` distributions support compatible C Data and C Stream producers. Use the JSON extra for compatible schemas and raw JSON.
+3. Install the records-only base first. If PyArrow is unavailable, matching `licanius` and `licanius.arrow` distributions support compatible C Data and C Stream producers. Use the JSON extra for compatible schemas and raw JSON.
 4. When the Licanius wheel itself is unavailable, check the platform toolchain requirements for an [intentional source build](#build-from-source). The example commands use `--only-binary=:all:` so missing wheels fail early.
 
 ## Build from source
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Use the [publication record](../releases/0.13.0.md#publication) to find `licanius_api-0.13.0.tar.gz`, `licanius-0.13.0.tar.gz` and `licanius_records-0.13.0.tar.gz` and verify their SHA-256 digests. Build the three base packages and install them with the same interpreter.
+Use the [publication record](../releases/0.14.0.md#publication) to find `licanius_api-0.14.0.tar.gz`, `licanius-0.14.0.tar.gz` and `licanius_records-0.14.0.tar.gz` and `licanius_columns-0.14.0.tar.gz` and verify their SHA-256 digests. Build the four base packages and install them with the same interpreter.
 
 ~~~bash
-python -m pip wheel --no-deps --wheel-dir wheelhouse licanius_api-0.13.0.tar.gz licanius-0.13.0.tar.gz licanius_records-0.13.0.tar.gz
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius_api-0.14.0.tar.gz licanius-0.14.0.tar.gz licanius_records-0.14.0.tar.gz licanius_columns-0.14.0.tar.gz
 python -m pip download --no-deps --only-binary=:all: --dest wheelhouse "typing_extensions==4.15.0; python_version < '3.13'"
-python -m pip install --no-index --find-links wheelhouse "licanius==0.13.0"
+python -m pip install --no-index --find-links wheelhouse "licanius==0.14.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
@@ -106,12 +122,13 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. For Python 3.11 and 3.12, also collect the `typing_extensions` wheel pinned below. Add the optional adapter and producer wheels for your route. Match each exact Licanius filename against `digests.sha256` for 0.13.0. Verify third-party wheels against the checksums for their respective releases. To install the base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each applicable placeholder with its verified digest. [Release checksums](../releases/0.13.0.md#publication)
+Collect the `licanius.api`, `licanius`, `licanius.records` and `licanius.columns` wheels for the destination's platform. For Python 3.11 and 3.12, also collect the `typing_extensions` wheel pinned below. Add the optional adapter and producer wheels for your route. Match each exact Licanius filename against `digests.sha256` for 0.14.0. Verify third-party wheels against the checksums for their respective releases. To install the base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each applicable placeholder with its verified digest. [Release checksums](../releases/0.14.0.md#publication)
 
 ~~~text
-licanius-api==0.13.0 --hash=sha256:<verified-api-digest>
-licanius==0.13.0 --hash=sha256:<verified-interface-digest>
-licanius-records==0.13.0 --hash=sha256:<verified-records-digest>
+licanius.api==0.14.0 --hash=sha256:<verified-api-digest>
+licanius==0.14.0 --hash=sha256:<verified-interface-digest>
+licanius.records==0.14.0 --hash=sha256:<verified-records-digest>
+licanius.columns==0.14.0 --hash=sha256:<verified-columns-digest>
 typing_extensions==4.15.0 ; python_version < "3.13" --hash=sha256:<verified-typing-extensions-digest>
 ~~~
 

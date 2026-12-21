@@ -155,6 +155,7 @@ def _native_checker(
             rules, remaining = lower_scalar_rules(field[0], metadata, remaining)
             scalar_rules.append(rules)
         adapter: AdapterName | None = (
+            "columns" if issubclass(cls, ColumnsSettings) else
             "records" if issubclass(cls, RecordsSettings) else
             "json" if issubclass(cls, JsonSettings) else
             "arrow" if issubclass(cls, ArrowSettings) else None
@@ -450,6 +451,10 @@ class RecordsSettings(BaseSettings):
         formats: Formats | None = None
 
 
+class ColumnsSettings(RecordsSettings):
+    """Column mapping reader settings."""
+
+
 class JsonSettings(BaseSettings):
     """JSON reader settings."""
 
@@ -482,6 +487,7 @@ def settings_name(settings: type) -> str:
 _SETTINGS_NAMES = (
     (BaseSettings, "lc.BaseSettings"),
     (RecordsSettings, "lc.records.Settings"),
+    (ColumnsSettings, "lc.columns.Settings"),
     (JsonSettings, "lc.json.Settings"),
     (ArrowSettings, "lc.arrow.Settings"),
 )

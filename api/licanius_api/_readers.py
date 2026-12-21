@@ -21,7 +21,7 @@ from ._reports import (
 )
 from ._schema import CompiledSchema, ValidationModel
 from ._settings import (
-    ArrowSettings, BaseSettings, JsonSettings, RecordsSettings, require_validated, settings_name,
+    ArrowSettings, BaseSettings, ColumnsSettings, JsonSettings, RecordsSettings, require_validated, settings_name,
 )
 
 if sys.version_info >= (3, 13):
@@ -34,6 +34,7 @@ ModelArg = type[ValidationModel] | CompiledSchema
 SourceT = TypeVar("SourceT", covariant=True)
 OutputT = TypeVar("OutputT", covariant=True)
 RecordsSettingsT = DefaultTypeVar("RecordsSettingsT", bound=RecordsSettings, default=RecordsSettings)
+ColumnsSettingsT = DefaultTypeVar("ColumnsSettingsT", bound=ColumnsSettings, default=ColumnsSettings)
 JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=JsonSettings)
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
@@ -399,6 +400,7 @@ _ProducerErrors = (ProducerError,)
 
 
 _DEFAULT_RECORDS = RecordsSettings()
+_DEFAULT_COLUMNS = ColumnsSettings()
 _DEFAULT_JSON = JsonSettings()
 _DEFAULT_ARROW = ArrowSettings()
 
@@ -451,6 +453,24 @@ class RecordReader(_RecordsBase[_RecordInput, _Record, RecordsSettingsT]):
 
     _declares_settings = True
     _single_record = True
+
+
+_ColumnInput = dict[str, list[object] | tuple[object, ...]]
+_ColumnOutput = dict[str, list[object]]
+
+
+class ColumnsReader(BaseReader[_ColumnInput, _ColumnOutput], Generic[ColumnsSettingsT]):
+    """Base class for readers yielding an exact mapping of Python columns."""
+
+    settings: ColumnsSettingsT = cast(ColumnsSettingsT, _SettingsDefault(_DEFAULT_COLUMNS))
+    _adapter = "columns"
+    _settings_type = ColumnsSettings
+    _declares_settings = True
+
+    def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
+        settings = self._bound_settings()
+        schema = _routes.resolve_model(model)
+        return _routes.cached_prepare(schema, "columns", settings, req, False, _DEFAULT_COLUMNS)
 
 
 class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[JsonSettingsT]):
@@ -546,6 +566,10 @@ class _Records(_Builtin, RecordsReader[RecordsSettings]):
     pass
 
 
+class _Columns(_Builtin, ColumnsReader[ColumnsSettings]):
+    pass
+
+
 class _Json(_Builtin, JsonReader[JsonSettings]):
     pass
 
@@ -560,6 +584,7 @@ _BUILTIN_OPEN = _Builtin.open_source
 _BUILTINS: dict[type, tuple[str, BaseSettings]] = {
     _SingleRecord: ("record", _DEFAULT_RECORDS),
     _Records: ("records", _DEFAULT_RECORDS),
+    _Columns: ("columns", _DEFAULT_COLUMNS),
     _Json: ("json", _DEFAULT_JSON),
     _Arrow: ("arrow", _DEFAULT_ARROW),
 }

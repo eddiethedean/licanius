@@ -242,7 +242,7 @@ def reject_invalid_embedded_models_and_formats(row: dict[str, object] | None) ->
 
 
 def reject_obsolete_reader_names_in_roadmap() -> None:
-    lc.columns  # error
+    lc.columns.read({"x": range(3)})  # error
     lc.ndjson  # error
     lc.tuples  # error
     lc.objects  # error

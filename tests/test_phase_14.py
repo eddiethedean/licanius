@@ -1,0 +1,276 @@
+"""Portable contract, runtime descriptor and columns checks on installed wheels."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+from typing import Annotated, TypedDict
+
+import pytest
+
+import licanius as lc
+
+
+# Hand-authored fixture for the documented portable v1 scalar envelope.
+LINE = b'''{
+    "format": "licanius", "version": 1, "family": "base", "model_name": "Line",
+    "root": {"kind": "struct", "extra": "forbid", "excluded": [], "fields": [
+        {"name": "quantity", "alias": "qty", "accept": [], "allow_name": false,
+         "nullable": false, "type": {"kind": "int64"},
+         "rules": [{"kind": "gt", "value": {"kind": "i64", "value": "0"}}]}
+    ]},
+    "predicates": [], "dataset_rules": []
+}'''
+
+
+class Line(lc.ValidationModel):
+    quantity: lc.Field = lc.Int64().where(lc.Gt(0)).alias("qty")
+
+
+def issues(report):
+    return [(issue.row, issue.path, issue.code, issue.source_name) for issue in report.errors]
+
+
+def test_independent_contract_and_runtime_parity():
+    model = Line.compile()
+    loaded = lc.load_contract(LINE)
+    runtime = lc.compile_schema((lc.RuntimeField("quantity", lc.Int64().where(lc.Gt(0)).alias("qty")),))
+    assert loaded.model_name == "Line"
+    assert runtime.model_name == "RuntimeSchema"
+    assert all(schema.fields == ("quantity",) for schema in (model, loaded, runtime))
+    assert json.loads(lc.export_contract(model)) == json.loads(LINE)
+    assert lc.export_contract(model) == lc.export_contract(loaded)
+    assert lc.load_contract(lc.export_contract(runtime)).model_name == "RuntimeSchema"
+
+    class OtherLine(Line):
+        pass
+
+    assert lc.export_contract(OtherLine.compile()) != lc.export_contract(model)
+    for schema in (model, loaded, runtime):
+        report = lc.records.read([{"qty": 2}, {"qty": 0}, {"qty": "2"}]).validate(schema)
+        assert report.error_count == 2
+        assert issues(report) == [
+            (1, ("quantity",), "lower_bound", None), (2, ("quantity",), "type_mismatch", None),
+        ]
+        report, result = lc.columns.read({"qty": ("2", "3")}).normalize(schema, coerce=True, names="alias")
+        assert report.valid and result == {"qty": [2, 3]}
+        assert lc.columns.read({"qty": [1]}).estimate_workspace(schema) == lc.columns.read(
+            {"qty": [1]}
+        ).estimate_workspace(model)
+
+
+@pytest.mark.parametrize("data", [
+    LINE.replace(b'"version": 1', b'"version": true'),
+    LINE.replace(b'"version": 1', b'"version": 1.0'),
+    LINE.replace(b'"version": 1', b'"version": 2'),
+    LINE.replace(b'"format": "licanius"', b'"format": "licanius", "for\\u006dat": "licanius"'),
+    LINE.replace(b'"model_name": "Line"', b'"model_name": "\\ud800"'),
+    LINE.replace(b'"model_name": "Line"', b'"model_name": false'),
+    LINE.replace(b'"value": "0"', b'"value": "00"'),
+    LINE.replace(b'"kind": "int64"', b'"kind": "unknown"'),
+    LINE.replace(b'"kind": "gt"', b'"kind": "unknown"'),
+    LINE + b"{}",
+    b"\xef\xbb\xbf" + LINE,
+    b"\xff",
+])
+def test_reject_malformed_artifact(data):
+    with pytest.raises(lc.SchemaError) as error:
+        lc.load_contract(data)
+    assert len(str(error.value).encode()) <= 256
+    assert lc.load_contract(LINE).fields == ("quantity",)
+
+
+def test_contract_limits_and_retry():
+    limits = lc.ContractLimits()
+    assert lc.load_contract(LINE, limits=replace(limits, max_artifact_bytes=len(LINE))).fields
+    for name, limit in (("max_artifact_bytes", len(LINE) - 1), ("max_fields", 0),
+                        ("max_depth", 0), ("max_metadata_bytes", 0)):
+        with pytest.raises(lc.LimitExceededError) as error:
+            lc.load_contract(LINE, limits=replace(limits, **{name: limit}))
+        assert error.value.limit_name == name
+    for call in (
+        lambda options: lc.load_contract(LINE, limits=options),
+        lambda options: lc.compile_schema((lc.RuntimeField("number", lc.Int32()),), limits=options),
+        lambda options: lc.export_contract(Line.compile(), limits=options),
+    ):
+        low, high = 0, limits.max_workspace_bytes
+        while high - low > 1:
+            trial = (low + high) // 2
+            try:
+                call(replace(limits, max_workspace_bytes=trial))
+            except lc.MemoryBudgetError:
+                low = trial
+            else:
+                high = trial
+        with pytest.raises(lc.MemoryBudgetError):
+            call(replace(limits, max_workspace_bytes=high - 1))
+        assert call(replace(limits, max_workspace_bytes=high))
+
+
+def test_shared_tree_boundary():
+    child = type("Child", (lc.ValidationModel,), {"__annotations__": {f"v{i}": int for i in range(50)}})
+    def schema(extra):
+        return type(
+            "Root", (lc.ValidationModel,),
+            {"__annotations__": {**{f"c{i}": child for i in range(40)}, **{f"f{i}": int for i in range(extra)}}},
+        ).compile()
+
+    okay = lc.export_contract(schema(7))
+    assert lc.export_contract(lc.load_contract(okay)) == okay
+    with pytest.raises(lc.SchemaError, match="4096-node"):
+        lc.export_contract(schema(8))
+    external = json.loads(okay)
+    extra = {**external["root"]["fields"][-1], "name": "f7"}
+    external["root"]["fields"].append(extra)
+    with pytest.raises(lc.SchemaError, match="4096-node"):
+        lc.load_contract(json.dumps(external).encode())
+
+
+class Item(TypedDict):
+    quantity: Annotated[int, lc.Gt(0)]
+
+
+class Order(lc.ValidationModel):
+    oid: Annotated[lc.UInt64, lc.Eq(9007199254740993)]
+    items: list[Item]
+    note: str | None
+
+
+def test_nested_typed_dict_uint64_and_predicate_parity():
+    class PredicateRow(lc.ValidationModel):
+        x: int
+        y: int
+
+    predicate = lc.RowPredicate("ascending", lc.Compare(lc.FieldRef("x"), "<=", lc.FieldRef("y")))
+    plan = PredicateRow.compile(predicates=(predicate,))
+    assert issues(lc.columns.read({"x": [2], "y": [1]}).validate(lc.load_contract(lc.export_contract(plan)))) == [
+        (0, (), "predicate_failed", None),
+    ]
+    schema = lc.load_contract(lc.export_contract(Order.compile()))
+    rows = [{"oid": 2**53, "items": [{"quantity": 0}], "note": None}]
+    assert issues(lc.columns.read({key: [value] for key, value in rows[0].items()}).validate(schema)) == [
+        (0, ("oid",), "not_equal", None),
+        (0, ("items", 0, "quantity"), "lower_bound", None),
+    ]
+
+
+@pytest.mark.parametrize("cap", [0, 1, 3, 4, 100])
+def test_columns_metadata_alias_order(cap):
+    class Alias(lc.ValidationModel):
+        x: lc.Field = lc.Int64().alias("X", accept=("legacy", "old"))
+        y: int | None
+
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    source = {"z": [], "old": [], "a": [], "X": []}
+    expected = [
+        (None, ("x",), "duplicate_field", "old"),
+        (None, ("y",), "missing_field", None),
+        (None, (), "extra_field", "a"),
+        (None, (), "extra_field", "z"),
+    ]
+    for names in (source, dict(reversed(source.items()))):
+        report = lc.columns.read(names).validate(Alias, options=options)
+        assert report.stage == "metadata" and report.rows_examined == 0 and report.error_count == 4
+        assert issues(report) == expected[:cap]
+        assert all(issue.scope == "schema" and issue.source_index is None for issue in report.errors)
+        assert sum(entry.count for entry in report.failure_summary) == 4
+    report = lc.columns.read({"x": [], "X": [], "legacy": [], "old": [], "y": []}).validate(Alias)
+    assert issues(report) == [(None, ("x",), "forbidden_name", "x")]
+
+
+def test_column_lengths_lifecycle_and_limits():
+    class X(lc.ValidationModel, extra="ignore"):
+        x: int
+
+    data = {"x": [1, 2], "extra": []}
+    with lc.columns.read(data) as reader:
+        with pytest.raises(lc.ColumnLengthError) as error:
+            reader.validate(X)
+        assert (error.value.column_name, error.value.expected_length, error.value.actual_length) == ("extra", 2, 0)
+        data["extra"] = [None, None]
+        assert reader.validate(X).valid
+        fit = reader.estimate_workspace(X).required_bytes
+        assert reader.validate(X, options=lc.ValidationOptions(max_workspace_bytes=fit)).valid
+        with pytest.raises(lc.MemoryBudgetError):
+            reader.validate(X, options=lc.ValidationOptions(max_workspace_bytes=fit - 1))
+        report, output = reader.normalize(X, max_output_bytes=257)
+        assert report.valid and output == {"x": [1, 2]}
+        assert output["x"] is not data["x"]
+        with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+            reader.normalize(X, max_output_bytes=256)
+    with pytest.raises(lc.LimitExceededError, match="max_rows"):
+        lc.columns.read(data, max_rows=1).validate(X)
+    assert lc.columns.read({"x": []}).validate(X).valid
+    assert not lc.columns.read({}).validate(X).valid
+
+
+@pytest.mark.parametrize("data", [{1: []}, {"x": range(2)}, {"x": iter(())}, {"x": {}}])
+def test_unsupported_columns(data):
+    with pytest.raises(lc.UnsupportedInputError):
+        lc.columns.read(data).validate(Line)
+
+
+def test_columns_normalization_ownership_embedded_and_late_failure():
+    class Cell(lc.ValidationModel):
+        amount: Annotated[int, lc.Gt(0)]
+
+    class Cells(lc.ValidationModel):
+        cell: lc.Field = lc.Struct(Cell).format(lc.json.JsonFormat())
+
+    data = {"cell": [{"amount": 1}, '{"amount":0}']}
+    report, output = lc.columns.read(data).normalize(Cells)
+    assert output is None and issues(report) == [(1, ("cell", "amount"), "lower_bound", None)]
+    data["cell"][1] = '{"amount":2}'
+    report, output = lc.columns.read(data).normalize(Cells)
+    assert report.valid and output == {"cell": [{"amount": 1}, {"amount": 2}]}
+    assert output["cell"][0] is not data["cell"][0]
+
+
+def test_runtime_exact_intervals_and_physical_scalar_operands():
+    from decimal import Decimal
+
+    point = lc.DayTimeInterval(3, 4)
+    schema = lc.compile_schema((
+        lc.RuntimeField("window", lc.DayTimeInterval.field().where(lc.Eq(point))),
+        lc.RuntimeField("amount", lc.Decimal(precision=5, scale=2).where(lc.Eq(lc.Coefficient(123)))),
+        lc.RuntimeField("ratio", lc.Float32().where(lc.Ge(-0.0))),
+        lc.RuntimeField("key", lc.Binary().where(lc.OneOf(b"\x00\xff"))),
+    ))
+    data = {"window": [point], "amount": [Decimal("1.23")], "ratio": [0.0], "key": [b"\x00\xff"]}
+    artifact = lc.export_contract(schema)
+    assert b'"value":"80000000"' in artifact
+    assert b'"kind":"binary","value":"00ff"' in artifact
+    restored = lc.load_contract(artifact)
+    assert lc.export_contract(restored) == artifact
+    assert lc.columns.read(data).validate(restored).valid
+
+
+def test_projected_alias_formats_and_dataset_round_trips():
+    class Base(lc.ValidationModel, extra="ignore"):
+        keep: lc.Field = lc.Int64().alias("K", allow_name=True, accept=("old",))
+        drop: lc.Field = lc.Int64().alias("D")
+
+    class Project(Base, project={"drop": lc.exclude(if_present="forbid")}):
+        pass
+
+    artifact = lc.export_contract(Project.compile())
+    loaded = lc.load_contract(artifact)
+    assert loaded.fields == ("keep",) and lc.export_contract(loaded) == artifact
+    for reader in (
+        lc.columns.read({"old": [1]}),
+        lc.records.read([{"old": 1}]),
+        lc.json.read(b'[{"old":1}]'),
+    ):
+        assert reader.validate(loaded).valid
+    error = lc.columns.read({"K": [1], "D": [2]}).validate(loaded)
+    assert issues(error) == [(None, (), "extra_field", "D")]
+
+    class Encoded(lc.arrow.Model):
+        value: Annotated[lc.Int64, lc.arrow.Dictionary(lc.Int16)]
+        index: int
+
+    compiled = Encoded.compile(dataset_rules=(lc.Monotonic("ascending", lc.FieldRef("index")),))
+    artifact = lc.export_contract(compiled)
+    restored = lc.load_contract(artifact)
+    assert lc.export_contract(restored) == artifact
+    assert not lc.columns.read({"value": [1]}).check_support(restored).supported

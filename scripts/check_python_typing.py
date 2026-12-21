@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_PACKAGES = ("licanius", "licanius_api")
+PUBLIC_PACKAGES = ("licanius", "licanius_api", "licanius.api", "licanius.columns")
 ACCEPTED = "typing_reader_interface.py"
 REJECTED = "typing_invalid_interface.py"
 DOC_EXAMPLE = re.compile(r"^<!-- typecheck -->\n```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)

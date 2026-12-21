@@ -74,7 +74,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     )[1]
     assert "`manifest.json`" in publication and "`digests.sha256`" in publication
     if "The public release links and artifact checksums are pending verification." in publication:
-        for project in ("licanius", "licanius-records", "licanius-json", "licanius-arrow"):
+        for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
             assert f"`{project}`" in publication
     else:
         assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication

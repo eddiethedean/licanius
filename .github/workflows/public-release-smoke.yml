@@ -41,7 +41,7 @@ jobs:
           import licanius as lc
 
           expected = os.environ["RELEASE_VERSION"]
-          for package in ("licanius", "licanius-api", "licanius-records"):
+          for package in ("licanius", "licanius.api", "licanius.records", "licanius.columns"):
               assert version(package) == expected, package
           for module in ("licanius_arrow", "licanius_json", "pyarrow"):
               assert find_spec(module) is None, module

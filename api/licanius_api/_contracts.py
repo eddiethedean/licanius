@@ -1,0 +1,561 @@
+"""Portable version 1 contracts and scalar schema compilation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields as dataclass_fields
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+import json
+import math
+import re
+import struct
+from typing import Annotated, Any, TypedDict, cast
+
+from . import _dataset as ds, _exact as ex, _predicates as pred, _types as t
+from ._canonical import JsonFormat
+from ._compiled import NodeBinding, StructBinding, _Binder
+from ._compiler import _PYTHON_TYPE_ALIASES, _bound_items, _validate_key
+from ._contract_limits import Budget, ContractLimits, JsonParser
+from ._errors import SchemaError
+from ._field import Alias, Field, Nullable
+from ._model import (
+    ExtraPolicy, FieldDef, ModelResolver, ResolvedField, ResolvedModel,
+    _check_reserved_names, _family_of, _from_declaration,
+)
+from ._scalar_compiler import _enum_members
+from ._schema import CompiledSchema, ValidationModel, _compile_resolved
+
+_DEFAULT = ContractLimits()
+_BASE = (
+    t.Int8, t.Int16, t.Int32, t.Int64, t.UInt8, t.UInt16, t.UInt32, t.UInt64,
+    t.Float32, t.Float64, t.Bool, t.Utf8, t.Binary, ex.Date32, ex.Date64,
+    ex.YearMonthInterval, ex.DayTimeInterval, ex.MonthDayNanoInterval,
+)
+_RUNTIME = (*_BASE, t.Timestamp, t.Duration, t.Time32, t.Time64, t.Decimal, ex._IntervalField)
+_PHYSICAL = {cls.__name__.lower(): cls for cls in (*_BASE, t.LargeUtf8, t.LargeBinary)}
+_MARKERS = {
+    ex.Time32: ("time32", time), ex.Time64: ("time64", time),
+    ex.Timestamp: ("timestamp", datetime), ex.Duration: ("duration", timedelta),
+    ex.Decimal32: ("decimal32", Decimal), ex.Decimal64: ("decimal64", Decimal),
+    ex.Decimal128: ("decimal128", Decimal), ex.Decimal256: ("decimal256", Decimal),
+}
+_LABELS = {cls.__name__: cls for cls, _ in _PYTHON_TYPE_ALIASES} | {"date": date}
+_ALIASES = dict(_PYTHON_TYPE_ALIASES) | {date: ex.Date32}
+_FAMILIES = ("base", "records", "columns", "json", "arrow")
+
+# The tags and members below are part of version 1. They do not select modules.
+_RULES: dict[str, tuple[type, tuple[str, ...]]] = {
+    "gt": (t.Gt, ("value",)), "ge": (t.Ge, ("value",)), "lt": (t.Lt, ("value",)),
+    "le": (t.Le, ("value",)), "eq": (t.Eq, ("value",)), "ne": (t.Ne, ("value",)),
+    "min": (t.Min, ("value",)), "max": (t.Max, ("value",)),
+    "range": (t.Range, ("lower", "upper")), "multiple_of": (t.MultipleOf, ("value",)),
+    "min_length": (t.MinLength, ("value",)), "max_length": (t.MaxLength, ("value",)),
+    "exact_length": (t.ExactLength, ("value",)),
+    "min_byte_length": (t.MinByteLength, ("value",)),
+    "max_byte_length": (t.MaxByteLength, ("value",)),
+    "exact_byte_length": (t.ExactByteLength, ("value",)),
+    "starts_with": (t.StartsWith, ("value",)), "ends_with": (t.EndsWith, ("value",)),
+    "contains": (t.Contains, ("value",)), "not_blank": (t.NotBlank, ()),
+    "pattern": (t.Pattern, ("expr", "mode")), "email": (t.Email, ()), "url": (t.Url, ()),
+    "uuid": (t.Uuid, ()), "dictionary": (t.Dictionary, ("index_type",)),
+    "run_end": (t.RunEndEncoded, ("run_end_type",)),
+    "component": (t.Component, ("name", "rule")),
+}
+_VALUES: dict[str, tuple[type, tuple[str, ...]]] = {
+    "ticks": (ex.Ticks, ("value",)), "coefficient": (ex.Coefficient, ("value",)),
+    "year_month_interval": (ex.YearMonthInterval, ("months",)),
+    "day_time_interval": (ex.DayTimeInterval, ("days", "milliseconds")),
+    "month_day_nano_interval": (ex.MonthDayNanoInterval, ("months", "days", "nanoseconds")),
+    "compare": (pred.Compare, ("left", "op", "right")),
+    "not": (pred.Not, ("expression",)),
+    "row": (pred.RowPredicate, ("rule_id", "expression", "on_null")),
+    "item": (pred.ItemPredicate, ("rule_id", "scope", "expression", "on_null")),
+    "monotonic": (ds.Monotonic, ("rule_id", "field", "strict", "on_null")),
+    "sequence_step": (ds.SequenceStep, ("rule_id", "field", "step", "on_null")),
+    "group_count": (ds.GroupCount, ("rule_id", "by", "lower", "upper")),
+    "group_sum": (ds.GroupSum, ("rule_id", "field", "by", "lower", "upper", "on_null")),
+}
+_RECORDS = _VALUES | _RULES
+_TAGS = {cls: (tag, names) for tag, (cls, names) in _RECORDS.items()}
+_INTS = re.compile(r"(?:0|-?[1-9][0-9]*)\Z")
+_HEX = re.compile(r"[0-9a-f]*\Z")
+_INTEGER_BITS = {"i64": (-2**63, 2**63 - 1), "u64": (0, 2**64 - 1),
+                 "integer": (-2**319, 2**319 - 1)}
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeField:
+    """An explicit name and scalar declaration in an ordered runtime schema."""
+
+    name: str
+    declaration: Field
+
+
+def _keys(value: object, *members: str) -> dict[str, Any]:
+    if type(value) is not dict or value.keys() != set(members):
+        raise SchemaError("invalid or missing contract object members")
+    return value
+
+
+def _mapping(value: object) -> dict[str, Any]:
+    if type(value) is not dict or type(value.get("kind")) is not str:
+        raise SchemaError("expected a tagged contract object")
+    return value
+
+
+def _list(value: object) -> list[Any]:
+    if type(value) is not list:
+        raise SchemaError("expected a contract array")
+    return value
+
+
+def _text(value: object) -> str:
+    if type(value) is not str:
+        raise SchemaError("expected contract text")
+    return value
+
+
+def _flag(value: object) -> bool:
+    if type(value) is not bool:
+        raise SchemaError("expected a contract boolean")
+    return value
+
+
+def _family(value: object) -> str | None:
+    name = _text(value)
+    if name not in _FAMILIES:
+        raise SchemaError("unknown contract model family")
+    return None if name == "base" else name
+
+
+def _extra(value: object) -> ExtraPolicy:
+    if type(value) is not str or value not in ("ignore", "forbid"):
+        raise SchemaError("extra must be 'forbid' or 'ignore'")
+    return cast(ExtraPolicy, value)
+
+
+def _integer_tag(value: int, scalar: type | None) -> str:
+    if scalar in (t.UInt8, t.UInt16, t.UInt32, t.UInt64):
+        return "u64"
+    if -(2**63) <= value < 2**63:
+        return "i64"
+    return "integer"
+
+
+class Encoder:
+    """Encode only known declarations and charge traversal before allocating."""
+
+    def __init__(self, budget: Budget) -> None:
+        self.budget = budget
+
+    def value(self, value: object, scalar: type | None = None) -> Any:
+        self.budget.reserve(128)
+        cls = type(value)
+        if value is None or cls is str or cls is bool:
+            return value
+        if cls is int and scalar in (t.Float32, t.Float64):
+            value = float(value)
+            cls = float
+        if cls is int:
+            tag = _integer_tag(value, scalar)
+            low, high = _INTEGER_BITS[tag]
+            if not low <= value <= high:
+                raise SchemaError("contract integer is outside its storage domain")
+            return {"kind": tag, "value": str(value)}
+        if cls is float:
+            if not math.isfinite(value):
+                raise SchemaError("contract floats must be finite")
+            tag, fmt = ("f32", ">f") if scalar is t.Float32 else ("f64", ">d")
+            return {"kind": tag, "value": struct.pack(fmt, value).hex()}
+        if cls is bytes:
+            self.budget.reserve(4 * len(value))
+            return {"kind": "binary", "value": value.hex()}
+        if cls is tuple:
+            self.budget.reserve(8 * len(value))
+            return [self.value(item, scalar) for item in value]
+        if cls is t.OneOf:
+            members = _enum_members(value) if value._from_enum else value._values
+            return {"kind": "one_of", "values": self.value(members, scalar)}
+        if cls is pred.FieldRef:
+            return {"kind": "field", "path": self.value(value.segments)}
+        if cls in (pred.AllOf, pred.AnyOf):
+            tag = "all" if cls is pred.AllOf else "any"
+            return {"kind": tag, "expressions": self.value(value.expressions)}
+        if cls in _TAGS:
+            tag, names = _TAGS[cls]
+            return {"kind": tag, **{name: self.value(getattr(value, name), scalar) for name in names}}
+        if cls is type and value in _PHYSICAL.values():
+            return {"kind": "physical_type", "name": value.__name__.lower()}
+        raise SchemaError("unmapped portable declaration")
+
+    def value_marker(self, rule: object) -> object:
+        if type(rule) in _MARKERS:
+            tag, _ = _MARKERS[type(rule)]
+            return {"kind": tag, **{
+                member.name: self.value(getattr(rule, member.name)) for member in dataclass_fields(rule)
+            }}
+        return self.value(rule)
+
+    def node(self, node: NodeBinding, typed_dict: bool = False) -> tuple[dict[str, Any], list[Any]]:
+        primitive, _, metadata = _bound_items(
+            node.annotation, typed_dict_required=True if typed_dict else None,
+        )
+        markers = [rule for rule in metadata if type(rule) in _MARKERS]
+        rules = [rule for rule in metadata if type(rule) is not Nullable and type(rule) not in _MARKERS]
+        scalar = None
+        if node.struct is not None:
+            kind = self.struct(node.struct)
+        elif node.item is not None:
+            item, item_rules = self.node(node.item)
+            kind = {"kind": "list", "item": {"nullable": node.item.nullable, "type": item, "rules": item_rules}}
+        elif markers:
+            if len(markers) != 1:
+                raise SchemaError("invalid portable scalar marker")
+            kind = self.value_marker(markers[0])
+        else:
+            scalar = _ALIASES.get(primitive, primitive)
+            if scalar not in _PHYSICAL.values():
+                raise SchemaError("unmapped portable scalar type")
+            kind = {"kind": scalar.__name__.lower()}
+            if scalar is not primitive:
+                kind["annotation"] = primitive.__name__
+        return kind, [self.value(rule, scalar) for rule in rules]
+
+    def struct(self, binding: StructBinding, *, root: bool = False) -> dict[str, Any]:
+        active = []
+        excluded = []
+        for position, field in enumerate(binding.fields):
+            node, rules = self.node(field.node, binding.typed_dict)
+            entry = {
+                "name": field.name, "alias": field.alias, "accept": list(field.accept),
+                "allow_name": field.allow_name, "nullable": field.node.nullable, "type": node, "rules": rules,
+            }
+            if field.format_set:
+                if field.format is not None and type(field.format) is not JsonFormat:
+                    raise SchemaError("unmapped portable field format")
+                entry["format"] = None if field.format is None else "json"
+            if field.family is not None:
+                entry["family"] = field.family
+            if field.active:
+                active.append(entry)
+            else:
+                excluded.append({**entry, "position": self.value(position), "if_present": field.if_present})
+        result = {"kind": "struct", "extra": binding.extra, "fields": active, "excluded": excluded}
+        if not root and binding.family is not None:
+            result["family"] = binding.family
+        if binding.typed_dict:
+            result["typed_dict"] = True
+        return result
+
+
+def _preflight_struct(root: StructBinding, budget: Budget, depth: int = 1) -> None:
+    budget.node(depth)
+    for field in root.fields:
+        budget.field()
+        budget.node(depth)  # field edge
+        _preflight_node(field.node, budget, depth)
+
+
+def _preflight_node(node: NodeBinding, budget: Budget, depth: int) -> None:
+    if node.struct is not None:
+        _preflight_struct(node.struct, budget, depth + 1)
+    elif node.item is not None:
+        budget.node(depth + 1, 2)  # list and item edge
+        _preflight_node(node.item, budget, depth + 1)
+    else:
+        budget.node(depth)
+
+
+class Decoder:
+    """Rebuild checked resolved declarations for the ordinary compiler."""
+
+    def __init__(self, budget: Budget) -> None:
+        self.budget = budget
+        self.resolver = ModelResolver(ValidationModel)
+        # Keep temporary declaration classes alive until all native modes are lowered.
+        self.models: list[type] = []
+
+    def value(self, value: object, *, rules: bool = False) -> Any:
+        if value is None or type(value) in (str, bool):
+            return value
+        if type(value) is list:
+            return tuple(self.value(item, rules=rules) for item in value)
+        tagged = _mapping(value)
+        tag = tagged["kind"]
+        if tag in _INTEGER_BITS:
+            number = _text(_keys(tagged, "kind", "value")["value"])
+            if len(number) > 98 or _INTS.fullmatch(number) is None:
+                raise SchemaError("invalid contract integer")
+            integer = int(number)
+            low, high = _INTEGER_BITS[tag]
+            if not low <= integer <= high:
+                raise SchemaError("contract integer is outside its storage domain")
+            return integer
+        if tag in ("f32", "f64", "binary"):
+            value = _text(_keys(tagged, "kind", "value")["value"])
+            width = {"f32": 8, "f64": 16}.get(tag)
+            if (width is not None and len(value) != width) or len(value) % 2 or _HEX.fullmatch(value) is None:
+                raise SchemaError("invalid width or digits in contract literal")
+            self.budget.reserve(len(value) // 2)
+            binary = bytes.fromhex(value)
+            if width is None:
+                return binary
+            (number,) = struct.unpack(">f" if tag == "f32" else ">d", binary)
+            if not math.isfinite(number):
+                raise SchemaError("contract floats must be finite")
+            return number
+        if tag == "physical_type":
+            return _PHYSICAL[_text(_keys(tagged, "kind", "name")["name"])]
+        if tag == "field":
+            return pred.FieldRef(*map(_text, _list(_keys(tagged, "kind", "path")["path"])))
+        if tag in ("all", "any"):
+            cls = pred.AllOf if tag == "all" else pred.AnyOf
+            return cls(*(self.value(item) for item in _list(_keys(tagged, "kind", "expressions")["expressions"])))
+        if tag == "one_of" and rules:
+            return t.OneOf(*(self.value(item) for item in _list(_keys(tagged, "kind", "values")["values"])))
+        catalog = _RECORDS if rules else _VALUES
+        if tag not in catalog:
+            raise SchemaError("unknown portable declaration tag")
+        cls, members = catalog[tag]
+        _keys(tagged, "kind", *members)
+        return cls(**{name: self.value(tagged[name], rules=rules) for name in members})
+
+    def annotation(self, raw: object, rules: object, nullable: object, depth: int) -> object:
+        node = _mapping(raw)
+        tag = node["kind"]
+        metadata = [self.value(rule, rules=True) for rule in _list(rules)]
+        if _flag(nullable):
+            metadata.append(Nullable())
+        if tag == "struct":
+            primitive = self.struct(node, depth + 1)
+        elif tag == "list":
+            self.budget.node(depth + 1, 2)
+            item = _keys(_keys(node, "kind", "item")["item"], "type", "rules", "nullable")
+            primitive = list[self.annotation(item["type"], item["rules"], item["nullable"], depth + 1)]
+        elif tag in _PHYSICAL:
+            self.budget.node(depth)
+            primitive = _PHYSICAL[tag]
+            if "annotation" in node:
+                _keys(node, "kind", "annotation")
+                alias = _LABELS[_text(node["annotation"])]
+                if _ALIASES.get(alias) is not primitive:
+                    raise SchemaError("annotation label is incompatible with its physical type")
+                primitive = alias
+            else:
+                _keys(node, "kind")
+        else:
+            self.budget.node(depth)
+            for cls, (known_tag, primitive) in _MARKERS.items():
+                if tag == known_tag:
+                    names = tuple(member.name for member in dataclass_fields(cls))
+                    _keys(node, "kind", *names)
+                    metadata.insert(0, cls(**{name: self.value(node[name]) for name in names}))
+                    break
+            else:
+                raise SchemaError("unknown portable scalar type")
+        return Annotated[(primitive, *metadata)] if metadata else primitive
+
+    def field(self, raw: object, depth: int, *, active: bool, typed_dict: bool = False) -> ResolvedField:
+        self.budget.field()
+        self.budget.node(depth)
+        entry = raw if type(raw) is dict else {}
+        members = ["name", "alias", "accept", "allow_name", "nullable", "type", "rules"]
+        members.extend(key for key in ("format", "family") if key in entry)
+        if not active:
+            members.extend(("position", "if_present"))
+        _keys(raw, *members)
+        name = _text(entry["name"])
+        _validate_key(name)
+        if not typed_dict and name.startswith("__"):
+            raise SchemaError("invalid portable field name")
+        accept = tuple(map(_text, _list(entry["accept"])))
+        allow = _flag(entry["allow_name"])
+        alias = None
+        if entry["alias"] is not None:
+            alias = Alias(_text(entry["alias"]), accept=accept, allow_name=allow)
+            alias._check(name)
+        elif accept or allow:
+            raise SchemaError("alternate names require a primary alias")
+        fmt = entry.get("format")
+        if fmt is not None and fmt != "json":
+            raise SchemaError("unknown portable field format")
+        annotation = self.annotation(entry["type"], entry["rules"], entry["nullable"], depth)
+        family = _family(entry["family"]) if "family" in entry else _family_of(annotation)
+        inferred = _family_of(annotation)
+        if inferred is not None and inferred != family:
+            raise SchemaError("portable field family does not match its declaration")
+        definition = FieldDef(annotation, alias, JsonFormat() if fmt else None, "format" in entry, family)
+        policy = _extra(entry["if_present"]) if not active and entry["if_present"] is not None else None
+        return ResolvedField(name, active, definition, policy)
+
+    def struct(
+        self, raw: object, depth: int, *, root: bool = False, family: str | None = None,
+    ) -> type:
+        self.budget.node(depth)
+        entry = _mapping(raw)
+        optional = tuple(key for key in ("family", "typed_dict") if not root and key in entry)
+        _keys(entry, "kind", "extra", "fields", "excluded", *optional)
+        if entry["kind"] != "struct":
+            raise SchemaError("portable root must be a struct")
+        if "family" in entry:
+            family = _family(entry["family"])
+        typed_dict = _flag(entry["typed_dict"]) if "typed_dict" in entry else False
+        extra = _extra(entry["extra"])
+        active = [self.field(field, depth, active=True, typed_dict=typed_dict) for field in _list(entry["fields"])]
+        if not active:
+            raise SchemaError("portable structs need an active field")
+        declared = active.copy()
+        previous = -1
+        for excluded in _list(entry["excluded"]):
+            field = self.field(excluded, depth, active=False)
+            position = self.value(excluded["position"])
+            if type(position) is not int or not previous < position <= len(declared):
+                raise SchemaError("invalid portable exclusion position")
+            declared.insert(position, field)
+            previous = position
+        if len({field.name for field in declared}) != len(declared):
+            raise SchemaError("duplicate portable field name")
+        if typed_dict:
+            if extra != "forbid" or family is not None or len(declared) != len(active) or any(
+                field.definition.alias or field.definition.format_set or field.definition.family
+                for field in active
+            ):
+                raise SchemaError("invalid portable TypedDict declaration")
+            model = TypedDict("ContractDict", {field.name: field.definition.annotation for field in active})
+        else:
+            model = type("ContractModel", (ValidationModel,), {"__licanius_family__": family})
+            resolved = ResolvedModel(model, tuple(declared), extra)
+            _check_reserved_names(resolved)
+            self.resolver._resolved[id(model)] = resolved
+        self.models.append(model)
+        return model
+
+    def compile(self, model: type, name: str, predicates: Any = (), dataset_rules: Any = ()) -> CompiledSchema:
+        return _compile_resolved(
+            model, predicates, dataset_rules, self.resolver, _Binder(self.resolver), model_name=name,
+        )
+
+
+def _validate_tree(
+    value: object, budget: Budget, depth: int = 1, *, json_depth: bool = True,
+) -> None:
+    if type(value) is str:
+        budget.text(value)
+    elif type(value) is list or type(value) is dict:
+        if json_depth:
+            budget.check("max_depth", depth)
+        if type(value) is dict and value.get("kind") == "binary" and type(value.get("value")) is str:
+            budget.text("binary")
+            budget.metadata += len(value["value"]) // 2
+            budget.check("max_metadata_bytes", budget.metadata)
+            return
+        children = value if type(value) is list else value.values()
+        for child in children:
+            _validate_tree(child, budget, depth + 1, json_depth=json_depth)
+
+
+def export_contract(schema: CompiledSchema, *, limits: ContractLimits = _DEFAULT) -> bytes:
+    """Encode a compiled schema as canonical portable version 1 JSON bytes."""
+    budget = Budget(limits)
+    if type(schema) is not CompiledSchema:
+        raise SchemaError("export_contract requires a CompiledSchema")
+    try:
+        _preflight_struct(schema._binding, budget)
+        codec = Encoder(budget)
+        value = {
+            "format": "licanius", "version": 1, "family": schema._family or "base",
+            "model_name": schema.model_name, "root": codec.struct(schema._binding, root=True),
+            "predicates": codec.value(schema._predicates), "dataset_rules": codec.value(schema._dataset_rules),
+        }
+        _validate_tree(value, budget)
+        writer = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        output = bytearray()
+        for fragment in writer.iterencode(value):
+            encoded = fragment.encode("utf-8")
+            budget.check("max_artifact_bytes", len(output) + len(encoded))
+            output.extend(encoded)
+        return bytes(output)
+    except (TypeError, UnicodeError, KeyError, IndexError, RecursionError, OverflowError, struct.error):
+        raise SchemaError("unsupported portable contract declaration") from None
+
+
+def load_contract(data: bytes, *, limits: ContractLimits = _DEFAULT) -> CompiledSchema:
+    """Parse and compile one versioned contract using the installed native checker."""
+    budget = Budget(limits)
+    if type(data) is not bytes:
+        raise SchemaError("load_contract requires exact bytes")
+    try:
+        value = JsonParser(data, budget).parse()
+        version = value.get("version") if type(value) is dict else None
+        if type(version) is not int or version != 1:
+            raise SchemaError("unsupported or missing contract version")
+        value = _keys(value, "format", "version", "family", "model_name", "root", "predicates", "dataset_rules")
+        if value["format"] != "licanius":
+            raise SchemaError("unknown portable contract format")
+        _validate_tree(value, budget)
+        decoder = Decoder(budget)
+        model = decoder.struct(value["root"], 1, root=True, family=_family(value["family"]))
+        name = _text(value["model_name"])
+        predicates = tuple(decoder.value(item) for item in _list(value["predicates"]))
+        dataset = tuple(decoder.value(item) for item in _list(value["dataset_rules"]))
+        return decoder.compile(model, name, predicates, dataset)
+    except SchemaError as error:
+        raise _bounded(error) from None
+    except (TypeError, UnicodeError, KeyError, IndexError, RecursionError, OverflowError, AttributeError):
+        raise SchemaError("invalid portable contract declaration") from None
+
+
+def _bounded(error: SchemaError) -> SchemaError:
+    message = str(error).encode("utf-8", errors="replace")
+    return SchemaError(message[:256].decode("utf-8", errors="ignore"))
+
+
+def compile_schema(
+    fields: tuple[RuntimeField, ...], *, extra: ExtraPolicy = "forbid", limits: ContractLimits = _DEFAULT,
+) -> CompiledSchema:
+    """Compile a flat ordered tuple of explicitly typed base scalar fields."""
+    budget = Budget(limits)
+    extra = _extra(extra)
+    if type(fields) is not tuple or not fields:
+        raise SchemaError("compile_schema requires a nonempty exact tuple")
+    budget.check("max_fields", len(fields))
+    definitions = []
+    seen: set[str] = set()
+    codec = Encoder(budget)
+    try:
+        budget.text("RuntimeSchema")
+        for item in fields:
+            budget.field()
+            if type(item) is not RuntimeField or type(item.declaration) not in _RUNTIME:
+                raise SchemaError("RuntimeField requires an explicit built-in scalar declaration")
+            name = item.name
+            _validate_key(name)
+            if name.startswith("__") or name in seen:
+                raise SchemaError("invalid or duplicate runtime field name")
+            seen.add(name)
+            budget.text(name)
+            if type(item.declaration) is ex._IntervalField and item.declaration._interval not in (
+                ex.YearMonthInterval, ex.DayTimeInterval, ex.MonthDayNanoInterval,
+            ):
+                raise SchemaError("unknown runtime interval type")
+            definition = _from_declaration(name, item.declaration)
+            if definition.family is not None or definition.format_set:
+                raise SchemaError("runtime fields require base scalars without embedded formats")
+            _, _, metadata = _bound_items(definition.annotation)
+            if definition.alias is not None:
+                for alias in (definition.alias.name, *definition.alias.accept):
+                    budget.text(alias)
+            for rule in metadata:
+                if type(rule) is not Nullable:
+                    _validate_tree(codec.value_marker(rule), budget, json_depth=False)
+            definitions.append(ResolvedField(name, True, definition, None))
+        model = type("RuntimeSchema", (ValidationModel,), {})
+        resolved = ResolvedModel(model, tuple(definitions), extra)
+        _check_reserved_names(resolved)
+        decoder = Decoder(budget)
+        decoder.resolver._resolved[id(model)] = resolved
+        return decoder.compile(model, "RuntimeSchema")
+    except SchemaError as error:
+        raise _bounded(error) from None
+    except (TypeError, UnicodeError, KeyError, IndexError, RecursionError, OverflowError, AttributeError):
+        raise SchemaError("invalid runtime field declaration") from None

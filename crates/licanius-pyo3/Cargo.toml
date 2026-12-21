@@ -10,7 +10,7 @@ description = "Shared PyO3 declaration and result binding for Licanius"
 publish.workspace = true
 
 [dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.13.0" }
+licanius-engine = { path = "../licanius-engine", version = "=0.14.0" }
 pyo3 = "=0.29.0"
 
 [build-dependencies]

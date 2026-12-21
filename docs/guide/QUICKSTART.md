@@ -1,9 +1,11 @@
-# Start with Licanius 0.13.0
+<a name="start-with-licanius-0130"></a>
+# Start with Licanius 0.14.0
 
 Declare one model and pass it to a reader for each batch. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
 | Existing input | Start here | Install |
 |---|---|---|
+| Python columns | [Python columns](#python-columns) | `licanius.columns` in the 0.14 candidate |
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
 | Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
@@ -145,3 +147,20 @@ for report in (lc.records.read_one(row).validate(schema), lc.json.read(payload).
 ```
 
 The row and list indices start at zero. Use `Alias` to match an external key, and `T | None` to allow a present null. The same nested declaration accepts matching CPU Arrow batches. [Define nested schemas](SCHEMAS.md#nested-models-and-lists) · [Build a nested Arrow batch](ARROW.md#nested-structs-and-lists)
+
+## Python columns
+
+Install the Phase 0.14 candidate and import the standalone reader. Every
+column must be an exact list or tuple with the same length as its siblings.
+
+<!-- typecheck -->
+```python
+import licanius.api as api
+import licanius.columns as columns
+
+schema = api.compile_schema((api.RuntimeField("count", api.Int64().where(api.Gt(0))),))
+artifact = api.export_contract(schema)
+loaded = api.load_contract(artifact)
+report, result = columns.read({"count": [1, 2]}).normalize(loaded)
+assert report.valid and result == {"count": [1, 2]}
+```

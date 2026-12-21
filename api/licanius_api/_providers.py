@@ -6,6 +6,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from functools import cache
 from importlib import import_module
+from importlib.metadata import PackageNotFoundError, version
 from sys import modules
 from types import ModuleType
 from threading import RLock
@@ -108,32 +109,39 @@ class _IncompatibleAdapter(ImportError):
     """An adapter package from another release is installed."""
 
 
+@cache
+def _adapter_version(name: AdapterName) -> str | None:
+    try:
+        return version(f"licanius.{name}")
+    except PackageNotFoundError:
+        return None
+
+
 def _provider_module(name: AdapterName) -> ModuleType:
     module_name = f"licanius_{name}._provider"
+    from . import __version__
+
+    actual = _adapter_version(name)
+    if actual is not None and actual != __version__:
+        raise _IncompatibleAdapter(
+            f"licanius.{name} {actual} is not compatible with licanius.api {__version__}. "
+            "Install matching versions of licanius.api and the adapters."
+        )
     try:
         return import_module(module_name)
     except ModuleNotFoundError as error:
         if error.name not in (module_name, f"licanius_{name}"):
             raise
         if error.name == module_name:
-            # The package imports but predates the provider protocol.
-            from importlib.metadata import PackageNotFoundError, version
-
-            def installed(distribution: str) -> str:
-                try:
-                    return f" {version(distribution)}"
-                except PackageNotFoundError:
-                    return ""
-
             raise _IncompatibleAdapter(
-                f"licanius-{name}{installed(f'licanius-{name}')} is not compatible with "
-                f"licanius-api{installed('licanius-api')}; "
-                "install matching versions of licanius-api and the adapters"
+                f"licanius.{name} {actual or 'provider'} is not compatible with licanius.api {__version__}. "
+                "Install matching versions of licanius.api and the adapters."
             ) from error
-        help_text = "reinstall licanius with its required dependencies" if name == "records" else (
-            f"install licanius[{name}]"
+        extra = (
+            "reinstall licanius with its required dependencies" if name in ("records", "columns")
+            else f"install licanius[{name}]"
         )
-        raise ImportError(f"Licanius adapter {module_name!r} is missing; {help_text}") from error
+        raise ImportError(f"Licanius adapter {module_name!r} is missing. Install licanius.{name} or {extra}.") from error
 
 
 def _checked_adapter(provider: object, expected: AdapterName) -> Adapter:
@@ -160,7 +168,7 @@ def _checked_adapter(provider: object, expected: AdapterName) -> Adapter:
 def adapter_for(name: AdapterName) -> Adapter:
     provider = _checked_adapter(getattr(_provider_module(name), "ADAPTER", None), name)
     bind_intervals = getattr(provider, "bind_interval_types", None)
-    if name == "records" and bind_intervals is not None:
+    if name in ("records", "columns") and bind_intervals is not None:
         from ._exact import DayTimeInterval, MonthDayNanoInterval, YearMonthInterval
 
         return _checked_adapter(bind_intervals((YearMonthInterval, DayTimeInterval, MonthDayNanoInterval)), name)
@@ -175,7 +183,7 @@ class Diagnostics(Protocol):
 def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     # Looking for an acceleration hook never imports or validates a format provider.
     hook = None
-    for provider in ("licanius_records._provider", "licanius_json._provider", "licanius_arrow._provider"):
+    for provider in ("licanius_records._provider", "licanius_columns._provider", "licanius_json._provider", "licanius_arrow._provider"):
         hook = getattr(modules.get(provider), name, None)
         if hook is not None:
             break
@@ -218,7 +226,7 @@ diagnostics: Diagnostics = _Diagnostics()
 def prepare_settings(
     adapter: AdapterName | None, fields: list[FieldDeclaration], scalar_rules: list[_ScalarRules | None],
 ) -> _NativeSettingsPlan:
-    candidates: tuple[AdapterName, ...] = ("records", "json", "arrow") if adapter is None else (adapter,)
+    candidates: tuple[AdapterName, ...] = ("records", "columns", "json", "arrow") if adapter is None else (adapter,)
     missing: ImportError | None = None
     for name in candidates:
         try:
@@ -242,7 +250,7 @@ def _schema_description_checker() -> Callable[..., object]:
     """
     missing: ImportError | None = None
     incompatible: ImportError | None = None
-    for name in ("records", "json", "arrow"):
+    for name in ("records", "columns", "json", "arrow"):
         try:
             module = _provider_module(name)
         except _IncompatibleAdapter as error:
@@ -255,7 +263,7 @@ def _schema_description_checker() -> Callable[..., object]:
             _checked_adapter(getattr(module, "ADAPTER", None), name)
         except ImportError as error:
             incompatible = incompatible or _IncompatibleAdapter(
-                f"{error}; install matching versions of licanius-api and the adapters"
+                f"{error}; install matching versions of licanius.api and the adapters"
             )
             continue
         checker = getattr(module, "check_schema_description", None)
@@ -263,7 +271,7 @@ def _schema_description_checker() -> Callable[..., object]:
             return cast(Callable[..., object], checker)
         incompatible = incompatible or _IncompatibleAdapter(
             f"Licanius {name} adapter does not provide the schema checker; "
-            "install matching versions of licanius-api and the adapters"
+            "install matching versions of licanius.api and the adapters"
         )
     if incompatible is not None:
         raise incompatible

@@ -3,8 +3,8 @@ requires = ["setuptools==80.10.2", "wheel==0.46.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "licanius-api"
-version = "0.13.0"
+name = "licanius.api"
+version = "0.14.0"
 description = "Shared pure-Python reader API for Licanius"
 requires-python = ">=3.11"
 readme = "README.md"
@@ -14,10 +14,13 @@ dependencies = ["typing_extensions>=4.15,<5; python_version < '3.13'"]
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
-Documentation = "https://licanius.readthedocs.io/en/v0.13.0/"
+Documentation = "https://licanius.readthedocs.io/en/v0.14.0/"
 
 [tool.setuptools]
-packages = ["licanius_api"]
+packages = [
+  "licanius_api", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow",
+]
 
 [tool.setuptools.package-data]
 licanius_api = ["py.typed"]
+"*" = ["py.typed"]

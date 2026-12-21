@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INTERFACE = "licanius"
 API = "licanius-api"
 INTERFACES = (API, INTERFACE)
-ADAPTERS = ("licanius-records", "licanius-json", "licanius-arrow")
+ADAPTERS = ("licanius-records", "licanius-columns", "licanius-json", "licanius-arrow")
 CRATES = ("licanius-engine", "licanius-core", "licanius-pyo3")
 PROJECTS = (*INTERFACES, *ADAPTERS)
 # Publish dependencies first: every adapter and the facade pin licanius-api.
@@ -51,6 +51,7 @@ def require(condition, message):
 
 
 def check_requirements(project, metadata, version):
+    project = canonicalize_name(project)
     requirements = [Requirement(entry) for entry in metadata.get_all("Requires-Dist", [])]
     if project == API:
         expected = Requirement("typing_extensions>=4.15,<5; python_version < '3.13'")
@@ -71,7 +72,7 @@ def check_requirements(project, metadata, version):
             matched = [extra for extra in extras if requirement.marker.evaluate({"extra": extra})]
             require(len(matched) == 1, f"ambiguous optional requirement {requirement}")
             extras[matched[0]].add(text)
-    require(base == {f"{API}=={version}", f"licanius-records=={version}"}, "incorrect required interface pins")
+    require(base == {f"{API}=={version}", f"licanius-records=={version}", f"licanius-columns=={version}"}, "incorrect required interface pins")
     require(extras["json"] == {f"licanius-json=={version}"}, "incorrect JSON extra")
     require(extras["arrow"] == {f"licanius-arrow=={version}", "pyarrow"}, "incorrect Arrow extra")
 

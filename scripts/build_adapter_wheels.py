@@ -1,4 +1,4 @@
-"""Build the interface and all three private adapter wheels."""
+"""Build the interface and all four private adapter wheels."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def main() -> None:
 
 def build(options: argparse.Namespace, output: Path) -> None:
     if not options.interface_only:
-        for name in ("records", "json", "arrow"):
+        for name in ("records", "columns", "json", "arrow"):
             crate = ROOT / "crates" / f"licanius-{name}"
             command = [sys.executable, "-m", "maturin"]
             if options.sdist:

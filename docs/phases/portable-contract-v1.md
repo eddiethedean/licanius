@@ -1,0 +1,78 @@
+# Portable contract version 1 catalog
+
+Version 1 uses the JSON envelope documented in the [0.14 phase plan](0.14.md#portable-artifact-version-1).
+Object keys are ordered by Unicode code point on export. Use compact JSON with
+no trailing newline. Escape quotation marks, backslashes and control characters
+with JSON escaping. Emit Unicode scalar values directly as UTF-8. The loader
+accepts insignificant whitespace and escapes that decode to the same strings.
+The parser rejects duplicate decoded member names and malformed Unicode.
+
+## Fields and types
+
+The envelope requires `format`, `version`, `family`, `model_name`, `root`,
+`predicates` and `dataset_rules`. The known family names are `base`,
+`records`, `columns`, `json` and `arrow`. Fields and declarations keep
+their array order. Optional members below may be omitted.
+
+| Object | Required members after `kind` | Optional members |
+|---|---|---|
+| `struct` | `extra`, `fields`, `excluded` | Nested structures may carry `family` or `typed_dict` |
+| `list` | `item`, containing a type, nullability and rules | None |
+| `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`, `uint64`, `float32`, `float64`, `bool`, `utf8`, `binary`, `largeutf8`, `largebinary`, `date32`, `date64` | None | Compatible `annotation` label |
+| `yearmonthinterval`, `daytimeinterval`, `monthdaynanointerval` | None | None |
+| `time32`, `time64`, `duration` | `unit` | None |
+| `timestamp` | `unit`, `timezone` | None |
+| `decimal32`, `decimal64`, `decimal128`, `decimal256` | `precision`, `scale` | None |
+
+Each field gives `name`, `alias`, `accept`, `allow_name`, `nullable`,
+`type` and `rules`. An explicit field decoder contributes `format` with
+`"json"` or null. A specialized declaration may include `family`.
+An excluded field also gives its original zero-based `position` and its
+`if_present` policy, which is `"ignore"`, `"forbid"` or null to use
+the struct's extra policy.
+
+## Literal objects
+
+Tagged values are JSON objects containing `kind` and the members below.
+
+| Kind | Members and representation |
+|---|---|
+| `i64`, `u64`, `integer` | `value` as a canonical decimal string for signed 64-bit, unsigned 64-bit or the compiler's wider exact integer envelope |
+| `f32`, `f64` | `value` as eight or sixteen lowercase hexadecimal digits of finite IEEE bits in network order |
+| `binary` | `value` as lowercase hexadecimal byte pairs |
+| `ticks`, `coefficient` | `value` as a tagged exact integer |
+| `year_month_interval` | `months` as a tagged exact integer |
+| `day_time_interval` | `days`, `milliseconds` as tagged exact integers |
+| `month_day_nano_interval` | `months`, `days`, `nanoseconds` as tagged exact integers |
+| `physical_type` | `name` as a physical type tag, subject to the storage marker's integer width restrictions |
+
+Strings, flags and null use the corresponding JSON literal. Ordered collections
+use JSON arrays. The metadata charge counts decoded string values and decoded
+binary payload bytes. JSON member names and whitespace consume artifact
+bytes and parser scratch.
+
+## Rules
+
+| Rule tags | Members after `kind` |
+|---|---|
+| `gt`, `ge`, `lt`, `le`, `eq`, `ne`, `min`, `max`, `multiple_of`, `min_length`, `max_length`, `exact_length`, `min_byte_length`, `max_byte_length`, `exact_byte_length`, `starts_with`, `ends_with`, `contains` | `value` |
+| `range` | `lower`, `upper` |
+| `pattern` | `expr`, `mode` |
+| `one_of` | `values` |
+| `component` | `name`, `rule` |
+| `dictionary` | `index_type` |
+| `run_end` | `run_end_type` |
+| `not_blank`, `email`, `url`, `uuid` | None |
+
+Row and item predicates use `row` and `item` tags. Both have `rule_id`,
+`expression` and `on_null`. An item predicate also carries `scope`.
+A `field` reference has `path` as an array of field names.
+A `compare` expression gives `left`, `op` and `right`. The `all` and
+`any` tags give an `expressions` array and `not` carries one `expression`.
+
+Dataset rules carry `rule_id`. `monotonic` adds `field`, `strict` and
+`on_null`. `sequence_step` adds `field`, `step` and `on_null`.
+`group_count` adds `by`, `lower` and `upper`. `group_sum` adds `field`,
+`by`, `lower`, `upper` and `on_null`. Use null for an absent bound.
+The shared compiler checks rule compatibility, operand domains, references
+and capabilities.

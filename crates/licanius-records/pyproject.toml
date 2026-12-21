@@ -3,14 +3,14 @@ requires = ["maturin==1.14.1"]
 build-backend = "maturin"
 
 [project]
-name = "licanius-records"
-version = "0.13.0"
+name = "licanius.records"
+version = "0.14.0"
 description = "Native validation of Python records for Licanius"
 requires-python = ">=3.11"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
-dependencies = ["licanius-api==0.13.0"]
+dependencies = ["licanius.api==0.14.0"]
 
 [tool.maturin]
 python-source = "python"

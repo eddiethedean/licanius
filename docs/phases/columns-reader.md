@@ -7,7 +7,7 @@ search:
 
 # Phase 0.14 — columns reader
 
-**Scheduled for [0.14.0](../../ROADMAP.md#0140--portable-validation-contracts) by [ADR-047](../DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014).** Implementation and release approval are pending. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration).
+**Scheduled for [0.14.0](../../ROADMAP.md#0140--portable-validation-contracts) by [ADR-047](../DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014).** The candidate includes the reader. Release qualification is in progress. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration).
 
 **Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records.read` reads a list of row dicts. `lc.columns.read` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. For matching column names, the same model gives the same cell findings on both readers. The columns reader checks source shape and names once before scanning rows.
 
@@ -43,7 +43,7 @@ assert data["quantity"] == [2, 1, "4"]  # Source unchanged
 | `lc.columns.read(data, *, max_rows=None, formats=None)` | Returns an `lc.columns.Reader[lc.columns.Settings]`. `data` must be an exact `dict`. Anything else raises `UnsupportedInputError` in the factory. The reader is reusable and reopenable because the mapping can be read again. |
 | `reader.validate`, `reader.normalize`, `reader.check_support`, `reader.estimate_workspace` | The [common interface](../READERS.md#common-interface), unchanged. `check_support` and `estimate_workspace` never touch the mapping. No `check_schema`. A schema query returns an unsupported reason, as on records and JSON. |
 | `lc.columns.Reader`, `lc.columns.Settings` | Defined in `licanius_api` beside the other reader bases and re-exported. Custom readers subclass `lc.columns.Reader` and implement `open_source()`, as for [any reader](../READERS.md#writing-a-reader). |
-| `licanius_api.columns` and `licanius.columns` | Proposed exports are `read`, `Reader`, `Settings` and `Model`. The native provider lives in `licanius.columns`. |
+| `licanius_api.columns` and `licanius.columns` | The exports are `read`, `Reader`, `Settings` and `Model`. The native provider lives in `licanius.columns`. |
 
 `lc.columns.Settings` has `max_rows: Size | None` and `formats: Formats | None`, with the same meaning as `lc.records.Settings`. Settings follow the [settings rules](../READERS.md#reader-settings) unchanged.
 

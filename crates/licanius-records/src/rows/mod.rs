@@ -1,4 +1,5 @@
 //! Serial traversal of exact Python dictionaries and one-pass producers.
+use crate::columns::ColumnRows;
 use crate::errors::internal_error;
 use crate::row_engine as licanius_core;
 use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
@@ -976,6 +977,15 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         ));
     }
 
+    if matches!(input, RowInput::Many { max_rows: None, .. })
+        && output_source.is_none()
+        && emit.is_none()
+        && config.exact_rows.is_empty()
+        && let Ok(columns) = source.cast_exact::<ColumnRows>()
+        && columns.borrow().matches(py, config.field_keys)?
+    {
+        return run_columns::<COERCE, SUMMARY>(config, input, columns, workspace);
+    }
     let mut output = output_source.map(NormalizedRows::new);
     let mut next = if list.is_some() {
         None
@@ -1084,4 +1094,71 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         return Ok((report, Some((rows,).into_pyobject(py)?.unbind().into_any())));
     }
     Ok((report, output.map(|rows| rows.finish().into_any())))
+}
+
+/// Validate matching flat columns directly. The row kernel still handles
+/// values whose rules need conversion or variable-width scratch.
+fn run_columns<'py, const COERCE: bool, const SUMMARY: bool>(
+    config: RowValidationConfig<'_>,
+    input: RowInput<'_, 'py>,
+    columns: &Bound<'py, ColumnRows>,
+    mut workspace: RowWorkspace,
+) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
+    let py = columns.py();
+    let mut count = 0u64;
+    let mut iterator = None;
+    loop {
+        let mut bound = columns.try_borrow_mut()?;
+        if bound.position == bound.length {
+            break;
+        }
+        if bound.position.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        let mut errors = 0u64;
+        let mut fast = true;
+        for (index, rule) in config.row_rules.iter().enumerate() {
+            let value = bound.cell(py, index)?;
+            let code = if value.is_none() {
+                Some((!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed))
+            } else {
+                rule.check_prepared::<COERCE>(&value)
+            };
+            let Some(code) = code else {
+                fast = false;
+                break;
+            };
+            errors += u64::from(code.is_some());
+            workspace.codes[index] = workspace::FieldFinding::new(code.map(Into::into));
+        }
+        if fast {
+            bound.position += 1;
+            if errors != 0 {
+                workspace.counters.error_count =
+                    checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
+                        NativeCountOverflowError::new_err("validation error count overflow")
+                    })?;
+                emit_fields::<SUMMARY>(py, &config, count, &mut workspace)?;
+            }
+        } else {
+            drop(bound);
+            if iterator.is_none() {
+                iterator = input.open(false)?;
+            }
+            let row_index = usize::try_from(count)
+                .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
+            let row = input
+                .next(&mut iterator, row_index)?
+                .ok_or_else(|| internal_error("bound column iterator ended early"))?;
+            scan_row::<COERCE, false, SUMMARY>(&config, &row, count, false, &mut workspace)?;
+        }
+        count = checked_count_add(count, 1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+    }
+    py.check_signals()?;
+    workspace.counters.rows_examined = count;
+    Ok((
+        render_row_report(py, &workspace, config.schema, workspace.managed_bytes)?,
+        None,
+    ))
 }

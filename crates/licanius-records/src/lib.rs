@@ -1,5 +1,6 @@
 //! Private native extension for Python record traversal.
 mod binding;
+mod columns;
 mod embedded_json;
 mod row_engine;
 mod rows;
@@ -86,6 +87,11 @@ fn open_rows<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, pyo3::types
 
 #[pymodule]
 fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    register(module)
+}
+
+/// Install the shared record plan and protocol bindings in a native module.
+pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::check_validation_wire,
         module
@@ -149,4 +155,9 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<NativeSchemaError>(),
     )?;
     Ok(())
+}
+
+/// Install the column source type from this copy of the shared scan kernel.
+pub fn register_columns(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<columns::ColumnRows>()
 }

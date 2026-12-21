@@ -3,23 +3,23 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
-[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.13.0)](https://licanius.readthedocs.io/en/v0.13.0/)
+[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.14.0)](https://licanius.readthedocs.io/en/v0.14.0/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
-[![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://licanius.readthedocs.io/en/v0.13.0/LICENSE)
+[![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://licanius.readthedocs.io/en/v0.14.0/LICENSE)
 
 **Validate batches of data against a Python schema.**
 
 Licanius checks flat and nested records in Python, UTF-8 JSON and Arrow against one compiled model. Reports give exact failure counts and an ordered, capped sample of diagnostics, and Arrow validation borrows compatible buffers instead of copying them.
 
-[Documentation](https://licanius.readthedocs.io/en/v0.13.0/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.13.0/docs/API/) · [Upgrading from 0.12](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/MIGRATIONS/#upgrade-to-013) · [Release notes](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/)
+[Documentation](https://licanius.readthedocs.io/en/v0.14.0/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.14.0/docs/API/) · [Upgrading from 0.12](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/MIGRATIONS/#upgrade-to-013) · [Release notes](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/)
 
 ## Install
 
 ```bash
-python -m pip install --only-binary=:all: "licanius==0.13.0"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0"
 ```
 
-Use CPython 3.11 or later. The base install includes the native records adapter, including on native Windows ARM64. Add `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/INSTALL/#tested-compatibility)
+Build the local wheel directory with the [candidate build instructions](https://licanius.readthedocs.io/en/v0.14.0/CONTRIBUTING/#local-setup-and-checks) for Phase 0.14. Use CPython 3.11 or later. The base install includes the native records and columns adapters, including on native Windows ARM64. Add `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#tested-compatibility)
 
 ## <a name="quick-start"></a>Read a source
 
@@ -46,11 +46,11 @@ report, normalized = reader.normalize(Order, coerce=True)
 print(normalized)  # [{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]
 ```
 
-An aliased field accepts only its alias, so a row keyed `order_id` would report `forbidden_name`. [Readers and sessions](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#readers) · [Coercion guide](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/COERCION/)
+An aliased field accepts only its alias, so a row keyed `order_id` would report `forbidden_name`. [Readers and sessions](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#readers) · [Coercion guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/COERCION/)
 
 ## Read your own source
 
-Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. The CSV example yields a one-pass iterator. A context manager keeps the source open, and repeat scans within that session require a reader that can restart traversal. [Reader sessions](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#reader-sessions)
+Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. The CSV example yields a one-pass iterator. A context manager keeps the source open, and repeat scans within that session require a reader that can restart traversal. [Reader sessions](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#reader-sessions)
 
 ```python
 import csv
@@ -129,7 +129,7 @@ except lc.ValidationError as exc:
 - **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
 - **Errors.** `raise_for_errors()` raises `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for a capability gap. Each exception carries the report.
 
-[Reports and issues](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#reports-and-issues) · [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/RESOURCES/)
+[Reports and issues](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#reports-and-issues) · [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/RESOURCES/)
 
 ## <a name="arrow-tables"></a><a name="flat-json"></a>One model, three formats
 
@@ -168,21 +168,21 @@ for reader in (
     print(issue.render_path(), issue.code)  # products[1].quantity lower_bound
 ```
 
-Paths use Python field names and zero-based list indices. [Python records](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ROWS/) · [JSON guide and limits](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/JSON/) · [Arrow validation](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ARROW/) · [Nested models and lists](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#nested-models-and-lists)
+Paths use Python field names and zero-based list indices. [Python records](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ROWS/) · [JSON guide and limits](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/JSON/) · [Arrow validation](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/) · [Nested models and lists](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#nested-models-and-lists)
 
 ## <a name="why-licanius"></a>More in the guides
 
-- [Share fields with model inheritance](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/SCHEMAS/#share-fields-with-inheritance) and declare [text, binary and membership rules](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/SCHEMAS/#text-binary-and-membership). [Schema guide](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/SCHEMAS/)
-- [Check order and totals across Arrow batches](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/DATASETS/) with ordered dataset rules, and [compare fields](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/PREDICATES/) with typed predicates.
-- [Validate timestamps and decimals](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ARROW/#validate-timestamps-and-decimals), [convert Arrow text columns](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ARROW/#explicit-arrow-text-conversion) to typed tables, and validate [dictionary and run-end encoded columns](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ARROW/#encoded-columns).
-- [Bound workspace, rows and output](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/RESOURCES/), and keep exact counts with capped detail. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/RESOURCES/)
+- [Share fields with model inheritance](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/SCHEMAS/#share-fields-with-inheritance) and declare [text, binary and membership rules](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/SCHEMAS/#text-binary-and-membership). [Schema guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/SCHEMAS/)
+- [Check order and totals across Arrow batches](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/DATASETS/) with ordered dataset rules, and [compare fields](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/PREDICATES/) with typed predicates.
+- [Validate timestamps and decimals](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/#validate-timestamps-and-decimals), [convert Arrow text columns](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/#explicit-arrow-text-conversion) to typed tables, and validate [dictionary and run-end encoded columns](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/#encoded-columns).
+- [Bound workspace, rows and output](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/RESOURCES/), and keep exact counts with capped detail. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/RESOURCES/)
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-On an Apple M4 Pro with CPython 3.11, the published 0.13.0 wheels cut paired median validation time by 23.3% versus 0.12.2 for one million nested Python records with sparse failures. Normalizing 65,536 unchanged single-field records took 9.4% longer on an EPYC 7763 runner and 7.7% longer on an EPYC 9V74 runner. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
+On an Apple M4 Pro with CPython 3.11, the published 0.13.0 wheels cut paired median validation time by 23.3% versus 0.12.2 for one million nested Python records with sparse failures. Normalizing 65,536 unchanged single-field records took 9.4% longer on an EPYC 7763 runner and 7.7% longer on an EPYC 9V74 runner. [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.14.0/benchmarks/#phase-013-reader-comparison)
 
 ## Compatibility
 
-Native adapter wheels target x86-64 and ARM64 on Linux, macOS and Windows. Windows ARM64 covers records, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.13.0/ROADMAP/)
+Native adapter wheels target x86-64 and ARM64 on Linux, macOS and Windows. Windows ARM64 covers records, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.14.0/ROADMAP/)
 
-<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.13.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.13.0/CHANGELOG/) · [Support](https://licanius.readthedocs.io/en/v0.13.0/SUPPORT/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://licanius.readthedocs.io/en/v0.13.0/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.13.0/LICENSES/THIRD-PARTY-NOTICES/)
+<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.14.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.14.0/CHANGELOG/) · [Support](https://licanius.readthedocs.io/en/v0.14.0/SUPPORT/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://licanius.readthedocs.io/en/v0.14.0/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.14.0/LICENSES/THIRD-PARTY-NOTICES/)

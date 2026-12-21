@@ -805,7 +805,7 @@ def test_adapter_from_another_release_is_named(monkeypatch: pytest.MonkeyPatch) 
         raise error
 
     monkeypatch.setattr(_providers, "import_module", before_the_provider_protocol)
-    with pytest.raises(ImportError, match=r"licanius-records .*is not compatible with licanius-api .*matching versions"):
+    with pytest.raises(ImportError, match=r"licanius\.records .*is not compatible with licanius\.api .*matching versions"):
         _providers._schema_description_checker()
 
 

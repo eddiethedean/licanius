@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 candidate
+
+Add portable validation contracts, scalar runtime compilation, native Python
+columns and independent dotted adapter imports. See the
+[candidate notes](docs/releases/0.14.0.md) for verification status.
+
 ## 0.13.0
 
 Breaking release: the 0.12 validation methods are replaced by readers. [Release notes](docs/releases/0.13.0.md) · [Migration guide](docs/guide/MIGRATIONS.md#upgrade-to-013)

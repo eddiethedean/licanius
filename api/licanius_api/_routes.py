@@ -384,11 +384,11 @@ def _merged_report(
     )
 
 
-def _iter_rows(source: Iterable[object]) -> Iterator[object]:
+def _iter_rows(source: Iterable[object], adapter: AdapterName = "records") -> Iterator[object]:
     """Pull one pass of records lazily, reporting a failing source as ProducerError."""
     if isinstance(source, (dict, str, bytes)):
         raise UnsupportedInputError("rows must be an iterable of exact dictionaries")
-    opened = _providers._provider_module("records").open_rows(source)
+    opened = _providers._provider_module(adapter).open_rows(source)
     raise_failure(opened)
     iterator = cast(Iterator[object], opened)
 
@@ -483,8 +483,8 @@ def _settings_key(settings: object) -> object:
 def _prepare_operation(
     schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
 ) -> Prepared | UnsupportedReason:
-    if adapter == "records":
-        return prepare_records(schema, settings, req, single=single)
+    if adapter in ("records", "columns"):
+        return prepare_records(schema, settings, req, single=single, adapter=adapter)
     if adapter == "json":
         return prepare_json(schema, settings, req)
     return prepare_arrow(schema, settings, req)
@@ -629,8 +629,15 @@ class _EmbeddedJson:
 
 def prepare_records(
     schema: CompiledSchema, settings: object, req: Request, *, single: bool,
+    adapter: AdapterName = "records",
 ) -> Prepared | UnsupportedReason:
-    adapter: AdapterName = "records"
+    from ._column_source import ColumnOutput, inspect_columns, reservation
+
+    columns = adapter == "columns"
+    public_req = req
+    reserved = reservation(schema._binding, req) if columns else 0
+    if columns:
+        req = replace(req, options=replace(req.options, max_workspace_bytes=max(0, req.budget - reserved)))
     op = req.operation
     if op is ValidationOperation.CHECK_SCHEMA:
         return _reason(adapter, op, "check_schema")
@@ -656,7 +663,7 @@ def prepare_records(
         "max_errors": req.cap, "memory_budget": req.budget, "max_rows": None, "summarize": req.summarize,
     }
     if (
-        normalize and not single and mode == "direct" and len(root.active) == 1
+        normalize and not columns and not single and mode == "direct" and len(root.active) == 1
         and not schema._predicates and _providers._records_repeat_output(strict=not req.coerce)
     ):
         binding = root.active[0]
@@ -666,7 +673,7 @@ def prepare_records(
             if not req.coerce:
                 coerce_options["strict"] = True
     normalizer: Callable[..., object] | None = None
-    if normalize and (req.coerce or "strict" in coerce_options):
+    if normalize and not columns and (req.coerce or "strict" in coerce_options):
         prepared = _native(schema, mode, adapter, "coerce", coerce_options)
         if isinstance(prepared, _Rejected):
             return _reason(adapter, op, prepared.feature, prepared.path, prepared.rule_id)
@@ -676,18 +683,24 @@ def prepare_records(
         schema, mode, adapter,
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
-    provider = _providers._provider_module("records") if formats else None
+    column_provider = _providers._provider_module("columns") if columns else None
+    provider = _providers._provider_module(adapter) if formats else None
     parser_bytes, max_embedded_bytes = provider.embedded_json_workspace() if provider is not None else (0, 0)
 
     def estimate() -> WorkspaceEstimate:
         planned = native_estimate()
-        if provider is None:
+        if provider is not None:
+            return replace(planned, required_bytes=None, categories=(), estimate="unknown")
+        if not columns or planned.required_bytes is None:
             return planned
-        return replace(planned, required_bytes=None, categories=(), estimate="unknown")
+        return replace(
+            planned, required_bytes=planned.required_bytes + reserved,
+            categories=(*planned.categories, ("column_binding", reserved)),
+        )
 
     translator = Translator(root, mode, schema)
     streaming = not normalize and not single
-    ceiling = max_rows
+    ceiling = None if columns else max_rows
     stream_normalizer = _native_later(schema, mode, adapter, "normalize_stream", {
         **validate_options, "max_rows": row_limit,
     }) if normalize and not single else None
@@ -695,7 +708,7 @@ def prepare_records(
         **validate_options, "max_errors": req.cap, "max_rows": ceiling if streaming else None,
     })
 
-    if streaming and not normalize and not req.summarize and mode != "canonical":
+    if streaming and not columns and not normalize and not req.summarize and mode != "canonical":
         direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
 
         # The support check already prepared the unbounded row request.
@@ -727,12 +740,12 @@ def prepare_records(
         return _merged_report(op, raw, translator, req, 1, findings)
 
     def run(source: object) -> object:
-        incremental = normalize and not single and (type(source) is not list or mode == "canonical")
+        incremental = normalize and not single and (columns or type(source) is not list or mode == "canonical")
         if single:
             rows: Iterable[object] = [source]
         elif incremental or streaming:
             rows = (
-                _iter_rows(cast(Iterable[object], source))
+                _iter_rows(cast(Iterable[object], source), adapter)
                 if type(source) is not list and (mode == "canonical" or incremental)
                 else cast(Iterable[object], source)
             )
@@ -776,20 +789,32 @@ def prepare_records(
         if incremental:
             assert stream_normalizer is not None
             builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
-            builder.budget.charge(LIST_BASE)
+            column_output: ColumnOutput | None = None
+            if not columns:
+                builder.budget.charge(LIST_BASE)
             built: list[dict[str, object]] = []
             limited: LimitExceededError | None = None
 
+            def discard() -> None:
+                built.clear()
+                if column_output is not None:
+                    column_output.clear()
+
             def emit(row: object) -> bool:
-                nonlocal limited
+                nonlocal limited, column_output
                 if row is None or (findings is not None and findings.total):
-                    built.clear()
+                    discard()
                     return False
                 try:
-                    built.append(builder.record_growth(row, root))
+                    if columns:
+                        if column_output is None:
+                            column_output = ColumnOutput(builder, root)
+                        column_output.append(row)
+                    else:
+                        built.append(builder.record_growth(row, root))
                 except LimitExceededError as error:
-                    built.clear()
-                    if type(source) is not list:
+                    discard()
+                    if not columns and type(source) is not list:
                         raise
                     limited = error
                     return False
@@ -806,6 +831,10 @@ def prepare_records(
                 return report, None
             if limited is not None:
                 raise limited
+            if columns:
+                if column_output is None:
+                    column_output = ColumnOutput(builder, root)
+                return report, column_output.output
             return report, built
         batch = normalize and not single and not req.coerce
         if normalizer is not None:
@@ -856,6 +885,36 @@ def prepare_records(
         if single:
             return report, builder.struct(values[0], root)
         return report, builder.records(values, root)
+
+    if column_provider is not None:
+        def run_columns(source: object) -> object:
+            bound = inspect_columns(source, root, public_req, row_limit, reserved)
+            if isinstance(bound, ValidationReport):
+                return (bound, None) if normalize else bound
+            length, entries = bound
+            rows = column_provider.column_rows(entries, length)
+            result = run(rows)
+            report, output = cast(tuple[ValidationReport, object], result) if normalize else (cast(ValidationReport, result), None)
+            workspace = report.workspace
+            managed = workspace.managed_bytes + reserved
+            report = ValidationReport._data(
+                report.rows_examined, cast(int, report.error_count), report.errors, report.failure_summary,
+                max_errors=public_req.cap, summarize=public_req.summarize,
+                header=data_header(
+                    op, 1, report.execution.effective_workers, report.execution.simd_backends,
+                    managed, (*workspace.categories, ("column_binding", reserved)), public_req.budget,
+                ),
+            )
+            return (report, output) if normalize else report
+
+        def preflight_columns() -> None:
+            required = native_estimate().required_bytes
+            if required is not None and required + parser_bytes + reserved > public_req.budget:
+                raise MemoryBudgetError(required + parser_bytes + reserved, public_req.budget)
+            if normalize and public_req.max_output_bytes < DICT_BASE:
+                raise LimitExceededError("max_output_bytes", public_req.max_output_bytes)
+
+        return Prepared(run_columns, estimate, preflight_columns)
 
     preflight = _preflight(
         req, native_estimate, DICT_BASE if single else LIST_BASE, additional_workspace=parser_bytes,

@@ -3,7 +3,7 @@
 Native validation for Python dictionaries and nested records in Licanius. Installing `licanius` brings in the matching records adapter. Use `lc.records.read_one()` or `lc.records.read()` to read one dict or an iterable of dicts, or subclass `lc.records.Reader` to read your own source.
 
 ```sh
-python -m pip install --only-binary=:all: "licanius==0.13.0"
+python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0"
 ```
 
 ```python
@@ -20,7 +20,7 @@ report, rows = records.read([{"value": "2"}]).normalize(Reading, coerce=True)
 assert report.valid and rows == [{"value": 2}]
 ```
 
-Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ROWS/) for supported inputs and explicit conversion.
+Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ROWS/) for supported inputs and explicit conversion.
 
 ## Historical benchmarks from 0.12.2
 

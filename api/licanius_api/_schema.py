@@ -229,7 +229,7 @@ class ValidationModel:
 def _compile(
     model: type, predicates: tuple[RowPredicate | ItemPredicate, ...], dataset_rules: tuple[DatasetRule, ...],
 ) -> CompiledSchema:
-    from ._compiled import _Binder, check_model_families
+    from ._compiled import _Binder
     from ._model import ModelResolver
 
     if not isinstance(model, type) or not issubclass(model, ValidationModel) or model is ValidationModel:
@@ -237,8 +237,19 @@ def _compile(
     if type(predicates) is not tuple or type(dataset_rules) is not tuple:
         raise SchemaError("predicates and dataset_rules must be exact tuples")
     resolver = ModelResolver(ValidationModel)
-    binder = _Binder(resolver)
+    return _compile_resolved(model, predicates, dataset_rules, resolver, _Binder(resolver))
+
+
+def _compile_resolved(
+    model: type, predicates: tuple[RowPredicate | ItemPredicate, ...],
+    dataset_rules: tuple[DatasetRule, ...], resolver: ModelResolver, binder: _Binder,
+    *, model_name: str | None = None,
+) -> CompiledSchema:
+    from ._compiled import check_model_families
+
     binding = binder.model(model)
+    if model_name is not None:
+        binding = dataclasses.replace(binding, model_name=model_name)
     check_model_families(binding)
     # Lower every wire mode now, while the classes are at hand, so the snapshot
     # never re-reads annotations and never keeps a model class alive.
