@@ -9,11 +9,11 @@ from typing import Annotated
 
 if len(sys.argv) == 2:
     root = Path(sys.argv[1])
-    labels = ["baseline", "control", "experiment", "candidate"]
+    labels = ["baseline", "previous", "candidate"]
     pairs = []
     for i in range(12):
-        order = labels[i%4:] + labels[:i%4]
-        if i >= 4:
+        order = labels[i%len(labels):] + labels[:i%len(labels)]
+        if i >= 6:
             order.reverse()
         pair = {}
         for label in order:
@@ -114,4 +114,38 @@ for name in cases[::1 if int(iteration)%2 == 0 else -1]:
         time_call(name+".native",direct)
     del rows
 
+schema = Quantity.compile()
+for n in (4095, 4096, 8191, 8192, 12289, 16383, 16384, 65536):
+    rows = [{"qty":3} for _ in range(n)]
+    if new:
+        def normalize(): return lc.records.read(rows).normalize(schema,coerce=True)
+    else:
+        def normalize(): return schema.coerce_rows(rows)
+    report, data = normalize()
+    assert report.rows_examined == n and report.error_count == 0 and not report.errors
+    assert data == rows == [{"qty":3}]*n
+    if new:
+        assert all(a is not b for a,b in zip(rows,data)) and len(set(map(id,data))) == n
+    else:
+        assert all(a is b for a,b in zip(rows,data))
+    del report,data
+    # Keep the result alive through the stop timestamp, matching the release controls.
+    samples, free_times = [], []
+    for i in range(56):
+        start = perf_counter_ns()
+        result = normalize()
+        stop = perf_counter_ns()
+        del result
+        free = perf_counter_ns()
+        samples.append(stop-start)
+        free_times.append(free-stop)
+    stats["normalize."+str(n)] = samples[25:]
+    stats["dispose."+str(n)] = free_times[25:]
+    if not new:
+        def owned():
+            report, data = normalize()
+            return report, [item.copy() for item in data]
+        time_call("owned."+str(n),owned)
+    else:
+        stats["owned."+str(n)] = samples[25:]
 print(json.dumps(stats))
