@@ -59,8 +59,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-045 | accepted for planning | Set the 0.13 package graph, protocol, report invariants, resource defaults and evidence rules. |
 | ADR-046 | accepted for planning | Narrow 0.13 to the reader API, move ordered rules on records and JSON and exact summaries to follow-ups, and adopt exact-key aliases with Python-name output. |
 | ADR-047 | accepted for planning | Ship the columns reader as a required native adapter in 0.14. |
+| ADR-048 | planning revision | Keep the 0.14 columns and 0.20 CSV slots and qualify Parquet Variant separately in 0.21. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-048 — 2026-12-21 — Separate Parquet Variant qualification
+
+- **Context.** The seven other canonical extensions share metadata dispatch and storage checks. Variant also requires a recursive binary decoder, reconciliation with typed fields and independent fixtures for three storage forms. CSV has an approved 0.20 slot and no dependency on Variant.
+- **Options.** Keep all eight extensions in 0.19, move CSV, or give Variant the next open slot after CSV.
+- **Decision.** Keep [0.19](../ROADMAP.md#0190--canonical-arrow-extensions) for the seven other canonical extensions. Keep [0.20](../ROADMAP.md#0200--native-csv-ingestion) and its V6 targets unchanged. Assign the complete Variant feature to [0.21](../ROADMAP.md#0210--parquet-variant). This revises the grouping in ADR-033 and the extension schedule in ADR-044. Preserve ADR-047 and the [0.14 gates](phases/0.14.md).
+- **Consequences.** Move 19C and 19D to 21A and 21B. Apply the common extension correctness and distribution checks to Variant as well. Verify the full extension set in 0.21 and again during unversioned final qualification. Parquet file ingestion remains independent.
+- **Owner and evidence.** The maintainer requested clearer phase boundaries and delegated phase splits. This planning revision authorizes no implementation or publication. All affected gates remain pending.
 
 ### ADR-047 — 2026-12-19 — Ship the columns reader in 0.14
 

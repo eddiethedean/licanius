@@ -133,7 +133,9 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
+          - Phase 0.14 portable contracts and columns: docs/phases/0.14.md
           - Phase 0.14 columns reader: docs/phases/columns-reader.md
+          - Phase 0.20 CSV reader: docs/phases/csv-reader.md
           - Phase 0.13 implementation plan: docs/phases/0.13.md
           - Reader API follow-ups:
               - Application settings: docs/phases/application-settings.md
@@ -146,7 +148,6 @@ nav:
               - JSON Lines reader: docs/phases/ndjson-reader.md
               - Tuples reader: docs/phases/tuples-reader.md
               - Objects reader: docs/phases/objects-reader.md
-              - CSV reader: docs/phases/csv-reader.md
               - Parquet reader: docs/phases/parquet-reader.md
               - DataFrame sources: docs/phases/dataframe-sources.md
               - Adapter extensions: docs/phases/adapter-extensions.md

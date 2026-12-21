@@ -9,7 +9,7 @@ search:
 
 **Scheduled for [0.14.0](../../ROADMAP.md#0140--portable-validation-contracts) by [ADR-047](../DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014).** Implementation and release approval are pending. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration).
 
-**Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records.read` reads a list of row dicts. `lc.columns.read` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. The same model gives the same findings on both readers.
+**Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records.read` reads a list of row dicts. `lc.columns.read` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. For matching column names, the same model gives the same cell findings on both readers. The columns reader checks source shape and names once before scanning rows.
 
 **0.13 baseline.** Base this work on the installed 0.13 reader API, [protocol 2](../READERS.md#generating-adapter-payloads) and the five-distribution layout. The facade requires `licanius-api` and `licanius-records`. `licanius-records`, `licanius-json` and `licanius-arrow` share `licanius-engine`, `licanius-pyo3` and the private provider pattern. `scripts/check_adapter_only_install.py` checks each adapter installed alone. Ordered dataset rules on records follow [their own phase](record-dataset-rules.md). Columns inherits whatever records supports at its release.
 
@@ -54,13 +54,13 @@ assert data["quantity"] == [2, 1, "4"]  # Source unchanged
 | Source condition | Finding |
 |---|---|
 | Required field has no column | `missing_field`, schema scope, field owner |
-| Alias and Python name both present for one field | `duplicate_field`, schema scope, field owner |
+| Multiple accepted spellings present for one field | `duplicate_field`, schema scope, field owner |
 | Python name present where `allow_name=False` | `forbidden_name`, schema scope, field owner |
 | Undeclared column with `extra="forbid"` | `extra_field`, schema scope, unbound |
 
-Any schema finding ends the operation at the metadata stage. No cell is read. Optional fields with no column are absent from every row. An `if_present` field with no column produces no finding. A column cannot be partly absent. Nested models inside cells use the records rules for missing and extra keys, at field and row scope.
+Any schema finding ends the operation at the metadata stage. No cell is read. Every active field requires a column, including [nullable fields](../guide/ROWS.md). Nullability permits a cell containing `None`. A missing excluded field always passes. Apply the inherited extra policy or explicit `if_present` policy to excluded names that occur. A column cannot be partly absent. Nested models inside cells use the records rules for missing and extra keys, at field and row scope.
 
-**Normalization output.** `normalize` returns a fresh `dict` of fresh `list` columns. Keys follow the model's field order and the selected [output names](../READERS.md#output-names-and-round-trips). Excluded and ignored columns are dropped. Nested cells are fresh dicts and lists built exactly as records builds them. Charge output with the records accounting, as cells are produced, against `max_output_bytes`. An invalid, unsupported or failed operation returns `None` and no partial output. `names="auto"` round-trips to the source keys.
+**Normalization output.** `normalize` returns a fresh `dict` of fresh `list` columns. Keys follow the model's field order and the selected [output names](../READERS.md#output-names-and-round-trips). Excluded and ignored columns are dropped. Nested cells are fresh dicts and lists built exactly as records builds them. Charge output with the records accounting, as cells are produced, against `max_output_bytes`. An invalid or unsupported operation returns `(report, None)`. An operational failure raises and discards provisional output. Use `names="python"` by default or `names="alias"` for primary aliases recursively. Never emit input-only alternatives. Reject `names="auto"` before acquisition.
 
 **Conversions and formats.** `coerce=True` uses the records conversion rules for each cell. `formats` binds embedded JSON per field exactly as records does, including defaults, overrides and `invalid_json`. Embedded JSON parsing uses the shared engine code linked into this wheel. No import of `licanius_json` and no Python callback per cell.
 
@@ -124,12 +124,13 @@ Pin every internal dependency to the same release. Ship `py.typed` and license f
 
 Author expected reports independently of production compilation and execution. Then require transposition parity as an extra check, not as the oracle.
 
-- **Transposition parity.** For every fixture in the records conformance suites, build the columns form and compare with `lc.records.read(rows)`. Require identical status, stage, counts, ordered `(row, field, path, code)` tuples and normalized output after transposing back. Cover caps 0, 1, 100 and above the total. The only allowed differences are the name findings in the table above, which records reports at field or row scope per row.
+- **Transposition parity.** Classify every records fixture. Compare losslessly transposable rows with a common, schema-valid set of exact string keys against `lc.records.read(rows)`. Require identical status, stage, counts, ordered `(row, field, path, code)` tuples and normalized output after transposing back. Cover caps 0, 1, 100 and above the total.
+- **Separate expectations.** For column name errors use the schema findings above, with no cell scan. Test empty mappings and named empty columns independently. Record why a fixture has no equivalent column source, including varying keys, malformed rows and nonempty sequences of empty dictionaries. Never insert nulls for missing keys or drop extra keys to force parity. Keep the original records tests.
 - **Equal lengths.** Equal, empty, zero-key, one-key and many-key mappings. A short or long column first, last, ignored, excluded and with an alias. Check the reported column and lengths. Check no cell is read, no report or output is published and the reader stays usable. Change a reusable mapping between passes.
 - **Source types.** Exact dict and subclass, non-string and `str` subclass keys, list, tuple, list subclass, range, generator, NumPy array, `array.array` and mapping values. Require explicit rejection with bounded messages.
-- **Names.** Every row of the name table, with aliases, `allow_name=False`, excluded fields, `extra` modes, `if_present` and nested models. Check no row scan on any schema finding.
+- **Names.** Every row of the name table, with missing nullable columns, aliases, `allow_name=False`, excluded fields, `extra` modes, `if_present` and nested models. Check no row scan on any schema finding.
 - **Row indices.** First, last and middle rows. Nested fields, list items, row predicates and embedded JSON at the same rows. Shuffle key order in the source and require the same report.
-- **Normalization.** Strict and converted output, all three name modes, nested and embedded values, source immutability, fresh containers and output after the reader closes. Exact-fit and one-byte-short `max_output_bytes`. Late failure in the last row leaves no output.
+- **Normalization.** Strict and converted output, both output name modes, rejection of unknown modes, nested and embedded values, source immutability, fresh containers and output after the reader closes. Exact-fit and one-byte-short `max_output_bytes`. Late failure in the last row leaves no output.
 - **Limits and lifecycle.** `max_rows` at, below and one above the length. Workspace exact fit and one byte short. The [session traces](0.13.md#p04--session-ownership-and-custom-sources) for the reusable built-in and a custom `lc.columns.Reader`.
 - **Typing.** mypy `--strict` and Pyright on the factory, settings, custom subclass and returned output type. The same class identities with each adapter imported first.
 - **Rust.** Unit tests for the shared cell module run from both crates. Records results unchanged after the move.
@@ -151,7 +152,7 @@ These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation
 |---|---|
 | C1 — API and typing | Factory, reader, settings and family model exported from `licanius.columns` and `licanius_api.columns` with one identity. Typing results above. |
 | C2 — equal lengths and names | All equal-length and name cases above, with no cell access on failure and the documented exception or schema findings. |
-| C3 — diagnostics and parity | Independent oracle results and transposition parity for every records fixture. Row indices and order as specified. |
+| C3 — diagnostics and parity | Independent oracle results, classification of every records fixture and parity for each losslessly comparable case. Row indices and order as specified. |
 | C4 — normalization, ownership and limits | Output shape, accounting, atomicity, source immutability, limits and lifecycle traces. |
 | C5 — distribution | Wheels for all eight targets. Columns-only install check passes. Facade, extras and upgrade matrix pass on CPython 3.11–3.14. Artifact inventory and release tooling updated. |
 | C6 — performance | Matched results above with no records regression from the shared cell module. |

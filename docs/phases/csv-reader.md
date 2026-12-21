@@ -11,6 +11,8 @@ search:
 
 **Goal.** Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
 
+**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together. The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference, Node binding or dependency on [Parquet Variant](../../ROADMAP.md#0210--parquet-variant).
+
 **0.13 baseline.** Python callers can pass a `csv.DictReader` to `lc.records.read(...)` and set `coerce=True` on validation or normalization. For pandas, callers can load the whole CSV and derive a row mask from complete Licanius findings in bounded batches. The [research ledger](../RESEARCH.md) records earlier native CSV experiments.
 
 ```python
@@ -90,7 +92,7 @@ The isolated research prototype and reproduction commands are in `benchmarks/csv
 
 ## Implementation milestones
 
-Before implementation, settle the public signatures, supported formats and model rules, size defaults, and pandas version range. Freeze the reference fixtures for the [approved performance targets](#approved-performance-targets). Each milestone hands off reviewable code and evidence for one phase release. All CSV gates and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) require release evidence.
+Before implementation, settle the public signatures, supported formats and model rules, size defaults, and pandas version range. Record the exact temporal and decimal target types and parameters covered by V3 and the rejection behavior for combinations outside that matrix. Freeze the reference fixtures for the [approved performance targets](#approved-performance-targets). Each milestone hands off reviewable code and evidence for one phase release. All CSV gates and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) require release evidence.
 
 ### 1. Parser and input sources
 
