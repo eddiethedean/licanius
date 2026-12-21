@@ -769,8 +769,8 @@ struct UniformOutput {
 
 #[cfg(not(Py_GIL_DISABLED))]
 impl UniformOutput {
-    /// The first row already passed its rule. Avoid speculative copies on
-    /// mixed lists by checking a prefix before starting private output.
+    /// The first row already passed its rule. Probe both ends so a change
+    /// near the end cannot force a nearly complete output to be discarded.
     fn scan<'py>(
         &mut self,
         source: &Bound<'py, PyList>,
@@ -782,9 +782,17 @@ impl UniformOutput {
         if limit >= 16_384
             && let Some(budget) = self.limit
         {
-            let prefix = matching_end(source, 1, 1024, key.as_ptr(), value)?;
-            if prefix < 1024 {
+            const PROBE: usize = 1024;
+            let prefix = matching_end(source, 1, PROBE, key.as_ptr(), value)?;
+            if prefix < PROBE {
                 return Ok(prefix);
+            }
+            // The suffix is only a hint. Inspect exact objects by identity
+            // without publishing findings or advancing the input cursor.
+            // On a miss the ordinary scan still finds the first difference.
+            source.py().check_signals()?;
+            if matching_end(source, limit - PROBE, limit, key.as_ptr(), value)? != limit {
+                return matching_end(source, prefix, limit, key.as_ptr(), value);
             }
             source.py().check_signals()?;
             return match repeat_flat_record(key, value, limit, budget, Some(source))? {

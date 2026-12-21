@@ -2101,23 +2101,23 @@ def test_interrupted_uniform_run_discards_private_copies_and_resumes_at_miss(coe
     reader = lc.records.read(rows)
     schema = Line.compile()
     exact = 64 + len(rows) * (8 + 64 + 48 + 3 + 32)
-    # Both exceptional rows fall beyond the initial uniform prefix.
-    rows[-3] = {"qty": 0}
-    rows[-2] = {"qty": qty, "extra": 2}
+    # A middle change must roll back even when both ends look uniform.
+    rows[64000] = {"qty": 0}
+    rows[64001] = {"qty": qty, "extra": 2}
     before = sys.getrefcount(qty)
     for budget in (exact, exact - 1):
         report, result = reader.normalize(schema, coerce=coerce, max_output_bytes=budget)
         assert result is None and report.rows_examined == len(rows)
-        assert findings(report) == [(65534, "qty", "lower_bound"), (65535, None, "extra_field")]
+        assert findings(report) == [(64000, "qty", "lower_bound"), (64001, None, "extra_field")]
         assert sys.getrefcount(qty) == before
-    rows[-3] = {"qty": 4}
-    rows[-2] = original
+    rows[64000] = {"qty": 4}
+    rows[64001] = original
     report, result = reader.normalize(schema, coerce=coerce, max_output_bytes=exact)
     assert report.valid and result == rows
     assert len(set(map(id, result))) == len(rows)
     result[-1].clear()
     assert result[-2] == original == {"qty": qty}
-    assert result[-3] == rows[-3] == {"qty": 4}
+    assert result[64000] == rows[64000] == {"qty": 4}
 
 
 def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
