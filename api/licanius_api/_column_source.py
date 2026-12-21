@@ -23,8 +23,10 @@ def _display(name: str) -> str:
     return bound_source_name(name[:257].encode("utf-8", "replace").decode("utf-8"))
 
 
-def reservations(root: StructBinding, req: Request) -> tuple[int, int]:
-    binding = 256 + 160 * len(root.active)
+def reservations(root: StructBinding, req: Request, *, compact: bool) -> tuple[int, int]:
+    # Compact scans keep one Python list of strong column references. The
+    # charge covers the list's capacity and the native iterator object.
+    binding = (224 + 16 * len(root.active)) if compact else (256 + 160 * len(root.active))
     # Prefix selection and binding overlap during metadata validation. Only
     # the binding and one kernel row stay live during the native scan.
     metadata = binding + 96 * req.cap
@@ -32,8 +34,8 @@ def reservations(root: StructBinding, req: Request) -> tuple[int, int]:
 
 
 def inspect_columns(
-    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int,
-) -> tuple[int, tuple[tuple[str, object], ...]] | ValidationReport:
+    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int, *, compact: bool,
+) -> tuple[int, list[object]] | ValidationReport:
     if type(source) is not dict:
         raise UnsupportedInputError("columns source must be an exact dict")
     length: int | None = None
@@ -49,7 +51,7 @@ def inspect_columns(
     if limit is not None and count > limit:
         raise LimitExceededError("max_rows", limit)
 
-    bound: list[tuple[str, object]] = []
+    bound: list[object] = []
     findings: list[ValidationIssue] = []
     total = 0
     summary: list[FailureCount] = []
@@ -77,7 +79,7 @@ def inspect_columns(
             elif second is not None:
                 code, spelling = Code.DUPLICATE_FIELD, second
             else:
-                bound.append((first, source[first]))
+                bound.append(source[first] if compact else (first, source[first]))
                 continue
         total += 1
         if len(findings) < req.cap:
@@ -107,7 +109,7 @@ def inspect_columns(
         for _ in unbound:
             pass
     if total == 0:
-        return count, tuple(bound)
+        return count, bound
     if req.summarize and total != before_extras:
         summary.append(FailureCount(None, None, Code.EXTRA_FIELD, total - before_extras))
     return ValidationReport._metadata(

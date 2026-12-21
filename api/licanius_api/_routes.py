@@ -635,9 +635,6 @@ def prepare_records(
 
     columns = adapter == "columns"
     public_req = req
-    reserved, metadata = reservations(schema._binding, req) if columns else (0, 0)
-    if columns:
-        req = replace(req, options=replace(req.options, max_workspace_bytes=max(0, req.budget - reserved)))
     op = req.operation
     if op is ValidationOperation.CHECK_SCHEMA:
         return _reason(adapter, op, "check_schema")
@@ -651,6 +648,12 @@ def prepare_records(
     root = schema._binding
     max_rows = getattr(settings, "max_rows", None)
     normalize = op is ValidationOperation.NORMALIZE
+    compact = columns and not normalize and not formats and not schema._predicates and all(
+        field.node.kind == "scalar" for field in root.active
+    )
+    reserved, metadata = reservations(root, req, compact=compact) if columns else (0, 0)
+    if columns:
+        req = replace(req, options=replace(req.options, max_workspace_bytes=max(0, req.budget - reserved)))
     row_limit = max_rows if max_rows is not None or not normalize else DEFAULT_NORMALIZE_ROWS
     validate_options = {
         "max_errors": req.cap, "memory_budget": req.budget, "max_rows": None,
@@ -891,13 +894,17 @@ def prepare_records(
 
     if column_provider is not None:
         def run_columns(source: object) -> object:
-            bound = inspect_columns(source, root, public_req, row_limit, metadata)
+            bound = inspect_columns(source, root, public_req, row_limit, metadata, compact=compact)
             if isinstance(bound, ValidationReport):
                 return (bound, None) if normalize else bound
             length, entries = bound
-            rows = column_provider.column_rows(entries, length)
+            if compact:
+                rows = column_provider.column_rows.compact(entries, length)
+            else:
+                rows = column_provider.column_rows(tuple(entries), length)
+                entries.clear()
             try:
-                result = run(rows)
+                result = finish(_call(validate_now(), rows), None, None) if compact else run(rows)
             except MemoryBudgetError as error:
                 required = None if error.required_bytes is None else error.required_bytes + reserved
                 raise MemoryBudgetError(required, public_req.budget) from error

@@ -463,3 +463,110 @@ def test_reader_settings_reject_the_other_python_reader():
         reader.settings = settings
         with pytest.raises(lc.InvalidOptionError):
             reader.validate(Line)
+
+
+def test_default_contract_limits_cover_short_alias_arrays():
+    class Child(lc.ValidationModel):
+        value: lc.Field = lc.Int64().alias("V", accept=tuple(f"{index:03x}" for index in range(3200)))
+
+    root = type("Root", (lc.ValidationModel,), {"__annotations__": {f"child{n}": Child for n in range(100)}})
+    artifact = lc.export_contract(root.compile())
+    assert len(artifact) == 1_947_061
+    loaded = lc.load_contract(artifact)
+    assert loaded.fields == tuple(f"child{n}" for n in range(100))
+    assert lc.export_contract(loaded) == artifact
+
+
+@pytest.mark.parametrize("rule", [
+    {"kind": "gt", "value": {"kind": "i64", "value": "-1"}},
+    {"kind": "gt", "value": {"kind": "field", "path": ["keep"]}},
+    {"kind": "one_of", "values": []},
+    {"kind": "pattern", "expr": "a", "mode": "bogus"},
+])
+def test_exclusion_preserves_compiler_checks(rule):
+    class Base(lc.ValidationModel):
+        keep: int
+        drop: Annotated[lc.UInt64, lc.Gt(0)]
+
+    class Project(Base, project={"drop": lc.exclude(if_present="ignore")}):
+        pass
+
+    artifact = lc.export_contract(Project.compile())
+    loaded = lc.load_contract(artifact)
+    assert loaded.fields == ("keep",)
+    assert lc.export_contract(loaded) == artifact
+    contract = json.loads(artifact)
+    contract["root"]["excluded"][0]["rules"] = [rule]
+    with pytest.raises(lc.SchemaError):
+        lc.load_contract(json.dumps(contract).encode())
+
+
+def test_component_enum_snapshot_survives_enum_mutation():
+    from enum import Enum
+
+    class Days(Enum):
+        ALLOWED = 1
+
+    class Interval(lc.ValidationModel):
+        delta: Annotated[lc.DayTimeInterval, lc.Component("days", lc.OneOf.from_enum(Days))]
+
+    compiled = Interval.compile()
+    expected = lc.export_contract(compiled)
+    Days.ALLOWED._value_ = 2
+    artifact = lc.export_contract(compiled)
+    assert artifact == expected
+    source = [{"delta": lc.DayTimeInterval(1, 0)}, {"delta": lc.DayTimeInterval(2, 0)}]
+    for schema in (compiled, lc.load_contract(artifact)):
+        report = lc.records.read(source).validate(schema)
+        assert [(issue.row, issue.component) for issue in report.errors] == [(1, "days")]
+
+
+@pytest.mark.parametrize("width", (32, 64, 256))
+def test_explicit_decimal_width_requires_arrow_family_even_without_family_tag(width):
+    from decimal import Decimal
+
+    physical = getattr(lc.arrow, f"Decimal{width}")
+    child = TypedDict("Child", {"amount": list[Annotated[Decimal, physical(precision=6, scale=2)]]})
+    model = type("Price", (lc.arrow.Model,), {"__annotations__": {"child": child}})
+    data = json.loads(lc.export_contract(model.compile()))
+    data["family"] = "base"
+    del data["root"]["fields"][0]["type"]["fields"][0]["family"]
+    with pytest.raises(lc.SchemaError, match="arrow"):
+        lc.load_contract(json.dumps(data).encode())
+
+
+@pytest.mark.parametrize("width,cap,kind", [(1, 0, str), (2, 0, int), (16, 0, int), (500, 100, int)])
+def test_flat_columns_workspace_bound(width, cap, kind):
+    model = type("Wide", (lc.ValidationModel,), {"__annotations__": {f"f{i}": kind for i in range(width)}})
+    good = "é" if kind is str else 1
+    row = {f"f{i}": good for i in range(width)}
+    bad = dict(row, f0=[])
+    options = lc.ValidationOptions(max_errors=cap)
+    records = lc.records.read([row, bad])
+    columns = lc.columns.read({key: [row[key], bad[key]] for key in reversed(row)})
+    left, right = records.validate(model, options=options), columns.validate(model, options=options)
+    assert right.error_count == left.error_count == 1
+    assert issues(right) == issues(left) == [(1, ("f0",), "type_mismatch", None)][:cap]
+    fit = columns.estimate_workspace(model, options=options).required_bytes
+    assert fit == right.workspace.managed_bytes <= left.workspace.managed_bytes
+    assert columns.validate(model, options=replace(options, max_workspace_bytes=fit)).error_count == 1
+    with pytest.raises(lc.MemoryBudgetError):
+        columns.validate(model, options=replace(options, max_workspace_bytes=fit - 1))
+
+
+def test_compact_columns_validate_aliases_and_coerce_exact_cells():
+    from datetime import time
+
+    class Model(lc.ValidationModel, extra="ignore"):
+        time: lc.Field = lc.Time32("s").alias("T", accept=("clock",))
+        quantity: Annotated[int, lc.Gt(0)]
+        name: str
+
+    raw = {"clock": [time(12), time(12, 0, 1)], "quantity": ["1", "0"], "name": ["é", "😀"], "extra": [1, 2]}
+    rows = [{key: column[index] for key, column in raw.items()} for index in range(2)]
+    options = lc.ValidationOptions(max_errors=1, summarize=True)
+    left = lc.records.read(rows).validate(Model, coerce=True, options=options)
+    right = lc.columns.read(raw).validate(Model, coerce=True, options=options)
+    assert right.error_count == left.error_count == 1
+    assert issues(right) == issues(left) == [(1, ("quantity",), "lower_bound", None)]
+    assert right.failure_summary == left.failure_summary

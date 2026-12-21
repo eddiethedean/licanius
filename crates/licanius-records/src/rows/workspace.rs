@@ -254,7 +254,7 @@ impl RowWorkspaceLayout {
         let text_scratch_bytes =
             TextScratch::required_bytes(schema.max_pattern_states(), schema.max_staging_bytes())
                 .ok_or(CoreError::WorkspaceOverflow)?;
-        let report_bytes = if small_unicode_workspace(schema, prebound_columns) {
+        let report_bytes = if prebound_columns {
             size_of::<RowWorkspace<0>>()
         } else {
             size_of::<RowWorkspace<SHORT_TEXT_POINTS>>()
@@ -339,15 +339,6 @@ pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<(Capture
     let text = std::str::from_utf8(&bytes[..written])
         .map_err(|_| pyo3::exceptions::PyValueError::new_err("invalid encoded diagnostic key"))?;
     Ok((CapturedName::new(text), lossy))
-}
-
-// Non-text column schemas never touch the Unicode buffer.
-pub(super) fn small_unicode_workspace(schema: &CompiledSchema, prebound_columns: bool) -> bool {
-    prebound_columns
-        && !schema
-            .fields()
-            .iter()
-            .any(|field| field.primitive.is_text())
 }
 
 pub(super) fn render_row_report<const POINTS: usize>(

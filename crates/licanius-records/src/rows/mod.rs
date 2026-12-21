@@ -27,7 +27,7 @@ use licanius_pyo3::output::{RepeatedRows, repeat_flat_record};
 use licanius_pyo3::text::SHORT_TEXT_POINTS;
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
-use workspace::{RowIssue, RowWorkspace, render_row_report, small_unicode_workspace};
+use workspace::{RowIssue, RowWorkspace, render_row_report};
 pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
 
 fn lookup_key(
@@ -251,6 +251,44 @@ fn ordered_fields<const COERCE: bool, const POINTS: usize>(
     })
 }
 
+#[inline]
+fn check_cell<const COERCE: bool, const POINTS: usize>(
+    config: &RowValidationConfig<'_>,
+    index: usize,
+    value: &Bound<'_, PyAny>,
+    text: &mut licanius_pyo3::text::UnicodeScratch<POINTS>,
+) -> PyResult<(Option<licanius_core::exact::Finding>, Option<HostConverted>)> {
+    let rule = config.row_rules[index];
+    let (finding, replacement) = if value.is_none() {
+        (
+            (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed.into()),
+            None,
+        )
+    } else if let Some(Some(exact)) = config.exact_rows.get(index) {
+        let rules = config
+            .schema
+            .exact_rules(index)
+            .ok_or_else(|| internal_error("missing prepared exact rules"))?;
+        let (finding, replacement) = check_or_convert::<COERCE>(exact, value, rules)?;
+        (finding, replacement.map(HostConverted::Rich))
+    } else if let Some(code) = rule.check_prepared::<COERCE>(value) {
+        (code.map(Into::into), None)
+    } else {
+        let field = config
+            .schema
+            .field(index)
+            .ok_or_else(|| internal_error("invalid compiled row field index"))?;
+        if matches!(rule, RowRule::Variable) {
+            (text.validate(value, field)?.map(Into::into), None)
+        } else {
+            let (code, replacement) =
+                rule.validate_fallback::<COERCE>(value, field.spec().primitive, || field);
+            (code.map(Into::into), replacement.map(HostConverted::Scalar))
+        }
+    };
+    Ok((finding, replacement))
+}
+
 fn scan_row<
     'py,
     const COERCE: bool,
@@ -392,38 +430,8 @@ fn scan_row<
                 continue;
             }
             schema_order &= position == index;
-            let rule = config.row_rules[index];
-            let (finding, replacement) = if value.is_none() {
-                (
-                    (!config.schema.fields()[index].nullable)
-                        .then_some(ErrorCode::NullNotAllowed.into()),
-                    None,
-                )
-            } else if let Some(Some(exact)) = config.exact_rows.get(index) {
-                let rules = config
-                    .schema
-                    .exact_rules(index)
-                    .ok_or_else(|| internal_error("missing prepared exact rules"))?;
-                let (finding, replacement) = check_or_convert::<COERCE>(exact, &value, rules)?;
-                (finding, replacement.map(HostConverted::Rich))
-            } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
-                (code.map(Into::into), None)
-            } else {
-                let field = config
-                    .schema
-                    .field(index)
-                    .ok_or_else(|| internal_error("invalid compiled row field index"))?;
-                if matches!(rule, RowRule::Variable) {
-                    (
-                        workspace.text.validate(&value, field)?.map(Into::into),
-                        None,
-                    )
-                } else {
-                    let (code, replacement) =
-                        rule.validate_fallback::<COERCE>(&value, field.spec().primitive, || field);
-                    (code.map(Into::into), replacement.map(HostConverted::Scalar))
-                }
-            };
+            let (finding, replacement) =
+                check_cell::<COERCE, POINTS>(config, index, &value, &mut workspace.text)?;
             if OUTPUT && build_output && finding.is_none() {
                 workspace.conversions[index] = replacement;
                 changed_count += usize::from(replacement.is_some());
@@ -998,7 +1006,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     repeat_limit: Option<u64>,
     emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
-    if small_unicode_workspace(config.schema, config.prebound_columns) {
+    if config.prebound_columns {
         run_with_text::<COERCE, OUTPUT, SUMMARY, 0>(
             input,
             config,
@@ -1064,11 +1072,10 @@ fn run_with_text<
     if matches!(input, RowInput::Many { max_rows: None, .. })
         && output_source.is_none()
         && emit.is_none()
-        && config.exact_rows.is_empty()
         && let Ok(columns) = source.cast_exact::<ColumnRows>()
         && columns.borrow().matches(py, config.field_keys)?
     {
-        return run_columns::<COERCE, SUMMARY, POINTS>(config, input, columns, workspace);
+        return run_columns::<COERCE, SUMMARY, POINTS>(config, columns, workspace);
     }
     let mut output = output_source.map(NormalizedRows::new);
     let mut next = if list.is_some() {
@@ -1180,17 +1187,14 @@ fn run_with_text<
     Ok((report, output.map(|rows| rows.finish().into_any())))
 }
 
-/// Validate matching flat columns directly. The row kernel still handles
-/// values whose rules need conversion or variable-width scratch.
+/// Validate matching flat columns in row order with the shared scalar checks.
 fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize>(
     config: RowValidationConfig<'_>,
-    input: RowInput<'_, 'py>,
     columns: &Bound<'py, ColumnRows>,
     mut workspace: RowWorkspace<POINTS>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let py = columns.py();
     let mut count = 0u64;
-    let mut iterator = None;
     loop {
         let mut bound = columns.try_borrow_mut()?;
         if bound.position == bound.length {
@@ -1200,47 +1204,20 @@ fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize
             py.check_signals()?;
         }
         let mut errors = 0u64;
-        let mut fast = true;
-        for (index, rule) in config.row_rules.iter().enumerate() {
+        for index in 0..config.row_rules.len() {
             let value = bound.cell(py, index)?;
-            let code = if value.is_none() {
-                Some((!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed))
-            } else {
-                rule.check_prepared::<COERCE>(&value)
-            };
-            let Some(code) = code else {
-                fast = false;
-                break;
-            };
-            errors += u64::from(code.is_some());
-            workspace.codes[index] = workspace::FieldFinding::new(code.map(Into::into));
+            let (finding, _) =
+                check_cell::<COERCE, POINTS>(&config, index, &value, &mut workspace.text)?;
+            errors += u64::from(finding.is_some());
+            workspace.codes[index] = workspace::FieldFinding::new(finding);
         }
-        if fast {
-            bound.position += 1;
-            if errors != 0 {
-                workspace.counters.error_count =
-                    checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
-                        NativeCountOverflowError::new_err("validation error count overflow")
-                    })?;
-                emit_fields::<SUMMARY, POINTS>(py, &config, count, &mut workspace)?;
-            }
-        } else {
-            drop(bound);
-            if iterator.is_none() {
-                iterator = input.open(false)?;
-            }
-            let row_index = usize::try_from(count)
-                .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-            let row = input
-                .next(&mut iterator, row_index)?
-                .ok_or_else(|| internal_error("bound column iterator ended early"))?;
-            scan_row::<COERCE, false, SUMMARY, POINTS>(
-                &config,
-                &row,
-                count,
-                false,
-                &mut workspace,
-            )?;
+        bound.position += 1;
+        if errors != 0 {
+            workspace.counters.error_count =
+                checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
+                    NativeCountOverflowError::new_err("validation error count overflow")
+                })?;
+            emit_fields::<SUMMARY, POINTS>(py, &config, count, &mut workspace)?;
         }
         count = checked_count_add(count, 1)
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;

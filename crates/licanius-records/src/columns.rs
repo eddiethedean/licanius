@@ -23,6 +23,7 @@ impl Column {
 #[pyclass(module = "licanius_columns._columns_native")]
 pub(crate) struct ColumnRows {
     columns: Vec<(Py<PyString>, Column)>,
+    values: Option<Py<PyList>>,
     pub(crate) position: usize,
     pub(crate) length: usize,
 }
@@ -48,9 +49,20 @@ impl ColumnRows {
         }
         Ok(Self {
             columns,
+            values: None,
             position: 0,
             length,
         })
+    }
+
+    #[staticmethod]
+    fn compact(values: &Bound<'_, PyList>, length: usize) -> Self {
+        Self {
+            columns: Vec::new(),
+            values: Some(values.clone().unbind()),
+            position: 0,
+            length,
+        }
     }
 
     fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
@@ -60,6 +72,11 @@ impl ColumnRows {
     fn __next__<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         if self.position == self.length {
             return Ok(None);
+        }
+        if self.values.is_some() {
+            return Err(PyRuntimeError::new_err(
+                "compact columns require the flat validation kernel",
+            ));
         }
         let row = PyDict::new(py);
         for (name, values) in &self.columns {
@@ -75,6 +92,10 @@ impl ColumnRows {
 
 impl ColumnRows {
     pub(crate) fn matches(&self, py: Python<'_>, expected: &[Py<PyString>]) -> PyResult<bool> {
+        if let Some(values) = &self.values {
+            // The adapter preflights compact columns in schema order.
+            return Ok(values.bind(py).len() == expected.len());
+        }
         if self.columns.len() != expected.len() {
             return Ok(false);
         }
@@ -87,9 +108,16 @@ impl ColumnRows {
     }
 
     pub(crate) fn cell<'py>(&self, py: Python<'py>, field: usize) -> PyResult<Bound<'py, PyAny>> {
-        self.columns[field]
-            .1
-            .get(py, self.position)
-            .map_err(|_| PyRuntimeError::new_err("bound column changed length during the pass"))
+        let value = if let Some(columns) = &self.values {
+            let column = columns.bind(py).get_item(field)?;
+            if let Ok(list) = column.cast_exact::<PyList>() {
+                list.get_item(self.position)
+            } else {
+                column.cast_exact::<PyTuple>()?.get_item(self.position)
+            }
+        } else {
+            self.columns[field].1.get(py, self.position)
+        };
+        value.map_err(|_| PyRuntimeError::new_err("bound column changed length during the pass"))
     }
 }
