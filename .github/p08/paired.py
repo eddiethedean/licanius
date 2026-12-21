@@ -24,15 +24,11 @@ raw = {}
 for module in workers:
     label = module.__name__
     raw[label] = dict(wheels=module.wheel_inventory(root / (label + "-wheels"), root / label), cases={})
-for route in candidate.FORMATS:
-    cases = [(case, 4096, 7) for case in candidate.CONTROLS if case != "ordered" or route == "arrow"]
-    cases.append(("sparse", 1_000_000, 7))
-    if route == "arrow":
-        cases.append(("wide_arrow_text", 0, 7))
-    cases += [("sparse", count, 0) for count in (100_000, 1_000_000, 5_000_000)]
+for route in ["arrow"]:
+    cases = [(case,4096,31) for case in ("nested","ordered","dense")]
     for case, rows, samples in cases:
         key = f"{route}.{case}.{rows}.{samples}"
-        for pair in range(5 if samples else 1):
+        for pair in range(16):
             for module in workers[::1 if pair % 2 == 0 else -1]:
                 label = module.__name__
                 run = module.measure(root / label, route, case, rows, samples)
