@@ -536,32 +536,48 @@ impl NestedRows<'_> {
         if !matches!(fields.len(), 1 | 2) || value.len() != fields.len() {
             return Ok(None);
         }
-        let mut items = [None, None];
         let mut entries = value.iter();
-        for (index, field) in fields.iter().enumerate() {
-            let Some((key, child)) = entries.next() else {
-                return Ok(None);
-            };
-            let Ok(key) = key.cast_exact::<PyString>() else {
-                return Ok(None);
-            };
-            let Some(destination) = lookup_key(key, max_key_chars, |name| {
-                if name == self.0.name(field.name_id) {
-                    Some(index)
-                } else if fields.len() == 2 && name == self.0.name(fields[1 - index].name_id) {
-                    Some(1 - index)
-                } else {
-                    None
-                }
-            })?
-            else {
-                return Ok(None);
-            };
-            if items[destination].replace(child).is_some() {
-                return Ok(None);
+        let Some((key, first)) = entries.next() else {
+            return Ok(None);
+        };
+        let Ok(key) = key.cast_exact::<PyString>() else {
+            return Ok(None);
+        };
+        let Some(index) = lookup_key(key, max_key_chars, |name| {
+            if name == self.0.name(fields[0].name_id) {
+                Some(0)
+            } else if fields.len() == 2 && name == self.0.name(fields[1].name_id) {
+                Some(1)
+            } else {
+                None
             }
+        })?
+        else {
+            return Ok(None);
+        };
+        if fields.len() == 1 {
+            return Ok(entries.next().is_none().then_some([Some(first), None]));
         }
-        Ok(entries.next().is_none().then_some(items))
+        let Some((key, second)) = entries.next() else {
+            return Ok(None);
+        };
+        let Ok(key) = key.cast_exact::<PyString>() else {
+            return Ok(None);
+        };
+        let other = &fields[1 - index];
+        if lookup_key(key, max_key_chars, |name| {
+            (name == self.0.name(other.name_id)).then_some(0)
+        })?
+        .is_none()
+            || entries.next().is_some()
+        {
+            return Ok(None);
+        }
+        Ok(Some(if index == 0 {
+            [Some(first), Some(second)]
+        } else {
+            [Some(second), Some(first)]
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
