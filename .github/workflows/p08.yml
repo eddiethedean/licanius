@@ -1,4 +1,4 @@
-name: PR 150 P08 Retained Results and Reordered Keys
+name: PR 150 P08 Two-field Layout Experiment
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6]
+        replicate: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,32 +50,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50727042427
-          name: release-distributions
-          path: ${{ runner.temp }}/rc
-      - name: Select and verify the release candidate wheels
-        run: |
-          python - <<'CHECK_WHEELS'
-          from pathlib import Path
-          import hashlib, json, os, shutil
-          root = Path(os.environ["RUNNER_TEMP"])
-          manifest_file = root / "rc/manifest.json"
-          sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-          assert sha(manifest_file) == "f25a1221d00556dc0878c7cf8f187693fe0c8faac1c661e824531473947f1d17"
-          manifest = json.loads(manifest_file.read_text())
-          assert manifest["commit"] == "b0bd7c81fd2e135999a5e5234f7982bc887880f1"
-          wheels = {name: f for name, f in manifest["files"].items()
-                    if f["kind"] == "wheel" and f["target"] in ("any", "manylinux-x86_64")}
-          assert len(wheels) == 5
-          for name, file in wheels.items():
-              src = root / "rc" / name
-              assert sha(src) == file["sha256"]
-              shutil.copy2(src, root / "candidate-wheels" / name)
-          shutil.copy2(manifest_file, root / "evidence/manifest.json")
-          CHECK_WHEELS
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
           run-id: 50803812330
           name: candidate-native-manylinux-x86_64
           path: ${{ runner.temp }}/head
@@ -85,31 +59,31 @@ jobs:
           run-id: 50803812330
           name: candidate-source
           path: ${{ runner.temp }}/head
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50804015796
-          name: p08-linux-1
-          path: ${{ runner.temp }}/old-probe
-      - name: Verify all three sets of 0.13 wheels
+      - name: Rebuild the records extension before and after the experimental patch
         run: |
-          cd "$RUNNER_TEMP"
-          mv candidate-wheels previous-wheels
-          cp -r old-probe/candidate-wheels probe-wheels
-          mkdir candidate-wheels
-          cp head/*.whl candidate-wheels/
+          git diff --exit-code 10c3889d90fb98794ca5110b815fd671418047df HEAD -- crates api Cargo.lock
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt 'ziglang==0.15.2' 'patchelf==0.17.2.4'
           python - <<'VERIFY'
           from pathlib import Path
-          import hashlib,json
-          digest = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
-          for wheel in Path("candidate-wheels").glob("*.whl"):
-              assert json.loads((Path("head")/(wheel.name+".provenance.json")).read_text()) == dict(commit="10c3889d90fb98794ca5110b815fd671418047df", sha256=digest(wheel))
-          assert len(list(Path("candidate-wheels").glob("*.whl"))) == 5
-          assert digest(next(Path("candidate-wheels").glob("licanius_records-*.whl"))) == "0d776cd5dde233389ae03f8d5f3f05591b476bc2dd3922abc89acae3c532b563"
-          assert len(list(Path("probe-wheels").glob("*.whl"))) == 5
-          for wheel in Path("probe-wheels").glob("*.whl"):
-              assert digest(wheel) == ("5d5de3d47143afbb1f2bb447b36bc099c898b6af960a8bbcb7353bb303e1882b" if wheel.name.startswith("licanius_records-") else digest(Path("previous-wheels")/wheel.name))
+          import hashlib,json,os
+          root=Path(os.environ["RUNNER_TEMP"])/"head"
+          for wheel in root.glob("*.whl"):
+              assert json.loads(Path(str(wheel)+".provenance.json").read_text()) == dict(commit="10c3889d90fb98794ca5110b815fd671418047df",sha256=hashlib.sha256(wheel.read_bytes()).hexdigest())
+          assert len(list(root.glob("*.whl"))) == 5
           VERIFY
+          cp "$RUNNER_TEMP"/head/*.whl "$RUNNER_TEMP"/candidate-wheels/
+          cp -r LICENSES crates/licanius-records/
+          cp LICENSE crates/licanius-records/LICENSES/
+          for build in control experiment; do
+            cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
+            if [[ "$build" == experiment ]]; then
+              git apply --unidiff-zero .github/p08/order.patch
+            fi
+            (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
+            test "$(ls "$RUNNER_TEMP/$build-wheels"/licanius_records-*.whl | wc -l)" = 1
+          done
+          git diff -- crates/licanius-records/src/rows/nested.rs > "$RUNNER_TEMP/evidence/experiment.diff"
       - name: Verify baseline hashes and install both wheel sets
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
@@ -123,7 +97,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline previous probe candidate; do
+          for build in baseline control experiment candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
@@ -131,13 +105,6 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          if grep -q 'EPYC 7763' "$RUNNER_TEMP/evidence/environment.txt"; then
-            mkdir -p "$RUNNER_TEMP/replay/evidence"
-            ln -s "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/replay/baseline"
-            ln -s "$RUNNER_TEMP/probe" "$RUNNER_TEMP/replay/candidate"
-            taskset -c "$cpu" python .github/p08/isolate.py "$RUNNER_TEMP/replay"
-            cp "$RUNNER_TEMP/replay/evidence/isolate.json" "$RUNNER_TEMP/evidence/"
-          fi
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()

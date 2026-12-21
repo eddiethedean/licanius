@@ -9,7 +9,7 @@ from typing import Annotated
 
 if len(sys.argv) == 2:
     root = Path(sys.argv[1])
-    labels = ["baseline", "previous", "probe", "candidate"]
+    labels = ["baseline", "control", "experiment", "candidate"]
     pairs = []
     for i in range(12):
         order = labels[i%4:] + labels[:i%4]
@@ -73,20 +73,20 @@ def time_call(name, invoke, warm=25, samples=31):
         del result
     stats[name] = times
 
-cases = ["plain", "predicate", "reverse", "triple", "single", "plain_again"]
+cases = ["plain", "predicate", "reverse", "reverse_pred", "triple", "single", "plain_again"]
 for name in cases[::1 if int(iteration)%2 == 0 else -1]:
     shape = dict(single=Single, triple=Triple, flags=Flags, nulls=Maybe).get(name, Pair)
     class Row(lc.ValidationModel):
         inner: shape
     n = dict(small=256, large=32768).get(name, 4096)
-    cap = 100 if name in ("cap100","predicate") else 0
-    period = 17 if name == "predicate" else 0
+    cap = 100 if name in ("cap100","predicate","reverse_pred") else 0
+    period = 17 if name in ("predicate","reverse_pred") else 0
     if name == "single":
         rows = [{"inner":{"left":1}} for i in range(n)]
     elif name == "triple":
         rows = [{"inner":{"left":1,"right":1,"third":1}} for i in range(n)]
-    elif name == "reverse":
-        rows = [{"inner":{"right":1,"left":1}} for i in range(n)]
+    elif name in ("reverse","reverse_pred"):
+        rows = [{"inner":{"right":1,"left":0 if period and (i+1)%period==0 else 1}} for i in range(n)]
     elif name == "flags":
         rows = [{"inner":{"left":True,"right":True}} for i in range(n)]
     elif name == "nulls":
@@ -96,7 +96,7 @@ for name in cases[::1 if int(iteration)%2 == 0 else -1]:
     else:
         rows = [{"inner":{"left":0 if period and (i+1)%period==0 else 1,"right":1}} for i in range(n)]
     p = lc.RowPredicate("same",lc.Compare(lc.FieldRef("inner","left"),"==",lc.FieldRef("inner","right")))
-    schema = Row.compile(predicates=(p,) if name in ("predicate","valid_pred") else ())
+    schema = Row.compile(predicates=(p,) if name in ("predicate","valid_pred","reverse_pred") else ())
     if new:
         options = lc.ValidationOptions(max_errors=cap)
         def public(): return lc.records.read(rows).validate(schema,options=options)
@@ -114,38 +114,4 @@ for name in cases[::1 if int(iteration)%2 == 0 else -1]:
         time_call(name+".native",direct)
     del rows
 
-schema = Quantity.compile()
-for n in (4096,65536):
-    rows = [{"qty":3} for _ in range(n)]
-    if new:
-        def normalize(): return lc.records.read(rows).normalize(schema,coerce=True)
-    else:
-        def normalize(): return schema.coerce_rows(rows)
-    report, data = normalize()
-    assert report.rows_examined == n and report.error_count == 0 and not report.errors
-    assert data == rows == [{"qty":3}]*n
-    if new:
-        assert all(a is not b for a,b in zip(rows,data)) and len(set(map(id,data))) == n
-    else:
-        assert all(a is b for a,b in zip(rows,data))
-    del report,data
-    # Keep the result alive through the stop timestamp, matching the release controls.
-    samples, free_times = [], []
-    for i in range(56):
-        start = perf_counter_ns()
-        result = normalize()
-        stop = perf_counter_ns()
-        del result
-        free = perf_counter_ns()
-        samples.append(stop-start)
-        free_times.append(free-stop)
-    stats["normalize."+str(n)] = samples[25:]
-    stats["dispose."+str(n)] = free_times[25:]
-    if not new:
-        def owned():
-            report, data = normalize()
-            return report, [item.copy() for item in data]
-        time_call("owned."+str(n),owned)
-    else:
-        stats["owned."+str(n)] = samples[25:]
 print(json.dumps(stats))

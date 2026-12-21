@@ -1,0 +1,26 @@
+--- a/crates/licanius-records/src/rows/nested.rs
++++ b/crates/licanius-records/src/rows/nested.rs
+@@ -541 +541 @@
+-        for (field, item) in fields.iter().zip(&mut items) {
++        for (index, field) in fields.iter().enumerate() {
+@@ -548,5 +548,9 @@
+-            if lookup_key(key, max_key_chars, |name| {
+-                (name == self.0.name(field.name_id)).then_some(0)
+-            })?
+-            .is_none()
+-            {
++            let Some(destination) = lookup_key(key, max_key_chars, |name| {
++                if name == self.0.name(field.name_id) {
++                    Some(index)
++                } else if fields.len() == 2 && name == self.0.name(fields[1-index].name_id) {
++                    Some(1-index)
++                } else {
++                    None
++                }
++            })? else {
+@@ -553,0 +558,3 @@
++            };
++            if items[destination].replace(child).is_some() {
++                return Ok(None);
+@@ -555 +561,0 @@
+-            *item = Some(child);
