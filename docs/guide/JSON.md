@@ -113,7 +113,7 @@ assert isinstance(output_estimate, lc.WorkspaceEstimate) and output_estimate.req
 report, rows = lc.json.read(payload).normalize(schema, coerce=True, options=lc.ValidationOptions(max_errors=100, max_workspace_bytes=output_estimate.required_bytes))
 ~~~
 
-The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Keys in schema order let the nested reader validate fields as it encounters them. When the order differs, the reader may revisit bounded ranges of the input to preserve diagnostic and normalized key order. Direct report-only scans run in Rust without building Python rows or scalar values. Complex naming and projection can require decoding the document into temporary Python objects, rewriting records and encoding them before native validation. The temporary objects and rewritten bytes are outside the managed native workspace budget. Bound the input document size in your application and measure the cost with the naming policy you use. [Bounded file example](PRODUCTION.md#validate-a-bounded-json-file)
+The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch and bounded diagnostics. The native reader processes the original bytes once, including during normalization. It resolves aliases and projection as it reads. Out-of-order members and alternative spellings can require temporary storage for ordered findings. Normalization returns keys in declaration order and charges output separately. Bound the input document size in your application. [Bounded file example](PRODUCTION.md#validate-a-bounded-json-file)
 
 ## Validate before materializing rows
 

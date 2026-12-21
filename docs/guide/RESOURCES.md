@@ -50,7 +50,7 @@ The `predicates` category accounts for bounded evaluation scratch when the compi
 
 With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. The `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
 
-Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
+Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. The JSON category `json_member_spans` covers ordering state and temporary detail prefixes for fields with alternative spellings. A late conflict can replace a field’s findings without displacing sibling details. The reader reuses scratch across rows. At cap zero it still counts failures but stores no details.
 
 Pass `large_string_cache=True` to `lc.json.read` and normalize a nested schema to
 use 64 entries instead of eight for short strings. The reader's estimate uses

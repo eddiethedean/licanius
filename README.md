@@ -179,7 +179,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-Two Linux x86-64 runs of an earlier 0.13.0 build stayed within the 15% investigation threshold on all 29 standard cases. Follow-up testing found slower unchanged-record normalization on some AMD EPYC hosts and slower million-row nested records validation on macOS ARM64 with CPython 3.11. Dense Arrow remains under review. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
+On an Apple M4 Pro with CPython 3.11, the revised 0.13.0 candidate reduced median paired validation time by 21.0% versus 0.12.2 for one million nested Python records with sparse failures. Earlier tests found slower normalization of unchanged records on some AMD EPYC hosts. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
 
 ## Compatibility
 

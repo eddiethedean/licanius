@@ -4,7 +4,7 @@ Compare validation calls on Arrow data, Python records, and JSON. Each table ide
 
 ## 0.13.0 reader benchmarks
 
-All 29 standard cases finished within the 15% investigation threshold in two Linux x86-64 runs of an earlier 0.13.0 build. Empty Arrow, dense Arrow and wide Arrow text improved in those runs. Later testing found workload-specific slowdowns in unchanged-record normalization on some AMD EPYC hosts and nested-record validation on macOS ARM64 with CPython 3.11. The dense Arrow review continues. [Linux runs](releases/0.13.0.md#linux-x86_64-benchmarks) · [Known performance differences](releases/0.13.0.md#known-performance-differences)
+On an Apple M4 Pro with CPython 3.11, the revised 0.13.0 candidate reduced median paired validation time by 21.0% versus 0.12.2 for one million nested Python records with sparse failures. Earlier tests found slower normalization of unchanged records on some AMD EPYC hosts. The chart shows earlier Linux runs. [Revised measurements](releases/0.13.0.md#p08-rerun) · [Linux runs](releases/0.13.0.md#linux-x86_64-benchmarks) · [Known performance differences](releases/0.13.0.md#known-performance-differences)
 
 ![Two Linux comparisons with the 15% investigation line. Unchanged-record normalization remains above the line.](benchmark-graphics/phase-0.13.0-linux-review.svg)
 
