@@ -45,7 +45,7 @@ def open_rows(native: Any, source: object) -> object:
 
 def create_plan(
     native: Any, schema: SchemaDescription, interval_types: tuple[type, ...] | None,
-    *, prebound_columns: bool,
+    *, prebound_columns: bool = False,
 ) -> Any:
     scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]
     predicates = [
