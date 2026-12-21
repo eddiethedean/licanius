@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from heapq import nsmallest
 from typing import TYPE_CHECKING
 
@@ -77,7 +78,7 @@ def inspect_columns(
         if req.summarize:
             summary.append(FailureCount(field.index, field.name, code, 1))
 
-    def extras():
+    def extras() -> Iterator[str]:
         nonlocal total
         for name in source:
             entry = root.lookup.get(name)

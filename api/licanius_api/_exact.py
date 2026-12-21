@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, TypeAlias, cast
 
 from ._field import Field, _SimpleType
 
@@ -88,22 +88,6 @@ class Decimal256(_Decimal):
     __slots__ = ()
 
 
-class _IntervalField(Field[
-    "Eq[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | "
-    "Ne[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | "
-    "OneOf[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval] | Component | Nullable"
-]):
-    """A field declaration separate from the interval's cell representation."""
-
-    __slots__ = ("_interval",)
-
-    def __init__(self, interval: type[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval]):
-        self._interval = interval
-
-    def _base_annotation(self) -> object:
-        return self._interval
-
-
 @dataclass(frozen=True, slots=True, eq=False)
 class YearMonthInterval(_TypedDeclaration):
     """Signed calendar months."""
@@ -144,6 +128,23 @@ class MonthDayNanoInterval(_TypedDeclaration):
     def field(cls) -> _IntervalField:
         """Declare a field with this exact interval type."""
         return _IntervalField(cls)
+
+
+if TYPE_CHECKING:
+    _IntervalValue: TypeAlias = YearMonthInterval | DayTimeInterval | MonthDayNanoInterval
+    _IntervalRule: TypeAlias = Eq[_IntervalValue] | Ne[_IntervalValue] | OneOf[_IntervalValue] | Component | Nullable
+
+
+class _IntervalField(Field["_IntervalRule"]):
+    """A field declaration separate from the interval's cell representation."""
+
+    __slots__ = ("_interval",)
+
+    def __init__(self, interval: type[YearMonthInterval | DayTimeInterval | MonthDayNanoInterval]):
+        self._interval = interval
+
+    def _base_annotation(self) -> object:
+        return self._interval
 
 
 @dataclass(frozen=True, slots=True, eq=False)

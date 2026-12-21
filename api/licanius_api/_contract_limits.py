@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 import json
 import re
 from sys import maxsize
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from ._errors import InvalidOptionError, LimitExceededError, MemoryBudgetError, SchemaError
 
@@ -87,6 +88,7 @@ def utf8_size(value: str) -> int:
 
 _WHITESPACE = re.compile(r"[ \t\n\r]*")
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)")
+_SCAN_STRING = cast(Callable[[str, int, bool], tuple[str, int]], getattr(json.decoder, "scanstring"))
 
 
 class JsonParser:
@@ -111,7 +113,7 @@ class JsonParser:
         self.budget.reserve(96)
         # The source reservation also bounds the largest single decoded token.
         try:
-            value, self.pos = json.decoder.scanstring(self.source, self.pos + 1, True)
+            value, self.pos = _SCAN_STRING(self.source, self.pos + 1, True)
         except ValueError:
             self.fail()
         self.budget.reserve(4 * len(value))

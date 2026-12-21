@@ -274,3 +274,20 @@ def test_projected_alias_formats_and_dataset_round_trips():
     restored = lc.load_contract(artifact)
     assert lc.export_contract(restored) == artifact
     assert not lc.columns.read({"value": [1]}).check_support(restored).supported
+
+
+def test_loaded_flat_keys_can_match_by_value_and_keep_the_failure_prefix():
+    class Quantity(lc.ValidationModel):
+        quantity: Annotated[int, lc.Gt(0)]
+
+    loaded = lc.load_contract(lc.export_contract(Quantity.compile()))
+    separate_key = bytes("quantity", "utf-8").decode()
+    rows = [{"quantity": 1} for _ in range(2200)]
+    rows[1200] = {separate_key: 0}
+    rows[1800] = {"quantity": 0}
+    report = lc.records.read(rows).validate(loaded)
+    assert report.error_count == 2
+    assert issues(report) == [
+        (1200, ("quantity",), "lower_bound", None),
+        (1800, ("quantity",), "lower_bound", None),
+    ]

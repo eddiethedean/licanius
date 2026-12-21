@@ -76,6 +76,8 @@ def main() -> None:
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--wait", action="store_true", help="Wait for a memory sampler after preparing the input")
     args = parser.parse_args()
+    if args.rows < 0 or args.repeat < 1:
+        parser.error("rows must be nonnegative and repeat must be positive")
     assert Path(lc.__file__).resolve().is_relative_to(Path(sys.prefix))
     bad = range(args.rows) if args.case == "dense" else range(0) if args.case == "valid" else range(4095, args.rows, 4096)
     data, source_bytes = inputs(args.route, args.case, args.rows, bad)

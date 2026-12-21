@@ -811,6 +811,32 @@ impl UniformOutput {
     }
 }
 
+/// Retain a source key that is exactly equal to the compiled key for this
+/// run. Artifact names may come from a different string allocation.
+fn equivalent_single_key<'py>(
+    source: &Bound<'py, PyList>,
+    start: usize,
+    expected: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyString>>> {
+    let row = source.get_item(start)?;
+    let Ok(dict) = row.cast_exact::<PyDict>() else {
+        return Ok(None);
+    };
+    if dict.len() != 1 {
+        return Ok(None);
+    }
+    let Some((key, _)) = dict.iter().next() else {
+        return Ok(None);
+    };
+    let Ok(key) = key.cast_into_exact::<PyString>() else {
+        return Ok(None);
+    };
+    if !key.is(expected) && key.as_any().eq(expected.as_any())? {
+        return Ok(Some(key));
+    }
+    Ok(None)
+}
+
 /// Scan an exact list by index. The cursor always points at the first
 /// unconsumed row, including when a conversion or a diagnostic ends the run.
 fn valid_run<'py>(
@@ -823,8 +849,21 @@ fn valid_run<'py>(
     uniform: &mut UniformOutput,
 ) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
     let py = source.py();
+    let observed = if let [key] = config.field_keys
+        && start < limit
+        && staging.is_none()
+        && uniform.limit.is_none()
+    {
+        equivalent_single_key(source, start, key.bind(py))?
+    } else {
+        None
+    };
     let single = match (config.field_keys, config.row_rules) {
-        ([key], [rule]) => Some((key.as_ptr(), *rule, config.schema.fields()[0].nullable)),
+        ([key], [rule]) => Some((
+            observed.as_ref().map_or(key.as_ptr(), Bound::as_ptr),
+            *rule,
+            config.schema.fields()[0].nullable,
+        )),
         _ => None,
     };
     let signed = single.and_then(|(_, rule, _)| rule.signed_bounds());
@@ -913,8 +952,8 @@ fn valid_run<'py>(
                 if first.is_none() {
                     #[cfg(not(Py_GIL_DISABLED))]
                     if start == 0 && staging.is_none() && limit >= 1024 {
-                        cursor =
-                            uniform.scan(source, config.field_keys[0].bind(py), &value, limit)?;
+                        let key = observed.as_ref().unwrap_or(config.field_keys[0].bind(py));
+                        cursor = uniform.scan(source, key, &value, limit)?;
                         if uniform.rows.is_some() {
                             return Ok((limit, None));
                         }

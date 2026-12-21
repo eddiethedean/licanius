@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, fields as dataclass_fields
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -9,6 +10,7 @@ import json
 import math
 import re
 import struct
+from types import GenericAlias
 from typing import Annotated, Any, TypedDict, cast
 
 from . import _dataset as ds, _exact as ex, _predicates as pred, _types as t
@@ -40,7 +42,7 @@ _MARKERS = {
     ex.Decimal128: ("decimal128", Decimal), ex.Decimal256: ("decimal256", Decimal),
 }
 _LABELS = {cls.__name__: cls for cls, _ in _PYTHON_TYPE_ALIASES} | {"date": date}
-_ALIASES = dict(_PYTHON_TYPE_ALIASES) | {date: ex.Date32}
+_ALIASES: dict[object, type] = {**dict(_PYTHON_TYPE_ALIASES), date: ex.Date32}
 _FAMILIES = ("base", "records", "columns", "json", "arrow")
 
 # The tags and members below are part of version 1. They do not select modules.
@@ -150,41 +152,40 @@ class Encoder:
 
     def value(self, value: object, scalar: type | None = None) -> Any:
         self.budget.reserve(128)
-        cls = type(value)
-        if value is None or cls is str or cls is bool:
+        if value is None or type(value) is str or type(value) is bool:
             return value
-        if cls is int and scalar in (t.Float32, t.Float64):
+        if type(value) is int and scalar in (t.Float32, t.Float64):
             value = float(value)
-            cls = float
-        if cls is int:
+        if type(value) is int:
             tag = _integer_tag(value, scalar)
             low, high = _INTEGER_BITS[tag]
             if not low <= value <= high:
                 raise SchemaError("contract integer is outside its storage domain")
             return {"kind": tag, "value": str(value)}
-        if cls is float:
+        if type(value) is float:
             if not math.isfinite(value):
                 raise SchemaError("contract floats must be finite")
             tag, fmt = ("f32", ">f") if scalar is t.Float32 else ("f64", ">d")
             return {"kind": tag, "value": struct.pack(fmt, value).hex()}
-        if cls is bytes:
+        if type(value) is bytes:
             self.budget.reserve(4 * len(value))
             return {"kind": "binary", "value": value.hex()}
-        if cls is tuple:
+        if type(value) is tuple:
             self.budget.reserve(8 * len(value))
             return [self.value(item, scalar) for item in value]
-        if cls is t.OneOf:
+        if type(value) is t.OneOf:
             members = _enum_members(value) if value._from_enum else value._values
             return {"kind": "one_of", "values": self.value(members, scalar)}
-        if cls is pred.FieldRef:
+        if type(value) is pred.FieldRef:
             return {"kind": "field", "path": self.value(value.segments)}
-        if cls in (pred.AllOf, pred.AnyOf):
-            tag = "all" if cls is pred.AllOf else "any"
+        if type(value) is pred.AllOf or type(value) is pred.AnyOf:
+            tag = "all" if type(value) is pred.AllOf else "any"
             return {"kind": tag, "expressions": self.value(value.expressions)}
+        cls = type(value)
         if cls in _TAGS:
             tag, names = _TAGS[cls]
             return {"kind": tag, **{name: self.value(getattr(value, name), scalar) for name in names}}
-        if cls is type and value in _PHYSICAL.values():
+        if type(value) is type and value in _PHYSICAL.values():
             return {"kind": "physical_type", "name": value.__name__.lower()}
         raise SchemaError("unmapped portable declaration")
 
@@ -192,7 +193,7 @@ class Encoder:
         if type(rule) in _MARKERS:
             tag, _ = _MARKERS[type(rule)]
             return {"kind": tag, **{
-                member.name: self.value(getattr(rule, member.name)) for member in dataclass_fields(rule)
+                member.name: self.value(getattr(rule, member.name)) for member in dataclass_fields(cast(Any, rule))
             }}
         return self.value(rule)
 
@@ -211,14 +212,14 @@ class Encoder:
         elif markers:
             if len(markers) != 1:
                 raise SchemaError("invalid portable scalar marker")
-            kind = self.value_marker(markers[0])
+            kind = _mapping(self.value_marker(markers[0]))
         else:
-            scalar = _ALIASES.get(primitive, primitive)
-            if scalar not in _PHYSICAL.values():
+            scalar = _ALIASES.get(primitive, primitive) if isinstance(primitive, type) else None
+            if not isinstance(scalar, type) or scalar not in _PHYSICAL.values():
                 raise SchemaError("unmapped portable scalar type")
             kind = {"kind": scalar.__name__.lower()}
             if scalar is not primitive:
-                kind["annotation"] = primitive.__name__
+                kind["annotation"] = cast(type, primitive).__name__
         return kind, [self.value(rule, scalar) for rule in rules]
 
     def struct(self, binding: StructBinding, *, root: bool = False) -> dict[str, Any]:
@@ -240,7 +241,7 @@ class Encoder:
                 active.append(entry)
             else:
                 excluded.append({**entry, "position": self.value(position), "if_present": field.if_present})
-        result = {"kind": "struct", "extra": binding.extra, "fields": active, "excluded": excluded}
+        result: dict[str, Any] = {"kind": "struct", "extra": binding.extra, "fields": active, "excluded": excluded}
         if not root and binding.family is not None:
             result["family"] = binding.family
         if binding.typed_dict:
@@ -309,8 +310,8 @@ class Decoder:
         if tag == "field":
             return pred.FieldRef(*map(_text, _list(_keys(tagged, "kind", "path")["path"])))
         if tag in ("all", "any"):
-            cls = pred.AllOf if tag == "all" else pred.AnyOf
-            return cls(*(self.value(item) for item in _list(_keys(tagged, "kind", "expressions")["expressions"])))
+            combine = pred.AllOf if tag == "all" else pred.AnyOf
+            return combine(*(self.value(item) for item in _list(_keys(tagged, "kind", "expressions")["expressions"])))
         if tag == "one_of" and rules:
             return t.OneOf(*(self.value(item) for item in _list(_keys(tagged, "kind", "values")["values"])))
         catalog = _RECORDS if rules else _VALUES
@@ -323,6 +324,7 @@ class Decoder:
     def annotation(self, raw: object, rules: object, nullable: object, depth: int) -> object:
         node = _mapping(raw)
         tag = node["kind"]
+        primitive: object
         metadata = [self.value(rule, rules=True) for rule in _list(rules)]
         if _flag(nullable):
             metadata.append(Nullable())
@@ -331,7 +333,7 @@ class Decoder:
         elif tag == "list":
             self.budget.node(depth + 1, 2)
             item = _keys(_keys(node, "kind", "item")["item"], "type", "rules", "nullable")
-            primitive = list[self.annotation(item["type"], item["rules"], item["nullable"], depth + 1)]
+            primitive = GenericAlias(list, self.annotation(item["type"], item["rules"], item["nullable"], depth + 1))
         elif tag in _PHYSICAL:
             self.budget.node(depth)
             primitive = _PHYSICAL[tag]
@@ -421,7 +423,8 @@ class Decoder:
                 for field in active
             ):
                 raise SchemaError("invalid portable TypedDict declaration")
-            model = TypedDict("ContractDict", {field.name: field.definition.annotation for field in active})
+            factory = cast(Callable[[str, dict[str, object]], type], TypedDict)
+            model = factory("ContractDict", {field.name: field.definition.annotation for field in active})
         else:
             model = type("ContractModel", (ValidationModel,), {"__licanius_family__": family})
             resolved = ResolvedModel(model, tuple(declared), extra)
@@ -449,7 +452,7 @@ def _validate_tree(
             budget.metadata += len(value["value"]) // 2
             budget.check("max_metadata_bytes", budget.metadata)
             return
-        children = value if type(value) is list else value.values()
+        children = value.values() if isinstance(value, dict) else value
         for child in children:
             _validate_tree(child, budget, depth + 1, json_depth=json_depth)
 

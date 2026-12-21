@@ -291,7 +291,7 @@ jobs:
           python -m pip install -r requirements-test.txt
           python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.14.0"
           pytest_status=0
-          python -m pytest -q -p no:cacheprovider || pytest_status=$?
+          python -m pytest -q -p no:cacheprovider tests || pytest_status=$?
           python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
           exit "$pytest_status"'
           musl_status=0
