@@ -5,13 +5,13 @@ search:
   boost: 0.25
 ---
 
-# Future phase — CSV reader
+# Phase 0.20 — CSV reader
 
-**Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). Tracks enhancement [#86](https://github.com/eddiethedean/licanius/issues/86), which [ADR-032](../DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) moved out of the release plan. Version, implementation and release approval are pending.
+**Scheduled for [0.20.0](../../ROADMAP.md#0200--native-csv-ingestion).** The maintainer approved the release slot and [V6 performance targets](#approved-performance-targets) on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. Implementation and release approval are pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
-**Goal.** Validate and normalize CSV bytes natively, without building a Python row per record. Every CSV cell is text, so typed fields use the released explicit conversion grammar.
+**Goal.** Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
 
-**0.13 baseline.** Python callers use `csv.reader` and `lc.records.read(..., coerce=True)` or the planned [tuples reader](tuples-reader.md). The [research ledger](../RESEARCH.md) measured a prototype native CSV path but requires fresh evidence and equivalence tests.
+**0.13 baseline.** Python callers can pass a `csv.DictReader` to `lc.records.read(...)` and set `coerce=True` on validation or normalization. For pandas, callers can load the whole CSV and derive a row mask from complete Licanius findings in bounded batches. The [research ledger](../RESEARCH.md) records earlier native CSV experiments.
 
 ```python
 import licanius as lc
@@ -30,9 +30,32 @@ assert rows is None
 
 | Call | Behavior |
 |---|---|
-| `lc.csv(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, formats=None)` | `source` is exact `bytes` (reusable) or an iterable of exact `bytes` chunks (one pass). `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. Returns a `CsvReader[CsvSettings]`. |
+| `lc.csv(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, chunk_bytes=DEFAULT, formats=None)` | Returns a `CsvReader[CsvSettings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts. No `check_schema`. |
+| `reader.open_valid_csv(model, *, coerce=False, options=None)` | Returns a context-managed, forward-only binary stream of the source header and accepted records. Requires `header=True`. |
 | `licanius_csv` | New native distribution `licanius-csv`, optional through `licanius[csv]`. Exports `csv`, `CsvReader`, `CsvSettings` and `Model`. |
+
+### File input and normalization
+
+- Open a path in binary mode for each pass after checking support and reserving the known workspace. Read at most `chunk_bytes` per file read. The parser must handle UTF-8 sequences, doubled quotes, CRLF, and quoted multiline fields crossing a read boundary. Close the owned file on completion, early close, and failure. Follow the common one-pass lifecycle for chunk iterables, with caller-owned file handles remaining the caller's responsibility.
+- `validate` returns the report without materializing Python rows. `normalize` constructs independently owned dictionaries in model field order using the common output naming rules. Check each row before charging its output allocation. On the first invalid finding, release all provisional rows and continue collecting the report. Return `(report, None)` if invalid, and raise on a document, I/O, or limit failure. Follow the [normalization row and output ceilings](../READERS.md#default-budgets-and-output-accounting).
+
+### Valid-row stream for pandas
+
+```python
+import pandas as pd
+
+orders = lc.csv("orders.csv")
+with orders.open_valid_csv(Order, coerce=True) as source:
+    frame = pd.read_csv(source)
+    skipped = source.rows_skipped
+    report = source.report
+```
+
+- Use the same parser, field checks, strict default, opt-in conversion, and diagnostics as `validate`. Emit the original header once, then emit accepted logical records byte for byte in source order. Skip a record after any row or field finding. Coercion affects admission. pandas controls dtype and missing-value interpretation. Match the parser's delimiter and quoting options in the consumer when using a custom delimiter. pandas is an optional consumer for integration testing.
+- Implement bounded `read(size)` and `readinto(buffer)` for binary consumers. Accept full and `chunksize=` reads through the supported pandas C engine with matching CSV options. Read size may split records or UTF-8 sequences in the outgoing bytes. A positive read returns an empty result only after exhaustion. A zero-length read leaves the scan unchanged. An unbounded `read()` may materialize the remaining filtered bytes in caller output.
+- After the scan reaches EOF, expose `report` for the entire source with operation `validate`, and `rows_skipped` as the number of rejected source records. One rejected record may contribute several findings. Report row indices continue to refer to the original CSV. Before EOF or after early close, both properties are `None`. A completed report remains available after close.
+- Check the header before emitting bytes. An unusable schema header raises `SchemaMismatchError` with its metadata report. Malformed CSV, encoding errors, input limits, and I/O failures raise during the scan. On a late failure, the consumer may already have received earlier accepted bytes. `max_rows` counts examined records, including rejected records. Early close releases the pass without reading the remainder.
 
 ## Parsing rules
 
@@ -55,14 +78,70 @@ Strict validation accepts only text-compatible targets: `str` and string constra
 
 ## Resources
 
-Scratch is bounded by one record. Reserve `max_record_bytes` plus the field offset table before the first pull. Normalized output is charged as rows arrive and discarded on failure. Report source bytes, scratch, output and RSS separately.
+Reserve the bounded input window, quote-decoding space, field offsets, and diagnostic scratch before the first read or pull. Include the read chunk and record-boundary lookahead in the file window. Account for one row of conversion staging during normalization and a bounded forwarding buffer during filtering. For each route, report managed scratch separately from source bytes, normalized output or consumer-held bytes, pandas memory, and process RSS. The filter's managed reservation must stay fixed as file size grows with the schema, options and chunk limits held fixed.
 
-## Testing and gates
+## Prototype evidence
 
-- **Oracle.** An independent parser built on Python's `csv` module with documented strict settings, cross-checked by hand-authored fixtures where the two differ.
-- **Parsing.** Every quoting rule, CR, LF and CRLF inside and outside quotes, final terminators, empty lines, BOM, invalid UTF-8 and every chunk split position of small fixtures.
-- **Conversion parity.** The Arrow text conversion matrix through CSV, with the same codes.
-- **Header and arity.** Duplicates, aliases, supplied headers, short and long records at first, middle and last positions.
-- **Performance.** 1M records report-only and with output, against `csv.reader` plus `lc.records.read(coerce=True)` and against PyArrow and Polars CSV readers plus `lc.arrow.read`, noting their different acceptance rules.
+The isolated research prototype and reproduction commands are in `benchmarks/csv_validation/README.md`. It established the streaming, normalization, and filtering workflows on macOS ARM64. Its CSV dialect and some header, blank-record, and arity behavior differ from this proposal. Match the release contract in qualification.
 
-Gates: V1 parsing and document errors, V2 header, arity and diagnostics, V3 conversion parity, V4 resources and lifecycle, V5 distribution of the new wheel on all eight targets, V6 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).
+- **Streaming validation.** The million-row file runs matched the `DictReader` plus Licanius validation reports and measured 6.86–7.23× speedups. Managed workspace stayed fixed through a separate five-million-row check. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-file.json`.
+- **Streaming normalization.** The million-row runs matched the reports and normalized rows, including key order and exact scalar types. Both paths discarded provisional output on a final-row error. Measured speedups were 6.80–7.88×. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-normalize.json`.
+- **pandas filtering.** On the million-row fixtures, exact DataFrames matched the whole-file pandas paths using both Licanius Arrow and records. Streaming reduced peak process RSS by 27–30% against Arrow. Runtime tied Arrow with sparse rejections and was 1.98× faster with half the rows rejected. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-pandas-filter.json`.
+
+## Implementation milestones
+
+Before implementation, settle the public signatures, supported formats and model rules, size defaults, and pandas version range. Freeze the reference fixtures for the [approved performance targets](#approved-performance-targets). Each milestone hands off reviewable code and evidence for one phase release. All CSV gates and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) require release evidence.
+
+### 1. Parser and input sources
+
+Build the independent oracle first. Use Python's `csv` parser with documented settings on shared cases and hand-authored expected records and document errors for CSV-specific semantics. Implement one native scanner for exact bytes, file paths, and one-pass byte chunks.
+
+**V1 acceptance.** All three sources agree with the oracle on records and document errors. Cover quoted delimiters and multiline fields, doubled quotes, LF and CRLF, misplaced CR, final terminators, empty lines, BOM, and invalid UTF-8. Exercise every byte split of small fixtures, including splits inside UTF-8 or quotes. Check `max_fields` and `max_record_bytes` at exact fit and one past the limit. Retain the fixtures and fixed seeds with the results.
+
+### 2. Header binding and validation reports
+
+Bind columns to the model once per pass and validate directly against the parsed fields. Wire the reader into shared settings, preparation, and report construction. Verify strict checking, aliases, supplied headers, and capability checks on equivalent class and supported portable declarations.
+
+**V2 acceptance.** Match the oracle on stage, row count, exact finding count, ordered details, and requested summaries. Cover duplicate, missing, forbidden or extra header names and short and long records at the first, middle and last positions. Assert original zero-based row numbers across chunk splits, caps of 0, 1, 100 and greater than the total, and bounded diagnostics for hostile names. A bad schema header ends validation at metadata. Unsupported plans fail before source acquisition.
+
+### 3. Explicit conversion and atomic normalization
+
+Reuse the Arrow text scalar grammar and build final owned Python rows directly from checked values. Apply explicit null tokens, field naming, and the common output ceilings. Carry the approved embedded-format cases through the same operation contract.
+
+**V3 acceptance.** Run the supported Arrow text conversion matrix through CSV and match the independent scalar oracle on accepted values and diagnostic codes. Include width overflow, float precision, signed zero, quoted empty text, and explicit nulls. Compare the full reports and normalized rows, including exact Python types and key order. Exercise row and output-byte limits at exact fit and one beyond. Verify owned output after close, source immutability, and atomic discard after a late finding or failure.
+
+### 4. Valid-row stream and pandas interoperability
+
+Add the forward-only binary wrapper over the same scanner. Keep header and accepted record bytes in source order. Expose the complete source report and skipped-row count once the stream reaches EOF.
+
+**V7 acceptance.** Match an independent accepted-record oracle for all-valid, all-rejected, sparse and dense inputs, including multiple findings on one rejected row. Check byte equality, short reads, `readinto`, zero-length reads, EOF, and early close. Exercise a malformed header and a late document error. Full and chunked reads through the declared pandas C-engine versions match the reference DataFrames exactly in values, dtypes, index and row and column order.
+
+### 5. Workspace and lifecycle qualification
+
+Exercise the normal validation, normalization and filter entry points with instrumented sources. Record the file window, conversion staging and filter buffer within managed workspace, and account for retained rows and bytes independently.
+
+**V4 acceptance.** Show exact-fit and one-byte-short workspace reservations before reading, and fixed managed scratch at 100K, 1M and 5M rows at fixed settings. Use an explicit row ceiling and an early rejected record to check normalization scratch at scale after output has been discarded. Verify exactly-once release on EOF, error and early close, path reopening, and one-pass iterator exhaustion. Confirm an incomplete or failed filter pass leaves its final report unavailable. Record producer buffers, retained output, and process RSS separately.
+
+### 6. Installed adapter and documentation
+
+Build the optional adapter under `licanius[csv]` using the checked reader-provider protocol. Prepare the support matrix, input and output examples, release notes, and candidate artifact manifest.
+
+**V5 acceptance.** Verify direct adapter and facade-extra installation, missing-adapter behavior, schema and contract interoperability, and public examples on the [eight Python wheel targets](../RELEASING.md#python-wheel-targets). Verify a source rebuild and an installation without pandas or PyArrow. Run pandas conformance on the declared consumer matrix. Record exact artifact hashes and confirm the strict documentation build and rendered links. Apply U7 and U8.
+
+### 7. End-to-end measurement and release review
+
+Measure installed candidates on matched files. Keep validation, normalization, and pandas filtering as distinct workflows. Compare file open to report and file open to normalized rows against `csv.DictReader` plus the corresponding Licanius records operation. Compare PyArrow and Polars CSV plus `lc.arrow.read` where semantics match. For filtering, compare file open to the same final DataFrame against whole-file pandas plus Licanius Arrow and records filtering. Record parser settings, dtype and missing-value options, versions, and exact outcomes.
+
+**V6 acceptance.** Satisfy the approved targets below using the [measurement protocol](../PERFORMANCE.md#measurement-protocol). Include valid, sparse and dense findings for validation and a late failure for normalization. Verify each workload against the oracle before reporting a ratio. Measure process RSS in fresh runs with baseline, sampled peak, and kernel high-water where available. Retain raw timings, spread, reservations, fixture and artifact hashes, and any gaps or regressions. Submit the exact candidate and evidence for maintainer review under U9.
+
+### Approved performance targets
+
+Use the same one-million-row UTF-8 fixtures and prepared models on the designated reference host. Gate V6 requires measurements from the installed release candidate against the frozen contract and fixtures.
+
+| Workflow | Primary acceptance target |
+|---|---|
+| File validation | At least 2× faster than `csv.DictReader` plus records validation on valid and sparse-invalid files with matched counts and capped findings. |
+| File normalization | At least 2× faster than `csv.DictReader` plus records normalization on plain and quoted valid files with equal typed rows and reports. Report the late-failure cost as a separate control. |
+| Filter into pandas | Against the whole-file Arrow path, reduce median peak process RSS by at least 15% on both sparse and 50%-rejected files. Median runtime is at most 1.10× the baseline for sparse rejections and at most 0.80× at 50% rejection. Record the records baseline on the same files. |
+
+Apply the universal regression policy to shared paths. A missed target requires investigation and an explicitly approved tradeoff before the performance gate can close.

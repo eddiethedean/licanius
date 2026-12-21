@@ -1,0 +1,23 @@
+[package]
+name = "licanius-csv-prototype"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[workspace]
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+licanius-engine = { path = "../../crates/licanius-engine" }
+licanius-pyo3 = { path = "../../crates/licanius-pyo3" }
+memchr = "=2.8.3"
+pyo3 = { version = "=0.29.0", features = ["abi3-py311", "extension-module"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

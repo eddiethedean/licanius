@@ -1,0 +1,569 @@
+{
+  "timestamp_utc": "2026-12-21T16:35:02.093362+00:00",
+  "repo_head": "49321f22a6a770fd81f429d461bb4620df5ed5b8",
+  "prototype_source_sha256": {
+    "benchmarks/csv_validation/benchmark.py": "09d0a5da3107715ce731d2dfc25919bd5634515f8cb31348a75c6c9996be003b",
+    "benchmarks/csv_validation/test_csv_validation.py": "418bb0c42f58398b4f25f1b7b3c416baf55a90a69a68d448f219266a5e5f5e2e",
+    "benchmarks/csv_validation/workloads.py": "ad4a0916cfd042139e6c40f17523e2fbdef47a0b606e25623398ab8c2f9928e9",
+    "benchmarks/csv_validation/python/licanius_csv_prototype/__init__.py": "88cef17a954c60f9af2161f7305a0167f5e5ba953c0478858db437f7c762e004",
+    "benchmarks/csv_validation/src/lib.rs": "b47c08da386ff95dda82f0e04f8464219e071b3ce271deafda6ba9c19846677f",
+    "benchmarks/csv_validation/src/parser.rs": "504d2bc78824a53b111f1a40bec39d26f2a17a1876edb9a7a2b59795af2fd539",
+    "benchmarks/csv_validation/src/source.rs": "501b10b561969607aeaacc6141b54ec817bac55869d9e4d68edf3ad62cda58b9",
+    "benchmarks/csv_validation/Cargo.toml": "9e7b5149e89842a80289ae5dc748318dc6609484650146dbcc7c39a6209bb9bb",
+    "benchmarks/csv_validation/Cargo.lock": "8448ff0d6d8759d6cb3e2b871df808c9210d21e2c54ae660d95493011eb8fd98",
+    "benchmarks/csv_validation/pyproject.toml": "9b7367ef378dd9d7a982cb174d1078d48e607ec8427e8daf06a7a960136e3365"
+  },
+  "artifacts": {
+    "licanius": {
+      "version": "0.13.0",
+      "wheel": "licanius-0.13.0-py3-none-any.whl",
+      "sha256": "87218ec6f8d31e02ea782dca8efdab3050668477c6d78005733046b291a30294",
+      "installed_entry_sha256": "07ed8c3d2a2bde517d379a5809d6b2cfbf18a2b20b3be0fdb5b84920f4fe2480"
+    },
+    "licanius-api": {
+      "version": "0.13.0",
+      "wheel": "licanius_api-0.13.0-py3-none-any.whl",
+      "sha256": "c754c21b848e97ec433280b388f17f272ae129877b9375f2ff4ceac98ab9995a",
+      "installed_entry_sha256": "271732c1d136eb77e50fcfa39a39c55fb53de808729001445fe97da82aced5ec"
+    },
+    "licanius-records": {
+      "version": "0.13.0",
+      "wheel": "licanius_records-0.13.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "4c6771b3f74312b586d9abecc01a9d770b3d82dfa0a9b8eac9fd7c783c532574",
+      "installed_entry_sha256": "e929dabe31032c8dc917a31d17a870c479b8d367f7fb3d2f35ad19a9e1c576c6"
+    },
+    "licanius-csv-prototype": {
+      "version": "0.0.0",
+      "wheel": "licanius_csv_prototype-0.0.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "e69fe1cd900b7995bc074a90a2d01ef6e72bdd82d0b6e903e01d684048c3b9bc",
+      "installed_entry_sha256": "50da0beba29f713e26483c414e58535851ea75c316e96d3921f2b96f91d5e02e"
+    },
+    "typing-extensions": {
+      "version": "4.15.0",
+      "wheel": "typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "installed_entry_sha256": "433d11d170d3a24d2eb065ebc1bfe848cea7e3d7ce68567ab52bea2d4c2f7ed8"
+    }
+  },
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "maturin": "maturin 1.14.1"
+  },
+  "protocol": {
+    "processes": 3,
+    "warmups": 2,
+    "samples_per_process": 5,
+    "input": "same generated on-disk UTF-8 CSV for both paths, sequential reads",
+    "timing": "file open through report, warmed file cache and model plans, alternating order, gc.collect before each call",
+    "fixture": "deterministic six-field orders, header deliberately permuted, CRLF",
+    "coerce": true,
+    "max_errors": 100,
+    "summarize": true,
+    "workspace_budget_bytes": 67108864,
+    "native_chunk_bytes": 65536,
+    "native_max_record_bytes": 65536,
+    "oracle": "all public report fields plus issue messages, with measured workspace compared separately"
+  },
+  "cases": [
+    {
+      "name": "plain-valid",
+      "rows": 100000,
+      "source_bytes": 3121500,
+      "error_count": 0,
+      "retained_errors": 0,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            81179791,
+            82423042,
+            82874083,
+            81620708,
+            81178500
+          ],
+          "native_csv": [
+            11805625,
+            11646042,
+            11550667,
+            11812125,
+            11320417
+          ]
+        },
+        {
+          "dictreader": [
+            80647583,
+            81142583,
+            81896208,
+            81152167,
+            83487250
+          ],
+          "native_csv": [
+            11558000,
+            12170625,
+            11701125,
+            12054166,
+            11746583
+          ]
+        },
+        {
+          "dictreader": [
+            82405542,
+            82676958,
+            82133125,
+            81709459,
+            80980000
+          ],
+          "native_csv": [
+            12439000,
+            11898542,
+            11924166,
+            11790000,
+            12138708
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 81.620708,
+        "native_csv": 11.746583
+      },
+      "dictreader_over_native": 6.948463906482421
+    },
+    {
+      "name": "plain-valid",
+      "rows": 1000000,
+      "source_bytes": 32214871,
+      "error_count": 0,
+      "retained_errors": 0,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            830047166,
+            818419917,
+            825259375,
+            822229334,
+            817239917
+          ],
+          "native_csv": [
+            118708333,
+            118834875,
+            124178166,
+            125972083,
+            119518833
+          ]
+        },
+        {
+          "dictreader": [
+            819442750,
+            813099542,
+            818282750,
+            817007375,
+            852484541
+          ],
+          "native_csv": [
+            115466417,
+            122259250,
+            120867209,
+            119354750,
+            115059792
+          ]
+        },
+        {
+          "dictreader": [
+            818100792,
+            813820125,
+            812490167,
+            814844417,
+            804830791
+          ],
+          "native_csv": [
+            119158334,
+            119878458,
+            117531125,
+            118221834,
+            118671542
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 818.28275,
+        "native_csv": 119.35475
+      },
+      "dictreader_over_native": 6.855887595592132
+    },
+    {
+      "name": "quoted-sparse",
+      "rows": 100000,
+      "source_bytes": 3407442,
+      "error_count": 99,
+      "retained_errors": 99,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            91152084,
+            91022209,
+            87987917,
+            90490708,
+            87926666
+          ],
+          "native_csv": [
+            12793084,
+            12648750,
+            13030500,
+            12578334,
+            12911125
+          ]
+        },
+        {
+          "dictreader": [
+            90089292,
+            88727875,
+            92809917,
+            89258583,
+            89960166
+          ],
+          "native_csv": [
+            12948708,
+            12893500,
+            12773958,
+            12726500,
+            12825708
+          ]
+        },
+        {
+          "dictreader": [
+            88214000,
+            90468209,
+            88551667,
+            90191709,
+            90200084
+          ],
+          "native_csv": [
+            13093625,
+            12707833,
+            12990709,
+            12750167,
+            13288875
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 90.191709,
+        "native_csv": 12.825708
+      },
+      "dictreader_over_native": 7.032103724800222
+    },
+    {
+      "name": "quoted-sparse",
+      "rows": 1000000,
+      "source_bytes": 35074438,
+      "error_count": 991,
+      "retained_errors": 100,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            909496166,
+            900924875,
+            906014500,
+            892621875,
+            864519125
+          ],
+          "native_csv": [
+            130086042,
+            128226375,
+            129669458,
+            127932042,
+            128306500
+          ]
+        },
+        {
+          "dictreader": [
+            1011695958,
+            953720333,
+            927895875,
+            902301042,
+            907949875
+          ],
+          "native_csv": [
+            140047291,
+            128970417,
+            128383042,
+            127370916,
+            125553792
+          ]
+        },
+        {
+          "dictreader": [
+            890704458,
+            912928750,
+            927586000,
+            920464167,
+            881530625
+          ],
+          "native_csv": [
+            130803917,
+            135707625,
+            145511167,
+            129339833,
+            128529667
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 912.92875,
+        "native_csv": 128.383042
+      },
+      "dictreader_over_native": 7.110976152130747
+    },
+    {
+      "name": "dense-invalid",
+      "rows": 100000,
+      "source_bytes": 2988938,
+      "error_count": 300000,
+      "retained_errors": 100,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            82521958,
+            81694500,
+            81819417,
+            82752875,
+            82821625
+          ],
+          "native_csv": [
+            10963958,
+            10996625,
+            10996833,
+            11060042,
+            14157334
+          ]
+        },
+        {
+          "dictreader": [
+            80625208,
+            81381084,
+            80711125,
+            80670959,
+            81071583
+          ],
+          "native_csv": [
+            11150167,
+            11190875,
+            11143084,
+            11245833,
+            11025375
+          ]
+        },
+        {
+          "dictreader": [
+            81128125,
+            81053667,
+            80607375,
+            81174333,
+            80667417
+          ],
+          "native_csv": [
+            11101958,
+            11158042,
+            10869166,
+            10908250,
+            11050375
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 81.053667,
+        "native_csv": 11.050375
+      },
+      "dictreader_over_native": 7.334924561383663
+    },
+    {
+      "name": "dense-invalid",
+      "rows": 1000000,
+      "source_bytes": 30888939,
+      "error_count": 3000000,
+      "retained_errors": 100,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196800,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            820953458,
+            812969666,
+            814295709,
+            809280875,
+            826032209
+          ],
+          "native_csv": [
+            114311584,
+            121125666,
+            113394375,
+            114468083,
+            112921166
+          ]
+        },
+        {
+          "dictreader": [
+            822383334,
+            810102666,
+            822518875,
+            816956917,
+            804088959
+          ],
+          "native_csv": [
+            111099167,
+            115356542,
+            113645500,
+            112237459,
+            109789917
+          ]
+        },
+        {
+          "dictreader": [
+            823328000,
+            825612042,
+            826275541,
+            821628291,
+            822415667
+          ],
+          "native_csv": [
+            116627541,
+            113151625,
+            112966666,
+            110223791,
+            110866125
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 816.956917,
+        "native_csv": 112.966666
+      },
+      "dictreader_over_native": 7.231840559054827
+    }
+  ],
+  "workspace_scale_check": {
+    "bench_args": "--rows 5000000 --case plain-valid --processes 1 --warmups 0 --samples 1",
+    "timestamp_utc": "2026-12-21T16:36:48.402774+00:00",
+    "source_bytes": 165518701,
+    "rows": 5000000,
+    "error_count": 0,
+    "workspace": {
+      "dictreader": {
+        "report": 744,
+        "row_field_slots": 6,
+        "sample_records": 3200,
+        "extra_key_samples": 29000,
+        "schema_compatibility": 0,
+        "failure_summary": 1792
+      },
+      "native_csv": {
+        "report": 264,
+        "csv_record_buffers": 196800,
+        "sample_records": 3200,
+        "schema_compatibility": 0,
+        "failure_summary": 1792
+      }
+    }
+  }
+}

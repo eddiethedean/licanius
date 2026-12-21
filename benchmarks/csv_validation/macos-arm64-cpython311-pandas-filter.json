@@ -1,0 +1,1091 @@
+{
+  "timestamp_utc": "2026-12-21T16:57:50.441121+00:00",
+  "repo_head": "49321f22a6a770fd81f429d461bb4620df5ed5b8",
+  "prototype_source_sha256": {
+    "benchmarks/csv_validation/benchmark.py": "e955ac746857a7210a84ad02b9e727a7b0000a7dae1cfbab10d9cd75fd89fd4a",
+    "benchmarks/csv_validation/benchmark_pandas_filter.py": "7ed62d9302f4d93ed8b7568cf773b7a7c7a37ba03ec2ad0a47f52f2a7a4de9b1",
+    "benchmarks/csv_validation/test_csv_filter.py": "9919d4cd2323265d62b9b19edd245ed90cc185c2e0f43075fd81533103ae3ad0",
+    "benchmarks/csv_validation/test_csv_normalization.py": "64451bff8b956d75166031addb5aad1fac99fd6c5f9444118ddbb1f7052e681f",
+    "benchmarks/csv_validation/test_csv_validation.py": "418bb0c42f58398b4f25f1b7b3c416baf55a90a69a68d448f219266a5e5f5e2e",
+    "benchmarks/csv_validation/workloads.py": "7fa42936c0791481c654f7d623fbe1bd0eacfd5b6a02950642c2fc6920a30f9f",
+    "benchmarks/csv_validation/python/licanius_csv_prototype/__init__.py": "9e690d99572131c6a1c18a32cfc0ffbcbd06180746a10250a5a6c83860500865",
+    "benchmarks/csv_validation/src/filter.rs": "761fce19867cbd9a90a2a2d409e418ad88a4fd13469af4916ca9ccc06752752c",
+    "benchmarks/csv_validation/src/lib.rs": "6464b9ccc6b04be0edfdca7ca9b985240097234aca531d367d34bc81a0dff775",
+    "benchmarks/csv_validation/src/output.rs": "2391f8ad728db8c09d3e1433c1290818c4dc29b44eeb8e00af46e0552d70e088",
+    "benchmarks/csv_validation/src/parser.rs": "504d2bc78824a53b111f1a40bec39d26f2a17a1876edb9a7a2b59795af2fd539",
+    "benchmarks/csv_validation/src/source.rs": "501b10b561969607aeaacc6141b54ec817bac55869d9e4d68edf3ad62cda58b9",
+    "benchmarks/csv_validation/Cargo.toml": "9e7b5149e89842a80289ae5dc748318dc6609484650146dbcc7c39a6209bb9bb",
+    "benchmarks/csv_validation/Cargo.lock": "8448ff0d6d8759d6cb3e2b871df808c9210d21e2c54ae660d95493011eb8fd98",
+    "benchmarks/csv_validation/pyproject.toml": "9b7367ef378dd9d7a982cb174d1078d48e607ec8427e8daf06a7a960136e3365"
+  },
+  "artifacts": {
+    "licanius": {
+      "version": "0.13.0",
+      "wheel": "licanius-0.13.0-py3-none-any.whl",
+      "sha256": "87218ec6f8d31e02ea782dca8efdab3050668477c6d78005733046b291a30294",
+      "installed_entry_sha256": "07ed8c3d2a2bde517d379a5809d6b2cfbf18a2b20b3be0fdb5b84920f4fe2480"
+    },
+    "licanius-api": {
+      "version": "0.13.0",
+      "wheel": "licanius_api-0.13.0-py3-none-any.whl",
+      "sha256": "c754c21b848e97ec433280b388f17f272ae129877b9375f2ff4ceac98ab9995a",
+      "installed_entry_sha256": "271732c1d136eb77e50fcfa39a39c55fb53de808729001445fe97da82aced5ec"
+    },
+    "licanius-records": {
+      "version": "0.13.0",
+      "wheel": "licanius_records-0.13.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "4c6771b3f74312b586d9abecc01a9d770b3d82dfa0a9b8eac9fd7c783c532574",
+      "installed_entry_sha256": "e929dabe31032c8dc917a31d17a870c479b8d367f7fb3d2f35ad19a9e1c576c6"
+    },
+    "licanius-csv-prototype": {
+      "version": "0.0.0",
+      "wheel": "licanius_csv_prototype-0.0.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "c109d02f2a21784abe130c5bca8253694d08d8974eef6c9375e9b0abd4957108",
+      "installed_entry_sha256": "8673f135a9292dac52beb1eb4590bf9779e5f93af2f5c70bb608436861aa380b"
+    },
+    "typing-extensions": {
+      "version": "4.15.0",
+      "wheel": "typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "installed_entry_sha256": "433d11d170d3a24d2eb065ebc1bfe848cea7e3d7ce68567ab52bea2d4c2f7ed8"
+    },
+    "licanius-arrow": {
+      "version": "0.13.0",
+      "wheel": "licanius_arrow-0.13.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "f25a5b2cca78245f2cb1ff8b452effdf1a836a967b4a6300a7e93d8b204def9b",
+      "installed_entry_sha256": "641c8f6df925ea733b741b45b19d8bbb5ccb3f2e774d469a55707ea7a0b479a2"
+    }
+  },
+  "environment": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+    "pandas": "2.3.3",
+    "pyarrow": "23.0.1",
+    "numpy": "2.4.3",
+    "psutil": "7.2.2"
+  },
+  "protocol": {
+    "timing_processes": 3,
+    "warmups_per_process": 1,
+    "samples_per_process": 3,
+    "memory_processes": 3,
+    "rss_poll_interval_ms": 1.0,
+    "peak_rss": "kernel process high-water mark after one end-to-end call, before any frame comparison",
+    "timing": "warm filesystem and parser/model plans, from open to returned DataFrame and counts",
+    "validation_batch_rows": 8192,
+    "baseline_max_errors": 49152,
+    "streaming_max_errors": 100,
+    "dataframe": "pandas C engine, explicit Arrow-backed UTF-8 text, NA inference disabled",
+    "oracle": "independently written accepted CSV, exact pandas frame equality including dtypes and order"
+  },
+  "cases": [
+    {
+      "case": "sparse",
+      "input_rows": 100000,
+      "output_rows": 99901,
+      "rejected_rows": 99,
+      "source_bytes": 3585391,
+      "methods": {
+        "streaming": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 99,
+            "findings": 99,
+            "managed_bytes": 267856
+          },
+          "dataframe_bytes": 5222931,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              53957459,
+              53305333,
+              54105334
+            ],
+            [
+              55568541,
+              55297042,
+              54700334
+            ],
+            [
+              55596666,
+              54026791,
+              54315375
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104169472,
+              "hwm_peak_bytes": 141066240,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103956480,
+              "rss_end_bytes": 140361728,
+              "rss_sampled_peak_bytes": 141049856,
+              "rss_samples": 48
+            },
+            {
+              "hwm_before_bytes": 103907328,
+              "hwm_peak_bytes": 140918784,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103759872,
+              "rss_end_bytes": 140197888,
+              "rss_sampled_peak_bytes": 140918784,
+              "rss_samples": 48
+            },
+            {
+              "hwm_before_bytes": 103989248,
+              "hwm_peak_bytes": 141049856,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103825408,
+              "rss_end_bytes": 140296192,
+              "rss_sampled_peak_bytes": 140918784,
+              "rss_samples": 48
+            }
+          ],
+          "median_ms": 54.315375,
+          "median_peak_rss_bytes": 141049856,
+          "median_peak_above_baseline_bytes": 37158912
+        },
+        "pandas_arrow": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 99,
+            "findings": 99,
+            "managed_bytes": 795430
+          },
+          "dataframe_bytes": 5297859,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              55905708,
+              54727375,
+              54631334
+            ],
+            [
+              54874375,
+              54023708,
+              53041959
+            ],
+            [
+              54353000,
+              55019542,
+              53941292
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104333312,
+              "hwm_peak_bytes": 149979136,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104185856,
+              "rss_end_bytes": 149979136,
+              "rss_sampled_peak_bytes": 149979136,
+              "rss_samples": 51
+            },
+            {
+              "hwm_before_bytes": 104169472,
+              "hwm_peak_bytes": 150716416,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104022016,
+              "rss_end_bytes": 150716416,
+              "rss_sampled_peak_bytes": 150716416,
+              "rss_samples": 49
+            },
+            {
+              "hwm_before_bytes": 103940096,
+              "hwm_peak_bytes": 148733952,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103809024,
+              "rss_end_bytes": 148733952,
+              "rss_sampled_peak_bytes": 148733952,
+              "rss_samples": 52
+            }
+          ],
+          "median_ms": 54.353,
+          "median_peak_rss_bytes": 149979136,
+          "median_peak_above_baseline_bytes": 45793280
+        },
+        "pandas_records": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 99,
+            "findings": 99,
+            "managed_bytes": 15829486
+          },
+          "dataframe_bytes": 5297859,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              162021334,
+              166191334,
+              163241583
+            ],
+            [
+              163442250,
+              163009375,
+              162062791
+            ],
+            [
+              167773833,
+              163654208,
+              163546208
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104267776,
+              "hwm_peak_bytes": 153911296,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104087552,
+              "rss_end_bytes": 153911296,
+              "rss_sampled_peak_bytes": 153911296,
+              "rss_samples": 140
+            },
+            {
+              "hwm_before_bytes": 104595456,
+              "hwm_peak_bytes": 154697728,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104480768,
+              "rss_end_bytes": 154697728,
+              "rss_sampled_peak_bytes": 154697728,
+              "rss_samples": 137
+            },
+            {
+              "hwm_before_bytes": 104185856,
+              "hwm_peak_bytes": 151912448,
+              "stats": {
+                "seen": 100000,
+                "rejected": 99,
+                "findings": 99,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104054784,
+              "rss_end_bytes": 151912448,
+              "rss_sampled_peak_bytes": 151912448,
+              "rss_samples": 135
+            }
+          ],
+          "median_ms": 163.241583,
+          "median_peak_rss_bytes": 153911296,
+          "median_peak_above_baseline_bytes": 49823744
+        }
+      }
+    },
+    {
+      "case": "sparse",
+      "input_rows": 1000000,
+      "output_rows": 999009,
+      "rejected_rows": 991,
+      "source_bytes": 36853925,
+      "methods": {
+        "streaming": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 991,
+            "findings": 991,
+            "managed_bytes": 267856
+          },
+          "dataframe_bytes": 53227368,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              524951875,
+              535330958,
+              530140750
+            ],
+            [
+              523655000,
+              530841417,
+              530361541
+            ],
+            [
+              552040250,
+              629339042,
+              552243958
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104873984,
+              "hwm_peak_bytes": 223084544,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104693760,
+              "rss_end_bytes": 220184576,
+              "rss_sampled_peak_bytes": 223068160,
+              "rss_samples": 434
+            },
+            {
+              "hwm_before_bytes": 104005632,
+              "hwm_peak_bytes": 222216192,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103841792,
+              "rss_end_bytes": 219283456,
+              "rss_sampled_peak_bytes": 222216192,
+              "rss_samples": 429
+            },
+            {
+              "hwm_before_bytes": 104202240,
+              "hwm_peak_bytes": 217137152,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104071168,
+              "rss_end_bytes": 214204416,
+              "rss_sampled_peak_bytes": 217120768,
+              "rss_samples": 422
+            }
+          ],
+          "median_ms": 530.361541,
+          "median_peak_rss_bytes": 222216192,
+          "median_peak_above_baseline_bytes": 118374400
+        },
+        "pandas_arrow": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 991,
+            "findings": 991,
+            "managed_bytes": 795430
+          },
+          "dataframe_bytes": 53976630,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              531732333,
+              526717000,
+              541266583
+            ],
+            [
+              526100834,
+              525623750,
+              523230583
+            ],
+            [
+              543782375,
+              530031375,
+              524100833
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 103841792,
+              "hwm_peak_bytes": 305840128,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103645184,
+              "rss_end_bytes": 305840128,
+              "rss_sampled_peak_bytes": 305840128,
+              "rss_samples": 434
+            },
+            {
+              "hwm_before_bytes": 104120320,
+              "hwm_peak_bytes": 301137920,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103972864,
+              "rss_end_bytes": 301137920,
+              "rss_sampled_peak_bytes": 301137920,
+              "rss_samples": 429
+            },
+            {
+              "hwm_before_bytes": 104349696,
+              "hwm_peak_bytes": 304152576,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104202240,
+              "rss_end_bytes": 304152576,
+              "rss_sampled_peak_bytes": 304152576,
+              "rss_samples": 434
+            }
+          ],
+          "median_ms": 530.031375,
+          "median_peak_rss_bytes": 304152576,
+          "median_peak_above_baseline_bytes": 199950336
+        },
+        "pandas_records": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 991,
+            "findings": 991,
+            "managed_bytes": 15829486
+          },
+          "dataframe_bytes": 53976630,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              1617999333,
+              1656033208,
+              1620337208
+            ],
+            [
+              1600796459,
+              1605148125,
+              1611247291
+            ],
+            [
+              1641339708,
+              1621298459,
+              1620164541
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104087552,
+              "hwm_peak_bytes": 307658752,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103972864,
+              "rss_end_bytes": 307658752,
+              "rss_sampled_peak_bytes": 307658752,
+              "rss_samples": 1292
+            },
+            {
+              "hwm_before_bytes": 103858176,
+              "hwm_peak_bytes": 300630016,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103694336,
+              "rss_end_bytes": 300630016,
+              "rss_sampled_peak_bytes": 300630016,
+              "rss_samples": 1269
+            },
+            {
+              "hwm_before_bytes": 104022016,
+              "hwm_peak_bytes": 304726016,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 991,
+                "findings": 991,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103858176,
+              "rss_end_bytes": 304726016,
+              "rss_sampled_peak_bytes": 304726016,
+              "rss_samples": 1278
+            }
+          ],
+          "median_ms": 1620.337208,
+          "median_peak_rss_bytes": 304726016,
+          "median_peak_above_baseline_bytes": 200867840
+        }
+      }
+    },
+    {
+      "case": "half",
+      "input_rows": 100000,
+      "output_rows": 50000,
+      "rejected_rows": 50000,
+      "source_bytes": 3710149,
+      "methods": {
+        "streaming": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 50000,
+            "findings": 50000,
+            "managed_bytes": 267856
+          },
+          "dataframe_bytes": 2616620,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              34984625,
+              34756709,
+              34719208
+            ],
+            [
+              37374750,
+              37612750,
+              36331416
+            ],
+            [
+              36062750,
+              35749666,
+              36280417
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 103923712,
+              "hwm_peak_bytes": 123600896,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103776256,
+              "rss_end_bytes": 122781696,
+              "rss_sampled_peak_bytes": 123535360,
+              "rss_samples": 32
+            },
+            {
+              "hwm_before_bytes": 104546304,
+              "hwm_peak_bytes": 124436480,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104366080,
+              "rss_end_bytes": 123633664,
+              "rss_sampled_peak_bytes": 124370944,
+              "rss_samples": 33
+            },
+            {
+              "hwm_before_bytes": 104562688,
+              "hwm_peak_bytes": 124551168,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104398848,
+              "rss_end_bytes": 123764736,
+              "rss_sampled_peak_bytes": 124485632,
+              "rss_samples": 33
+            }
+          ],
+          "median_ms": 36.06275,
+          "median_peak_rss_bytes": 124436480,
+          "median_peak_above_baseline_bytes": 20070400
+        },
+        "pandas_arrow": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 50000,
+            "findings": 50000,
+            "managed_bytes": 795430
+          },
+          "dataframe_bytes": 2654120,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              66363125,
+              65389750,
+              65085417
+            ],
+            [
+              66112375,
+              65583250,
+              66878625
+            ],
+            [
+              68193500,
+              66870959,
+              68799709
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 103923712,
+              "hwm_peak_bytes": 151781376,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103743488,
+              "rss_end_bytes": 151781376,
+              "rss_sampled_peak_bytes": 151781376,
+              "rss_samples": 61
+            },
+            {
+              "hwm_before_bytes": 104202240,
+              "hwm_peak_bytes": 147750912,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104071168,
+              "rss_end_bytes": 147750912,
+              "rss_sampled_peak_bytes": 147750912,
+              "rss_samples": 58
+            },
+            {
+              "hwm_before_bytes": 104431616,
+              "hwm_peak_bytes": 147046400,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104284160,
+              "rss_end_bytes": 147046400,
+              "rss_sampled_peak_bytes": 147046400,
+              "rss_samples": 58
+            }
+          ],
+          "median_ms": 66.112375,
+          "median_peak_rss_bytes": 147750912,
+          "median_peak_above_baseline_bytes": 43679744
+        },
+        "pandas_records": {
+          "stats": {
+            "seen": 100000,
+            "rejected": 50000,
+            "findings": 50000,
+            "managed_bytes": 15829486
+          },
+          "dataframe_bytes": 2654120,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              180992875,
+              178747041,
+              179507125
+            ],
+            [
+              188454084,
+              188655208,
+              185295416
+            ],
+            [
+              188386125,
+              186556333,
+              190870875
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104398848,
+              "hwm_peak_bytes": 153780224,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104267776,
+              "rss_end_bytes": 153780224,
+              "rss_sampled_peak_bytes": 153780224,
+              "rss_samples": 155
+            },
+            {
+              "hwm_before_bytes": 104005632,
+              "hwm_peak_bytes": 153550848,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103890944,
+              "rss_end_bytes": 153550848,
+              "rss_sampled_peak_bytes": 153550848,
+              "rss_samples": 161
+            },
+            {
+              "hwm_before_bytes": 104103936,
+              "hwm_peak_bytes": 152698880,
+              "stats": {
+                "seen": 100000,
+                "rejected": 50000,
+                "findings": 50000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103956480,
+              "rss_end_bytes": 152698880,
+              "rss_sampled_peak_bytes": 152698880,
+              "rss_samples": 168
+            }
+          ],
+          "median_ms": 188.386125,
+          "median_peak_rss_bytes": 153550848,
+          "median_peak_above_baseline_bytes": 49512448
+        }
+      }
+    },
+    {
+      "case": "half",
+      "input_rows": 1000000,
+      "output_rows": 500000,
+      "rejected_rows": 500000,
+      "source_bytes": 38101498,
+      "methods": {
+        "streaming": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 500000,
+            "findings": 500000,
+            "managed_bytes": 267856
+          },
+          "dataframe_bytes": 26665150,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              361062208,
+              354487875,
+              364547125
+            ],
+            [
+              343007417,
+              337926834,
+              345216875
+            ],
+            [
+              340156084,
+              344762166,
+              341678292
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104136704,
+              "hwm_peak_bytes": 182960128,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104005632,
+              "rss_end_bytes": 182140928,
+              "rss_sampled_peak_bytes": 182943744,
+              "rss_samples": 276
+            },
+            {
+              "hwm_before_bytes": 104185856,
+              "hwm_peak_bytes": 182992896,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 104054784,
+              "rss_end_bytes": 182173696,
+              "rss_sampled_peak_bytes": 182976512,
+              "rss_samples": 277
+            },
+            {
+              "hwm_before_bytes": 104087552,
+              "hwm_peak_bytes": 182992896,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 267856
+              },
+              "rss_before_bytes": 103923712,
+              "rss_end_bytes": 182190080,
+              "rss_sampled_peak_bytes": 182976512,
+              "rss_samples": 276
+            }
+          ],
+          "median_ms": 343.007417,
+          "median_peak_rss_bytes": 182992896,
+          "median_peak_above_baseline_bytes": 78954496
+        },
+        "pandas_arrow": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 500000,
+            "findings": 500000,
+            "managed_bytes": 795430
+          },
+          "dataframe_bytes": 27040150,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              682366042,
+              676783375,
+              678767333
+            ],
+            [
+              686197291,
+              679852375,
+              674608708
+            ],
+            [
+              678551459,
+              689985250,
+              683326250
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104316928,
+              "hwm_peak_bytes": 263061504,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 104185856,
+              "rss_end_bytes": 263061504,
+              "rss_sampled_peak_bytes": 263061504,
+              "rss_samples": 549
+            },
+            {
+              "hwm_before_bytes": 103907328,
+              "hwm_peak_bytes": 260767744,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103776256,
+              "rss_end_bytes": 260767744,
+              "rss_sampled_peak_bytes": 260767744,
+              "rss_samples": 560
+            },
+            {
+              "hwm_before_bytes": 103858176,
+              "hwm_peak_bytes": 264060928,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 795430
+              },
+              "rss_before_bytes": 103661568,
+              "rss_end_bytes": 264060928,
+              "rss_sampled_peak_bytes": 264060928,
+              "rss_samples": 556
+            }
+          ],
+          "median_ms": 679.852375,
+          "median_peak_rss_bytes": 263061504,
+          "median_peak_above_baseline_bytes": 158875648
+        },
+        "pandas_records": {
+          "stats": {
+            "seen": 1000000,
+            "rejected": 500000,
+            "findings": 500000,
+            "managed_bytes": 15829486
+          },
+          "dataframe_bytes": 27040150,
+          "dtypes": {
+            "quantity": "string[pyarrow]",
+            "order_id": "string[pyarrow]",
+            "price": "string[pyarrow]",
+            "paid": "string[pyarrow]",
+            "memo": "string[pyarrow]",
+            "comment": "string[pyarrow]"
+          },
+          "samples_ns": [
+            [
+              1855114000,
+              1832058792,
+              1826525875
+            ],
+            [
+              1837400125,
+              1831659042,
+              1853292167
+            ],
+            [
+              1854733916,
+              1830418792,
+              1838011125
+            ]
+          ],
+          "memory": [
+            {
+              "hwm_before_bytes": 104267776,
+              "hwm_peak_bytes": 265601024,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104103936,
+              "rss_end_bytes": 265601024,
+              "rss_sampled_peak_bytes": 265601024,
+              "rss_samples": 1494
+            },
+            {
+              "hwm_before_bytes": 104366080,
+              "hwm_peak_bytes": 253804544,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 104218624,
+              "rss_end_bytes": 253804544,
+              "rss_sampled_peak_bytes": 253804544,
+              "rss_samples": 1467
+            },
+            {
+              "hwm_before_bytes": 103858176,
+              "hwm_peak_bytes": 251838464,
+              "stats": {
+                "seen": 1000000,
+                "rejected": 500000,
+                "findings": 500000,
+                "managed_bytes": 15829486
+              },
+              "rss_before_bytes": 103727104,
+              "rss_end_bytes": 251838464,
+              "rss_sampled_peak_bytes": 251838464,
+              "rss_samples": 1482
+            }
+          ],
+          "median_ms": 1837.400125,
+          "median_peak_rss_bytes": 253804544,
+          "median_peak_above_baseline_bytes": 149585920
+        }
+      }
+    }
+  ]
+}

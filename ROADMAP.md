@@ -11,7 +11,7 @@ The [0.12.2 release record](https://github.com/eddiethedean/licanius/blob/v0.12.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
-[ADR-044](docs/DECISIONS.md#adr-044--2026-12-18--reader-first-python-api) schedules the [reader-first Python API](docs/READERS.md) for 0.13, portable contracts for 0.14, Node.js for 0.15 and remaining Arrow coverage for 0.16–0.19. The final Arrow qualification milestone remains unversioned.
+[ADR-044](docs/DECISIONS.md#adr-044--2026-12-18--reader-first-python-api) schedules the [reader-first Python API](docs/READERS.md) for 0.13, portable contracts for 0.14, Node.js for 0.15 and remaining Arrow coverage for 0.16–0.19. [Native CSV ingestion](#0200--native-csv-ingestion) is scheduled for 0.20. The final Arrow qualification milestone remains unversioned.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -173,6 +173,7 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 | 0.17 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
 | 0.18 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
 | 0.19 | Validate canonical extension arrays, including Parquet Variant in mixed form. | Valid and malformed extension storage and metadata fixtures for final qualification. | Mixed Parquet Variant storage to report on a verified route. |
+| 0.20 | Stream a CSV file to a report, normalized rows, or a filtered pandas DataFrame. | Independent CSV corpus, exact reports, normalized rows, accepted records, and pandas parity from installed wheels. | 1M rows from file open to each final result, with runtime and peak RSS measured separately. |
 
 ## 0.6.0 — native flat JSON validation
 
@@ -371,6 +372,14 @@ Review extension dispatch, metadata and scalar storage checks first. Then verify
 - **19C — Variant correctness.** Use independent fixtures for binary and shredded forms, primitive mappings, mixed and nested arrays and objects, malformed offsets and payloads, and conflicting representations. Exercise deterministic paths and counts, depth and budget boundaries, and the distinction between extension conformance errors and user-defined rule failures.
 - **19D — Variant release evidence.** Verify public ingestion on installed artifacts and match benchmarks by Variant form and payload size. Account separately for decoding scratch, producer and transport memory, and any explicit output allocation.
 
+## 0.20.0 — native CSV ingestion
+
+> **User story** As a Python pipeline maintainer, I want to validate a CSV as it is read and either normalize it or load only accepted records into pandas.
+
+Ship the optional `licanius-csv` adapter under `licanius[csv]` after 0.19.0. Build on the reader lifecycle and shared text conversion rules, and verify parity for portable models supported by CSV. Ship file streaming, atomic normalization, and the valid-row file-like stream together. [CSV implementation milestones and acceptance gates](docs/phases/csv-reader.md#implementation-milestones) · [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+
+The maintainer approved the 0.20.0 slot and V6 performance targets on December 21, 2026. On the matched million-row fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
+
 ## Full Arrow type coverage before 1.0
 
 Licanius will consider a stable 1.0 release only after it ships and verifies strict native validation for every built-in type in [Arrow Columnar Format 1.5](https://arrow.apache.org/docs/format/Columnar.html#data-types) and every [canonical extension documented in Apache Arrow 26.0.1](https://arrow.apache.org/docs/format/CanonicalExtensions.html). The 1.0 review must reconcile this baseline with the then-current stable Arrow specification. Community and custom extensions remain separately scoped.
@@ -397,7 +406,6 @@ These are separate, unnumbered proposals. Assign versions when their plans are a
 - **[JSON Lines reader](docs/phases/ndjson-reader.md).** Add `lc.json.read_lines()` to the JSON wheel for newline-delimited objects from bytes or one-pass chunks. A malformed line is a row finding, and scratch is bounded by one line.
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.records.read_tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.records.read_objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
-- **[CSV reader](docs/phases/csv-reader.md).** Add the native `licanius-csv` adapter under `licanius[csv]` with RFC 4180 parsing, explicit null tokens and the shared text conversion grammar. Tracks [#86](https://github.com/eddiethedean/licanius/issues/86).
 - **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.arrow.read_parquet()` to the Arrow package as a thin `lc.arrow.Reader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
 - **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow.read` producers, read immutable frames more than once and document their exported Arrow types.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.

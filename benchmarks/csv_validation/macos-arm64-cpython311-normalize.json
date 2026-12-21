@@ -1,0 +1,567 @@
+{
+  "timestamp_utc": "2026-12-21T16:43:21.940783+00:00",
+  "repo_head": "49321f22a6a770fd81f429d461bb4620df5ed5b8",
+  "prototype_source_sha256": {
+    "benchmarks/csv_validation/benchmark.py": "5bcf9f4f898d8edbc490b1672f3d3962b73a15885d7e3b910d9189c302232e9e",
+    "benchmarks/csv_validation/test_csv_normalization.py": "64451bff8b956d75166031addb5aad1fac99fd6c5f9444118ddbb1f7052e681f",
+    "benchmarks/csv_validation/test_csv_validation.py": "418bb0c42f58398b4f25f1b7b3c416baf55a90a69a68d448f219266a5e5f5e2e",
+    "benchmarks/csv_validation/workloads.py": "7fa42936c0791481c654f7d623fbe1bd0eacfd5b6a02950642c2fc6920a30f9f",
+    "benchmarks/csv_validation/python/licanius_csv_prototype/__init__.py": "91059880398b8e8fd66b2fff63335c5fa955c99d09fae832fa2adc5c40e9b089",
+    "benchmarks/csv_validation/src/lib.rs": "d9d6f3f4ff2335ba854a01b37383fec4260da6bdad148b088872d4a1e7e64875",
+    "benchmarks/csv_validation/src/output.rs": "2391f8ad728db8c09d3e1433c1290818c4dc29b44eeb8e00af46e0552d70e088",
+    "benchmarks/csv_validation/src/parser.rs": "504d2bc78824a53b111f1a40bec39d26f2a17a1876edb9a7a2b59795af2fd539",
+    "benchmarks/csv_validation/src/source.rs": "501b10b561969607aeaacc6141b54ec817bac55869d9e4d68edf3ad62cda58b9",
+    "benchmarks/csv_validation/Cargo.toml": "9e7b5149e89842a80289ae5dc748318dc6609484650146dbcc7c39a6209bb9bb",
+    "benchmarks/csv_validation/Cargo.lock": "8448ff0d6d8759d6cb3e2b871df808c9210d21e2c54ae660d95493011eb8fd98",
+    "benchmarks/csv_validation/pyproject.toml": "9b7367ef378dd9d7a982cb174d1078d48e607ec8427e8daf06a7a960136e3365"
+  },
+  "artifacts": {
+    "licanius": {
+      "version": "0.13.0",
+      "wheel": "licanius-0.13.0-py3-none-any.whl",
+      "sha256": "87218ec6f8d31e02ea782dca8efdab3050668477c6d78005733046b291a30294",
+      "installed_entry_sha256": "07ed8c3d2a2bde517d379a5809d6b2cfbf18a2b20b3be0fdb5b84920f4fe2480"
+    },
+    "licanius-api": {
+      "version": "0.13.0",
+      "wheel": "licanius_api-0.13.0-py3-none-any.whl",
+      "sha256": "c754c21b848e97ec433280b388f17f272ae129877b9375f2ff4ceac98ab9995a",
+      "installed_entry_sha256": "271732c1d136eb77e50fcfa39a39c55fb53de808729001445fe97da82aced5ec"
+    },
+    "licanius-records": {
+      "version": "0.13.0",
+      "wheel": "licanius_records-0.13.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "4c6771b3f74312b586d9abecc01a9d770b3d82dfa0a9b8eac9fd7c783c532574",
+      "installed_entry_sha256": "e929dabe31032c8dc917a31d17a870c479b8d367f7fb3d2f35ad19a9e1c576c6"
+    },
+    "licanius-csv-prototype": {
+      "version": "0.0.0",
+      "wheel": "licanius_csv_prototype-0.0.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "f687937a9bdc9d918fb73e5bdc99006c47fb5504c51d2d4254f15d2e740c6551",
+      "installed_entry_sha256": "af858cd52721629e18b12f2a82cdae5ca4660eb9051e348b1cd727c9816205b6"
+    },
+    "typing-extensions": {
+      "version": "4.15.0",
+      "wheel": "typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "installed_entry_sha256": "433d11d170d3a24d2eb065ebc1bfe848cea7e3d7ce68567ab52bea2d4c2f7ed8"
+    }
+  },
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "maturin": "maturin 1.14.1"
+  },
+  "protocol": {
+    "operation": "normalize",
+    "processes": 3,
+    "warmups": 2,
+    "samples_per_process": 5,
+    "input": "same generated on-disk UTF-8 CSV for both paths, sequential reads",
+    "timing": "file open through report and any returned rows, warmed file cache and model plans, alternating order, gc.collect before each call",
+    "fixture": "deterministic six-field orders, header deliberately permuted, CRLF",
+    "coerce": true,
+    "max_errors": 100,
+    "summarize": true,
+    "workspace_budget_bytes": 67108864,
+    "native_chunk_bytes": 65536,
+    "native_max_record_bytes": 65536,
+    "max_output_bytes": 1073741824,
+    "oracle": "all report fields and issue messages with measured workspace separate; compare every normalized row before timing and the first, middle and last after each timed call"
+  },
+  "cases": [
+    {
+      "name": "plain-valid",
+      "rows": 100000,
+      "source_bytes": 3121500,
+      "error_count": 0,
+      "retained_errors": 0,
+      "normalized_rows": 100000,
+      "accounted_output_bytes": 66000064,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            195733167,
+            196788959,
+            198861500,
+            198124416,
+            197617458
+          ],
+          "native_csv": [
+            26245000,
+            25334417,
+            25479625,
+            25228625,
+            25856000
+          ]
+        },
+        {
+          "dictreader": [
+            197021875,
+            199039875,
+            196772500,
+            199726000,
+            201432125
+          ],
+          "native_csv": [
+            24781000,
+            25921000,
+            25029375,
+            24996834,
+            25416417
+          ]
+        },
+        {
+          "dictreader": [
+            202013000,
+            201528333,
+            201588625,
+            202627792,
+            199613792
+          ],
+          "native_csv": [
+            26890167,
+            26942750,
+            27247958,
+            27566750,
+            26550375
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 199.039875,
+        "native_csv": 25.479625
+      },
+      "dictreader_over_native": 7.811727017175489
+    },
+    {
+      "name": "plain-valid",
+      "rows": 1000000,
+      "source_bytes": 32214871,
+      "error_count": 0,
+      "retained_errors": 0,
+      "normalized_rows": 1000000,
+      "accounted_output_bytes": 660000064,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            2055022208,
+            1987714084,
+            2162363666,
+            2038803750,
+            2033946125
+          ],
+          "native_csv": [
+            258196583,
+            258350667,
+            267788334,
+            258628791,
+            263669459
+          ]
+        },
+        {
+          "dictreader": [
+            2036058208,
+            2042757834,
+            2027547375,
+            2021616833,
+            2032911750
+          ],
+          "native_csv": [
+            260561000,
+            261472208,
+            262446167,
+            263682833,
+            262290625
+          ]
+        },
+        {
+          "dictreader": [
+            2049693125,
+            2050868333,
+            2063701209,
+            2056775667,
+            2053209375
+          ],
+          "native_csv": [
+            261067750,
+            258128125,
+            258635791,
+            256850792,
+            256114375
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 2038.80375,
+        "native_csv": 258.628791
+      },
+      "dictreader_over_native": 7.883127559452576
+    },
+    {
+      "name": "quoted-valid",
+      "rows": 100000,
+      "source_bytes": 3407200,
+      "error_count": 0,
+      "retained_errors": 0,
+      "normalized_rows": 100000,
+      "accounted_output_bytes": 66228624,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            211497542,
+            210342959,
+            211684250,
+            211529750,
+            213007708
+          ],
+          "native_csv": [
+            27972292,
+            27370416,
+            28166833,
+            28006791,
+            27842375
+          ]
+        },
+        {
+          "dictreader": [
+            206047750,
+            206561625,
+            211024459,
+            210485125,
+            207037084
+          ],
+          "native_csv": [
+            27918833,
+            28781583,
+            27794708,
+            28435959,
+            28500084
+          ]
+        },
+        {
+          "dictreader": [
+            213550125,
+            213561875,
+            214130208,
+            211085416,
+            213185541
+          ],
+          "native_csv": [
+            28737584,
+            28004625,
+            28193625,
+            27907583,
+            28361625
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 211.52975,
+        "native_csv": 28.193625
+      },
+      "dictreader_over_native": 7.5027510651787415
+    },
+    {
+      "name": "quoted-valid",
+      "rows": 1000000,
+      "source_bytes": 35072011,
+      "error_count": 0,
+      "retained_errors": 0,
+      "normalized_rows": 1000000,
+      "accounted_output_bytes": 662285776,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            2082073667,
+            2082784459,
+            2103612083,
+            2106840166,
+            2070772667
+          ],
+          "native_csv": [
+            272415125,
+            276518666,
+            274808708,
+            279821958,
+            271321000
+          ]
+        },
+        {
+          "dictreader": [
+            2077335417,
+            2104070042,
+            2130560167,
+            2125318417,
+            2104262167
+          ],
+          "native_csv": [
+            283607834,
+            274721459,
+            274769708,
+            280752250,
+            276975042
+          ]
+        },
+        {
+          "dictreader": [
+            2151846250,
+            2178515583,
+            2286181625,
+            2150718208,
+            2218612917
+          ],
+          "native_csv": [
+            282600416,
+            280860500,
+            292966375,
+            279915750,
+            306185792
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 2104.262167,
+        "native_csv": 276.975042
+      },
+      "dictreader_over_native": 7.597298846153799
+    },
+    {
+      "name": "late-invalid",
+      "rows": 100000,
+      "source_bytes": 3121503,
+      "error_count": 1,
+      "retained_errors": 1,
+      "normalized_rows": null,
+      "accounted_output_bytes": 0,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            204703042,
+            205499083,
+            205880083,
+            204140084,
+            221332583
+          ],
+          "native_csv": [
+            30183917,
+            29364209,
+            29731083,
+            28338625,
+            43239084
+          ]
+        },
+        {
+          "dictreader": [
+            207037166,
+            207592708,
+            210633833,
+            207957000,
+            209252833
+          ],
+          "native_csv": [
+            29486458,
+            30348791,
+            29899042,
+            30750958,
+            31985792
+          ]
+        },
+        {
+          "dictreader": [
+            209241500,
+            205054042,
+            205324875,
+            210703458,
+            216402708
+          ],
+          "native_csv": [
+            31200750,
+            30897500,
+            28841834,
+            28793750,
+            31033709
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 207.957,
+        "native_csv": 30.348791
+      },
+      "dictreader_over_native": 6.852233421753111
+    },
+    {
+      "name": "late-invalid",
+      "rows": 1000000,
+      "source_bytes": 32214874,
+      "error_count": 1,
+      "retained_errors": 1,
+      "normalized_rows": null,
+      "accounted_output_bytes": 0,
+      "workspace": {
+        "dictreader": {
+          "report": 744,
+          "row_field_slots": 6,
+          "sample_records": 3200,
+          "extra_key_samples": 29000,
+          "conversion_values": 288,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        },
+        "native_csv": {
+          "report": 264,
+          "csv_record_buffers": 196984,
+          "sample_records": 3200,
+          "schema_compatibility": 0,
+          "failure_summary": 1792
+        }
+      },
+      "processes": [
+        {
+          "dictreader": [
+            2118770333,
+            2072714125,
+            2079848541,
+            2167514042,
+            2073478000
+          ],
+          "native_csv": [
+            317832375,
+            306452209,
+            326580917,
+            326142833,
+            314782292
+          ]
+        },
+        {
+          "dictreader": [
+            2097977375,
+            2104257042,
+            2109745125,
+            2132529333,
+            2077369458
+          ],
+          "native_csv": [
+            305941458,
+            308824625,
+            307583916,
+            304219125,
+            302860333
+          ]
+        },
+        {
+          "dictreader": [
+            2056876958,
+            2041138541,
+            2078650708,
+            2113224084,
+            2055381916
+          ],
+          "native_csv": [
+            301178209,
+            305403667,
+            305178584,
+            307699792,
+            311894250
+          ]
+        }
+      ],
+      "median_ms": {
+        "dictreader": 2079.848541,
+        "native_csv": 305.941458
+      },
+      "dictreader_over_native": 6.798191244156259
+    }
+  ]
+}
