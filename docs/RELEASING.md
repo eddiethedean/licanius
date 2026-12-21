@@ -99,6 +99,11 @@ Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 wit
 
 The legacy tag workflow rejects 0.13 tags. Publication uses the separately authorized coordinated path. The [0.13.0 publication record](releases/0.13.0.md#publication) links to the completed workflow and the verified bundle manifest.
 
+## Planned Python adapter additions
+
+- In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the planned inventory to 43 artifacts. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D.
+- In [0.20](phases/csv-reader.md), verify the optional CSV distribution directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
+
 ## Planned npm release gates
 
 [Phase 0.15](../ROADMAP.md#0150--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
@@ -109,7 +114,7 @@ The legacy tag workflow rejects 0.13 tags. Publication uses the separately autho
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
-For 0.15, retain the contract exported by the installed Python 0.14 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.16–0.19, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+For 0.15, retain the contract exported by the installed Python 0.14 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.16–0.19 and [0.21](../ROADMAP.md#0210--parquet-variant), satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
