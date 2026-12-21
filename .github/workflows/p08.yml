@@ -1,4 +1,4 @@
-name: PR 150 P08 Adaptive Records P08
+name: PR 150 P08 Portable Wheel Repeat
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -125,17 +125,6 @@ jobs:
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
-      - name: Rerun the standard and million-order cases
-        if: ${{ matrix.replicate == 1 || matrix.replicate == 2 }}
-        run: |
-          d="$RUNNER_TEMP"
-          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" python .github/p08/paired.py "$d"
-          for build in baseline candidate; do
-            python -m venv --system-site-packages "$d/$build-env"
-            "$d/$build-env/bin/python" -m pip install --no-index --no-deps "$d/$build-wheels"/*.whl
-          done
-          taskset -c "$cpu" python .github/p08/sample-nested-orders-new.py --baseline "$d/baseline-env/bin/python" --candidate "$d/candidate-env/bin/python" --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" --repeat 3 --seed 31 --output "$d/evidence/nested.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
