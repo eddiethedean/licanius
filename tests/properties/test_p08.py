@@ -1,6 +1,7 @@
 """Independent prefix and ownership checks for the single-pass reader kernels."""
 
 import json
+import math
 from typing import Annotated
 from unittest.mock import patch
 
@@ -12,6 +13,10 @@ from licanius_api import _routes
 
 class Product(lc.ValidationModel):
     quantity: Annotated[int, lc.Ge(1)]
+
+
+class Measurement(lc.ValidationModel):
+    reading: float
 
 
 class Order(lc.ValidationModel):
@@ -314,3 +319,22 @@ def test_uniform_scan_resumes_at_first_changed_field(offset, boundary, cap, coer
     assert report.error_count == len(expected)
     assert [(issue.row, issue.code) for issue in report.errors] == expected[:cap]
     assert source[first] == {"quantity": "4"} and row == {"quantity": 3}
+
+
+@given(st.integers(0, 7), st.integers(0, 8), st.booleans())
+@example(0, 4, False)
+@example(4, 0, True)
+def test_uniform_scan_preserves_signed_zero_across_group_and_tail(tail, offset, coerce):
+    # Numeric equality cannot prove that copying the first value is safe.
+    count = 16385 + tail
+    changed = count - 1 - offset
+    original = {"reading": 0.0}
+    rows = [original] * count
+    rows[changed] = {"reading": -0.0}
+    report, result = lc.records.read(rows).normalize(Measurement, coerce=coerce)
+    assert report.valid and report.rows_examined == count
+    assert len({id(row) for row in result}) == count
+    assert [i for i, row in enumerate(result) if math.copysign(1, row["reading"]) < 0] == [changed]
+    result[changed].clear()
+    assert math.copysign(1, rows[changed]["reading"]) == -1
+    assert result[changed - 1] == original == {"reading": 0.0}

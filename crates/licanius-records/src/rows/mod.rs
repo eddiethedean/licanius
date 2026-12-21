@@ -665,7 +665,9 @@ fn matching_groups(
     use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
     use std::ptr::null_mut;
 
-    const WIDTH: usize = 8;
+    // Four keeps independent reads in flight while reducing the number
+    // of pending fields and the rows revisited on a miss.
+    const WIDTH: usize = 4;
     let py = source.py();
     // Resolve the exact dictionary's length operation once for the run.
     // SAFETY: Py_mp_length is a stable ABI slot on this live built-in type.
