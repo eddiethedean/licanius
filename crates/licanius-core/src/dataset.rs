@@ -10,7 +10,7 @@ use crate::{ArrowStorage, CompiledSchema, CoreError, ErrorCode, ScalarValue};
 use arrow_array::RecordBatch;
 
 pub use licanius_engine::dataset::Declaration;
-use licanius_engine::dataset::{Field, OperandSpec, Operation, Plan as SharedPlan, Wide};
+use licanius_engine::dataset::{Field, OperandSpec, Operation, Plan as SharedPlan, Rule, Wide};
 
 fn read(
     field: Field,
@@ -39,14 +39,37 @@ fn read(
             },
         );
     }
-    Ok(
-        match Values::new(array, schema.fields()[field.leaf].primitive)?.scalar(row) {
-            ScalarValue::Signed(value) => Value::Integer(value.into()),
-            ScalarValue::Unsigned(value) => Value::Integer(value.into()),
-            ScalarValue::Float(value) if value.is_finite() => Value::Float(value),
-            _ => Value::Unavailable,
-        },
-    )
+    Ok(scalar(
+        Values::new(array, schema.fields()[field.leaf].primitive)?.scalar(row),
+    ))
+}
+
+fn scalar(value: ScalarValue) -> Value {
+    match value {
+        ScalarValue::Signed(value) => Value::Integer(value.into()),
+        ScalarValue::Unsigned(value) => Value::Integer(value.into()),
+        ScalarValue::Float(value) if value.is_finite() => Value::Float(value),
+        _ => Value::Unavailable,
+    }
+}
+
+fn adjacent(rule: &Rule, value: Value, previous: Value) -> Option<ErrorCode> {
+    if matches!(value, Value::Null) && rule.fail_null {
+        return Some(ErrorCode::DatasetNull);
+    }
+    match rule.operation {
+        Operation::Monotonic(strict)
+            if value
+                .cmp(previous)
+                .is_some_and(|cmp| cmp.is_lt() || strict && cmp.is_eq()) =>
+        {
+            Some(ErrorCode::NotMonotonic)
+        }
+        Operation::Step(step) if matches!((value, previous), (Value::Integer(a), Value::Integer(b)) if a - b != step) => {
+            Some(ErrorCode::SequenceStep)
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -271,6 +294,39 @@ impl Workspace {
         batch: &RecordBatch,
         check_signals: &mut dyn FnMut() -> bool,
     ) -> Result<bool, CoreError> {
+        // A single adjacent operand needs only the previous value across batches.
+        // Borrow the sliced primitive view once, retaining no producer buffers.
+        if let [field] = plan.0.fields()
+            && self.groups.is_empty()
+            && schema.exact_rules(field.leaf).is_none()
+            && batch.num_rows() != 0
+        {
+            let array = batch.column(field.column).as_ref();
+            let values = Values::new(array, schema.fields()[field.leaf].primitive)?;
+            let nulls = array.nulls();
+            for row in 0..batch.num_rows() {
+                if row % 4096 == 0 && !check_signals() {
+                    return Ok(false);
+                }
+                let value = if nulls.is_some_and(|mask| mask.is_null(row)) {
+                    if field.nullable {
+                        Value::Null
+                    } else {
+                        Value::Unavailable
+                    }
+                } else {
+                    scalar(values.scalar(row))
+                };
+                for (ordinal, rule) in plan.0.rules().iter().enumerate() {
+                    if let Some(code) = adjacent(rule, value, self.previous[0]) {
+                        self.record(self.rows, Some(field.column), code, ordinal)?;
+                    }
+                }
+                self.increment_rows()?;
+                self.previous[0] = value;
+            }
+            return Ok(true);
+        }
         for row in 0..batch.num_rows() {
             if row % 4096 == 0 && !check_signals() {
                 return Ok(false);
@@ -279,13 +335,18 @@ impl Workspace {
                 *slot = read(*field, schema, batch, row)?;
             }
             self.advance(plan)?;
-            self.rows = self
-                .rows
-                .checked_add(1)
-                .ok_or(CoreError::CountOverflow("dataset row count overflow"))?;
+            self.increment_rows()?;
             std::mem::swap(&mut self.previous, &mut self.current);
         }
         Ok(true)
+    }
+
+    fn increment_rows(&mut self) -> Result<(), CoreError> {
+        self.rows = self
+            .rows
+            .checked_add(1)
+            .ok_or(CoreError::CountOverflow("dataset row count overflow"))?;
+        Ok(())
     }
 
     fn advance(&mut self, plan: &Plan) -> Result<(), CoreError> {
@@ -366,23 +427,9 @@ impl Workspace {
                         None
                     }
                 }
-            } else if matches!(value, Value::Null) && rule.fail_null {
-                Some((field, ErrorCode::DatasetNull))
             } else {
                 let previous = self.previous[rule.field.expect("adjacent operand")];
-                match rule.operation {
-                    Operation::Monotonic(strict)
-                        if value
-                            .cmp(previous)
-                            .is_some_and(|cmp| cmp.is_lt() || strict && cmp.is_eq()) =>
-                    {
-                        Some((field, ErrorCode::NotMonotonic))
-                    }
-                    Operation::Step(step) if matches!((value, previous), (Value::Integer(a), Value::Integer(b)) if a - b != step) => {
-                        Some((field, ErrorCode::SequenceStep))
-                    }
-                    _ => None,
-                }
+                adjacent(rule, value, previous).map(|code| (field, code))
             };
             if let Some((field, code)) = code {
                 self.record(self.rows, field, code, ordinal)?;

@@ -153,3 +153,38 @@ def test_descriptions_only_expose_permitted_parameters(limit, cap):
         assert report.errors[4].message == f"UTF-8 length must be exactly {limit} byte{'s' if limit != 1 else ''}."
     if cap >= 6:
         assert report.errors[5].message == f"Value must be at least {limit}."
+
+
+@given(st.lists(st.one_of(st.none(), st.integers(-9, 9)), min_size=1, max_size=60),
+       st.integers(0, 60), st.integers(0, 100), st.booleans())
+@example([4, 5, 2, None, -5, -5], 2, 10, True)
+def test_adjacent_arrow_views_follow_slices_across_empty_batches(values, split, cap, strict):
+    pa = pytest.importorskip("pyarrow")
+
+    class Row(lc.ValidationModel):
+        qty: int | None
+
+    field = lc.FieldRef("qty")
+    schema = Row.compile(dataset_rules=(
+        lc.Monotonic("ordered", field, strict=strict, on_null="fail"),
+        lc.SequenceStep("step", field, step=1, on_null="fail"),
+    ))
+    array = pa.array([99, *values, 99], type=pa.int64()).slice(1, len(values))
+    cut = min(len(values), split)
+    chunks = [array.slice(0, cut), array.slice(cut, 0), array.slice(cut)]
+    batches = [pa.record_batch([chunk], names=["qty"]) for chunk in chunks]
+    stream = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    report = lc.arrow.read(stream).validate(schema, options=lc.ValidationOptions(max_errors=cap))
+    expected = []
+    previous = None
+    for row, value in enumerate(values):
+        if value is None:
+            expected.extend((row, "dataset_null", rule) for rule in ("ordered", "step"))
+        elif previous is not None:
+            if value < previous or (strict and value == previous):
+                expected.append((row, "not_monotonic", "ordered"))
+            if value - previous != 1:
+                expected.append((row, "sequence_step", "step"))
+        previous = value
+    assert report.rows_examined == len(values) and report.error_count == len(expected)
+    assert [(e.row, e.code, e.rule_id) for e in report.errors] == expected[:cap]
