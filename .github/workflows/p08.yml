@@ -89,11 +89,11 @@ jobs:
           for build in baseline candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
-      - name: Repeat nested records and Arrow on one logical CPU
+      - name: Isolate public and native predicate costs
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
-          taskset -c "$cpu" python .github/p08/pinned.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/isolate.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
