@@ -181,14 +181,18 @@ pub(super) fn extend(
 /// fault in fresh pages. Put a few evenly spaced copies at the tail. Only
 /// uniform rows with identical key and value objects are interchangeable.
 /// No references survive the call and correctness is allocator independent.
-pub(super) fn distribute_tail(rows: &Bound<'_, PyList>) -> PyResult<()> {
-    const BLOCK: usize = 8 * 1024;
-    const MAX_SWAPS: usize = 16;
+pub(super) fn distribute_tail(rows: &Bound<'_, PyList>, shared: bool) -> PyResult<()> {
     let n = rows.len();
-    if n <= BLOCK {
+    if n <= 8192 {
         return Ok(());
     }
-    let stride = BLOCK.max(n.div_ceil(MAX_SWAPS));
+    // Large ordinary dictionaries also own their key tables. Spread their
+    // first releases more closely to account for the larger footprint.
+    let stride = if !shared && n >= 16_384 {
+        2048
+    } else {
+        8192.max(n.div_ceil(16))
+    };
     for (offset, index) in (stride / 2..n).step_by(stride).enumerate() {
         let other = n - 1 - offset;
         let saved = rows.get_item(index)?;

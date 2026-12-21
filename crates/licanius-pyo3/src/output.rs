@@ -22,6 +22,59 @@ const SHARED_KEYS_INITIAL_ROWS: usize = 32;
 #[allow(unsafe_code)]
 mod copies;
 
+// CPython 3.13 on Milan copies an ordinary one-entry table faster than a
+// split table. Limit the extra output storage to the measured size range.
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    target_arch = "x86_64",
+    not(Py_GIL_DISABLED)
+))]
+mod milan {
+    use std::arch::x86_64::__cpuid;
+    use std::sync::LazyLock;
+
+    fn matches_cpu(vendor: [u32; 3], signature: u32) -> bool {
+        // CPUID.0 returns the vendor in EBX, EDX, ECX order. In CPUID.1
+        // compare extended and base family/model, ignoring the stepping.
+        vendor == [*b"Auth", *b"enti", *b"cAMD"].map(u32::from_le_bytes)
+            && signature & 0x0fff_0ff0 == 0x00a0_0f10
+    }
+
+    static DETECTED: LazyLock<bool> = LazyLock::new(|| {
+        let id = __cpuid(0);
+        id.eax >= 1 && matches_cpu([id.ebx, id.edx, id.ecx], __cpuid(1).eax)
+    });
+
+    pub(super) fn prefer_ordinary(py: super::Python<'_>, count: usize) -> bool {
+        *DETECTED && ordinary_range(count, py.version_info() == (3, 13))
+    }
+
+    fn ordinary_range(count: usize, python_313: bool) -> bool {
+        python_313 && (16_384..=65_536).contains(&count)
+    }
+
+    #[test]
+    fn ordinary_layout_is_bounded_to_the_measured_range() {
+        assert!(!ordinary_range(16_383, true));
+        assert!(ordinary_range(16_384, true));
+        assert!(ordinary_range(65_536, true));
+        assert!(!ordinary_range(65_537, true));
+        assert!(!ordinary_range(65_536, false));
+    }
+
+    #[test]
+    fn only_amd_family_19h_model_01h_matches() {
+        let amd = [0x6874_7541, 0x6974_6e65, 0x444d_4163];
+        assert!(matches_cpu(amd, 0x00a0_0f11));
+        assert!(matches_cpu(amd, 0x00a0_0f1f));
+        assert!(!matches_cpu(amd, 0x00a1_0f11));
+        assert!(!matches_cpu(amd, 0x00b0_0f11));
+        assert!(!matches_cpu(amd, 0x00a0_0f21));
+        assert!(!matches_cpu([0; 3], 0x00a0_0f11));
+    }
+}
+
 /// Select the dictionary layout once per uniform output. Small outputs
 /// avoid the cost of constructing a class to share keys across instances.
 #[inline]
@@ -31,6 +84,15 @@ fn use_shared_record_keys(py: Python<'_>, count: usize) -> bool {
         target_arch = "x86_64",
         not(Py_GIL_DISABLED)
     )) {
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            target_arch = "x86_64",
+            not(Py_GIL_DISABLED)
+        ))]
+        if milan::prefer_ordinary(py, count) {
+            return false;
+        }
         return count >= 16_384;
     }
     if count >= 8192 {
@@ -87,7 +149,8 @@ pub fn repeat_flat_record<'py>(
     } else {
         PyList::empty(py)
     };
-    let (template, start) = if use_shared_record_keys(py, count) {
+    let shared = use_shared_record_keys(py, count);
+    let (template, start) = if shared {
         // Let CPython size the shared layout before inserting the sole key.
         // Inserting it on the first instance can leave an extra value slot
         // in every subsequent copy. All instances contribute actual output.
@@ -126,7 +189,7 @@ pub fn repeat_flat_record<'py>(
         {
             return Ok(RepeatedRows::Mismatch(index));
         }
-        copies::distribute_tail(&output)?;
+        copies::distribute_tail(&output, shared)?;
     }
     #[cfg(Py_GIL_DISABLED)]
     for index in start..count {

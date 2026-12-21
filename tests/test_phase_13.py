@@ -2023,12 +2023,13 @@ def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
 
 
 @pytest.mark.parametrize("coerce", [False, True])
-def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -> None:
+@pytest.mark.parametrize("count", [16_384, 65_536, 65_537])
+def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool, count: int) -> None:
     class Line(lc.ValidationModel):
         qty: Annotated[lc.Int64, lc.Ge(1)]
 
     schema = Line.compile()
-    source = [{"qty": 3} for _ in range(65_536)]
+    source = [{"qty": 3} for _ in range(count)]
     reader = lc.records.read(source)
     required = reader.estimate_workspace(schema, operation="normalize", coerce=coerce).required_bytes
     assert required is not None
@@ -2053,10 +2054,17 @@ def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -
 
     examples = [vars(Empty()) for _ in range(64)]
     examples[-1]["qty"] = 3
-    assert sys.getsizeof(first[-1]) <= sys.getsizeof(examples[-1].copy())
+    compact = sys.getsizeof(examples[-1].copy())
+    ordinary = sys.getsizeof(source[-1].copy())
+    if sys.platform == "linux" and sys.version_info[:2] == (3, 13) and count <= 65_536:
+        # The Milan layout uses ordinary dictionaries throughout this range.
+        assert sys.getsizeof(first[-1]) in {compact, ordinary}
+    else:
+        assert sys.getsizeof(first[-1]) <= compact
+    assert sys.getsizeof(second[-1]) == sys.getsizeof(first[-1])
     for index, row in enumerate(first):
         row["qty"] = index
-    for index in (0, 31, 32, 1023, 1024, 32768, 65535):
+    for index in (0, 31, 32, 1023, 1024, count // 2, count - 1):
         second[index]["extra"] = index
         assert second[index] == {"qty": 3, "extra": index}
         second[index].clear()
@@ -2064,8 +2072,8 @@ def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -
     assert source == [{"qty": 3}] * len(source)
     source[-1]["qty"] = 0
     report, output = reader.normalize(schema, coerce=coerce, options=opts, max_output_bytes=limit)
-    assert output is None and findings(report) == [(65535, "qty", "lower_bound")]
-    assert first[-1] == {"qty": 65535} and second[-1] == {}
+    assert output is None and findings(report) == [(count - 1, "qty", "lower_bound")]
+    assert first[-1] == {"qty": count - 1} and second[-1] == {}
 
 
 @pytest.mark.parametrize("index", [1, 4, 5, 8, 9, 1023, 1024, 65528, 65532, 65533, 65535])

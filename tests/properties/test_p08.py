@@ -278,6 +278,7 @@ def test_nested_pairs_preserve_diagnostics_across_dictionary_layouts(cases, cap,
                         32767, 32768, 65535, 65536, 65537, 131071, 131072, 131073)),
        st.integers(1, 120), st.booleans())
 @example(8192, 5, True)
+@example(16384, 7, False)
 @example(65536, 3, True)
 @example(65537, 1, False)
 def test_uniform_output_strategies_keep_ownership_and_budget(rows, quantity, coerce):
@@ -288,8 +289,13 @@ def test_uniform_output_strategies_keep_ownership_and_budget(rows, quantity, coe
     assert report.valid and report.rows_examined == rows
     assert output == [original] * rows
     assert len(set(map(id, output))) == rows and all(row is not original for row in output)
-    output[-1]["quantity"] = -1
-    assert output[0] == original == {"quantity": quantity}
+    # Mutate the tail and interior independently, including positions
+    # that can be swapped during private result construction.
+    for index in sorted({0, min(1024, rows - 1), rows // 2, rows - 1}):
+        output[index]["quantity"] = -index - 1
+    assert output[-1] == {"quantity": -rows}
+    assert output[0] == {"quantity": -1}
+    assert output[1] == original == {"quantity": quantity}
     with pytest.raises(lc.LimitExceededError):
         reader.normalize(Product, coerce=coerce, max_output_bytes=limit - 1)
 
