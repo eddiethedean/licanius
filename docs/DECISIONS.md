@@ -62,8 +62,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-048 | planning revision | Keep the 0.14 columns and 0.20 CSV slots and qualify Parquet Variant separately in 0.21. |
 | ADR-049 | planning | Resolve column aliases once per field and budget normalization by output shape. |
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
+| ADR-051 | proposed | Define portable contract version 1 and the scalar runtime compiler for review. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-051 — 2026-12-21 — Portable contract format and runtime compiler
+
+- **Context.** Gate 15D must consume a 14B export unchanged in Python and JavaScript. A single adapter-specific plan omits information needed to bind other readers. For example, `CompiledSchema` carries projection and family information alongside several lowered representations.
+- **Options.** Serialize a private adapter representation, design a binary format or define a versioned UTF-8 JSON document with ordered declarations and typed literals. For runtime compilation, consider raw mappings or typed field descriptors.
+- **Proposal.** Adopt the [version 1 artifact](phases/0.14.md#portable-artifact-version-1) and [Python interface](phases/0.14.md#proposed-python-interface). Export resolved declarations before per-reader lowering. Rebuild immutable bindings and validate their semantics at load time. Reuse the existing field constructors for ordered scalar descriptors.
+- **Consequences.** Tagged values and explicit layout parameters preserve precision across language boundaries. JSON parsing needs independent resource limits and duplicate detection. Each provider must handle the same schema checks without an optional JSON adapter dependency. Freeze the public format and compatibility fixtures before release.
+- **Owner and evidence.** Proposed for maintainer review. See the [work packages](phases/0.14.md#work-packages) for required evidence. The signatures, format and resource defaults await approval. All 14A–14E gates remain pending.
 
 ### ADR-050 — 2026-12-21 — Dotted Python distributions and standalone imports
 
