@@ -1,4 +1,4 @@
-name: PR 150 P08 Normalization Allocation Strategies
+name: PR 150 P08 Normalization Allocation Spacing
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -77,13 +77,13 @@ jobs:
           cp LICENSE crates/licanius-records/LICENSES/
           out=crates/licanius-pyo3/src/output/copies.rs
           scan=crates/licanius-records/src/rows/mod.rs
-          for build in spread dense prefetch; do
+          for build in spread uniform balanced; do
             cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
-            git restore -- "$out" "$scan"
+            git restore -- "$out"
             case "$build" in
               spread) sed -i 's/BLOCK: usize = 12 \* 1024/BLOCK: usize = 4096/;s/MAX_SWAPS: usize = 8/MAX_SWAPS: usize = 64/' "$out" ;;
-              dense) sed -i 's/BLOCK: usize = 12 \* 1024/BLOCK: usize = 1024/;s/MAX_SWAPS: usize = 8/MAX_SWAPS: usize = 64/' "$out" ;;
-              prefetch) sed -i '/for index in start\.\.limit {/a\        if index + 16 < limit { unsafe { core::arch::x86_64::_mm_prefetch(ffi::PyList_GetItem(source.as_ptr(), (index+16) as isize).cast(), core::arch::x86_64::_MM_HINT_T0); } }' "$scan" ;;
+              uniform) sed -i 's/BLOCK: usize = 12 \* 1024/BLOCK: usize = 8192/;s/MAX_SWAPS: usize = 8/MAX_SWAPS: usize = 32/' "$out" ;;
+              balanced) python .github/p08/balanced.py ;;
             esac
             git diff -- "$out" "$scan" > "$RUNNER_TEMP/evidence/$build.diff"
             (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
@@ -102,7 +102,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline candidate spread dense prefetch; do
+          for build in baseline candidate spread uniform balanced; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Measure allocation strategies and page faults
@@ -110,7 +110,7 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/allocation.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/layout.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
