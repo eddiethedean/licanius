@@ -43,7 +43,7 @@ assert data["quantity"] == [2, 1, "4"]  # Source unchanged
 | `lc.columns.read(data, *, max_rows=None, formats=None)` | Returns an `lc.columns.Reader[lc.columns.Settings]`. `data` must be an exact `dict`. Anything else raises `UnsupportedInputError` in the factory. The reader is reusable and reopenable because the mapping can be read again. |
 | `reader.validate`, `reader.normalize`, `reader.check_support`, `reader.estimate_workspace` | The [common interface](../READERS.md#common-interface), unchanged. `check_support` and `estimate_workspace` never touch the mapping. No `check_schema`. A schema query returns an unsupported reason, as on records and JSON. |
 | `lc.columns.Reader`, `lc.columns.Settings` | Defined in `licanius_api` beside the other reader bases and re-exported. Custom readers subclass `lc.columns.Reader` and implement `open_source()`, as for [any reader](../READERS.md#writing-a-reader). |
-| `licanius_api.columns` and `licanius.columns` | Proposed exports are `read`, `Reader`, `Settings` and `Model`. The native provider lives in `licanius-columns`. |
+| `licanius_api.columns` and `licanius.columns` | Proposed exports are `read`, `Reader`, `Settings` and `Model`. The native provider lives in `licanius.columns`. |
 
 `lc.columns.Settings` has `max_rows: Size | None` and `formats: Formats | None`, with the same meaning as `lc.records.Settings`. Settings follow the [settings rules](../READERS.md#reader-settings) unchanged.
 
@@ -103,26 +103,28 @@ Order data findings by row, then by field order, then by path, exactly as record
 - Add the `licanius-columns` crate with the `_columns_native` module and a `licanius_columns._provider` protocol 2 provider. Bind `RecordPlan`-equivalent plans in this wheel. Never pass native handles between wheels.
 - Move the records cell decoders in `rows/exact.rs`, `rows/scalar.rs`, `rows/text.rs` and `rows/nested.rs` into a shared module so both wheels link the same code. Use `licanius-pyo3` or a feature of `licanius-engine`, whichever avoids a PyO3 dependency in the engine. Records output and diagnostics must not change. Prove it with the existing records suites before adding columns.
 - The reference scan is row-major. For each row, read the cell at that position from each bound column in model order. This shares row predicates, nested rows and embedded JSON with records unchanged. A column-major scan for flat scalar models is a measured candidate only. Accept it only with identical findings, counts and order, and a measured gain under U6.
-- Add `"columns"` to the provider discovery in `licanius_api._providers`. Missing `licanius-columns` in a facade install raises the same reinstall error as missing records.
+- Add `"columns"` to the provider discovery in `licanius_api._providers`. Missing `licanius.columns` in a facade install raises the same reinstall error as missing records.
 - Columns preparation checks the same capability matrix as records. A feature records rejects, columns rejects with the same unsupported reason, before acquisition.
 
 ## Packaging
 
+Apply [14E](0.14.md#installed-acceptance-matrix) to the coordinated release. Verify `import licanius.columns as columns` with `import licanius.api as api` in an isolated direct install. The shared API wheel supplies the public module and the columns wheel supplies the native provider.
+
 | Distribution | Required Licanius dependencies | Change |
 |---|---|---|
-| `licanius-columns` | `licanius-api` | New native adapter, built for the same eight targets with the stable ABI and abi3 tags |
-| `licanius` | `licanius-api`, `licanius-records`, `licanius-columns` | Adds the required pin. Exposes the `columns` module. Native providers load on demand |
-| `licanius-api` | None | Adds the `columns` module, `ColumnLengthError` and the provider name |
+| `licanius.columns` | `licanius.api` | New native adapter, built for the same eight targets with the stable ABI and abi3 tags |
+| `licanius` | `licanius.api`, `licanius.records`, `licanius.columns` | Adds the required pin. Exposes the `columns` module. Native providers load on demand |
+| `licanius.api` | None | Adds the `columns` module, `ColumnLengthError` and the provider name |
 
-Pin every internal dependency to the same release. Ship `py.typed` and license files as the other adapters do. A direct `licanius-columns` install works without the facade or any sibling adapter. Updates:
+Pin every internal dependency to the same release. Ship `py.typed` and license files as the other adapters do. A direct `licanius.columns` install works without the facade or any sibling adapter. Updates:
 
-- `pyproject.toml` adds `licanius-columns==0.14.0` to `dependencies`.
+- `pyproject.toml` adds `licanius.columns==0.14.0` to `dependencies`.
 - `Cargo.toml` adds the crate to the workspace members.
-- `scripts/build_adapter_wheels.py` and `scripts/adapter_release.py` add the adapter. The release check requires exactly `licanius-api`, `licanius-records` and `licanius-columns` as the facade's required pins.
-- `scripts/check_adapter_only_install.py` accepts `columns`. It asserts no other adapter, no facade and no PyArrow is installed. It validates `{"order_id": [1], "quantity": [0]}` and expects `[(0, "quantity", "lower_bound")]`, then checks constrained `lc.columns.Settings`.
-- [RELEASING.md](../RELEASING.md) inventory changes from 34 to 43 artifacts: 2 pure wheels, 32 native wheels (four adapters on eight targets), 6 source distributions and 3 Cargo archives. `licanius-columns` is a new PyPI name. Verify name ownership and publisher access before release authorization.
+- `scripts/build_adapter_wheels.py` and `scripts/adapter_release.py` add the adapter. The release check requires exactly `licanius.api`, `licanius.records` and `licanius.columns` as the facade's required pins.
+- `scripts/check_adapter_only_install.py` accepts `columns`. It checks distribution metadata for the absence of sibling adapters, the facade and PyArrow. It validates `{"order_id": [1], "quantity": [0]}` and expects `[(0, "quantity", "lower_bound")]`, then checks constrained `lc.columns.Settings`.
+- [RELEASING.md](../RELEASING.md) inventory changes from 34 to 43 artifacts: 2 pure wheels, 32 native wheels (four adapters on eight targets), 6 source distributions and 3 Cargo archives. `licanius.columns` is a new PyPI name. Verify name ownership and publisher access before release authorization.
 
-**Upgrade.** Upgrading `licanius` pulls in `licanius-columns`. Existing code is unaffected. Verify an upgrade from the previous release's pinned artifacts and a downgrade that leaves no stale provider.
+**Upgrade.** Upgrading `licanius` pulls in `licanius.columns`. Verify an upgrade from the previous release's pinned artifacts and a downgrade that leaves no stale provider.
 
 ## Testing
 
@@ -183,7 +185,7 @@ These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation
 | C2 — equal lengths and names | All length and name checks, including [alias cases](#alias-acceptance-cases). Verify the documented exceptions, precedence, exact counts and stable capped order before cell access. |
 | C3 — diagnostics and parity | Independent oracle results, classification of every records fixture and parity for each losslessly comparable case with sufficient budgets. Row indices and order as specified. |
 | C4 — normalization, ownership and limits | Output shape, [per-representation byte limits](#output-budget-acceptance-cases), atomicity, source immutability and lifecycle traces. |
-| C5 — distribution | Wheels for all eight targets. Columns-only install check passes. Facade, extras and upgrade matrix pass on CPython 3.11–3.14. Artifact inventory and release tooling updated. |
+| C5 — distribution | The [14E matrix](0.14.md#installed-acceptance-matrix) passes. Wheels for all eight targets. Columns-only install check passes. Facade, extras and upgrade matrix pass on CPython 3.11–3.14. Artifact inventory and release tooling updated. |
 | C6 — performance | Matched results above with no records regression from the shared cell module. |
 
 ## Out of scope

@@ -61,8 +61,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-047 | accepted for planning | Ship the columns reader as a required native adapter in 0.14. |
 | ADR-048 | planning revision | Keep the 0.14 columns and 0.20 CSV slots and qualify Parquet Variant separately in 0.21. |
 | ADR-049 | planning | Resolve column aliases once per field and budget normalization by output shape. |
+| ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-050 — 2026-12-21 — Dotted Python distributions and standalone imports
+
+- **Context.** In 0.13 the facade owns the public reader modules. Python packaging already normalizes dotted and hyphenated project names to the same identity. A direct install needs the public modules available independently of the facade.
+- **Options.** Change distribution spelling alone, put public modules in each native wheel, or let the shared API supply the public modules with lazy provider loading.
+- **Decision.** Adopt dotted distribution names and matching standalone imports in [14E](phases/0.14.md#14e--dotted-distributions-and-standalone-imports). Plan for the shared API to own the public subpackages and the facade to own the root exports. Preserve the required columns dependency from ADR-047 and existing `licanius_api` imports.
+- **Consequences.** Keep the 43-artifact inventory. Test upgrades across the ownership change and exercise remaining adapters after facade removal. Apply the convention to later Python releases, including `licanius.csv` and its `read()` factory in 0.20.
+- **Owner and evidence.** The maintainer requested the naming and import change for 0.14 onward. The proposed layout and migration require installed evidence before release. Implementation and publication approvals are pending.
 
 ### ADR-049 — 2026-12-21 — Columns diagnostics and output limits
 

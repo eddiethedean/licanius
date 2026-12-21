@@ -99,10 +99,18 @@ Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 wit
 
 The legacy tag workflow rejects 0.13 tags. Publication uses the separately authorized coordinated path. The [0.13.0 publication record](releases/0.13.0.md#publication) links to the completed workflow and the verified bundle manifest.
 
+## Dotted Python packages from 0.14
+
+Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9 from 0.14 onward. For later Python releases use the previous supported release as the migration baseline and the candidate’s own adapter inventory, dependency pins and target matrix. Use dotted project names for the API and adapters. Check normalized project identity throughout build, dependency resolution, publication and reinstall. Validate each candidate against its actual filename, metadata, version, wheel tags and hash. Publish the shared API first, then adapters, then the facade.
+
+- For 0.15, run the Python side of 15D with the released 0.14 standalone Arrow adapter and with the facade. The npm package follows its own naming and distribution gates.
+- For 0.16–0.19 and 0.21, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
+- For 0.20 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
+
 ## Planned Python adapter additions
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the planned inventory to 43 artifacts. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D.
-- In [0.20](phases/csv-reader.md), verify the optional CSV distribution directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
+- In [0.20](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
 
 ## Planned npm release gates
 

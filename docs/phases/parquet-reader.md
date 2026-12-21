@@ -23,6 +23,8 @@ with lc.arrow.read_parquet("orders.parquet") as orders:
 
 ## API
 
+Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.arrow`. Verify `read_parquet()` through both `import licanius.arrow as reader` and the facade with the required dependencies installed.
+
 | Call | Behavior |
 |---|---|
 | `lc.arrow.read_parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `lc.arrow.Reader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
