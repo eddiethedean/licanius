@@ -1,4 +1,4 @@
-name: PR 150 P08 Normalization AMD zenwidth
+name: PR 150 P08 Normalization AMD zeninline
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,17 +21,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
+      - name: Identify runner
+        id: cpu
+        run: |
+          lscpu
+          if grep -q 'EPYC 9V74' /proc/cpuinfo; then echo amd=yes >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.cpu.outputs.amd == 'yes'
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@v6
+        if: steps.cpu.outputs.amd == 'yes'
         with:
           python-version: "3.13.18"
           architecture: x64
       - name: Record environment and install build dependencies
+        if: steps.cpu.outputs.amd == 'yes'
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
@@ -48,18 +56,21 @@ jobs:
           systemd-detect-virt >> "$RUNNER_TEMP/evidence/environment.txt" || true
           python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
       - uses: actions/download-artifact@v4
+        if: steps.cpu.outputs.amd == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50832882942
           name: candidate-native-manylinux-x86_64
           path: ${{ runner.temp }}/head
       - uses: actions/download-artifact@v4
+        if: steps.cpu.outputs.amd == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50832882942
           name: candidate-source
           path: ${{ runner.temp }}/head
       - name: Build each allocation strategy
+        if: steps.cpu.outputs.amd == 'yes'
         run: |
           git diff --exit-code 437343e6fcf6646d9cc7454a77aabee0fafc8520 HEAD -- crates api Cargo.lock
           rustup toolchain install 1.96.0 --profile minimal
@@ -77,15 +88,16 @@ jobs:
           cp LICENSE crates/licanius-records/LICENSES/
           out=crates/licanius-pyo3/src/output/copies.rs
           scan=crates/licanius-records/src/rows/mod.rs
-          for build in two four six; do
+          for build in early overlap regular; do
             cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
             git restore -- "$out" "$scan" crates/licanius-pyo3/src/output.rs
-            python .github/p08/zenwidth.py "$build"
+            python .github/p08/zeninline.py "$build"
             git diff -- crates > "$RUNNER_TEMP/evidence/$build.diff"
             (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
             test "$(ls "$RUNNER_TEMP/$build-wheels"/licanius_records-*.whl | wc -l)" = 1
           done
       - name: Verify baseline hashes and install both wheel sets
+        if: steps.cpu.outputs.amd == 'yes'
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
           python - <<'PY'
@@ -98,17 +110,18 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline candidate two four six; do
+          for build in baseline candidate early overlap regular; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Measure allocation strategies and page faults
+        if: steps.cpu.outputs.amd == 'yes'
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/zenwidth_compare.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/zeninline_compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.cpu.outputs.amd == 'yes'
         with:
           name: p08-linux-${{ matrix.replicate }}
           path: |
