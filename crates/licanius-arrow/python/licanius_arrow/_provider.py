@@ -37,18 +37,10 @@ def _unsupported(feature, path=None, rule_id=None):
     return {"kind": "unsupported", "feature": feature, "path": path, "rule_id": rule_id}
 
 
-def _metadata(data):
-    return {
-        "kind": "metadata", "error_count": data["issue_count"], "errors": tuple(data["issues"]),
-        "managed_bytes": data["managed_bytes"], "capacities": data["capacities"],
-        "failure_summary": data.get("failure_summary"),
-    }
-
-
 def _failure(error):
+    if isinstance(error, _native.NativeSchemaMismatchError):
+        return error.report
     data = _native.failure_data(error)
-    if data["failure"] == "schema_mismatch":
-        return _metadata(data["detail"])
     return {"kind": "failure", "code": data["failure"], "detail": data["detail"], "cause": data["cause"]}
 
 
@@ -111,15 +103,13 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
             return _failure(error)
         except Exception as error:
             failure = _failure(error)
-            if output and failure["kind"] == "metadata":
+            if output and isinstance(error, _native.NativeSchemaMismatchError):
                 return failure, None
             return failure
         if operation in ("estimate_workspace", "estimate_arrow_text"):
             return {"kind": "estimate", **_native.workspace_data(result)}
         if operation == "estimate_metadata":
             return {"kind": "estimate", **result}
-        if operation == "check_schema":
-            return _metadata(_native.schema_data(result))
         if operation == "arrow_text" and not output:
             return result[0]
         return result

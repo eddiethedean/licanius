@@ -13,7 +13,7 @@ use licanius_pyo3::report::append_clipped_issue;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
+use pyo3::types::{PyAny, PyList, PyTuple};
 
 use crate::diagnostic_path::path_to_tuple;
 use crate::errors::{
@@ -22,7 +22,7 @@ use crate::errors::{
     memory_budget_error,
 };
 use crate::protocol::optional_protocol;
-use crate::reports::{render_combined_summary, schema_mismatch, schema_report_to_dict};
+use crate::reports::{pack_schema_report, render_combined_summary, schema_mismatch};
 use crate::validate_count;
 use licanius_core::nested::NestedSchema;
 
@@ -65,7 +65,7 @@ pub(super) fn check_schema(
     nested: &NestedSchema,
     metadata: &Bound<'_, PyAny>,
     request: SchemaRequest,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let py = metadata.py();
     validate_count(request.max_errors)?;
     let reservation = reserve_issues(
@@ -103,7 +103,7 @@ pub(super) fn check_schema(
         budget,
         |cap, issues| compare_schema(compiled, nested, &actual, issues, cap, py, budget),
     )?;
-    schema_report_to_dict(
+    pack_schema_report(
         py,
         report,
         request.summarize.then_some(request.max_errors),

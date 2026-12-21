@@ -27,7 +27,7 @@ pub struct JsonPlan {
 #[pymethods]
 impl JsonPlan {
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, rejected_names=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, rejected_names=None, bindings=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -38,6 +38,7 @@ impl JsonPlan {
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
         rejected_names: Option<Vec<(String, usize)>>,
+        bindings: Option<Vec<json::Binding>>,
     ) -> PyResult<Self> {
         let (mut schema, keys) = prepare_host_schema(
             py,
@@ -55,14 +56,25 @@ impl JsonPlan {
                 .map_err(PyValueError::new_err)?;
         }
         let has_nested_schema = schema.nested().is_some();
-        let flat = schema
-            .flat_predicate_tree()
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let nested = schema
+        let bindings = bindings.unwrap_or_default();
+        let flat = if !has_nested_schema && !bindings.is_empty() {
+            schema.flat_tree().map(Some)
+        } else {
+            schema.flat_predicate_tree()
+        }
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let mut nested = schema
             .take_nested()
             .or(flat)
             .map(|tree| NestedDeclaration::new(py, tree, &schema))
             .transpose()?;
+        if let Some(tree) = &mut nested
+            && !bindings.is_empty()
+        {
+            tree.json
+                .bind(&tree.logical, bindings)
+                .map_err(PyValueError::new_err)?;
+        }
         Ok(Self {
             schema,
             keys,
@@ -183,7 +195,7 @@ impl JsonPlan {
         }
         let plan = json::estimate_workspace(
             &self.schema,
-            self.nested.as_ref().map(|tree| &tree.logical),
+            self.nested.as_ref(),
             max_errors,
             output,
             large_string_cache,

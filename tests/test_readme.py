@@ -17,7 +17,7 @@ def test_readme_python_examples(capsys):
             "\n".join(
                 [
                     "invalid 3 3 True",
-                    "0 quantity lower_bound Value does not meet the lower bound.",
+                    "0 quantity lower_bound Value must be at least 1.",
                     "1 order_id type_mismatch Value has the wrong type.",
                     "order_id type_mismatch 1",
                     "quantity lower_bound 2",

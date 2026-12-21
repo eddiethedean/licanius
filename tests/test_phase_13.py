@@ -997,7 +997,7 @@ def test_flat_external_spelling_resolves_in_native_scan(
         pytest.fail("flat aliases should reach native lookup without a Python pre-pass")
 
     monkeypatch.setattr(_routes, "Canonicalizer", unexpected)
-    monkeypatch.setattr(_routes, "_scan_json_limits", unexpected)
+    monkeypatch.setattr(json, "loads", unexpected)
     rows = [
         {"Q": 1, "code": 4},
         {"quantity": 2, "Q": 0, "code": 4},

@@ -58,6 +58,8 @@ impl JsonFieldPrefix {
 
 pub(crate) struct NestedJsonFields {
     fields: Vec<Option<JsonField>>,
+    pub(super) policies: std::collections::HashMap<u32, Policy>,
+    pub(super) checkpoints: Vec<bool>,
     text_rules: Vec<JsonTextRule>,
 }
 
@@ -87,7 +89,12 @@ impl NestedJsonFields {
                 JsonTextRule::General
             });
         }
-        let mut prepared = Self { fields, text_rules };
+        let mut prepared = Self {
+            fields,
+            text_rules,
+            policies: Default::default(),
+            checkpoints: Vec::new(),
+        };
         prepared.prepare(nested, nested.root(), compiled)?;
         Ok(prepared)
     }
@@ -134,7 +141,24 @@ impl NestedJsonFields {
     }
 
     pub(crate) fn heap_bytes(&self) -> usize {
-        self.fields.capacity() * size_of::<Option<JsonField>>()
+        self.policies.capacity() * size_of::<(u32, Policy)>()
+            + self.checkpoints.capacity() * size_of::<bool>()
+            + self
+                .policies
+                .values()
+                .map(|policy| {
+                    policy.names.capacity() * size_of::<(String, (usize, bool))>()
+                        + policy.excluded.capacity() * size_of::<(String, bool)>()
+                        + policy
+                            .names
+                            .keys()
+                            .chain(policy.excluded.keys())
+                            .map(String::capacity)
+                            .sum::<usize>()
+                        + policy.tentative.capacity() * size_of::<Option<usize>>()
+                })
+                .sum::<usize>()
+            + self.fields.capacity() * size_of::<Option<JsonField>>()
             + self.text_rules.capacity() * size_of::<JsonTextRule>()
             + self
                 .fields
@@ -168,6 +192,93 @@ pub(super) fn unescaped_name(name: &str) -> bool {
     !name
         .bytes()
         .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\'))
+}
+
+pub(crate) type Binding = (
+    bool,
+    Vec<(Vec<String>, Option<String>)>,
+    Vec<(String, bool)>,
+);
+
+pub(super) struct Policy {
+    pub ignore: bool,
+    pub names: std::collections::HashMap<String, (usize, bool)>,
+    pub excluded: std::collections::HashMap<String, bool>,
+    pub tentative: Vec<Option<usize>>,
+}
+
+impl NestedJsonFields {
+    pub(crate) fn bind(
+        &mut self,
+        tree: &NestedSchema,
+        bindings: Vec<Binding>,
+    ) -> Result<(), &'static str> {
+        let mut entries = bindings.into_iter();
+        self.bind_node(tree.root(), &mut entries)?;
+        if entries.next().is_some() {
+            return Err("unexpected JSON binding");
+        }
+        Ok(())
+    }
+
+    fn bind_node(
+        &mut self,
+        node: &Node,
+        entries: &mut impl Iterator<Item = Binding>,
+    ) -> Result<(), &'static str> {
+        match node {
+            Node::Struct { fields, .. } => {
+                // IDs are unique per compiled declaration. Shared subtrees
+                // cannot be active recursively, so their staging is reusable.
+                let id = fields[0].name_id;
+                if self.policies.contains_key(&id) {
+                    return Ok(());
+                }
+                let (ignore, declarations, excluded) =
+                    entries.next().ok_or("missing JSON binding")?;
+                if declarations.len() != fields.len() {
+                    return Err("invalid JSON binding width");
+                }
+                let mut names = std::collections::HashMap::new();
+                let mut tentative = Vec::with_capacity(fields.len());
+                for (index, (spellings, forbidden)) in declarations.into_iter().enumerate() {
+                    let multi = spellings.len() > 1 || forbidden.is_some();
+                    tentative.push(multi.then(|| {
+                        let slot = self.checkpoints.len();
+                        let scalar = matches!(fields[index].node.as_ref(), Node::Nullable { inner, .. } if matches!(inner.as_ref(), Node::Scalar { .. }));
+                        self.checkpoints.push(scalar);
+                        slot
+                    }));
+                    for spelling in spellings {
+                        if names.insert(spelling, (index, false)).is_some() {
+                            return Err("duplicate JSON binding");
+                        }
+                    }
+                    if let Some(name) = forbidden
+                        && names.insert(name, (index, true)).is_some()
+                    {
+                        return Err("duplicate forbidden JSON binding");
+                    }
+                }
+                self.policies.insert(
+                    id,
+                    Policy {
+                        ignore,
+                        names,
+                        excluded: excluded.into_iter().collect(),
+                        tentative,
+                    },
+                );
+                for field in fields {
+                    self.bind_node(&field.node, entries)?;
+                }
+            }
+            Node::List { item, .. } => self.bind_node(item, entries)?,
+            Node::Nullable { inner, .. } => self.bind_node(inner, entries)?,
+            Node::Scalar { .. } => {}
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ mod output;
 mod predicate;
 use licanius_engine::json_reader as reader;
 mod schema;
-pub(super) use schema::NestedJsonFields;
+pub(super) use schema::{Binding, NestedJsonFields};
 mod report;
 mod validation;
 
@@ -114,7 +114,7 @@ pub(super) fn check_supported_schema(schema: &CompiledSchema) -> PyResult<()> {
 
 pub(super) fn estimate_workspace(
     schema: &CompiledSchema,
-    nested_schema: Option<&licanius_core::nested::NestedSchema>,
+    nested_schema: Option<&NestedDeclaration>,
     max_errors: usize,
     output: bool,
     large_string_cache: bool,
@@ -206,7 +206,14 @@ pub(super) fn validate(
     )
     .scan()
     .map_err(|error| map_scan_error(py, error, None, options.memory_budget, |error| error))?;
-    let output_rows = output.and_then(output::JsonOutputBuilder::into_rows);
+    let output_rows = if workspace.error_count == 0 {
+        output
+            .map(output::JsonOutputBuilder::into_rows)
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
     Ok((report::render(&workspace, py, schema)?, output_rows))
 }
 
@@ -223,13 +230,14 @@ fn validate_nested(
     })?;
     let plan = estimate_workspace(
         schema,
-        Some(nested),
+        Some(declaration),
         options.max_errors,
         options.output,
         options.large_string_cache,
     )?;
-    let mut workspace = nested::Workspace::new(schema, plan, options.memory_budget)
-        .map_err(|error| map_core_error(py, error, options.memory_budget))?;
+    let mut workspace =
+        nested::Workspace::new(schema, &declaration.json, plan, options.memory_budget)
+            .map_err(|error| map_core_error(py, error, options.memory_budget))?;
     let payload = bytes.as_bytes();
     py.check_signals()?;
     let output = if options.output {
@@ -312,7 +320,11 @@ fn normalize_nested<const SLOTS: usize>(
     scanner.builder.start();
     let result = scanner.scan();
     let output = scanner.output.map(Bound::unbind);
+    let charge = scanner.builder.3;
     result.map_err(|error| map_scan_error(py, error, signal, options.memory_budget, |err| err))?;
+    if workspace.error_count == 0 {
+        charge.finish(py)?;
+    }
     Ok(output)
 }
 

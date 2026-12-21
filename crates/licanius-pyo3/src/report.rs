@@ -53,10 +53,16 @@ pub fn render_nested_issues<'py, 'rules>(
 ) -> PyResult<Bound<'py, PyList>> {
     let errors = PyList::empty(py);
     for issue in issues {
-        let field = issue
+        let mut field = issue
             .field_index
             .and_then(|index| schema.root_field_name(index as usize))
             .map(BoundedText::<256>::new);
+        if issue.code == ErrorCode::DuplicateField {
+            field = issue
+                .extra_name
+                .as_ref()
+                .map(|key| BoundedText::new(key.display()));
+        }
         let segments = issue
             .path
             .get(..usize::from(issue.path_len))

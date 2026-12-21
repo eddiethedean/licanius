@@ -8,7 +8,7 @@ use licanius_core::{
 };
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString, PyTuple};
+use pyo3::types::{PyString, PyTuple};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
@@ -17,7 +17,7 @@ use crate::errors::{
     invalid_option, map_core_error, map_schema_error, memory_budget_error,
 };
 use crate::protocol::optional_protocol;
-use crate::reports::{render_validation_report, schema_mismatch, schema_report_to_dict};
+use crate::reports::{pack_schema_report, render_validation_report, schema_mismatch};
 use crate::validate_count;
 
 mod array;
@@ -345,7 +345,7 @@ pub(super) fn check_schema(
     metadata: &Bound<'_, PyAny>,
     text: Option<&text::Selection>,
     request: SchemaRequest,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     if let Some(nested) = nested {
         return nested::check_schema(schema, nested, metadata, request);
     }
@@ -402,7 +402,7 @@ pub(super) fn check_schema(
             .compare(py, schema, &arrow_schema, budget, layouts)
         },
     )?;
-    schema_report_to_dict(py, report, summarize.then_some(max_errors), selection_bytes)
+    pack_schema_report(py, report, summarize.then_some(max_errors), selection_bytes)
 }
 
 fn validate_array(

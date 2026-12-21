@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, cast
 from ._generated import DIAGNOSTIC_USES, DiagnosticScope
 
 if TYPE_CHECKING:
+    from ._adapter_protocol import ListNode, ScalarNode, StructNode
+    from ._compiled import NodeBinding, StructBinding
+    from ._schema import CompiledSchema
     from ._reports import ValidationIssue
 
 _DETAIL_BYTES = 1024
@@ -141,3 +144,92 @@ def issue_text(issue: ValidationIssue) -> str:
     if not parts:
         return _clip(message, _DETAIL_BYTES)
     return _clip(" · ".join(parts) + " — " + message, _DETAIL_BYTES)
+
+
+def _length(kind: str, low: object, high: object, unit: str) -> Parameters | None:
+    if type(low) is int and low == high:
+        return "exact_length", low, unit
+    operand = low if kind.startswith("min") else high
+    if type(operand) is not int:
+        return None
+    return ("min_length" if kind.startswith("min") else "max_length"), operand, unit
+
+
+Parameters = tuple[str, int | float | None, str | None]
+
+
+def parameters(
+    schema: CompiledSchema, code: str, path: tuple[str | int, ...], rule_id: object,
+) -> Parameters | None:
+    """Read only displayable parameters from the immutable lowered declaration."""
+    declaration = schema._wire(schema._preferred_mode).description
+    if rule_id is not None:
+        for kind, identifier, _, _, _, strict, step, lower, upper in declaration.dataset_rules:
+            if rule_id != identifier:
+                continue
+            if kind == "SequenceStep" and code == "sequence_step":
+                return "step", step, None
+            if kind == "Monotonic" and code == "not_monotonic":
+                return ("strict_monotonic" if strict else "monotonic"), None, None
+            if kind == "GroupCount" and code == "group_count_bounds":
+                if lower is not None and upper is not None and lower != upper:
+                    return None
+                bound = lower or upper
+                if bound is not None:
+                    label = "group_exact" if lower == upper else "group_min" if lower else "group_max"
+                    return label, int.from_bytes(bound[1], "little", signed=True), None
+        return None
+    if not path or code not in (
+        "lower_bound", "upper_bound", "not_multiple_of", "min_length", "max_length",
+        "min_byte_length", "max_byte_length",
+    ):
+        return None
+    tree: ScalarNode | StructNode | ListNode | None = declaration.nested_tree
+    struct: StructBinding | None = schema._binding
+    node: NodeBinding | None = None
+    index = None
+    for segment in path:
+        if type(segment) is str and struct is not None:
+            field = struct.by_name.get(segment)
+            if field is None or field.index is None:
+                return None
+            index, node = field.index, field.node
+            if tree is not None:
+                if tree[0] != "struct":
+                    return None
+                tree = tree[1][index][1][2]
+        elif type(segment) is int and node is not None and tree is not None and tree[0] == "list":
+            node, tree = node.item, tree[3][2]
+        else:
+            return None
+        struct = node.struct if node is not None else None
+    if tree is not None:
+        if tree[0] == "list" and code in ("min_length", "max_length"):
+            return _length(code, tree[1], tree[2], "items")
+        if tree[0] != "scalar":
+            return None
+        index = tree[1]
+    if index is None or declaration.exact_rules[index] is not None:
+        return None
+    _, primitive, _, low, high, rules = declaration.fields[index]
+    if code in ("lower_bound", "upper_bound"):
+        # Coincident bounds can disclose a hidden equality target.
+        numeric = float if primitive.startswith("Float") else int
+        if low and high and numeric(low[0]) == numeric(high[0]):
+            return None
+        endpoint = low if code == "lower_bound" else high
+        if endpoint is None:
+            return None
+        label = "g" if code == "lower_bound" else "l"
+        return label + ("e" if endpoint[1] else "t"), numeric(endpoint[0]), None
+    if code == "not_multiple_of":
+        if primitive.startswith(("Int", "UInt")):
+            for name, value in rules:
+                if name == "multiple_of":
+                    return "multiple", int(value), None
+        return None
+    lengths = dict(declaration.scalar_rules[index] or ())
+    if "byte" in code:
+        return _length(code, lengths.get("min_byte_length"), lengths.get("max_byte_length"), "bytes")
+    unit = "binary" if primitive.endswith("Binary") else "code points"
+    return _length(code, lengths.get("min_length"), lengths.get("max_length"), unit)

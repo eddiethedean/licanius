@@ -249,33 +249,6 @@ pub fn workspace_data<'py>(
 }
 
 #[pyfunction]
-pub fn schema_data<'py>(raw: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyDict>> {
-    let py = raw.py();
-    let report = PyDict::new(py);
-    report.set_item("issue_count", required(raw, "issue_count")?)?;
-    report.set_item("managed_bytes", required(raw, "managed_bytes")?)?;
-    let issues = required(raw, "issues")?;
-    report.set_item("issues", PyTuple::new(py, issues.cast::<PyList>()?.iter())?)?;
-    if let Some(summary) = raw.get_item("failure_summary")? {
-        report.set_item("failure_summary", summary)?;
-    }
-    let mut values = vec![
-        ("schema_report", capacity(raw, "report_bytes")?),
-        ("schema_issue_samples", capacity(raw, "sample_bytes")?),
-    ];
-    let lookup = capacity(raw, "schema_name_lookup_bytes")?;
-    if lookup != 0 {
-        values.push(("schema_name_lookup", lookup));
-    }
-    let concurrent = capacity(raw, "concurrent_workspace_bytes")?;
-    if concurrent != 0 {
-        values.push(("concurrent_workspace", concurrent));
-    }
-    report.set_item("capacities", PyTuple::new(py, values)?)?;
-    Ok(report)
-}
-
-#[pyfunction]
 pub fn failure_data<'py>(cause: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let py = cause.py();
     let result = PyDict::new(py);
@@ -293,14 +266,6 @@ pub fn failure_data<'py>(cause: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDic
             .unwrap_or(0);
         result.set_item("detail", (required, budget))?;
         "memory_budget"
-    } else if cause.is_instance_of::<NativeSchemaMismatchError>() {
-        if let Ok(report) = cause.getattr("report") {
-            result.set_item("detail", schema_data(report.cast::<PyDict>()?)?)?;
-            "schema_mismatch"
-        } else {
-            result.set_item("detail", cause.str()?)?;
-            "unsupported_input"
-        }
     } else if cause.is_instance_of::<NativeJsonDocumentError>() {
         result.set_item(
             "detail",

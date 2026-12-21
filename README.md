@@ -108,7 +108,7 @@ print(report.status, report.rows_examined, report.error_count, report.truncated)
 
 for issue in report.errors:
     print(issue.row, issue.render_path(), issue.code, issue.message)
-# 0 quantity lower_bound Value does not meet the lower bound.
+# 0 quantity lower_bound Value must be at least 1.
 # 1 order_id type_mismatch Value has the wrong type.
 
 for failure in report.failure_summary:

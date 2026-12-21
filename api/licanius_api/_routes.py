@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from . import _diagnostics, _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
-from ._canonical import Canonicalizer, Finding, JsonFormat, dumps_exact, loads_exact
+from ._canonical import Canonicalizer, Finding, JsonFormat
 from ._errors import (
-    AdapterProtocolError, InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError,
+    AdapterProtocolError, InvalidOptionError, LicaniusError, LimitExceededError,
     MemoryBudgetError, ProducerError, SchemaError, UnsupportedInputError,
 )
 from ._exact import DayTimeInterval, YearMonthInterval
@@ -684,7 +684,7 @@ def prepare_records(
             return planned
         return replace(planned, required_bytes=None, categories=(), estimate="unknown")
 
-    translator = Translator(root, mode)
+    translator = Translator(root, mode, schema)
     streaming = not normalize and not single
     ceiling = max_rows
     stream_normalizer = _native_later(schema, mode, adapter, "normalize_stream", {
@@ -866,31 +866,6 @@ def prepare_records(
 # JSON
 
 
-def _scan_json_limits(
-    schema: CompiledSchema, req: Request, row_limit: int | None, source: bytes,
-) -> None:
-    """Run the native scanner over a document only for its limits and framing.
-
-    Both plans scan every member, including skipped values. Prefer the
-    direct strict plan to avoid converting values in this pass.
-    """
-    options = {
-        "max_errors": 0, "memory_budget": req.budget, "max_rows": row_limit, "coerce": False,
-    }
-    try:
-        schema._wire("direct")
-    except SchemaError:
-        pass
-    else:
-        scan = _native(schema, "direct", "json", "validate", options)
-        if not isinstance(scan, _Rejected):
-            _call(scan, source)
-            return
-    scan = _native(schema, "canonical_json", "json", "validate", options)
-    assert not isinstance(scan, _Rejected)
-    _call(scan, source)
-
-
 def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prepared | UnsupportedReason:
     adapter: AdapterName = "json"
     op = req.operation
@@ -927,20 +902,13 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                 raise AdapterProtocolError("JSON capability differs between field spellings")
             check = logical
         return _reason(adapter, op, check.feature, check.path, check.rule_id)
-    if normalize:
-        coerce = _native(schema, mode, adapter, "coerce", coerce_options)
-        if isinstance(coerce, _Rejected):
-            return _reason(adapter, op, coerce.feature, coerce.path, coerce.rule_id)
     estimate_mode = "json_output" if normalize else ("json_coerce" if req.coerce else "json")
     estimate = _estimate(
         schema, mode, adapter,
         {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache, "coerce": req.coerce}, 1,
     )
-    translator = Translator(root, mode)
-    validate_now = _native_later(schema, mode, adapter, "validate", {**validate_options, "max_errors": req.cap})
-    produce_now = _native_later(schema, mode, adapter, "coerce", coerce_options) if normalize else None
-
-    if not normalize and mode != "canonical_json":
+    translator = Translator(root, mode, schema)
+    if not normalize:
         direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
 
         def scan(source: object) -> ValidationReport:
@@ -950,57 +918,22 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
 
         return Prepared(scan, estimate, _preflight(req, estimate))
 
+    coerce = _native(schema, mode, adapter, "coerce", coerce_options)
+    if isinstance(coerce, _Rejected):
+        return _reason(adapter, op, coerce.feature, coerce.path, coerce.rule_id)
+
     def run(source: object) -> object:
         if type(source) is not bytes:
             raise UnsupportedInputError("JSON source must be exact bytes")
-        data = source
-        findings: _Findings | None = None
-        if mode == "canonical_json":
-            # Enforce the parser limits on the original document, discarded and
-            # misspelled members included, before decoding it in Python.
-            _scan_json_limits(schema, req, row_limit, source)
-            try:
-                decoded = loads_exact(source)
-            except (JsonDocumentError, ValueError, RecursionError):
-                # Let the native scanner report the document error and its offset.
-                decoded = None
-            if type(decoded) is list:
-                canon = Canonicalizer(root, formats, mode=mode)
-                findings = _Findings(req.cap)
-                rewritten = []
-                for index, row in enumerate(decoded):
-                    rewritten.append(canon.row(row))
-                    if canon.findings:
-                        findings.add(index, canon)
-                data = dumps_exact(rewritten)
         cap = req.cap
-        def validated() -> ValidationReport:
-            return _merged_report(op, check_data(_call(validate_now(), data), cap, 1), translator, req, 1, findings)
-
-        if not normalize:
-            return validated()
-        if not req.coerce:
-            # Preserve findings if an invalid document would exceed the output ceiling.
-            report = validated()
-            if not report.valid:
-                return report, None
-        assert produce_now is not None
-        try:
-            result = _call(produce_now(), data)
-        except LimitExceededError as error:
-            # Findings take precedence over the output ceiling.
-            if error.limit_name == "max_output_bytes" and req.coerce:
-                report = validated()
-                if not report.valid:
-                    return report, None
-            raise
+        result = _call(coerce, source)
         if type(result) is not tuple or len(result) != 2:
             raise TypeError("invalid normalization result")
         # The output pass reserves the normalization workspace; report that pass.
         produced = check_data(result[0], cap, 1)
-        report = _merged_report(op, produced, translator, req, 1, findings)
+        report = _merged_report(op, produced, translator, req, 1, None)
         if not report.valid:
-            if not req.coerce:
+            if result[1] is not None:
                 raise TypeError("invalid normalization result")
             return report, None
         if result[1] is None or produced.error_count:
@@ -1447,7 +1380,7 @@ def prepare_arrow(
 
     workspace_check = _preflight(req, estimate)
 
-    shared_translator = Translator(root, mode)
+    shared_translator = Translator(root, mode, schema)
     direct_report = None
     if not (metadata or normalize or rebind):
         direct_report = prepare_validation_report(
@@ -1456,7 +1389,7 @@ def prepare_arrow(
     def translator(binding: _ArrowBinding | None = None) -> Translator:
         if binding is None:
             return shared_translator
-        return Translator(root, mode, source_columns=binding.columns, source_indices=binding.indices)
+        return Translator(root, mode, schema, source_columns=binding.columns, source_indices=binding.indices)
 
     aliases = schema._wire(mode).description.annotation_aliases
     spellings = tuple(sorted(root.lookup)) if rebind else ()
@@ -1526,13 +1459,13 @@ def prepare_arrow(
                 (field.name,) if field is not None else (), False, source_name=source_name, source_index=index,
             )
 
-        def native_issue(item: dict[str, object]) -> ValidationIssue:
-            if binding is not None and item["code"] == "duplicate_field":
-                source_index = item["source_index"]
+        def native_issue(item: tuple[object, ...]) -> ValidationIssue:
+            if binding is not None and item[0] == "duplicate_field":
+                source_index = item[3]
                 if type(source_index) is int and source_index < len(binding.indices):
                     field = binding.alias_duplicates.get(binding.indices[source_index])
                     if field is not None:
-                        item = {**item, "declaration_index": field.index}
+                        item = (*item[:2], field.index, *item[3:])
             return tr.schema_issue(item, aliases)
 
         merged: list[ValidationIssue] = []
@@ -1547,7 +1480,7 @@ def prepare_arrow(
                                   if issue[0] is DiagnosticCode.DUPLICATE_FIELD)
         ignored = next(ignored_duplicates, None)
         for item in chain(raw.issues, (None,)):
-            source_index = item["source_index"] if item is not None and item["code"] == "duplicate_field" else None
+            source_index = item[3] if item is not None and item[0] == "duplicate_field" else None
             original_index = (binding.indices[source_index]
                               if binding is not None and type(source_index) is int else sys.maxsize)
             while ignored is not None and len(merged) < req.cap and extra[ignored][3] < original_index:
@@ -1555,8 +1488,8 @@ def prepare_arrow(
                 ignored = next(ignored_duplicates, None)
             if item is None or len(merged) == req.cap:
                 break
-            index = item["declaration_index"]
-            if item["code"] == "missing_field" and type(index) is int and index in replacements:
+            index = item[2]
+            if item[0] == "missing_field" and type(index) is int and index in replacements:
                 available = req.cap - len(merged)
                 merged.extend(name_issue(position) for position in replacements[index][:available])
             else:
@@ -1610,7 +1543,9 @@ def prepare_arrow(
         return report
 
     def data_from(result: object, tr: Translator) -> ValidationReport:
-        if type(result) is dict and result.get("kind") == "metadata":
+        if (type(result) is dict and result.get("kind") == "metadata") or (
+            type(result) is tuple and result and result[0] == "metadata"
+        ):
             raw_meta = check_metadata(result, req.cap)
             if req.summarize and raw_meta.summary is None:
                 raise AdapterProtocolError("missing Arrow metadata summary")

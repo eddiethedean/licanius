@@ -48,14 +48,19 @@ impl OutputCharge {
     }
 
     #[inline(always)]
-    fn charge(&self, py: Python<'_>, bytes: usize) -> PyResult<()> {
-        self.add(bytes);
-        match self.limit {
-            Some(limit) if self.used.get() > limit => {
-                Err(crate::errors::InputLimit::OutputBytes.exceeded(py, limit))
-            }
-            _ => Ok(()),
+    pub(super) fn exceeded(&self) -> bool {
+        self.limit.is_some_and(|limit| self.used.get() > limit)
+    }
+
+    // Limit failures are provisional until the document is complete. Stop
+    // building immediately but allow syntax errors and findings to win.
+    pub(super) fn finish(&self, py: Python<'_>) -> PyResult<()> {
+        if let Some(limit) = self.limit
+            && self.used.get() > limit
+        {
+            return Err(crate::errors::InputLimit::OutputBytes.exceeded(py, limit));
         }
+        Ok(())
     }
 }
 
@@ -267,13 +272,15 @@ impl<'py> JsonOutputBuilder<'py> {
     }
 
     pub(super) fn stage(&mut self, index: usize, value: OutputValue<'_>) -> PyResult<()> {
+        self.charge.add(leaf_cost(&value));
+        if self.charge.exceeded() {
+            self.discard();
+            return Ok(());
+        }
         let slot = self
             .values
             .get_mut(index)
             .ok_or_else(|| crate::errors::internal_error("invalid JSON output field"))?;
-        if self.rows.is_some() {
-            self.charge.charge(self.py, leaf_cost(&value))?;
-        }
         *slot = Some(match value {
             OutputValue::Null => self.py.None(),
             OutputValue::Text(text) => self.cache.box_text(self.py, text)?,
@@ -284,14 +291,16 @@ impl<'py> JsonOutputBuilder<'py> {
     }
 
     pub(super) fn append_row(&mut self, field_keys: &[Py<PyString>]) -> PyResult<()> {
+        self.charge
+            .add(DICT_BASE + DICT_FIELD * field_keys.len() + LIST_ITEM);
+        if self.charge.exceeded() {
+            self.discard();
+            return Ok(());
+        }
         let rows = self
             .rows
             .as_ref()
             .ok_or_else(|| crate::errors::internal_error("JSON output was discarded"))?;
-        self.charge.charge(
-            self.py,
-            DICT_BASE + DICT_FIELD * field_keys.len() + LIST_ITEM,
-        )?;
         let dictionary = PyDict::new(self.py);
         for (key, value) in field_keys.iter().zip(&mut self.values) {
             let value = value.take().ok_or_else(|| {
@@ -308,8 +317,9 @@ impl<'py> JsonOutputBuilder<'py> {
         self.cache = OutputTextCache::default();
     }
 
-    pub(super) fn into_rows(self) -> Option<Py<PyList>> {
-        self.rows.map(Bound::unbind)
+    pub(super) fn into_rows(self) -> PyResult<Option<Py<PyList>>> {
+        self.charge.finish(self.py)?;
+        Ok(self.rows.map(Bound::unbind))
     }
 }
 
@@ -357,6 +367,10 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     type List = Bound<'py, PyList>;
     type Error = PyErr;
 
+    fn exceeded(&self) -> bool {
+        self.3.exceeded()
+    }
+
     fn object(&self) -> Self::Object {
         // Checked at the next fallible step.
         self.3.add(DICT_BASE);
@@ -377,19 +391,28 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     }
 
     fn append(&self, list: &Self::List, value: Self::Value) -> PyResult<()> {
-        self.3.charge(self.0, LIST_ITEM)?;
+        self.3.add(LIST_ITEM);
+        if self.3.exceeded() {
+            return Ok(());
+        }
         list.append(value)
     }
 
     #[inline(always)]
     fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
-        self.3.charge(self.0, DICT_FIELD)?;
+        self.3.add(DICT_FIELD);
+        if self.3.exceeded() {
+            return Ok(());
+        }
         object.set_item(self.1[name_id as usize].bind(self.0), value)
     }
 
     #[inline(always)]
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
-        self.3.charge(self.0, leaf_cost(&leaf))?;
+        self.3.add(leaf_cost(&leaf));
+        if self.3.exceeded() {
+            return Ok(self.0.None().into_bound(self.0));
+        }
         match leaf {
             OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
             OutputValue::Rich(value) => crate::rich_text::box_rich(self.0, value),
@@ -403,7 +426,7 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
 
     #[cold]
     fn decoded_text(&self, index: usize, bytes: &[u8]) -> PyResult<Option<Self::Value>> {
-        self.3.charge(self.0, TEXT_BASE + bytes.len())?;
+        self.3.add(TEXT_BASE + bytes.len());
         self.2.text(self.0, index, bytes).map(Some)
     }
 
@@ -418,7 +441,7 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
         // UTF-8 decode. On malformed input, defer to the scalar error path for offsets.
         reader.try_decode_plain(nonempty, |bytes| match self.2.text(self.0, index, bytes) {
             Ok(value) => {
-                self.3.charge(self.0, TEXT_BASE + bytes.len())?;
+                self.3.add(TEXT_BASE + bytes.len());
                 Ok(Some(value))
             }
             Err(error)

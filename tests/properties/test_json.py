@@ -135,7 +135,7 @@ def test_row_limit_checks_value_starter_before_parsing_an_excess_element(
 
             with (
                 patch.object(
-                    _routes, "loads_exact", wraps=_routes.loads_exact
+                    json, "loads", wraps=json.loads
                 ) as decode,
                 pytest.raises(lc.LimitExceededError) as caught,
             ):

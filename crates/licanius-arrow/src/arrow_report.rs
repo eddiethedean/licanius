@@ -1,6 +1,6 @@
 use licanius_core::{BoundedText, CompiledSchema, ErrorCode, FailureCounts};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
@@ -162,52 +162,45 @@ pub(crate) fn render_combined_summary<'py, 'name>(
     Ok(output)
 }
 
-pub(crate) fn schema_report_to_dict(
+pub(crate) fn pack_schema_report(
     py: Python<'_>,
     mut report: licanius_core::SchemaReport,
     summary_cap: Option<usize>,
     concurrent_bytes: usize,
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
-    output.set_item("issue_count", report.issue_count)?;
-    output.set_item("valid", report.issue_count == 0)?;
+) -> PyResult<Py<PyTuple>> {
     let detail_cap = summary_cap.unwrap_or(report.issues.len());
-    output.set_item("truncated", report.issue_count > detail_cap as u64)?;
     let managed = report
         .managed_bytes
         .checked_add(concurrent_bytes)
         .ok_or_else(|| {
             crate::errors::invalid_option(licanius_core::CoreError::WorkspaceOverflow)
         })?;
-    output.set_item("managed_bytes", managed)?;
+    let lookup = report.managed_bytes - report.report_bytes - report.sample_bytes;
+    let mut capacities = vec![
+        ("schema_report", report.report_bytes),
+        ("schema_issue_samples", report.sample_bytes),
+    ];
+    if lookup != 0 {
+        capacities.push(("schema_name_lookup", lookup));
+    }
     if concurrent_bytes != 0 {
-        output.set_item("concurrent_workspace_bytes", concurrent_bytes)?;
+        capacities.push(("concurrent_workspace", concurrent_bytes));
     }
-    output.set_item("report_bytes", report.report_bytes)?;
-    output.set_item("sample_bytes", report.sample_bytes)?;
-    let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
-    if lookup_bytes != 0 {
-        output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
-    }
-    let issues = PyList::empty(py);
-    for issue in report.issues.iter().take(detail_cap) {
-        let item = PyDict::new(py);
-        item.set_item("code", issue.code.as_str())?;
-        item.set_item("name", issue.name.as_str())?;
-        item.set_item("declaration_index", issue.declaration_index)?;
-        item.set_item("source_index", issue.source_index)?;
-        item.set_item(
-            "expected_type",
-            issue.expected_type.as_ref().map(|value| value.as_str()),
-        )?;
-        item.set_item(
-            "actual_type",
-            issue.actual_type.as_ref().map(|value| value.as_str()),
-        )?;
-        issues.append(item)?;
-    }
-    output.set_item("issues", issues)?;
-    if summary_cap.is_some() {
+    // Pack in source order before sorting the owned findings for summary groups.
+    let issues = PyTuple::new(
+        py,
+        report.issues.iter().take(detail_cap).map(|issue| {
+            (
+                issue.code.as_str(),
+                issue.name.as_str(),
+                issue.declaration_index,
+                issue.source_index,
+                issue.expected_type.as_ref().map(|value| value.as_str()),
+                issue.actual_type.as_ref().map(|value| value.as_str()),
+            )
+        }),
+    )?;
+    let summary = if summary_cap.is_some() {
         let key =
             |issue: &licanius_core::SchemaIssue| (issue.declaration_index, issue.code.as_str());
         report.issues.sort_unstable_by_key(key);
@@ -219,9 +212,20 @@ pub(crate) fn schema_report_to_dict(
             let (index, code) = key(&group[0]);
             buckets.append((index, py.None(), code, group.len()))?;
         }
-        output.set_item("failure_summary", PyTuple::new(py, buckets.iter())?)?;
-    }
-    Ok(output.into())
+        Some(PyTuple::new(py, buckets.iter())?)
+    } else {
+        None
+    };
+    Ok((
+        "metadata",
+        report.issue_count,
+        issues,
+        managed,
+        PyTuple::new(py, capacities)?,
+        summary,
+    )
+        .into_pyobject(py)?
+        .unbind())
 }
 
 pub(crate) fn schema_mismatch(
@@ -234,8 +238,10 @@ pub(crate) fn schema_mismatch(
         "Arrow schema has {} compatibility issue(s)",
         report.issue_count
     ));
-    if let Ok(details) = schema_report_to_dict(py, report, summary_cap, concurrent_bytes) {
-        let _ = error.value(py).setattr("report", details);
+    match pack_schema_report(py, report, summary_cap, concurrent_bytes)
+        .and_then(|details| error.value(py).setattr("report", details))
+    {
+        Ok(()) => error,
+        Err(failure) => failure,
     }
-    error
 }

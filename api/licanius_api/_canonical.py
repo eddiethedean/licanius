@@ -10,12 +10,10 @@ canonical dict so their findings can replace the matching native
 
 from __future__ import annotations
 
-import json as _json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._errors import LimitExceededError
 from ._generated import DiagnosticCode
 
 if TYPE_CHECKING:
@@ -43,23 +41,6 @@ class Finding:
     field_index: int
     path: tuple[str | int, ...]
     source_name: str | None = None
-
-
-class _Duplicate(ValueError):
-    pass
-
-
-def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise _Duplicate(key)
-        result[key] = value
-    return result
-
-
-def _constant(token: str) -> object:
-    raise ValueError(f"non-standard JSON token {token}")
 
 
 class Canonicalizer:
@@ -152,96 +133,3 @@ class Canonicalizer:
 
 def needs_canonical(root: StructBinding, formats: dict[tuple[str, ...], object]) -> bool:
     return not root.simple or any(fmt is not None for fmt in formats.values())
-
-
-# ---------------------------------------------------------------------------
-# Exact JSON re-encoding for the canonical JSON route
-
-
-class _Token(str):
-    """A numeric token preserved exactly from the source document."""
-
-    __slots__ = ()
-
-
-def loads_exact(data: bytes) -> object:
-    """Decode a top-level JSON document, keeping number tokens and rejecting duplicate keys."""
-    from ._errors import JsonDocumentError
-
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise JsonDocumentError("invalid_utf8", error.start) from None
-    try:
-        return _json.loads(
-            text, object_pairs_hook=_pairs, parse_constant=_constant,
-            parse_int=_Token, parse_float=_Token,
-        )
-    except _Duplicate:
-        raise JsonDocumentError("duplicate_key", 0) from None
-    except _json.JSONDecodeError as error:
-        raise JsonDocumentError("invalid_json", error.pos) from None
-    except RecursionError:
-        raise LimitExceededError("json_depth", 1000) from None
-    except ValueError:
-        raise JsonDocumentError("invalid_json", 0) from None
-
-
-def json_string(value: str) -> bytes:
-    """Use compact UTF-8 and escape unpaired surrogates for native diagnostics."""
-    return _json.encoder.encode_basestring(value).encode("utf-8", "backslashreplace")
-
-
-def dumps_exact(value: object) -> bytes:
-    """Encode without expanding source tokens or changing numeric lexemes."""
-    parts: list[str] = []
-    encode = _json.encoder.encode_basestring
-
-    def write(item: object) -> None:
-        if isinstance(item, _Token):
-            parts.append(str.__str__(item))
-        elif type(item) is str:
-            parts.append(encode(item))
-        elif item is None:
-            parts.append("null")
-        elif item is True:
-            parts.append("true")
-        elif item is False:
-            parts.append("false")
-        elif type(item) is dict:
-            parts.append("{")
-            first = True
-            for key, element in item.items():
-                if not first:
-                    parts.append(",")
-                first = False
-                parts.append(encode(key))
-                parts.append(":")
-                write(element)
-            parts.append("}")
-        elif type(item) is list:
-            parts.append("[")
-            for index, element in enumerate(item):
-                if index:
-                    parts.append(",")
-                write(element)
-            parts.append("]")
-        else:
-            raise TypeError("unexpected decoded JSON value")
-
-    write(value)
-    return "".join(parts).encode("utf-8", "backslashreplace")
-
-
-def plain(value: object) -> object:
-    """Convert preserved tokens to Python numbers for normalized output."""
-    if isinstance(value, _Token):
-        text = str.__str__(value)
-        if any(ch in text for ch in ".eE"):
-            return float(text)
-        return int(text)
-    if type(value) is dict:
-        return {key: plain(element) for key, element in value.items()}
-    if type(value) is list:
-        return [plain(element) for element in value]
-    return value

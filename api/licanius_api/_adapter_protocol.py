@@ -36,6 +36,9 @@ ScalarNode: TypeAlias = tuple[Literal["scalar"], int]
 ListNode: TypeAlias = tuple[Literal["list"], int | None, int | None, "NullableNode"]
 StructNode: TypeAlias = tuple[Literal["struct"], tuple[tuple[str, "NullableNode"], ...]]
 NullableNode: TypeAlias = tuple[Literal["nullable"], bool, ScalarNode | ListNode | StructNode]
+JsonBinding: TypeAlias = tuple[
+    bool, tuple[tuple[tuple[str, ...], str | None], ...], tuple[tuple[str, bool], ...]
+]
 Path: TypeAlias = tuple[str | int, ...]
 
 
@@ -56,6 +59,7 @@ class SchemaDescription:
     # Python name hidden by an alias), with the declaration's index. Arrow
     # reports such a column as forbidden_name.
     rejected_names: tuple[tuple[str, int], ...] = ()
+    json_bindings: tuple[JsonBinding, ...] = ()
 
     @classmethod
     def from_lowered(

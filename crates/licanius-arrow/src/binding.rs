@@ -102,7 +102,7 @@ impl ArrowPlan {
         memory_budget: usize,
         summarize: bool,
         text_sources: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         let selection = text_sources
             .map(|sources| {
                 arrow::text::Selection::new(&self.schema, self.nested.is_some(), sources)

@@ -13,10 +13,37 @@ from ._field import Projection, _Exclude, _Extend
 from . import _schema_cache
 
 if TYPE_CHECKING:
-    from ._adapter_protocol import SchemaDescription
+    from ._adapter_protocol import JsonBinding, SchemaDescription
     from ._compiled import StructBinding, WireMode, _Binder
     from ._model import ModelResolver
     from ._providers import PlanCache
+
+
+def _json_bindings(root: StructBinding) -> tuple[JsonBinding, ...]:
+    """Mirror the native tree's first visit to each shared struct definition."""
+    result: list[JsonBinding] = []
+    seen: set[StructBinding] = set()
+
+    def visit(struct: StructBinding) -> None:
+        if struct in seen:
+            return
+        seen.add(struct)
+        result.append((
+            struct.extra == "ignore",
+            tuple((field.spellings, field.name if field.alias and not field.allow_name else None)
+                  for field in struct.active),
+            tuple((name, (field.if_present or struct.extra) == "ignore")
+                  for field in struct.fields if not field.active for name in field.reserved),
+        ))
+        for field in struct.active:
+            node = field.node
+            while node.item is not None:
+                node = node.item
+            if node.struct is not None:
+                visit(node.struct)
+
+    visit(root)
+    return tuple(result)
 
 
 class _Wire:
@@ -221,10 +248,8 @@ def _compile(
     }
     if preferred == "canonical":
         mode: WireMode = "canonical_json"
-        if any(item.json_key != item.name for struct in binder.memo.values() for item in struct.active):
-            wires[mode] = _Wire(_lower(model, binding, predicates, dataset_rules, resolver, binder, mode), mode)
-        else:
-            wires[mode] = wires[preferred]
+        description = _lower(model, binding, predicates, dataset_rules, resolver, binder, mode)
+        wires[mode] = _Wire(dataclasses.replace(description, json_bindings=_json_bindings(binding)), mode)
         try:
             wires["direct"] = _Wire(
                 _lower(model, binding, predicates, dataset_rules, resolver, binder, "direct"), "direct",

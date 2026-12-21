@@ -102,7 +102,10 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         licanius_pyo3::settings::prepare_settings,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(licanius_pyo3::wire::schema_data, module)?)?;
+    module.add(
+        "NativeSchemaMismatchError",
+        module.py().get_type::<NativeSchemaMismatchError>(),
+    )?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     Ok(())
 }

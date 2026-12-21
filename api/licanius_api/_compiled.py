@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, get_args, get_origin
 
 from ._annotations import _is_typed_dict
-from ._canonical import json_string
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel, _family_of
 
@@ -40,15 +39,6 @@ class FieldBinding:
     format: object
     format_set: bool
     family: str | None
-    json_key: str = field(init=False)
-
-    def __post_init__(self) -> None:
-        # The rewritten JSON must fit the same token and record byte limits.
-        if self.alias is not None and (self.accept or self.allow_name):
-            shortest = min(self.spellings, key=lambda name: len(json_string(name)))
-        else:
-            shortest = self.alias if self.alias is not None else self.name
-        object.__setattr__(self, "json_key", shortest)
 
     @property
     def spellings(self) -> tuple[str, ...]:
@@ -64,9 +54,7 @@ class FieldBinding:
         return (self.name, self.alias, *self.accept)
 
     def key(self, mode: WireMode) -> str:
-        if mode == "canonical_json":
-            return self.json_key
-        if mode == "canonical" or self.alias is None:
+        if mode != "direct" or self.alias is None:
             return self.name
         return self.alias
 

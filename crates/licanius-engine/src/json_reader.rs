@@ -77,11 +77,6 @@ pub struct ObjectKeys {
     bytes: usize,
 }
 
-pub struct Replay {
-    cursor: usize,
-    was_replaying: bool,
-}
-
 #[derive(Clone, Copy)]
 struct KeyEntry {
     hash: u64,
@@ -205,7 +200,6 @@ pub struct JsonReader<'a, F = fn() -> bool> {
     escaped_prefix: Option<(usize, usize)>,
     hash_state: RandomState,
     members: usize,
-    replaying: bool,
     check_signals: F,
     events: usize,
 }
@@ -225,7 +219,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             escaped_prefix: None,
             hash_state: RandomState::new(),
             members: 0,
-            replaying: false,
             check_signals,
             events: 0,
         }
@@ -364,23 +357,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     pub fn cursor(&self) -> usize {
         self.cursor
-    }
-
-    /// Revisit bytes already checked in document order. Keep the current
-    /// member count and open ancestors' duplicate state live during replay.
-    pub fn begin_replay(&mut self, cursor: usize) -> Replay {
-        let saved = Replay {
-            cursor: self.cursor,
-            was_replaying: self.replaying,
-        };
-        self.cursor = cursor;
-        self.replaying = true;
-        saved
-    }
-
-    pub fn resume(&mut self, saved: Replay) {
-        self.cursor = saved.cursor;
-        self.replaying = saved.was_replaying;
     }
 
     fn skip_whitespace(&mut self) -> Result<(), ReadError> {
@@ -1029,7 +1005,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         if !self.fits_record(n) {
             return Ok(false);
         }
-        if !self.replaying {
+        {
             if self.members >= MAX_RECORD_MEMBERS {
                 return Err(ReadError::Limit {
                     name: "max_record_members",
@@ -1107,9 +1083,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         keys: ObjectKeys,
         offset: usize,
     ) -> Result<(), ReadError> {
-        if self.replaying {
-            return Ok(());
-        }
         let key = workspace.string_scratch.as_slice();
         let hash = self.hash_key(key);
         Self::track_key(workspace, keys.base, hash, offset)
@@ -1224,9 +1197,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     fn increment_member(&mut self) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
-        if self.replaying {
-            return Ok(());
-        }
         if self.members >= MAX_RECORD_MEMBERS {
             return Err(ReadError::Limit {
                 name: "max_record_members",
@@ -1660,7 +1630,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_retains_authoritative_member_count_and_open_keys() -> Result<(), ReadError> {
+    fn skipped_children_preserve_member_count_and_open_keys() -> Result<(), ReadError> {
         let bytes = br#"[{"first":{"x":0},"\u0066irst":1}]"#;
         let mut reader = JsonReader::new(bytes);
         let mut workspace = ReaderWorkspace::try_new().map_err(|_| ReadError::CountOverflow)?;
@@ -1670,15 +1640,7 @@ mod tests {
         assert!(!empty);
         reader.read_object_key(&mut workspace, keys)?;
         reader.require_colon()?;
-        let start = reader.cursor();
         reader.skip_value(&mut workspace, 2)?;
-        let end = reader.cursor();
-        assert_eq!(reader.members, 2);
-
-        let saved = reader.begin_replay(start);
-        reader.skip_value(&mut workspace, 2)?;
-        assert_eq!(reader.cursor(), end);
-        reader.resume(saved);
         assert_eq!(reader.members, 2);
         assert!(!reader.finish_object_member(&mut workspace)?);
         assert!(matches!(

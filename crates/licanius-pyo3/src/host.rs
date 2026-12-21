@@ -163,6 +163,11 @@ impl HostSchema {
         if self.nested.is_some() || self.predicates.is_none() {
             return Ok(None);
         }
+        self.flat_tree().map(Some)
+    }
+
+    /// A logical root for flat fields that require nested reader semantics.
+    pub fn flat_tree(&self) -> Result<LogicalSchema, licanius_engine::EngineError> {
         let names: Vec<_> = self
             .fields()
             .iter()
@@ -191,7 +196,7 @@ impl HostSchema {
             lookup,
             max_key_chars: names.iter().map(String::len).max().unwrap_or(0),
         });
-        LogicalSchema::new_flat_host(root, names).map(Some)
+        LogicalSchema::new_flat_host(root, names)
     }
 }
 

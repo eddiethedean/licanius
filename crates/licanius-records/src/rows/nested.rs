@@ -337,6 +337,35 @@ impl NestedRows<'_> {
             return Err(internal_error("expected a compiled nested struct"));
         };
         enter_container(value.as_ptr() as usize, active, path_len)?;
+        // A matching singleton has no siblings to reorder or extras to defer.
+        // Keep the value alive directly while descending. Predicates and output
+        // still use the general path for operand capture and reconstruction.
+        if !OUTPUT
+            && config.schema.predicates().is_none()
+            && let [field] = fields.as_slice()
+            && value.len() == 1
+            && let Some((key, item)) = value.iter().next()
+            && let Ok(key) = key.cast_exact::<PyString>()
+            && lookup_key(key, *max_key_chars, |name| {
+                (name == self.0.name(field.name_id)).then_some(0)
+            })?
+            .is_some()
+        {
+            workspace.descend(path_len, Segment::Field(field.name_id))?;
+            let result = self.scan_node::<COERCE, OUTPUT>(
+                &field.node,
+                &item,
+                root_field.or(Some(0)),
+                path_len + 1,
+                slot_start + 1,
+                active,
+                config,
+                workspace,
+                false,
+            );
+            leave_container(active, path_len);
+            return result;
+        }
         for slot in workspace
             .slots
             .iter_mut()

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
     from ._compiled import StructBinding, WireMode
     from ._messages import RuleDescription
+    from ._schema import CompiledSchema
 
 COUNT_MAX = (1 << 64) - 1
 FIELD_MAX = (1 << 32) - 1
@@ -104,7 +105,7 @@ class RawData(NamedTuple):
 @dataclass(frozen=True, slots=True)
 class RawMetadata:
     count: int
-    issues: tuple[dict[str, object], ...]
+    issues: tuple[tuple[object, ...], ...]
     managed: int
     capacities: tuple[tuple[str, int], ...]
     summary: tuple[tuple[int | None, str | None, str, int], ...] | None
@@ -198,35 +199,39 @@ def _check_summary(summary: object, count: int) -> None:
 
 
 def check_metadata(value: object, cap: int) -> RawMetadata:
-    if type(value) is not dict or value.keys() != {"kind", "error_count", "errors", "managed_bytes", "capacities", "failure_summary"}:
+    if type(value) is tuple and len(value) == 6:
+        tag, count, issues, managed, capacities, summary = value
+    elif type(value) is dict and value.keys() == {
+        "kind", "error_count", "errors", "managed_bytes", "capacities", "failure_summary",
+    }:
+        tag, count, issues = value["kind"], value["error_count"], value["errors"]
+        managed, capacities, summary = value["managed_bytes"], value["capacities"], value["failure_summary"]
+    else:
         _invalid("metadata fields")
-    if value["kind"] != "metadata":
+    if type(tag) is not str or tag != "metadata":
         _invalid("metadata tag")
-    count, issues = value["error_count"], value["errors"]
     if not _integer(count, COUNT_MAX) or type(issues) is not tuple or len(issues) != min(count, cap):
         _invalid("metadata counts")
-    if not _integer(value["managed_bytes"], maxsize) or not capacities_ok(value["capacities"]):
+    if not _integer(managed, maxsize) or not capacities_ok(capacities):
         _invalid("metadata workspace")
     for item in issues:
-        if type(item) is not dict or item.keys() != {
-            "name", "code", "declaration_index", "source_index", "expected_type", "actual_type",
-        }:
+        if type(item) is not tuple or len(item) != 6:
             _invalid("schema issue fields")
-        if not _code(item["code"]) or not _text(item["name"], 256, allow_empty=True):
+        code, name, declaration, source, expected, actual = item
+        if not _code(code) or not _text(name, 256, allow_empty=True):
             _invalid("schema issue coordinates")
-        for key in ("declaration_index", "source_index"):
-            if item[key] is not None and not _integer(item[key], FIELD_MAX):
+        for index in (declaration, source):
+            if index is not None and not _integer(index, FIELD_MAX):
                 _invalid("schema issue coordinates")
-        for key in ("expected_type", "actual_type"):
-            if item[key] is not None and not _text(item[key], 1024):
+        for label in (expected, actual):
+            if label is not None and not _text(label, 1024):
                 _invalid("schema issue labels")
-    summary = value["failure_summary"]
     _check_summary(summary, count)
     if summary is not None:
         for index, _, code, _ in summary:
             if not _code(code) or (index is not None and not _integer(index, FIELD_MAX)):
                 _invalid("metadata summary coordinates")
-    return RawMetadata(count, issues, value["managed_bytes"], value["capacities"], summary)
+    return RawMetadata(count, issues, managed, capacities, summary)
 
 
 def check_unsupported(value: object) -> tuple[str, tuple[str | int, ...] | None, str | None] | None:
@@ -292,16 +297,16 @@ def _bounded_text(text: str) -> str:
 class Translator:
     """Translate wire names, paths and codes into public issues for one binding."""
 
-    __slots__ = ("root", "mode", "describe", "source_columns", "source_indices", "_templates")
+    __slots__ = ("root", "mode", "schema", "source_columns", "source_indices", "_templates")
 
     def __init__(
         self, root: StructBinding, mode: WireMode,
-        describe: object = None, source_columns: list[str] | None = None,
+        schema: CompiledSchema | None = None, source_columns: list[str] | None = None,
         source_indices: list[int] | None = None,
     ):
         self.root = root
         self.mode: WireMode = mode
-        self.describe = describe
+        self.schema = schema
         self.source_columns = source_columns
         self.source_indices = source_indices
         # Everything but the row, per distinct wire finding: issues of one rule share it.
@@ -412,6 +417,7 @@ class Translator:
         # Dense failures tend to repeat one rule. Keep the last checked
         # template for this prefix only. The key includes every wire field
         # except the row, including paths, components and rule identifiers.
+        pool: dict[tuple[object, ...], RuleDescription] = {}
         previous: tuple[object, ...] | None = None
         template = None
         new, set_shared, set_row = object.__new__, _SHARED, _ROW
@@ -424,9 +430,19 @@ class Translator:
                     output.append(self._issue(item, 0))
                     continue
                 previous = key
+                if template is None:
+                    template = self._issue(item, 0, pool)._shared
+                    if len(templates) < _TEMPLATE_LIMIT:
+                        templates[key] = template
+                elif template[2] is not None:
+                    description = cast("RuleDescription", template[2])
+                    shared = pool.setdefault(
+                        (description.kind, type(description.operand), description.operand, description.unit), description,
+                    )
+                    if shared is not description:
+                        template = (*template[:2], shared, *template[3:])
             if template is None:
-                issue = self.issue(item)
-                template = issue._shared
+                _invalid("missing issue template")
             else:
                 issue = new(ValidationIssue)
                 set_shared(issue, template)
@@ -434,7 +450,10 @@ class Translator:
             output.append(issue)
         return output
 
-    def _issue(self, item: tuple[object, ...], row_offset: int) -> ValidationIssue:
+    def _issue(
+        self, item: tuple[object, ...], row_offset: int,
+        pool: dict[tuple[object, ...], RuleDescription] | None = None,
+    ) -> ValidationIssue:
         row, index, name, code_text = item[:4]
         wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
         truncated = bool(item[5]) if len(item) >= 6 else False
@@ -473,7 +492,7 @@ class Translator:
                                   truncated and location is None, rule_id=rule_id)
             return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)
         if code in _DATASET_UNBOUND:
-            return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)
+            return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id, pool=pool)
         scope = DiagnosticScope.DATASET if code in _DATASET_FIELD else DiagnosticScope.FIELD
         if python_name is None:
             _invalid("field finding without a field binding")
@@ -482,12 +501,13 @@ class Translator:
         else:
             path = self.path(wire_path) if wire_path else (python_name,)
         return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
-                          rule_id=rule_id, component=component,
-                          source_name=python_name if code is DiagnosticCode.FORBIDDEN_NAME else None)
+                          rule_id=rule_id, component=component, pool=pool,
+                          source_name=(path[-1] if code is DiagnosticCode.FORBIDDEN_NAME and path else
+                                       name if code is DiagnosticCode.DUPLICATE_FIELD else None))
 
     def _make(
         self, scope: DiagnosticScope, code: DiagnosticCode, row: int | None, field: str | None,
-        index: int | None, path: tuple[str | int, ...], truncated: bool, **extra: object,
+        index: int | None, path: tuple[str | int, ...], truncated: bool, pool: dict[tuple[object, ...], RuleDescription] | None = None, **extra: object,
     ) -> ValidationIssue:
         owner = "field" if index is not None else "unbound"
         if (code, scope, owner) not in DIAGNOSTIC_USES:
@@ -496,8 +516,17 @@ class Translator:
         if SCOPE_STAGES[scope] is not stage:
             _invalid("diagnostic scope does not match the report stage")
         description: RuleDescription | None = None
-        if self.describe is not None and scope is DiagnosticScope.FIELD:
-            description = self.describe(code, path)  # type: ignore[operator]
+        if self.schema is not None and scope in (DiagnosticScope.FIELD, DiagnosticScope.DATASET):
+            from ._messages import RuleDescription, parameters
+
+            details = parameters(self.schema, code.value, path, extra.get("rule_id"))
+            if details is not None:
+                key = (details[0], type(details[1]), details[1], details[2])
+                description = pool.get(key) if pool is not None else None
+                if description is None:
+                    description = RuleDescription(*details)
+                    if pool is not None:
+                        pool[key] = description
         path, truncated = _diagnostics.bound_path(path, truncated) if path else (path, truncated)
         source_name = extra.get("source_name")
         if type(source_name) is str and len(source_name) > 64:
@@ -507,11 +536,9 @@ class Translator:
             description=description, **extra,  # type: ignore[arg-type]
         )
 
-    def schema_issue(self, item: dict[str, object], aliases: tuple[str | None, ...]) -> ValidationIssue:
-        code = DiagnosticCode(cast(str, item["code"]))
-        index = item["declaration_index"]
-        source = item["name"]
-        source_index = item["source_index"]
+    def schema_issue(self, item: tuple[object, ...], aliases: tuple[str | None, ...]) -> ValidationIssue:
+        label, source, index, source_index, expected, actual = item
+        code = DiagnosticCode(cast(str, label))
         if self.source_indices is not None and type(source_index) is int:
             if source_index >= len(self.source_indices):
                 _invalid("schema issue source index")
@@ -531,7 +558,7 @@ class Translator:
             DiagnosticScope.SCHEMA, code, None, python_name, index, (python_name,), False,  # type: ignore[arg-type]
             source_name=None if code is DiagnosticCode.MISSING_FIELD else source,
             source_index=None if code is DiagnosticCode.MISSING_FIELD else source_index,
-            expected_type=item["expected_type"], actual_type=item["actual_type"], annotation_alias=alias,
+            expected_type=expected, actual_type=actual, annotation_alias=alias,
         )
 
     def summary(self, buckets: tuple[tuple[int | None, str | None, str, int], ...]) -> tuple[FailureCount, ...]:

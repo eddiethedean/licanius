@@ -1,7 +1,7 @@
 //! Nested fixed-schema JSON validation for Phase 0.7.
 use crate::row_engine as licanius_core;
 
-use std::{convert::Infallible, mem::size_of, num::NonZeroUsize};
+use std::{convert::Infallible, mem::size_of};
 
 use licanius_core::{
     CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch, PrimitiveType,
@@ -20,14 +20,6 @@ use super::predicate::Captured;
 use super::reader::{JsonReader, ObjectKeys, ReadError, ReaderWorkspace};
 use super::schema::OutputValue;
 use super::{JsonComponents, JsonError, is_numeric_or_bool};
-
-const MAX_RECORD_MEMBERS: usize = 4_096;
-
-#[derive(Clone, Copy)]
-struct ValueSpan {
-    start: NonZeroUsize,
-    end: usize,
-}
 
 #[derive(Clone, Copy)]
 struct Location {
@@ -50,13 +42,6 @@ struct StructContext {
     valid_before: u64,
 }
 
-struct MemberRange {
-    slots: Option<usize>,
-    extra_base: usize,
-    first_key_offset: usize,
-    first_field: usize,
-}
-
 struct FieldKey {
     offset: usize,
     index: Option<usize>,
@@ -70,14 +55,22 @@ struct ValidNumber {
     value: ScalarValue,
 }
 
+#[derive(Default)]
+struct Checkpoint {
+    issues: Vec<NestedIssue>,
+    count: u64,
+    conflict: Option<ErrorCode>,
+}
+
 pub(super) struct Workspace {
+    checkpoints: Vec<Checkpoint>,
     validated: [Option<ValidNumber>; 8],
     pub(super) issues: Vec<NestedIssue>,
     pub(super) path: Vec<PathSegment>,
-    slots: Vec<Option<ValueSpan>>,
+    slots: Vec<Option<usize>>,
     row_operands: Vec<Captured>,
     item_operands: Vec<Captured>,
-    extras: Vec<u32>,
+    cursor: usize,
     pub(super) reader: ReaderWorkspace,
     pub(super) pattern: PatternScratch,
     pub(super) rows_examined: u64,
@@ -111,7 +104,7 @@ fn operand_bytes(stack: usize, (row, item): (usize, usize)) -> Option<usize> {
 
 pub(super) fn estimate_workspace(
     schema: &CompiledSchema,
-    nested: &NestedSchema,
+    declaration: &crate::nested_schema::NestedDeclaration,
     max_errors: usize,
     conversion: usize,
 ) -> Result<JsonComponents, &'static str> {
@@ -129,13 +122,24 @@ pub(super) fn estimate_workspace(
     let nested_path_bytes = sample_path_bytes
         .checked_add(path_segments(schema, max_errors) * size_of::<PathSegment>())
         .ok_or("nested path workspace size overflow")?;
-    let field_capacity = nested.max_active_slots();
-    let extra_bytes = MAX_RECORD_MEMBERS
-        .checked_mul(size_of::<u32>())
-        .ok_or("nested extra workspace size overflow")?;
+    let field_capacity = declaration.logical.max_active_slots();
+    let limits = &declaration.json.checkpoints;
+    let staging = limits
+        .iter()
+        .try_fold(0usize, |total, scalar| {
+            let cap = if *scalar {
+                max_errors.min(1)
+            } else {
+                max_errors
+            };
+            total
+                .checked_add(size_of::<Checkpoint>())?
+                .checked_add(cap.checked_mul(size_of::<NestedIssue>())?)
+        })
+        .ok_or("JSON checkpoint size overflow")?;
     let member_span_bytes = field_capacity
-        .checked_mul(size_of::<Option<ValueSpan>>())
-        .and_then(|slots| slots.checked_add(extra_bytes))
+        .checked_mul(size_of::<Option<usize>>())
+        .and_then(|bytes| bytes.checked_add(staging))
         .ok_or("nested member workspace size overflow")?;
     let report = size_of::<Workspace>();
     let text_scratch = PatternScratch::required_bytes(schema.max_pattern_states())
@@ -173,6 +177,7 @@ pub(super) fn estimate_workspace(
 impl Workspace {
     pub(super) fn new(
         schema: &CompiledSchema,
+        json: &NestedJsonFields,
         plan: JsonComponents,
         memory_budget: usize,
     ) -> Result<Self, CoreError> {
@@ -197,10 +202,6 @@ impl Workspace {
         slots
             .try_reserve_exact(plan.field_capacity)
             .map_err(|_| budget_failure(required))?;
-        let mut extras = Vec::new();
-        extras
-            .try_reserve_exact(MAX_RECORD_MEMBERS)
-            .map_err(|_| budget_failure(required))?;
         let (row_slots, item_slots) = operand_slots(schema);
         let reserve_operands = |count| {
             let mut slots = Vec::new();
@@ -210,14 +211,32 @@ impl Workspace {
             slots.resize(count, Captured::Unavailable);
             Ok(slots)
         };
+        let mut checkpoints = Vec::new();
+        checkpoints
+            .try_reserve_exact(json.checkpoints.len())
+            .map_err(|_| budget_failure(required))?;
+        for scalar in &json.checkpoints {
+            let mut checkpoint = Checkpoint::default();
+            let cap = if *scalar {
+                plan.max_errors.min(1)
+            } else {
+                plan.max_errors
+            };
+            checkpoint
+                .issues
+                .try_reserve_exact(cap)
+                .map_err(|_| budget_failure(required))?;
+            checkpoints.push(checkpoint);
+        }
         let workspace = Self {
+            checkpoints,
             validated: [None; 8],
             issues,
             path,
             slots,
             row_operands: reserve_operands(row_slots)?,
             item_operands: reserve_operands(item_slots)?,
-            extras,
+            cursor: 0,
             reader: ReaderWorkspace::try_new().map_err(|_| budget_failure(required))?,
             pattern: PatternScratch::try_new(schema.max_pattern_states())?,
             rows_examined: 0,
@@ -257,19 +276,42 @@ impl Workspace {
     }
 
     fn can_retain(&self) -> bool {
-        self.issues.len() < self.max_errors
+        self.cursor < self.max_errors
+    }
+
+    // During an unordered object, later declarations may already occupy
+    // the suffix. Evict only its last detail, never exceed the reserved cap.
+    fn insert(&mut self, position: usize, issue: NestedIssue) {
+        if self.issues.len() == self.max_errors {
+            self.issues.pop();
+        }
+        self.issues.insert(position, issue);
+        self.cursor = (self.cursor + 1).min(self.max_errors);
     }
 
     fn begin_row(&mut self) {
-        self.slots.clear();
-        self.extras.clear();
+        debug_assert_eq!(self.cursor, self.issues.len());
+        debug_assert!(self.slots.is_empty());
     }
 
     pub(super) fn member_span_bytes(&self) -> Option<usize> {
-        self.slots
+        let slots = self
+            .slots
             .capacity()
-            .checked_mul(size_of::<Option<ValueSpan>>())?
-            .checked_add(self.extras.capacity().checked_mul(size_of::<u32>())?)
+            .checked_mul(size_of::<Option<usize>>())?;
+        let base = slots.checked_add(
+            self.checkpoints
+                .capacity()
+                .checked_mul(size_of::<Checkpoint>())?,
+        )?;
+        self.checkpoints.iter().try_fold(base, |sum, checkpoint| {
+            sum.checked_add(
+                checkpoint
+                    .issues
+                    .capacity()
+                    .checked_mul(size_of::<NestedIssue>())?,
+            )
+        })
     }
 
     pub(super) fn predicate_bytes(&self) -> Option<usize> {
@@ -288,36 +330,6 @@ impl Workspace {
         self.slots.resize(end, None);
         Ok(base)
     }
-
-    fn stage_member(
-        &mut self,
-        base: usize,
-        key: FieldKey,
-        first_key_offset: usize,
-        start: usize,
-        end: usize,
-    ) -> Result<(), ReadError> {
-        if let Some(index) = key.index {
-            let start = NonZeroUsize::new(start).ok_or(ReadError::CountOverflow)?;
-            self.slots[base + index] = Some(ValueSpan { start, end });
-        } else {
-            if self.extras.len() >= MAX_RECORD_MEMBERS {
-                return Err(ReadError::Limit {
-                    name: "max_record_members",
-                    value: MAX_RECORD_MEMBERS,
-                });
-            }
-            // All keys in this tail belong to one record of at most 1 MiB.
-            // Relative offsets fit in u32 even late in a much larger document.
-            let offset = key
-                .offset
-                .checked_sub(first_key_offset)
-                .and_then(|offset| u32::try_from(offset).ok())
-                .ok_or(ReadError::CountOverflow)?;
-            self.extras.push(offset);
-        }
-        Ok(())
-    }
 }
 
 pub(super) trait Output {
@@ -327,6 +339,9 @@ pub(super) trait Output {
     type List;
     type Error;
 
+    fn exceeded(&self) -> bool {
+        false
+    }
     fn object(&self) -> Self::Object;
     fn list(&self) -> Self::List;
     fn object_value(&self, object: Self::Object) -> Self::Value;
@@ -403,6 +418,9 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let mut row = 0usize;
         loop {
             self.reader.checkpoint()?;
+            if self.output.is_some() && self.builder.exceeded() {
+                self.discard_output();
+            }
             let kind = self
                 .reader
                 .begin_record(&mut self.workspace.reader, row, self.max_rows)?;
@@ -492,7 +510,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         self.count_finding()?;
         if self.workspace.can_retain() {
             let issue = self.issue(location, code);
-            self.workspace.issues.push(issue);
+            self.workspace.insert(self.workspace.cursor, issue);
         }
         Ok(())
     }
@@ -531,7 +549,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                             .map(|scope| (scope, false))
                     }
                 });
-                let position = self.workspace.issues.len();
+                let position = self.workspace.cursor;
                 if let Some((scope, row)) = scope {
                     if row {
                         self.workspace.row_operands[..scope.references().len()]
@@ -570,7 +588,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 let mut closed = self
                     .reader
                     .begin_array(&mut self.workspace.reader, location.json_depth)?;
-                let position = self.workspace.issues.len();
+                let position = self.workspace.cursor;
                 let mut length = 0usize;
                 let mut output_list = self.output.as_ref().map(|_| self.builder.list());
                 while !closed {
@@ -605,10 +623,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                         // Children only write below this list's path. The list
                         // can still replace a child in a now-full prefix.
                         let issue = self.issue(location, code);
-                        if !self.workspace.can_retain() {
-                            self.workspace.issues.pop();
-                        }
-                        self.workspace.issues.insert(position, issue);
+                        self.workspace.insert(position, issue);
                     }
                 }
                 if self.workspace.error_count != 0 {
@@ -713,6 +728,23 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let mut output_object = self.output.as_ref().map(|_| self.builder.object());
         let mut processed = 0usize;
         let mut closed = empty;
+
+        if !closed && self.json_fields.policies.contains_key(&fields[0].name_id) {
+            let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+            self.scan_tail(
+                fields,
+                lookup,
+                context,
+                0,
+                FieldKey {
+                    offset,
+                    index: None,
+                },
+                keys,
+                &mut output_object,
+            )?;
+            return Ok(output_object.map(|value| self.builder.object_value(value)));
+        }
 
         // An exact prefix proves the next declared key and the value's token kind.
         // Any miss leaves the cursor at the key for the general object loop below.
@@ -819,159 +851,277 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 continue;
             }
 
-            let members = self.collect_object_tail(
+            self.scan_tail(
                 fields,
                 lookup,
-                context.location.json_depth,
+                context,
                 processed,
                 key,
                 keys,
-            )?;
-            self.scan_collected_struct(fields, context, members, &mut output_object)?;
-            return Ok(output_object.map(|value| self.builder.object_value(value)));
-        }
-
-        if processed < fields.len() {
-            self.scan_collected_struct(
-                fields,
-                context,
-                MemberRange {
-                    slots: None,
-                    extra_base: self.workspace.extras.len(),
-                    first_key_offset: self.reader.cursor(),
-                    first_field: processed,
-                },
                 &mut output_object,
             )?;
+            return Ok(output_object.map(|value| self.builder.object_value(value)));
+        }
+        for (index, field) in fields.iter().enumerate().skip(processed) {
+            let child = self.descend(
+                context.location,
+                PathSegment::Field(field.name_id),
+                Some(index as u32),
+            )?;
+            self.record(child, ErrorCode::MissingField)?;
+            output_object = None;
         }
         Ok(output_object.map(|value| self.builder.object_value(value)))
     }
 
-    fn collect_object_tail(
+    #[allow(clippy::too_many_arguments)]
+    fn scan_tail(
         &mut self,
         fields: &[Field],
         lookup: &std::collections::HashMap<String, usize>,
-        depth: usize,
-        first_field: usize,
+        context: StructContext,
+        first: usize,
         mut key: FieldKey,
         keys: ObjectKeys,
-    ) -> Result<MemberRange, JsonError<O::Error>> {
+        output: &mut Option<O::Object>,
+    ) -> Result<(), JsonError<O::Error>> {
+        // Visit every value once. Slots hold retained prefix lengths, not
+        // input offsets. A child may insert before a previously seen sibling.
         let base = self.workspace.open_slots(fields.len())?;
-        let extra_base = self.workspace.extras.len();
-        let first_key_offset = key.offset;
+        let start = self.workspace.cursor;
+        let mut end = start;
+        let policy = self.json_fields.policies.get(&fields[0].name_id);
         loop {
-            if let Some(index) = key.index {
-                // The ordered prefix is already seen. Slots flag repeated
-                // fields in the tail, including alternate escaped spellings.
-                if index < first_field || self.workspace.slots[base + index].is_some() {
+            let mut ignore = false;
+            let mut forbidden = false;
+            if let Some(policy) = policy {
+                self.reader
+                    .track_decoded_key(&mut self.workspace.reader, keys, key.offset)?;
+                let name = self.decoded_key()?;
+                if let Some(&(index, disabled)) = policy.names.get(name) {
+                    key.index = Some(index);
+                    forbidden = disabled;
+                } else {
+                    ignore = policy.excluded.get(name).copied().unwrap_or(policy.ignore);
+                }
+            }
+            if ignore {
+                self.reader.require_colon()?;
+                self.reader
+                    .skip_value(&mut self.workspace.reader, context.location.json_depth + 1)?;
+            } else if let Some(index) = key.index
+                && let Some(slot) = policy.and_then(|p| p.tentative[index])
+            {
+                let seen = self.workspace.slots[base + index].replace(0).is_some();
+                self.reader.require_colon()?;
+                let field = &fields[index];
+                let value =
+                    self.tentative_field(context.location, field, index, slot, seen, forbidden)?;
+                if let (Some(object), Some(value)) = (output.as_ref(), value) {
+                    self.builder
+                        .set(object, field.name_id, value)
+                        .map_err(JsonError::Output)?;
+                }
+            } else if let Some(index) = key.index {
+                if index < first || self.workspace.slots[base + index].is_some() {
                     return Err(ReadError::Document {
                         code: "duplicate_key",
                         offset: key.offset,
                     }
                     .into());
                 }
+                self.reader.require_colon()?;
+                let position = if start == end {
+                    start
+                } else {
+                    (start
+                        + self.workspace.slots[base + first..base + index]
+                            .iter()
+                            .flatten()
+                            .sum::<usize>())
+                    .min(self.workspace.max_errors)
+                };
+                self.workspace.cursor = position;
+                let field = &fields[index];
+                let child = self.descend(
+                    context.location,
+                    PathSegment::Field(field.name_id),
+                    Some(index as u32),
+                )?;
+                let value = self.scan_captured_field(&field.node, child)?;
+                let retained = self.workspace.cursor - position;
+                self.workspace.slots[base + index] = Some(retained);
+                end = (end + retained).min(self.workspace.max_errors);
+                if let (Some(object), Some(value)) = (output.as_ref(), value) {
+                    self.builder
+                        .set(object, field.name_id, value)
+                        .map_err(JsonError::Output)?;
+                }
             } else {
+                if policy.is_none() {
+                    self.reader
+                        .track_decoded_key(&mut self.workspace.reader, keys, key.offset)?;
+                }
+                self.workspace.cursor = end;
+                self.count_finding()?;
+                if self.workspace.can_retain() {
+                    let mut issue = self.issue(context.location, ErrorCode::ExtraField);
+                    if usize::from(issue.path_len) < MAX_PATH {
+                        issue.path[usize::from(issue.path_len)] = PathSegment::Extra;
+                        issue.path_len += 1;
+                    }
+                    issue.extra_name = Some(CapturedName::new(self.decoded_key()?));
+                    self.workspace.insert(end, issue);
+                    end = self.workspace.cursor;
+                }
+                self.reader.require_colon()?;
                 self.reader
-                    .track_decoded_key(&mut self.workspace.reader, keys, key.offset)?;
+                    .skip_value(&mut self.workspace.reader, context.location.json_depth + 1)?;
             }
-            self.reader.require_colon()?;
-            let start = self.reader.cursor();
-            self.reader
-                .skip_value(&mut self.workspace.reader, depth + 1)?;
-            let end = self.reader.cursor();
-            self.workspace
-                .stage_member(base, key, first_key_offset, start, end)?;
+            if self.workspace.error_count != context.valid_before {
+                *output = None;
+            }
             if self
                 .reader
                 .finish_object_member(&mut self.workspace.reader)?
             {
                 break;
             }
-            key = self.read_unordered_key(fields, lookup)?;
+            key = if policy.is_some() {
+                FieldKey {
+                    offset: self.reader.decode_object_key(&mut self.workspace.reader)?,
+                    index: None,
+                }
+            } else {
+                self.read_unordered_key(fields, lookup)?
+            };
         }
         self.workspace.reader.close_object_keys(keys);
-        Ok(MemberRange {
-            slots: Some(base),
-            extra_base,
-            first_key_offset,
-            first_field,
-        })
+        self.workspace.cursor = start;
+        for (index, field) in fields.iter().enumerate().skip(first) {
+            if let Some(retained) = self.workspace.slots[base + index] {
+                if let Some(slot) = policy.and_then(|p| p.tentative[index]) {
+                    let checkpoint = &mut self.workspace.checkpoints[slot];
+                    self.workspace.error_count =
+                        checked_count_add(self.workspace.error_count, checkpoint.count)
+                            .ok_or(JsonError::CountOverflow)?;
+                    let take = checkpoint
+                        .issues
+                        .len()
+                        .min(self.workspace.max_errors - self.workspace.cursor);
+                    if take > 0 {
+                        let issues = &mut self.workspace.issues;
+                        issues.truncate(self.workspace.max_errors - take);
+                        issues.extend(checkpoint.issues.drain(..take));
+                        issues[self.workspace.cursor..].rotate_right(take);
+                        self.workspace.cursor += take;
+                        end = (end + take).min(self.workspace.max_errors);
+                    }
+                    if checkpoint.count != 0 {
+                        *output = None;
+                    }
+                    checkpoint.issues.clear();
+                    checkpoint.count = 0;
+                    checkpoint.conflict = None;
+                }
+                self.workspace.cursor =
+                    (self.workspace.cursor + retained).min(self.workspace.max_errors);
+            } else {
+                let child = self.descend(
+                    context.location,
+                    PathSegment::Field(field.name_id),
+                    Some(index as u32),
+                )?;
+                self.record(child, ErrorCode::MissingField)?;
+                end = (end + 1).min(self.workspace.max_errors);
+                *output = None;
+            }
+        }
+        self.workspace.cursor = end;
+        self.workspace.slots.truncate(base);
+        Ok(())
     }
 
-    fn scan_collected_struct(
+    // Isolate each independently replaceable prefix. A conflicting spelling
+    // cannot restore validity, but it can replace many findings with one.
+    fn tentative_field(
         &mut self,
-        fields: &[Field],
-        context: StructContext,
-        members: MemberRange,
-        output_object: &mut Option<O::Object>,
-    ) -> Result<(), JsonError<O::Error>> {
-        for (index, field) in fields.iter().enumerate().skip(members.first_field) {
-            let child = self.descend(
-                context.location,
-                PathSegment::Field(field.name_id),
-                Some(index as u32),
-            )?;
-            let Some(member) = members
-                .slots
-                .and_then(|base| self.workspace.slots[base + index])
-            else {
-                self.record(child, ErrorCode::MissingField)?;
-                *output_object = None;
-                continue;
-            };
-            let replay = self.reader.begin_replay(member.start.get());
-            let value = self.scan_captured_field(&field.node, child)?;
-            if self.reader.cursor() != member.end {
-                return Err(JsonError::Reader(self.reader.syntax_error()));
-            }
-            self.reader.resume(replay);
-            if let (Some(object), Some(value)) = (output_object.as_ref(), value) {
-                self.builder
-                    .set(object, field.name_id, value)
-                    .map_err(JsonError::Output)?;
-            } else if self.workspace.error_count != context.valid_before {
-                *output_object = None;
-            }
-        }
-        for slot in members.extra_base..self.workspace.extras.len() {
-            if self.workspace.can_retain() {
-                let offset = members
-                    .first_key_offset
-                    .checked_add(self.workspace.extras[slot] as usize)
-                    .ok_or(ReadError::CountOverflow)?;
-                let replay = self.reader.begin_replay(offset);
-                // The collection pass already validated this key. Decode it
-                // again only when its diagnostic is inside the retained prefix.
-                let name = if let Some(text) = self.reader.try_borrow_string() {
-                    CapturedName::new(text)
+        parent: Location,
+        field: &Field,
+        index: usize,
+        slot: usize,
+        seen: bool,
+        forbidden: bool,
+    ) -> Result<Option<O::Value>, JsonError<O::Error>> {
+        let ws = &mut self.workspace;
+        let cursor = std::mem::take(&mut ws.cursor);
+        let checkpoint = &mut ws.checkpoints[slot];
+        std::mem::swap(&mut ws.issues, &mut checkpoint.issues);
+        std::mem::swap(&mut ws.error_count, &mut checkpoint.count);
+        let previous = checkpoint.conflict;
+        let child = self.descend(
+            parent,
+            PathSegment::Field(field.name_id),
+            Some(index as u32),
+        )?;
+        let result = if seen || forbidden {
+            if previous.is_none() || forbidden {
+                let code = if forbidden {
+                    ErrorCode::ForbiddenName
                 } else {
-                    self.reader.parse_string(&mut self.workspace.reader, true)?;
-                    let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                        .map_err(|_| self.reader.syntax_error())?;
-                    CapturedName::new(text)
+                    ErrorCode::DuplicateField
                 };
-                self.reader.resume(replay);
-                self.count_finding()?;
-                let mut issue = self.issue(context.location, ErrorCode::ExtraField);
-                if usize::from(issue.path_len) < MAX_PATH {
-                    issue.path[usize::from(issue.path_len)] = PathSegment::Extra;
-                    issue.path_len += 1;
+                self.workspace.checkpoints[slot].conflict = Some(code);
+                self.workspace.issues.clear();
+                self.workspace.error_count = 1;
+                self.discard_output();
+                if self.workspace.can_retain() {
+                    let mut issue = self.issue(child, code);
+                    if !forbidden {
+                        issue.extra_name = Some(CapturedName::new(self.decoded_key()?));
+                    }
+                    self.workspace.issues.push(issue);
                 }
-                issue.extra_name = Some(name);
-                self.workspace.issues.push(issue);
-            } else {
-                self.count_finding()?;
+                self.clear_operands(child);
             }
-            *output_object = None;
+            self.reader
+                .skip_value(&mut self.workspace.reader, child.json_depth)?;
+            None
+        } else {
+            self.scan_captured_field(&field.node, child)?
+        };
+        let ws = &mut self.workspace;
+        let checkpoint = &mut ws.checkpoints[slot];
+        std::mem::swap(&mut ws.issues, &mut checkpoint.issues);
+        std::mem::swap(&mut ws.error_count, &mut checkpoint.count);
+        ws.cursor = cursor;
+        Ok(result)
+    }
+
+    fn clear_operands(&mut self, child: Location) {
+        let Some(plan) = self.schema.predicates() else {
+            return;
+        };
+        let path = &self.workspace.path[..usize::from(child.depth)];
+        let (scope, operands, steps) =
+            if let Some(item) = path.iter().position(|p| matches!(p, PathSegment::Index(_))) {
+                let Some(scope) = plan.item(&path[..=item]) else {
+                    return;
+                };
+                (scope, &mut self.workspace.item_operands, &path[item + 1..])
+            } else {
+                (plan.row(), &mut self.workspace.row_operands, path)
+            };
+        for (slot, reference) in scope.references().iter().enumerate() {
+            if reference.steps.len() >= steps.len()
+                && steps
+                    .iter()
+                    .zip(&reference.steps)
+                    .all(|(part, step)| *part == PathSegment::Field(step.name))
+            {
+                operands[slot] = Captured::Unavailable;
+            }
         }
-        self.workspace.extras.truncate(members.extra_base);
-        if let Some(base) = members.slots {
-            self.workspace.slots.truncate(base);
-        }
-        if self.workspace.error_count != context.valid_before {
-            *output_object = None;
-        }
-        Ok(())
     }
 
     fn scan_captured_field(
@@ -1063,6 +1213,8 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     &template,
                     &findings[..count],
                 );
+                self.workspace.cursor =
+                    (self.workspace.cursor + count).min(self.workspace.max_errors);
             }
         }
         Ok(count != 0)
