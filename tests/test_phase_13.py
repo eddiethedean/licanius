@@ -2068,6 +2068,28 @@ def test_large_uniform_normalization_keeps_live_results_disjoint(coerce: bool) -
     assert first[-1] == {"qty": 65535} and second[-1] == {}
 
 
+@pytest.mark.parametrize("index", [1, 8, 9, 1023, 1024, 65528, 65535])
+def test_uniform_record_scan_checks_every_dictionary_and_tail(index: int) -> None:
+    class Line(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Ge(1)]
+
+    source = [{"qty": 3} for _ in range(65536)]
+    reader = lc.records.read(source)
+    schema = Line.compile()
+    source[index] = {"qty": "4"}
+    strict, output = reader.normalize(schema)
+    assert output is None and findings(strict) == [(index, "qty", "type_mismatch")]
+    converted, output = reader.normalize(schema, coerce=True)
+    assert converted.valid and output[index] == {"qty": 4}
+    assert output[index - 1] == {"qty": 3} and source[index] == {"qty": "4"}
+    assert len({id(row) for row in output}) == len(source)
+    source[index] = {"other": 3}
+    expected = [(index, "qty", "missing_field"), (index, None, "extra_field")]
+    assert findings(reader.validate(schema)) == expected
+    report, output = reader.normalize(schema, coerce=True)
+    assert output is None and findings(report) == expected
+
+
 def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
     class Line(lc.ValidationModel):
         quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]
