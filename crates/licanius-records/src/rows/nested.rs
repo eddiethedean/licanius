@@ -116,6 +116,7 @@ impl NestedRows<'_> {
         compiled: &CompiledSchema,
         cap: usize,
         summarize: bool,
+        prebound_columns: bool,
     ) -> PyResult<WorkspaceLayout> {
         let report = size_of::<Workspace>();
         let path_capacity = if compiled.predicates().is_some() {
@@ -127,8 +128,15 @@ impl NestedRows<'_> {
             .checked_mul(size_of::<NestedIssue>())
             .and_then(|bytes| bytes.checked_add(path_capacity * size_of::<Segment>()))
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let extra_frames = if prebound_columns {
+            // Top-level names were checked before the scan. Below the root,
+            // at most one container per level can have deferred extras.
+            self.0.max_container_depth() - 1
+        } else {
+            MAX_SCHEMA_DEPTH
+        };
         let extra_capacity = cap
-            .checked_mul(MAX_SCHEMA_DEPTH)
+            .checked_mul(extra_frames)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         let extras = extra_capacity
             .checked_mul(size_of::<PendingExtra>())
@@ -196,7 +204,12 @@ impl NestedRows<'_> {
         let output = output_source.is_some() || (coerce && emit.is_some());
         let py = input.source().py();
         let exact_list = input.preflight()?;
-        let plan = self.estimate_workspace(config.schema, config.max_errors, config.summarize)?;
+        let plan = self.estimate_workspace(
+            config.schema,
+            config.max_errors,
+            config.summarize,
+            config.prebound_columns,
+        )?;
         if plan.required_bytes > config.memory_budget {
             return Err(memory_budget_error(
                 py,
@@ -447,6 +460,9 @@ impl NestedRows<'_> {
                     replacement: None,
                 });
             } else {
+                if path_len == 0 && config.prebound_columns {
+                    return Err(internal_error("unexpected key in a bound column row"));
+                }
                 let code = if exact_string.is_some() {
                     ErrorCode::ExtraField
                 } else {
@@ -460,6 +476,9 @@ impl NestedRows<'_> {
                         Some(name) => PendingExtra::Name(name.clone().unbind()),
                         None => PendingExtra::InvalidKey,
                     };
+                    if workspace.pending.len() == workspace.pending.capacity() {
+                        return Err(internal_error("nested extra reservation exhausted"));
+                    }
                     workspace.pending.push(pending);
                 }
                 valid = false;

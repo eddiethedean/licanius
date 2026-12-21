@@ -320,7 +320,7 @@ class _NumericConstraint:
     def _key(self) -> tuple[tuple[type[object], object], ...]:
         # Annotated interning must not conflate bool, int and float endpoints.
         values = (getattr(self, item.name) for item in fields(cast("DataclassInstance", self)))
-        return tuple((type(value), value) for value in values)
+        return tuple((type(value), value.hex() if type(value) is float else value) for value in values)
 
     def __eq__(self, other: object) -> bool:
         if type(self) is not type(other) or not isinstance(other, _NumericConstraint):

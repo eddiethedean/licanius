@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import threading
+from types import GenericAlias, UnionType
 import typing
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, cast, get_args, get_origin
 
 from ._annotations import _is_typed_dict
 from ._errors import SchemaError
@@ -108,6 +109,48 @@ class _Binder:
         self.resolver = resolver
         self.memo: dict[int, StructBinding] = {}
         self.active: set[int] = set()
+        self.enum_rules: dict[object, object] = {}
+        self.annotations: dict[int, dict[str, object]] = {}
+
+    def snapshot(self, annotation: object) -> object:
+        from ._scalar_compiler import _enum_members
+        from ._types import OneOf
+
+        origin = get_origin(annotation)
+        args = get_args(annotation)
+        if origin is Annotated:
+            primitive = self.snapshot(args[0])
+            metadata = []
+            for rule in args[1:]:
+                if type(rule) is OneOf and rule._from_enum:
+                    if rule not in self.enum_rules:
+                        self.enum_rules[rule] = OneOf(*cast(tuple[Any, ...], _enum_members(rule)))
+                    rule = self.enum_rules[rule]
+                metadata.append(rule)
+            if primitive is not args[0] or any(a is not b for a, b in zip(metadata, args[1:])):
+                return Annotated[(primitive, *metadata)]
+        elif origin is list and len(args) == 1:
+            child = self.snapshot(args[0])
+            if child is not args[0]:
+                return GenericAlias(list, child)
+        elif origin in (typing.Union, UnionType, typing.Required, typing.NotRequired):
+            children = tuple(self.snapshot(arg) for arg in args)
+            if any(a is not b for a, b in zip(children, args)):
+                if origin in (typing.Required, typing.NotRequired):
+                    return origin[children[0]]
+                return typing.Union[children]
+        return annotation
+
+    def typed_dict_annotations(self, model: type) -> dict[str, object]:
+        from ._compiler import _NestedCompiler
+
+        key = id(model)
+        if key not in self.annotations:
+            self.annotations[key] = {
+                name: self.snapshot(value)
+                for name, value in _NestedCompiler._typed_dict_fields(model).items()
+            }
+        return self.annotations[key]
 
     def node(self, annotation: object, depth: int) -> NodeBinding:
         if depth > _MAX_DEPTH:
@@ -146,7 +189,7 @@ class _Binder:
         for item in resolved.fields:
             definition = item.definition
             alias = definition.alias
-            node = self.node(definition.annotation, depth)
+            node = self.node(self.snapshot(definition.annotation), depth)
             if definition.format_set and definition.format is not None:
                 _check_format(item.name, definition.format, node)
             fields.append(FieldBinding(
@@ -165,11 +208,9 @@ class _Binder:
         cached = self.memo.get(identity)
         if cached is not None:
             return cached
-        from ._compiler import _NestedCompiler
-
         self.active.add(identity)
         try:
-            annotations = _NestedCompiler._typed_dict_fields(model)
+            annotations = self.typed_dict_annotations(model)
             fields = tuple(
                 FieldBinding(name, index, True, None, (), False, None, self.node(annotation, depth),
                              None, False, _family_of(annotation))
@@ -293,9 +334,8 @@ class _WireFields:
 
     def fields(self, model: type) -> dict[str, tuple[str, object]]:
         binding = self.binder.model(model)
-        definitions = {item.name: item.definition for item in self.resolver.resolve(model).fields}
         return {
-            item.name: (item.key(self.mode), definitions[item.name].annotation)
+            item.name: (item.key(self.mode), item.node.annotation)
             for item in binding.active
         }
 

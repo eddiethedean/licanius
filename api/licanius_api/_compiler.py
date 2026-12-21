@@ -463,7 +463,7 @@ class _NestedCompiler:
         self._charge_node(depth)
         is_typed_dict = _is_typed_dict(model)
         fields = (
-            {key: (key, value) for key, value in self._typed_dict_fields(model).items()}
+            {key: (key, value) for key, value in self.model_fields.binder.typed_dict_annotations(model).items()}
             if is_typed_dict else self.model_fields.fields(model)
         )
         required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None

@@ -12,7 +12,7 @@ use crate::reports::render_failure_summary;
 use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
 use licanius_core::text_conversion::HostConverted;
-use licanius_pyo3::text::TextScratch;
+use licanius_pyo3::text::{SHORT_TEXT_POINTS, TextScratch, UnicodeScratch};
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 #[derive(Clone, Copy)]
@@ -73,8 +73,8 @@ pub(super) struct RowCounters {
     pub(super) error_count: u64,
 }
 
-pub(super) struct RowWorkspace {
-    pub(super) text: TextScratch,
+pub(super) struct RowWorkspace<const POINTS: usize> {
+    pub(super) text: UnicodeScratch<POINTS>,
     pub(super) counters: RowCounters,
     pub(super) summary: Option<FailureCounts>,
     pub(super) samples: Vec<RowIssue>,
@@ -86,20 +86,21 @@ pub(super) struct RowWorkspace {
     pub(super) wide_key_reuse: bool,
 }
 
-impl RowWorkspace {
+impl<const POINTS: usize> RowWorkspace<POINTS> {
     pub(super) fn try_new(
         schema: &CompiledSchema,
         layout: RowWorkspaceLayout,
     ) -> Result<Self, CoreError> {
         let field_count = layout.field_count;
-        let text = TextScratch::try_new(schema.max_pattern_states(), schema.max_staging_bytes())?;
+        let text =
+            UnicodeScratch::try_new(schema.max_pattern_states(), schema.max_staging_bytes())?;
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(layout.max_errors)
             .map_err(|_| CoreError::Reservation("could not reserve row error samples"))?;
         let mut extras = Vec::new();
         extras
-            .try_reserve_exact(layout.max_errors)
+            .try_reserve_exact(layout.extra_capacity)
             .map_err(|_| CoreError::Reservation("could not reserve row extra-key samples"))?;
         let mut codes = Vec::new();
         codes
@@ -108,7 +109,7 @@ impl RowWorkspace {
         codes.resize(field_count, FieldFinding::MISSING);
         let mut extra_names = Vec::new();
         extra_names
-            .try_reserve_exact(layout.max_errors)
+            .try_reserve_exact(layout.extra_capacity)
             .map_err(|_| CoreError::Reservation("could not reserve extra-key names"))?;
         let mut conversions = Vec::new();
         if matches!(layout.mode, RowWorkspaceMode::Normalize) {
@@ -226,6 +227,7 @@ impl RowWorkspace {
 pub(crate) struct RowWorkspaceLayout {
     max_errors: usize,
     field_count: usize,
+    extra_capacity: usize,
     conversion_capacity: usize,
     mode: RowWorkspaceMode,
     summarize: bool,
@@ -246,12 +248,17 @@ impl RowWorkspaceLayout {
         max_errors: usize,
         mode: RowWorkspaceMode,
         summarize: bool,
+        prebound_columns: bool,
     ) -> Result<Self, CoreError> {
         let field_count = schema.fields().len();
         let text_scratch_bytes =
             TextScratch::required_bytes(schema.max_pattern_states(), schema.max_staging_bytes())
                 .ok_or(CoreError::WorkspaceOverflow)?;
-        let report_bytes = size_of::<RowWorkspace>();
+        let report_bytes = if small_unicode_workspace(schema, prebound_columns) {
+            size_of::<RowWorkspace<0>>()
+        } else {
+            size_of::<RowWorkspace<SHORT_TEXT_POINTS>>()
+        };
         let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let field_slot_bytes = field_count
             .checked_mul(size_of::<FieldFinding>())
@@ -259,7 +266,8 @@ impl RowWorkspaceLayout {
         let sample_bytes = max_errors
             .checked_mul(size_of::<RowIssue>())
             .ok_or(CoreError::WorkspaceOverflow)?;
-        let extra_sample_bytes = max_errors
+        let extra_capacity = if prebound_columns { 0 } else { max_errors };
+        let extra_sample_bytes = extra_capacity
             .checked_mul(size_of::<BoundedText<256>>() + size_of::<RowIssue>())
             .ok_or(CoreError::WorkspaceOverflow)?;
         let conversion_bytes = if matches!(mode, RowWorkspaceMode::Normalize) {
@@ -286,6 +294,7 @@ impl RowWorkspaceLayout {
         Ok(Self {
             max_errors,
             field_count,
+            extra_capacity,
             conversion_capacity: if matches!(mode, RowWorkspaceMode::Normalize) {
                 field_count
             } else {
@@ -332,9 +341,18 @@ pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<(Capture
     Ok((CapturedName::new(text), lossy))
 }
 
-pub(super) fn render_row_report(
+// Non-text column schemas never touch the Unicode buffer.
+pub(super) fn small_unicode_workspace(schema: &CompiledSchema, prebound_columns: bool) -> bool {
+    prebound_columns
+        && !schema
+            .fields()
+            .iter()
+            .any(|field| field.primitive.is_text())
+}
+
+pub(super) fn render_row_report<const POINTS: usize>(
     py: Python<'_>,
-    workspace: &RowWorkspace,
+    workspace: &RowWorkspace<POINTS>,
     schema: &CompiledSchema,
     managed_bytes: usize,
 ) -> PyResult<Py<PyTuple>> {
@@ -389,7 +407,7 @@ pub(super) fn render_row_report(
         effective: usize::from(workspace.counters.rows_examined != 0),
         layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
-            report: size_of::<RowWorkspace>(),
+            report: size_of::<RowWorkspace<POINTS>>(),
             fields: workspace.codes.capacity() * size_of::<FieldFinding>(),
             samples: workspace.samples.capacity() * size_of::<RowIssue>(),
             extra_samples: workspace.extras.capacity() * size_of::<RowIssue>()

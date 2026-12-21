@@ -87,6 +87,7 @@ pub struct LogicalSchema {
     root: Arc<Node>,
     names: Vec<String>,
     max_active_slots: usize,
+    max_container_depth: usize,
     root_fields: usize,
     flat_host: bool,
 }
@@ -99,11 +100,13 @@ impl LogicalSchema {
             ));
         };
         let root_fields = fields.len();
-        let (_, max_active_slots) = definition_bounds(&root, &mut HashMap::new(), 1)?;
+        let (max_container_depth, max_active_slots) =
+            definition_bounds(&root, &mut HashMap::new(), 1)?;
         Ok(Self {
             root,
             names,
             max_active_slots,
+            max_container_depth,
             root_fields,
             flat_host: false,
         })
@@ -113,6 +116,10 @@ impl LogicalSchema {
         let mut schema = Self::new(root, names)?;
         schema.flat_host = true;
         Ok(schema)
+    }
+
+    pub fn max_container_depth(&self) -> usize {
+        self.max_container_depth
     }
 
     pub fn is_flat_host(&self) -> bool {

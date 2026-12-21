@@ -41,6 +41,10 @@ _MARKERS = {
     ex.Decimal32: ("decimal32", Decimal), ex.Decimal64: ("decimal64", Decimal),
     ex.Decimal128: ("decimal128", Decimal), ex.Decimal256: ("decimal256", Decimal),
 }
+_ARROW_DECIMALS = {
+    "decimal32": t.Decimal32, "decimal64": t.Decimal64,
+    "decimal128": t.Decimal128, "decimal256": t.Decimal256,
+}
 _LABELS = {cls.__name__: cls for cls, _ in _PYTHON_TYPE_ALIASES} | {"date": date}
 _ALIASES: dict[object, type] = {**dict(_PYTHON_TYPE_ALIASES), date: ex.Date32}
 _FAMILIES = ("base", "records", "columns", "json", "arrow")
@@ -174,7 +178,7 @@ class Encoder:
             self.budget.reserve(8 * len(value))
             return [self.value(item, scalar) for item in value]
         if type(value) is t.OneOf:
-            members = _enum_members(value) if value._from_enum else value._values
+            members = _enum_members(value, self.budget.reserve) if value._from_enum else value._values
             return {"kind": "one_of", "values": self.value(members, scalar)}
         if type(value) is pred.FieldRef:
             return {"kind": "field", "path": self.value(value.segments)}
@@ -226,6 +230,7 @@ class Encoder:
         active = []
         excluded = []
         for position, field in enumerate(binding.fields):
+            self.budget.reserve(8 * len(field.accept))
             node, rules = self.node(field.node, binding.typed_dict)
             entry = {
                 "name": field.name, "alias": field.alias, "accept": list(field.accept),
@@ -321,7 +326,9 @@ class Decoder:
         _keys(tagged, "kind", *members)
         return cls(**{name: self.value(tagged[name], rules=rules) for name in members})
 
-    def annotation(self, raw: object, rules: object, nullable: object, depth: int) -> object:
+    def annotation(
+        self, raw: object, rules: object, nullable: object, depth: int, *, arrow_decimal: bool = False,
+    ) -> object:
         node = _mapping(raw)
         tag = node["kind"]
         primitive: object
@@ -333,7 +340,9 @@ class Decoder:
         elif tag == "list":
             self.budget.node(depth + 1, 2)
             item = _keys(_keys(node, "kind", "item")["item"], "type", "rules", "nullable")
-            primitive = GenericAlias(list, self.annotation(item["type"], item["rules"], item["nullable"], depth + 1))
+            primitive = GenericAlias(list, self.annotation(
+                item["type"], item["rules"], item["nullable"], depth + 1, arrow_decimal=arrow_decimal,
+            ))
         elif tag in _PHYSICAL:
             self.budget.node(depth)
             primitive = _PHYSICAL[tag]
@@ -351,7 +360,8 @@ class Decoder:
                 if tag == known_tag:
                     names = tuple(member.name for member in dataclass_fields(cls))
                     _keys(node, "kind", *names)
-                    metadata.insert(0, cls(**{name: self.value(node[name]) for name in names}))
+                    marker = _ARROW_DECIMALS.get(tag, cls) if arrow_decimal else cls
+                    metadata.insert(0, marker(**{name: self.value(node[name]) for name in names}))
                     break
             else:
                 raise SchemaError("unknown portable scalar type")
@@ -367,10 +377,12 @@ class Decoder:
             members.extend(("position", "if_present"))
         _keys(raw, *members)
         name = _text(entry["name"])
+        alternatives = _list(entry["accept"])
+        self.budget.spellings(name, entry["alias"], alternatives, count_metadata=False)
         _validate_key(name)
         if not typed_dict and name.startswith("__"):
             raise SchemaError("invalid portable field name")
-        accept = tuple(map(_text, _list(entry["accept"])))
+        accept = tuple(map(_text, alternatives))
         allow = _flag(entry["allow_name"])
         alias = None
         if entry["alias"] is not None:
@@ -381,7 +393,10 @@ class Decoder:
         fmt = entry.get("format")
         if fmt is not None and fmt != "json":
             raise SchemaError("unknown portable field format")
-        annotation = self.annotation(entry["type"], entry["rules"], entry["nullable"], depth)
+        annotation = self.annotation(
+            entry["type"], entry["rules"], entry["nullable"], depth,
+            arrow_decimal=typed_dict and entry.get("family") == "arrow",
+        )
         family = _family(entry["family"]) if "family" in entry else _family_of(annotation)
         inferred = _family_of(annotation)
         if (typed_dict or inferred is not None) and inferred != family:
@@ -532,11 +547,14 @@ def compile_schema(
             if type(item) is not RuntimeField or type(item.declaration) not in _RUNTIME:
                 raise SchemaError("RuntimeField requires an explicit built-in scalar declaration")
             name = item.name
+            parts = item.declaration._declaration_parts()
+            alias = parts.alias
+            budget.reserve(128 * len(parts.rules))
+            budget.spellings(name, alias.name if alias else None, alias.accept if alias else ())
             _validate_key(name)
             if name.startswith("__") or name in seen:
                 raise SchemaError("invalid or duplicate runtime field name")
             seen.add(name)
-            budget.text(name)
             if type(item.declaration) is ex._IntervalField and item.declaration._interval not in (
                 ex.YearMonthInterval, ex.DayTimeInterval, ex.MonthDayNanoInterval,
             ):
@@ -545,9 +563,6 @@ def compile_schema(
             if definition.family is not None or definition.format_set:
                 raise SchemaError("runtime fields require base scalars without embedded formats")
             _, _, metadata = _bound_items(definition.annotation)
-            if definition.alias is not None:
-                for alias in (definition.alias.name, *definition.alias.accept):
-                    budget.text(alias)
             for rule in metadata:
                 if type(rule) is not Nullable:
                     _validate_tree(codec.value_marker(rule), budget, json_depth=False)

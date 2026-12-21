@@ -24,9 +24,10 @@ mod workspace;
 use exact::{ExactRow, check_or_convert};
 use licanius_core::text_conversion::HostConverted;
 use licanius_pyo3::output::{RepeatedRows, repeat_flat_record};
+use licanius_pyo3::text::SHORT_TEXT_POINTS;
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
-use workspace::{RowIssue, RowWorkspace, render_row_report};
+use workspace::{RowIssue, RowWorkspace, render_row_report, small_unicode_workspace};
 pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
 
 fn lookup_key(
@@ -60,6 +61,7 @@ pub(super) struct RowValidationConfig<'a> {
     pub(super) max_errors: usize,
     pub(super) memory_budget: usize,
     pub(super) summarize: bool,
+    pub(super) prebound_columns: bool,
 }
 
 /// Prepared Python-row lookup and scalar rules for one compiled schema.
@@ -150,6 +152,7 @@ impl PreparedSchema {
             max_errors,
             memory_budget,
             summarize,
+            prebound_columns: false,
         }
     }
 }
@@ -167,11 +170,11 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
     }
 }
 
-fn emit_fields<const SUMMARY: bool>(
+fn emit_fields<const SUMMARY: bool, const POINTS: usize>(
     py: Python<'_>,
     config: &RowValidationConfig<'_>,
     row_number: u64,
-    workspace: &mut RowWorkspace,
+    workspace: &mut RowWorkspace<POINTS>,
 ) -> PyResult<()> {
     if SUMMARY {
         let summary = workspace
@@ -209,10 +212,10 @@ fn emit_fields<const SUMMARY: bool>(
 /// A miss leaves no counters, samples or output to roll back: scan_row
 /// resets the scratch and handles conversions and all other shapes.
 #[inline]
-fn ordered_fields<const COERCE: bool>(
+fn ordered_fields<const COERCE: bool, const POINTS: usize>(
     config: &RowValidationConfig<'_>,
     row: &Bound<'_, PyAny>,
-    workspace: &mut RowWorkspace,
+    workspace: &mut RowWorkspace<POINTS>,
 ) -> Option<u64> {
     let dictionary = row.cast_exact::<PyDict>().ok()?;
     with_critical_section(dictionary, || {
@@ -248,12 +251,18 @@ fn ordered_fields<const COERCE: bool>(
     })
 }
 
-fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+fn scan_row<
+    'py,
+    const COERCE: bool,
+    const OUTPUT: bool,
+    const SUMMARY: bool,
+    const POINTS: usize,
+>(
     config: &RowValidationConfig<'_>,
     row: &Bound<'py, PyAny>,
     row_number: u64,
     build_output: bool,
-    workspace: &mut RowWorkspace,
+    workspace: &mut RowWorkspace<POINTS>,
 ) -> PyResult<RowScanResult<'py>> {
     let py = row.py();
     let Ok(dictionary) = row.cast_exact::<PyDict>() else {
@@ -440,6 +449,9 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 workspace.codes[index] = workspace::FieldFinding::FORBIDDEN;
                 continue;
             }
+            if config.prebound_columns {
+                return Err(internal_error("unexpected key in a bound column row"));
+            }
             let string_key = key.is_exact_instance_of::<PyString>();
             if SUMMARY {
                 let code = if string_key {
@@ -475,7 +487,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             .and_then(|count| checked_count_add(count, extra_count))
             .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
     if field_errors != 0 {
-        emit_fields::<SUMMARY>(py, config, row_number, workspace)?;
+        emit_fields::<SUMMARY, POINTS>(py, config, row_number, workspace)?;
     }
     for issue in workspace.extras.drain(..) {
         if !prefix_has_room(workspace.samples.len(), config.max_errors) {
@@ -839,10 +851,10 @@ fn equivalent_single_key<'py>(
 
 /// Scan an exact list by index. The cursor always points at the first
 /// unconsumed row, including when a conversion or a diagnostic ends the run.
-fn valid_run<'py>(
+fn valid_run<'py, const POINTS: usize>(
     config: &RowValidationConfig<'_>,
     source: &Bound<'py, PyList>,
-    workspace: &mut RowWorkspace,
+    workspace: &mut RowWorkspace<POINTS>,
     start: usize,
     limit: usize,
     staging: Option<&Bound<'py, PyList>>,
@@ -879,7 +891,7 @@ fn valid_run<'py>(
         }
         let Some((key, rule, nullable)) = single else {
             let row = source.get_item(index)?;
-            if ordered_fields::<false>(config, &row, workspace) != Some(0) {
+            if ordered_fields::<false, POINTS>(config, &row, workspace) != Some(0) {
                 return Ok((index, Some(row)));
             }
             if let Some(list) = staging {
@@ -984,6 +996,38 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
     repeat_limit: Option<u64>,
+    emit: Option<&Bound<'py, PyAny>>,
+) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
+    if small_unicode_workspace(config.schema, config.prebound_columns) {
+        run_with_text::<COERCE, OUTPUT, SUMMARY, 0>(
+            input,
+            config,
+            output_source,
+            repeat_limit,
+            emit,
+        )
+    } else {
+        run_with_text::<COERCE, OUTPUT, SUMMARY, SHORT_TEXT_POINTS>(
+            input,
+            config,
+            output_source,
+            repeat_limit,
+            emit,
+        )
+    }
+}
+
+fn run_with_text<
+    'py,
+    const COERCE: bool,
+    const OUTPUT: bool,
+    const SUMMARY: bool,
+    const POINTS: usize,
+>(
+    input: RowInput<'_, 'py>,
+    config: RowValidationConfig<'_>,
+    output_source: Option<&Bound<'py, PyList>>,
+    repeat_limit: Option<u64>,
     mut emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let source = input.source();
@@ -998,7 +1042,8 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         RowWorkspaceMode::Report
     };
     let requested =
-        RowWorkspaceLayout::new(schema, max_errors, mode, SUMMARY).map_err(invalid_option)?;
+        RowWorkspaceLayout::new(schema, max_errors, mode, SUMMARY, config.prebound_columns)
+            .map_err(invalid_option)?;
     if requested.required_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -1006,7 +1051,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             memory_budget,
         ));
     }
-    let mut workspace = RowWorkspace::try_new(schema, requested)
+    let mut workspace = RowWorkspace::<POINTS>::try_new(schema, requested)
         .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(
@@ -1023,7 +1068,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         && let Ok(columns) = source.cast_exact::<ColumnRows>()
         && columns.borrow().matches(py, config.field_keys)?
     {
-        return run_columns::<COERCE, SUMMARY>(config, input, columns, workspace);
+        return run_columns::<COERCE, SUMMARY, POINTS>(config, input, columns, workspace);
     }
     let mut output = output_source.map(NormalizedRows::new);
     let mut next = if list.is_some() {
@@ -1075,21 +1120,21 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
         if emit.is_none()
             && ordered
-            && let Some(errors) = ordered_fields::<COERCE>(&config, &row, &mut workspace)
+            && let Some(errors) = ordered_fields::<COERCE, POINTS>(&config, &row, &mut workspace)
         {
             if errors != 0 {
                 workspace.counters.error_count =
                     checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
                         NativeCountOverflowError::new_err("validation error count overflow")
                     })?;
-                emit_fields::<SUMMARY>(py, &config, row_index, &mut workspace)?;
+                emit_fields::<SUMMARY, POINTS>(py, &config, row_index, &mut workspace)?;
                 output = None;
             } else if let Some(staging) = output.as_ref().and_then(NormalizedRows::staging) {
                 staging.append(&row)?;
             }
         } else {
             ordered = probe_list;
-            let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+            let scanned = scan_row::<COERCE, OUTPUT, SUMMARY, POINTS>(
                 &config,
                 &row,
                 row_index,
@@ -1137,11 +1182,11 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
 
 /// Validate matching flat columns directly. The row kernel still handles
 /// values whose rules need conversion or variable-width scratch.
-fn run_columns<'py, const COERCE: bool, const SUMMARY: bool>(
+fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize>(
     config: RowValidationConfig<'_>,
     input: RowInput<'_, 'py>,
     columns: &Bound<'py, ColumnRows>,
-    mut workspace: RowWorkspace,
+    mut workspace: RowWorkspace<POINTS>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let py = columns.py();
     let mut count = 0u64;
@@ -1177,7 +1222,7 @@ fn run_columns<'py, const COERCE: bool, const SUMMARY: bool>(
                     checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
                         NativeCountOverflowError::new_err("validation error count overflow")
                     })?;
-                emit_fields::<SUMMARY>(py, &config, count, &mut workspace)?;
+                emit_fields::<SUMMARY, POINTS>(py, &config, count, &mut workspace)?;
             }
         } else {
             drop(bound);
@@ -1189,7 +1234,13 @@ fn run_columns<'py, const COERCE: bool, const SUMMARY: bool>(
             let row = input
                 .next(&mut iterator, row_index)?
                 .ok_or_else(|| internal_error("bound column iterator ended early"))?;
-            scan_row::<COERCE, false, SUMMARY>(&config, &row, count, false, &mut workspace)?;
+            scan_row::<COERCE, false, SUMMARY, POINTS>(
+                &config,
+                &row,
+                count,
+                false,
+                &mut workspace,
+            )?;
         }
         count = checked_count_add(count, 1)
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;

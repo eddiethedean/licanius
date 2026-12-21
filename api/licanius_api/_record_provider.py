@@ -43,7 +43,10 @@ def open_rows(native: Any, source: object) -> object:
         return failure(native, error)
 
 
-def create_plan(native: Any, schema: SchemaDescription, interval_types: tuple[type, ...] | None) -> Any:
+def create_plan(
+    native: Any, schema: SchemaDescription, interval_types: tuple[type, ...] | None,
+    *, prebound_columns: bool,
+) -> Any:
     scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]
     predicates = [
         (rule_id, path, fail_null, list(steps))
@@ -53,6 +56,7 @@ def create_plan(native: Any, schema: SchemaDescription, interval_types: tuple[ty
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None, interval_types,
         list(schema.rejected_names) or None,
+        **({"prebound_columns": True} if prebound_columns else {}),
     )
 
 
@@ -122,7 +126,9 @@ class RecordProvider:
     def _prepare_once(self, schema: SchemaDescription) -> _CachedPlan:
         @cache
         def get() -> Any:
-            return create_plan(self._native, schema, self._interval_types)
+            return create_plan(
+                self._native, schema, self._interval_types, prebound_columns=self.name == "columns",
+            )
         return get
 
     def bind_schema(self, schema: SchemaDescription) -> RecordProvider:
@@ -131,7 +137,9 @@ class RecordProvider:
     def _get_plan(self, schema: SchemaDescription) -> Any:
         if self._bound_plan is not None:
             return self._bound_plan()
-        return create_plan(self._native, schema, self._interval_types)
+        return create_plan(
+            self._native, schema, self._interval_types, prebound_columns=self.name == "columns",
+        )
 
     def retained_rule_bytes(self) -> int:
         plan = self._bound_plan

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-from typing import Annotated, TypedDict
+from typing import Annotated, Required, TypedDict
 
 import pytest
 
@@ -303,3 +303,110 @@ def test_typed_dict_preserves_specialized_arrow_leaf_family():
     loaded = lc.load_contract(artifact)
     assert lc.export_contract(loaded) == artifact
     assert lc.records.read([{"child": {"text": "one"}}]).validate(loaded).valid
+
+
+@pytest.mark.parametrize("width", (32, 64, 128, 256))
+def test_typed_dict_preserves_explicit_arrow_decimal_storage(width):
+    from decimal import Decimal
+
+    physical = getattr(lc.arrow, f"Decimal{width}")
+    child = TypedDict("Child", {
+        "amount": Annotated[Decimal, physical(precision=6, scale=2), lc.Eq(lc.Coefficient(123))],
+        "items": list[Annotated[Decimal, physical(precision=6, scale=2)]],
+    })
+    model = type("Price", (lc.arrow.Model,), {"__annotations__": {"child": child}})
+    artifact = lc.export_contract(model.compile())
+    assert artifact.count(f'"kind":"decimal{width}"'.encode()) == 2
+    loaded = lc.load_contract(artifact)
+    assert lc.export_contract(loaded) == artifact
+    assert lc.records.read([{"child": {"amount": Decimal("1.23"), "items": [Decimal("1.24")]}}]).validate(loaded).valid
+
+
+@pytest.mark.parametrize("float_type,bits", [(lc.Float32, "80000000"), (lc.Float64, "8000000000000000")])
+def test_contract_preserves_signed_zero_even_after_compiling_positive_zero(float_type, bits):
+    def declared(value):
+        return lc.compile_schema((lc.RuntimeField("value", float_type().where(lc.Ge(value))),))
+
+    positive = lc.export_contract(declared(0.0))
+    negative = lc.export_contract(declared(-0.0))
+    assert positive.replace(("0" * len(bits)).encode(), bits.encode()) == negative
+    assert lc.export_contract(lc.load_contract(negative)) == negative
+
+
+def test_enum_membership_is_snapshotted_at_schema_compilation():
+    from enum import Enum
+
+    class Kind(Enum):
+        INCLUDED = "accepted"
+
+    rule = lc.OneOf.from_enum(Kind)
+    child = TypedDict("Child", {"name": Required[Annotated[str, rule] | None]})
+    model = type("Enumeration", (lc.ValidationModel,), {
+        "__annotations__": {"top": Annotated[str, rule], "children": list[child]},
+    })
+    original = model.compile()
+    artifact = lc.export_contract(original)
+    Kind.INCLUDED._value_ = "changed"
+    assert lc.export_contract(original) == artifact
+    data = [{"top": "accepted", "children": [{"name": "accepted"}]}]
+    assert lc.records.read(data).validate(original).valid
+    assert lc.records.read(data).validate(lc.load_contract(artifact)).valid
+    new_model = type("NewEnumeration", (lc.ValidationModel,), {"__annotations__": model.__annotations__})
+    assert lc.records.read(data).validate(new_model.compile()).error_count == 2
+
+
+def test_alias_workspace_reservation_precedes_compilation():
+    aliases = tuple(f"alternate{i}" for i in range(10_000))
+    fields = (lc.RuntimeField("value", lc.Int64().alias("primary", accept=aliases)),)
+    with pytest.raises(lc.MemoryBudgetError):
+        lc.compile_schema(fields, limits=lc.ContractLimits(max_workspace_bytes=1024))
+    with pytest.raises(lc.MemoryBudgetError) as error:
+        lc.compile_schema(fields, limits=lc.ContractLimits(max_workspace_bytes=0))
+    assert error.value.budget_bytes == 0
+    fitted = lc.compile_schema(fields)
+    artifact = lc.export_contract(fitted)
+    with pytest.raises(lc.MemoryBudgetError):
+        lc.load_contract(artifact, limits=lc.ContractLimits(max_workspace_bytes=1_000_000))
+    loaded = lc.load_contract(artifact)
+    assert lc.records.read([{aliases[-1]: 1}]).validate(loaded).valid
+
+
+@pytest.mark.parametrize("cap", (0, 1, 100))
+def test_prebound_flat_columns_workspace_and_diagnostics(cap):
+    class X(lc.ValidationModel):
+        x: Annotated[int, lc.Gt(0)]
+
+    opts = lc.ValidationOptions(max_errors=cap, summarize=True)
+    records = lc.records.read([{"x": 1}, {"x": 0}, {"x": 2}, {"x": "3"}])
+    columns = lc.columns.read({"x": [1, 0, 2, "3"]})
+    observed = columns.validate(X, options=opts)
+    expected = records.validate(X, options=opts)
+    assert observed.error_count == expected.error_count == 2
+    assert issues(observed) == [(1, ("x",), "lower_bound", None), (3, ("x",), "type_mismatch", None)][:cap]
+    assert observed.failure_summary == expected.failure_summary
+    assert observed.workspace.managed_bytes <= expected.workspace.managed_bytes
+    fit = columns.estimate_workspace(X, options=opts).required_bytes
+    assert fit == observed.workspace.managed_bytes
+    assert columns.validate(X, options=replace(opts, max_workspace_bytes=fit)).error_count == 2
+    with pytest.raises(lc.MemoryBudgetError):
+        columns.validate(X, options=replace(opts, max_workspace_bytes=fit - 1))
+
+
+def test_prebound_nested_columns_retain_only_nested_extras():
+    child = TypedDict("Child", {"number": int})
+
+    class Parent(lc.ValidationModel):
+        rows: list[child]
+
+    values = [{"number": 1, "extra": 0}, {"number": "bad", "other": 0}]
+    opts = lc.ValidationOptions(max_errors=100, summarize=True)
+    cols = lc.columns.read({"rows": [values]}).validate(Parent, options=opts)
+    rows = lc.records.read([{"rows": values}]).validate(Parent, options=opts)
+    assert cols.error_count == rows.error_count == 3
+    assert issues(cols) == issues(rows) == [
+        (0, ("rows", 0), "extra_field", "extra"),
+        (0, ("rows", 1, "number"), "type_mismatch", None),
+        (0, ("rows", 1), "extra_field", "other"),
+    ]
+    assert cols.failure_summary == rows.failure_summary
+    assert cols.workspace.managed_bytes <= rows.workspace.managed_bytes

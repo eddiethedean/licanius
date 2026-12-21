@@ -21,6 +21,7 @@ pub struct RecordPlan {
     keys: Vec<Py<PyString>>,
     row_schema: rows::PreparedSchema,
     flat_predicate_tree: Option<LogicalSchema>,
+    prebound_columns: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -41,7 +42,7 @@ impl RecordPlan {
     const SUPPORTS_STRICT_OUTPUT: bool = true;
 
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None, rejected_names=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None, rejected_names=None, prebound_columns=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -53,6 +54,7 @@ impl RecordPlan {
         predicates: Option<Vec<NativePredicate<'_>>>,
         interval_types: Option<&Bound<'_, PyTuple>>,
         rejected_names: Option<Vec<(String, usize)>>,
+        prebound_columns: bool,
     ) -> PyResult<Self> {
         let (mut schema, keys) = prepare_host_schema(
             py,
@@ -78,6 +80,7 @@ impl RecordPlan {
             keys,
             row_schema,
             flat_predicate_tree,
+            prebound_columns,
         })
     }
 
@@ -252,6 +255,7 @@ impl RecordPlan {
                 &self.schema,
                 max_errors,
                 summarize,
+                self.prebound_columns,
             )?;
             data.set_item("required_bytes", plan.required_bytes)?;
             data.set_item("report_bytes", plan.report_bytes)?;
@@ -264,8 +268,14 @@ impl RecordPlan {
             data.set_item("predicate_bytes", plan.predicate_bytes)?;
             data.set_item("estimate", "exact_for_reserved_nested_vectors")?;
         } else {
-            let plan = rows::RowWorkspaceLayout::new(&self.schema, max_errors, mode, summarize)
-                .map_err(invalid_option)?;
+            let plan = rows::RowWorkspaceLayout::new(
+                &self.schema,
+                max_errors,
+                mode,
+                summarize,
+                self.prebound_columns,
+            )
+            .map_err(invalid_option)?;
             data.set_item("required_bytes", plan.required_bytes)?;
             data.set_item("report_bytes", plan.report_bytes)?;
             data.set_item("field_view_bytes", plan.field_slot_bytes)?;
@@ -289,13 +299,15 @@ impl RecordPlan {
     }
 
     fn config(&self, request: RowRequest) -> rows::RowValidationConfig<'_> {
-        self.row_schema.validation_config(
+        let mut config = self.row_schema.validation_config(
             &self.schema,
             &self.keys,
             request.max_errors,
             request.memory_budget,
             request.summarize,
-        )
+        );
+        config.prebound_columns = self.prebound_columns;
+        config
     }
 
     fn validate(

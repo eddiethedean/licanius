@@ -65,12 +65,39 @@ class Budget:
         if depth > 16:
             raise SchemaError("nested schema exceeds the 16-level depth limit")
 
-    def text(self, value: str) -> None:
+    def spellings(
+        self, name: object, alias: object, alternatives: object, *, count_metadata: bool = True,
+    ) -> None:
+        # The input strings are borrowed. Charge temporary tuples, sets and
+        # binding table entries for every spelling, and the UTF-8 copies used
+        # by name validation and by the Python-to-native compiler boundary.
+        if type(alternatives) is not list and type(alternatives) is not tuple:
+            raise SchemaError("alternate spellings require a sequence")
+        self.reserve(256 * (len(alternatives) + 1 + int(alias is not None)))
+        self._spelling(name, count_metadata)
+        if alias is not None:
+            self._spelling(alias, count_metadata)
+        for spelling in alternatives:
+            self._spelling(spelling, count_metadata)
+
+    def _spelling(self, spelling: object, count_metadata: bool) -> None:
+        if type(spelling) is not str:
+            raise SchemaError("field names and aliases require exact strings")
+        size = self.text_size(spelling)
+        self.reserve(4 * size)
+        if count_metadata:
+            self.metadata += size
+            self.check("max_metadata_bytes", self.metadata)
+
+    @staticmethod
+    def text_size(value: str) -> int:
         try:
-            size = utf8_size(value)
+            return utf8_size(value)
         except UnicodeError:
             raise SchemaError("contract text must contain Unicode scalar values") from None
-        self.metadata += size
+
+    def text(self, value: str) -> None:
+        self.metadata += self.text_size(value)
         self.check("max_metadata_bytes", self.metadata)
 
 

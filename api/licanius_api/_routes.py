@@ -631,11 +631,11 @@ def prepare_records(
     schema: CompiledSchema, settings: object, req: Request, *, single: bool,
     adapter: AdapterName = "records",
 ) -> Prepared | UnsupportedReason:
-    from ._column_source import ColumnOutput, inspect_columns, reservation
+    from ._column_source import ColumnOutput, inspect_columns, reservations
 
     columns = adapter == "columns"
     public_req = req
-    reserved = reservation(schema._binding, req) if columns else 0
+    reserved, metadata = reservations(schema._binding, req) if columns else (0, 0)
     if columns:
         req = replace(req, options=replace(req.options, max_workspace_bytes=max(0, req.budget - reserved)))
     op = req.operation
@@ -693,8 +693,11 @@ def prepare_records(
             return replace(planned, required_bytes=None, categories=(), estimate="unknown")
         if not columns or planned.required_bytes is None:
             return planned
+        data_bytes = planned.required_bytes + reserved
+        if metadata > data_bytes:
+            return replace(planned, required_bytes=metadata, categories=(("column_metadata", metadata),))
         return replace(
-            planned, required_bytes=planned.required_bytes + reserved,
+            planned, required_bytes=data_bytes,
             categories=(*planned.categories, ("column_binding", reserved)),
         )
 
@@ -888,29 +891,37 @@ def prepare_records(
 
     if column_provider is not None:
         def run_columns(source: object) -> object:
-            bound = inspect_columns(source, root, public_req, row_limit, reserved)
+            bound = inspect_columns(source, root, public_req, row_limit, metadata)
             if isinstance(bound, ValidationReport):
                 return (bound, None) if normalize else bound
             length, entries = bound
             rows = column_provider.column_rows(entries, length)
-            result = run(rows)
+            try:
+                result = run(rows)
+            except MemoryBudgetError as error:
+                required = None if error.required_bytes is None else error.required_bytes + reserved
+                raise MemoryBudgetError(required, public_req.budget) from error
             report, output = cast(tuple[ValidationReport, object], result) if normalize else (cast(ValidationReport, result), None)
             workspace = report.workspace
             managed = workspace.managed_bytes + reserved
+            categories = (*workspace.categories, ("column_binding", reserved))
+            if metadata > managed:
+                managed, categories = metadata, (("column_metadata", metadata),)
             report = ValidationReport._data(
                 report.rows_examined, cast(int, report.error_count), report.errors, report.failure_summary,
                 max_errors=public_req.cap, summarize=public_req.summarize,
                 header=data_header(
                     op, 1, report.execution.effective_workers, report.execution.simd_backends,
-                    managed, (*workspace.categories, ("column_binding", reserved)), public_req.budget,
+                    managed, categories, public_req.budget,
                 ),
             )
             return (report, output) if normalize else report
 
         def preflight_columns() -> None:
             required = native_estimate().required_bytes
-            if required is not None and required + parser_bytes + reserved > public_req.budget:
-                raise MemoryBudgetError(required + parser_bytes + reserved, public_req.budget)
+            required = max(metadata, (required or 0) + parser_bytes + reserved)
+            if required > public_req.budget:
+                raise MemoryBudgetError(required, public_req.budget)
             if normalize and public_req.max_output_bytes < DICT_BASE:
                 raise LimitExceededError("max_output_bytes", public_req.max_output_bytes)
 

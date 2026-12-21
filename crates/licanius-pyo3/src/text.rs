@@ -7,25 +7,27 @@ use crate::errors::NativeInvalidOptionError;
 
 // Inline UCS-4 storage avoids one stable-ABI read call per character on short
 // strings without adding a separate allocation to the checked workspace.
-const SHORT_TEXT_POINTS: usize = 128;
+pub const SHORT_TEXT_POINTS: usize = 128;
 
-pub struct TextScratch {
+pub type TextScratch = UnicodeScratch<SHORT_TEXT_POINTS>;
+
+pub struct UnicodeScratch<const POINTS: usize> {
     regex: PatternScratch,
     staging: Vec<u8>,
-    unicode: [u32; SHORT_TEXT_POINTS],
+    unicode: [u32; POINTS],
 }
 
-impl Default for TextScratch {
+impl<const POINTS: usize> Default for UnicodeScratch<POINTS> {
     fn default() -> Self {
         Self {
             regex: PatternScratch::default(),
             staging: Vec::new(),
-            unicode: [0; SHORT_TEXT_POINTS],
+            unicode: [0; POINTS],
         }
     }
 }
 
-impl TextScratch {
+impl<const POINTS: usize> UnicodeScratch<POINTS> {
     pub fn required_bytes(pattern_states: usize, staging_bytes: usize) -> Option<usize> {
         PatternScratch::required_bytes(pattern_states)?.checked_add(staging_bytes)
     }
@@ -38,7 +40,7 @@ impl TextScratch {
         Ok(Self {
             regex: PatternScratch::try_new(pattern_states)?,
             staging,
-            unicode: [0; SHORT_TEXT_POINTS],
+            unicode: [0; POINTS],
         })
     }
 
@@ -62,7 +64,7 @@ impl TextScratch {
             return Ok(Some(ErrorCode::TypeMismatch));
         };
         let count = value.as_any().len()?;
-        if (1..=SHORT_TEXT_POINTS).contains(&count) {
+        if (1..=POINTS).contains(&count) {
             let points = &mut self.unicode[..count];
             // SAFETY: the exact str stays live while attached to Python. The
             // code-point length matches this aligned, sufficiently large buffer.

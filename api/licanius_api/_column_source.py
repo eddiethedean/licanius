@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from heapq import nsmallest
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from ._diagnostics import bound_source_name
@@ -22,9 +23,12 @@ def _display(name: str) -> str:
     return bound_source_name(name[:257].encode("utf-8", "replace").decode("utf-8"))
 
 
-def reservation(root: StructBinding, req: Request) -> int:
-    # Bound references, one kernel row, and the retained metadata prefix.
-    return 256 + 160 * len(root.active) + 64 * req.cap
+def reservations(root: StructBinding, req: Request) -> tuple[int, int]:
+    binding = 256 + 160 * len(root.active)
+    # Prefix selection and binding overlap during metadata validation. Only
+    # the binding and one kernel row stay live during the native scan.
+    metadata = binding + 96 * req.cap
+    return binding, metadata
 
 
 def inspect_columns(
@@ -62,7 +66,10 @@ def inspect_columns(
         if field.alias is not None and not field.allow_name and field.name in source:
             code, spelling = Code.FORBIDDEN_NAME, field.name
         else:
-            hits = (key for key in field.spellings if key in source)
+            spellings = (field.name,) if field.alias is None else chain(
+                (field.alias,), field.accept, (field.name,) if field.allow_name else (),
+            )
+            hits = (key for key in spellings if key in source)
             first = next(hits, None)
             second = next(hits, None)
             if first is None:
@@ -106,7 +113,7 @@ def inspect_columns(
     return ValidationReport._metadata(
         req.operation, total, tuple(findings), tuple(summary) if req.summarize else None,
         max_errors=req.cap, summarize=req.summarize, requested_workers=1,
-        workspace=WorkspaceUsage(reserved, req.budget, (("column_binding", reserved),)),
+        workspace=WorkspaceUsage(reserved, req.budget, (("column_metadata", reserved),)),
     )
 
 

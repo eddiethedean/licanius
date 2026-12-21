@@ -41,7 +41,9 @@ def _encoded_text(value: object) -> bytes:
     return encoded
 
 
-def _enum_members(rule: OneOf) -> tuple[object, ...]:
+def _enum_members(
+    rule: OneOf, reserve: Callable[[int], None] | None = None,
+) -> tuple[object, ...]:
     enum = rule._enum_type
     if not isinstance(enum, EnumType) or not issubclass(enum, Enum) or issubclass(enum, Flag):
         raise SchemaError("OneOf.from_enum requires a non-Flag Enum")
@@ -50,6 +52,8 @@ def _enum_members(rule: OneOf) -> tuple[object, ...]:
     by_name = type.__getattribute__(enum, "_member_map_")
     if len(by_name) > 4096:
         raise SchemaError("OneOf.from_enum exceeds 4096 declared names")
+    if reserve is not None:
+        reserve(128 * len(by_name))
     seen = set()
     values = []
     for member in by_name.values():
