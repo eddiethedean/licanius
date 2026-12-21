@@ -32,6 +32,8 @@ report = lc.records.read_tuples(cursor, header=[d[0] for d in cursor.description
 
 ## API
 
+Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.records`. Verify `read_tuples()` through both `import licanius.records as reader` and the facade with the required dependencies installed.
+
 | Call | Behavior |
 |---|---|
 | `lc.records.read_tuples(rows, *, header, max_rows=None, formats=None)` | `rows` is a list or tuple of rows (reusable) or any iterable (one pass). Each row is an exact `tuple` or `list`. `header` is a sequence of exact `str`. Returns a `TuplesReader[TuplesSettings]`. |

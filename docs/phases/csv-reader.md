@@ -23,7 +23,7 @@ class Order(lc.ValidationModel):
     note: str | None
 
 data = b'order_id,note\r\n1,"two, three"\r\n2,\r\nx,ok\r\n'
-report, rows = lc.csv(data, null_tokens=("",)).normalize(Order, coerce=True)
+report, rows = lc.csv.read(data, null_tokens=("",)).normalize(Order, coerce=True)
 assert [(e.row, e.field, e.code) for e in report.errors] == [(2, "order_id", "invalid_token")]
 assert rows is None
 ```
@@ -32,10 +32,10 @@ assert rows is None
 
 | Call | Behavior |
 |---|---|
-| `lc.csv(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, chunk_bytes=DEFAULT, formats=None)` | Returns a `CsvReader[CsvSettings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
+| `lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, chunk_bytes=DEFAULT, formats=None)` | Returns a `CsvReader[CsvSettings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts. No `check_schema`. |
 | `reader.open_valid_csv(model, *, coerce=False, options=None)` | Returns a context-managed, forward-only binary stream of the source header and accepted records. Requires `header=True`. |
-| `licanius_csv` | New native distribution `licanius-csv`, optional through `licanius[csv]`. Exports `csv`, `CsvReader`, `CsvSettings` and `Model`. |
+| `licanius.csv` | New native distribution `licanius.csv`, optional through `licanius[csv]`. Exports `read`, `CsvReader`, `CsvSettings` and `Model`. |
 
 ### File input and normalization
 
@@ -47,7 +47,7 @@ assert rows is None
 ```python
 import pandas as pd
 
-orders = lc.csv("orders.csv")
+orders = lc.csv.read("orders.csv")
 with orders.open_valid_csv(Order, coerce=True) as source:
     frame = pd.read_csv(source)
     skipped = source.rows_skipped
@@ -126,9 +126,9 @@ Exercise the normal validation, normalization and filter entry points with instr
 
 ### 6. Installed adapter and documentation
 
-Build the optional adapter under `licanius[csv]` using the checked reader-provider protocol. Prepare the support matrix, input and output examples, release notes, and candidate artifact manifest.
+Build the optional `licanius.csv` adapter under `licanius[csv]` using the checked reader-provider protocol. Prepare the support matrix, input and output examples, release notes, and candidate artifact manifest.
 
-**V5 acceptance.** Verify direct adapter and facade-extra installation, missing-adapter behavior, schema and contract interoperability, and public examples on the [eight Python wheel targets](../RELEASING.md#python-wheel-targets). Verify a source rebuild and an installation without pandas or PyArrow. Run pandas conformance on the declared consumer matrix. Record exact artifact hashes and confirm the strict documentation build and rendered links. Apply U7 and U8.
+**V5 acceptance.** Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.csv`. Exercise `import licanius.csv as csv_reader` with `csv_reader.read()` in a standalone install and `lc.csv.read()` through the facade. Verify missing-adapter behavior, schema and contract interoperability, and public examples on the [eight Python wheel targets](../RELEASING.md#python-wheel-targets). Verify a source rebuild and an installation without pandas or PyArrow. Run pandas conformance on the declared consumer matrix. Record exact artifact hashes and confirm the strict documentation build and rendered links. Apply U7 and U8.
 
 ### 7. End-to-end measurement and release review
 

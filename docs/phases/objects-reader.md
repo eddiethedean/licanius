@@ -32,6 +32,8 @@ assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "quantity", "lo
 
 ## API
 
+Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.records`. Verify `read_objects()` through both `import licanius.records as reader` and the facade with the required dependencies installed.
+
 | Call | Behavior |
 |---|---|
 | `lc.records.read_objects(items, *, max_rows=None, formats=None)` | `items` is a list or tuple (reusable) or any iterable (one pass). Returns an `ObjectsReader[ObjectsSettings]`. |

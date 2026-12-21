@@ -29,13 +29,15 @@ assert [(e.row, e.field, e.code) for e in report.errors] == [
 
 ## API
 
+Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.json`. Verify `read_lines()` through both `import licanius.json as reader` and the facade with the required dependencies installed.
+
 | Call | Behavior |
 |---|---|
 | `lc.json.read_lines(source, *, max_rows=None, max_line_bytes=DEFAULT, large_string_cache=False, formats=None)` | `source` is exact `bytes` (reusable) or an iterable of exact `bytes` chunks, such as a binary file iterated with `iter(partial(f.read, n), b"")` (one pass). Returns an `NdjsonReader[NdjsonSettings]`. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts, as `lc.json.read` does. No `check_schema`. |
 | `licanius_api.json` and `licanius.json` | Proposed public exports are `read_lines`, `NdjsonReader` and `NdjsonSettings`. The JSON model family applies to both readers. |
 
-**Agreed direction.** Ship the reader in `licanius-json` under the existing `licanius[json]` extra, not as a new distribution. It reuses the same scanner, model family and conversions. A separate wheel would link the same parser twice and add eight native artifacts for no isolation benefit.
+**Agreed direction.** Ship the reader in `licanius.json` under the existing `licanius[json]` extra, not as a new distribution. It reuses the same scanner, model family and conversions. A separate wheel would link the same parser twice and add eight native artifacts for no isolation benefit.
 
 ## Line rules
 
