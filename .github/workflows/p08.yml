@@ -21,17 +21,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5, 6]
     steps:
+      - name: Identify EPYC 7763 hosts
+        id: host
+        run: |
+          lscpu | grep "Model name:"
+          if grep -q 'EPYC 7763' /proc/cpuinfo; then echo 'matched=yes' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.host.outputs.matched == 'yes'
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@v6
+        if: steps.host.outputs.matched == 'yes'
         with:
           python-version: "3.13.18"
           architecture: x64
       - name: Record environment and install build dependencies
+        if: steps.host.outputs.matched == 'yes'
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
@@ -48,12 +56,14 @@ jobs:
           systemd-detect-virt >> "$RUNNER_TEMP/evidence/environment.txt" || true
           python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
       - uses: actions/download-artifact@v4
+        if: steps.host.outputs.matched == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50727042427
           name: release-distributions
           path: ${{ runner.temp }}/rc
       - name: Select and verify the release candidate wheels
+        if: steps.host.outputs.matched == 'yes'
         run: |
           python - <<'CHECK_WHEELS'
           from pathlib import Path
@@ -74,6 +84,7 @@ jobs:
           shutil.copy2(manifest_file, root / "evidence/manifest.json")
           CHECK_WHEELS
       - name: Verify baseline hashes and install both wheel sets
+        if: steps.host.outputs.matched == 'yes'
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
           python - <<'PY'
@@ -90,12 +101,13 @@ jobs:
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
+        if: steps.host.outputs.matched == 'yes'
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           taskset -c "$cpu" python .github/p08/isolate.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.host.outputs.matched == 'yes'
         with:
           name: p08-linux-${{ matrix.replicate }}
           path: |
