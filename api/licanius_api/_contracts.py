@@ -372,8 +372,17 @@ class Decoder:
                 if tag == known_tag:
                     names = tuple(member.name for member in dataclass_fields(cls))
                     _keys(node, "kind", *names)
-                    marker = _ARROW_DECIMALS.get(tag, cls) if arrow_decimal else cls
-                    metadata.insert(0, marker(**{name: self.value(node[name]) for name in names}))
+                    parameters = {name: self.value(node[name]) for name in names}
+                    precision = parameters.get("precision")
+                    # The base declaration selects storage by precision. Widths
+                    # outside that mapping intrinsically require the Arrow family.
+                    explicit = tag in ("decimal32", "decimal64") or (
+                        type(precision) is int and (
+                            tag == "decimal128" and precision > 38 or tag == "decimal256" and precision <= 38
+                        )
+                    )
+                    marker = _ARROW_DECIMALS.get(tag, cls) if arrow_decimal or explicit else cls
+                    metadata.insert(0, marker(**parameters))
                     break
             else:
                 raise SchemaError("unknown portable scalar type")
@@ -407,7 +416,7 @@ class Decoder:
             raise SchemaError("unknown portable field format")
         annotation = self.annotation(
             entry["type"], entry["rules"], entry["nullable"], depth,
-            arrow_decimal=typed_dict and entry.get("family") == "arrow",
+            arrow_decimal=entry.get("family") == "arrow",
         )
         family = _family(entry["family"]) if "family" in entry else _family_of(annotation)
         inferred = _family_of(annotation)
@@ -462,7 +471,7 @@ class Decoder:
 
     def compile(self, model: type, name: str, predicates: Any = (), dataset_rules: Any = ()) -> CompiledSchema:
         return _compile_resolved(
-            model, predicates, dataset_rules, self.resolver, _Binder(self.resolver), model_name=name,
+            model, predicates, dataset_rules, _Binder(self.resolver), model_name=name,
         )
 
 

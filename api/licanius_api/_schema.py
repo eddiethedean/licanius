@@ -135,7 +135,7 @@ class CompiledSchema:
 
 def _lower(
     model: type, binding: StructBinding, predicates: tuple[RowPredicate | ItemPredicate, ...],
-    dataset_rules: tuple[DatasetRule, ...], resolver: ModelResolver, binder: _Binder, mode: WireMode,
+    dataset_rules: tuple[DatasetRule, ...], binder: _Binder, mode: WireMode,
 ) -> SchemaDescription:
     from ._compiled import _WireFields, translate_dataset_rules, translate_predicates
     from ._compiler import compile_model
@@ -145,7 +145,7 @@ def _lower(
     wired_predicates = translate_predicates(binding, predicates, mode)
     rules = translate_dataset_rules(binding, dataset_rules, mode)
     description = compile_model(
-        model, _WireFields(ValidationModel, resolver, binder, mode),
+        model, _WireFields(ValidationModel, binder, mode),
         lower_predicates(wired_predicates) if wired_predicates else None,  # type: ignore[arg-type]
         lower_dataset_rules(rules) if rules else None,  # type: ignore[arg-type]
     )
@@ -237,25 +237,35 @@ def _compile(
     if type(predicates) is not tuple or type(dataset_rules) is not tuple:
         raise SchemaError("predicates and dataset_rules must be exact tuples")
     resolver = ModelResolver(ValidationModel)
-    return _compile_resolved(model, predicates, dataset_rules, resolver, _Binder(resolver))
+    return _compile_resolved(model, predicates, dataset_rules, _Binder(resolver))
 
 
 def _compile_resolved(
     model: type, predicates: tuple[RowPredicate | ItemPredicate, ...],
-    dataset_rules: tuple[DatasetRule, ...], resolver: ModelResolver, binder: _Binder,
+    dataset_rules: tuple[DatasetRule, ...], binder: _Binder,
     *, model_name: str | None = None,
 ) -> CompiledSchema:
-    from ._compiled import check_model_families
+    from ._compiled import _WireFields, check_model_families
+    from ._compiler import compile_model
 
     binding = binder.model(model)
     if model_name is not None:
         binding = dataclasses.replace(binding, model_name=model_name)
     check_model_families(binding)
+    # Exclusions remove a field from execution and leave its declaration in
+    # the snapshot. Validate it as a single-field schema with the same compiler.
+    for owner, struct_binding in binder.memo.items():
+        for field in struct_binding.fields:
+            if not field.active:
+                declared = binder.resolver._resolved[owner].model
+                compile_model(declared, _WireFields(
+                    ValidationModel, binder, "canonical", excluded=(owner, field),
+                ))
     # Lower every wire mode now, while the classes are at hand, so the snapshot
     # never re-reads annotations and never keeps a model class alive.
     preferred: WireMode = "direct" if binding.simple else "canonical"
     wires: dict[str, _Wire | SchemaError] = {
-        preferred: _Wire(_lower(model, binding, predicates, dataset_rules, resolver, binder, preferred), preferred),
+        preferred: _Wire(_lower(model, binding, predicates, dataset_rules, binder, preferred), preferred),
     }
     if preferred == "canonical":
         mode: WireMode = "canonical_json"
@@ -264,7 +274,7 @@ def _compile_resolved(
         wires[mode] = _Wire(dataclasses.replace(canonical.description, json_bindings=_json_bindings(binding)), mode)
         try:
             wires["direct"] = _Wire(
-                _lower(model, binding, predicates, dataset_rules, resolver, binder, "direct"), "direct",
+                _lower(model, binding, predicates, dataset_rules, binder, "direct"), "direct",
             )
         except SchemaError as error:
             wires["direct"] = error

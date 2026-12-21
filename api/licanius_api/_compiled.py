@@ -112,21 +112,26 @@ class _Binder:
         self.enum_rules: dict[object, object] = {}
         self.annotations: dict[int, dict[str, object]] = {}
 
-    def snapshot(self, annotation: object) -> object:
+    def snapshot_rule(self, rule: object) -> object:
         from ._scalar_compiler import _enum_members
-        from ._types import OneOf
+        from ._types import Component, OneOf
 
+        if type(rule) is OneOf and rule._from_enum:
+            if rule not in self.enum_rules:
+                self.enum_rules[rule] = OneOf(*cast(tuple[Any, ...], _enum_members(rule)))
+            return self.enum_rules[rule]
+        if type(rule) is Component:
+            operand = self.snapshot_rule(rule.rule)
+            if operand is not rule.rule:
+                return Component(rule.name, cast(Any, operand))
+        return rule
+
+    def snapshot(self, annotation: object) -> object:
         origin = get_origin(annotation)
         args = get_args(annotation)
         if origin is Annotated:
             primitive = self.snapshot(args[0])
-            metadata = []
-            for rule in args[1:]:
-                if type(rule) is OneOf and rule._from_enum:
-                    if rule not in self.enum_rules:
-                        self.enum_rules[rule] = OneOf(*cast(tuple[Any, ...], _enum_members(rule)))
-                    rule = self.enum_rules[rule]
-                metadata.append(rule)
+            metadata = [self.snapshot_rule(rule) for rule in args[1:]]
             if primitive is not args[0] or any(a is not b for a, b in zip(metadata, args[1:])):
                 return Annotated[(primitive, *metadata)]
         elif origin is list and len(args) == 1:
@@ -326,18 +331,20 @@ def check_model_families(
 class _WireFields:
     """Provide the compiler with active fields keyed for one wire mode."""
 
-    def __init__(self, base: type, resolver: ModelResolver, binder: _Binder, mode: WireMode):
+    def __init__(
+        self, base: type, binder: _Binder, mode: WireMode, *, excluded: tuple[int, FieldBinding] | None = None,
+    ):
         self.base = base
-        self.resolver = resolver
         self.binder = binder
         self.mode: WireMode = mode
+        self.excluded = excluded
 
     def fields(self, model: type) -> dict[str, tuple[str, object]]:
-        binding = self.binder.model(model)
-        return {
-            item.name: (item.key(self.mode), item.node.annotation)
-            for item in binding.active
-        }
+        fields = (
+            (self.excluded[1],) if self.excluded is not None and self.excluded[0] == id(model)
+            else self.binder.model(model).active
+        )
+        return {item.name: (item.key(self.mode), item.node.annotation) for item in fields}
 
 
 def translate_reference(root: StructBinding, segments: tuple[str, ...], mode: WireMode) -> tuple[str, ...]:

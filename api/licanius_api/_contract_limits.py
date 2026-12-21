@@ -20,7 +20,7 @@ class ContractLimits:
     max_depth: int = 128
     max_fields: int = 4096
     max_metadata_bytes: int = 8 * 1024**2
-    max_workspace_bytes: int = 128 * 1024**2
+    max_workspace_bytes: int = 256 * 1024**2
 
     def __post_init__(self) -> None:
         for option in fields(self):
