@@ -33,7 +33,8 @@ pub(super) mod text;
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
 use dataset::DatasetScan;
 use metadata::RecordSchema;
-use stream::RecordStream;
+use project::RawSource;
+use stream::{BatchInput, RecordStream};
 
 pub(super) fn schema_probe(capsule: &Bound<'_, PyAny>) -> PyResult<bool> {
     capsule::inspect_schema_capsule(capsule, |schema| {
@@ -120,16 +121,14 @@ impl SchemaReservation {
         budget: SchemaBudget,
         text: &[Option<licanius_core::PrimitiveType>],
     ) -> PyResult<SchemaReport> {
-        let scratch = exact_schema_scratch(expected);
+        let scratch = SCHEMA_PREFLIGHT_BYTES;
         let other_bytes = budget
             .other_bytes
             .checked_add(scratch)
             .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
-        if expected.has_exact_rules() {
-            actual
-                .preflight_nested()
-                .map_err(|error| map_core_error(py, error, budget.limit))?;
-        }
+        actual
+            .preflight_nested()
+            .map_err(|error| map_core_error(py, error, budget.limit))?;
         let mut report = compare_text_schema_fields(
             expected,
             actual.len(),
@@ -314,9 +313,14 @@ pub(super) fn validate_many(
         after_batch: request.after_batch,
     };
     let work = AssertUnwindSafe(|| {
+        if let Ok(raw) = source.cast::<RawSource>() {
+            let input = raw.borrow_mut().scan_input(py)?;
+            return validate_stream(py, input, call, execution);
+        }
         if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
             let capsule = method.call0()?;
-            return validate_stream(py, &capsule, call, execution);
+            let stream = RecordStream::try_new(take_stream_capsule(py, &capsule)?)?;
+            return validate_stream(py, BatchInput::Stream(stream), call, execution);
         }
         if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
             let pair = method.call0()?;
@@ -331,14 +335,6 @@ pub(super) fn validate_many(
         Err(_) => Err(NativeProducerError::new_err(
             "native validation failed safely after an internal panic",
         )),
-    }
-}
-
-pub(super) fn exact_schema_scratch(schema: &CompiledSchema) -> usize {
-    if schema.has_exact_rules() {
-        SCHEMA_PREFLIGHT_BYTES
-    } else {
-        0
     }
 }
 
@@ -364,7 +360,7 @@ pub(super) fn check_schema(
     let required_for = |cap| {
         SchemaPlan::for_cap(cap)?
             .required_bytes
-            .checked_add(exact_schema_scratch(schema))
+            .checked_add(SCHEMA_PREFLIGHT_BYTES)
             .and_then(|bytes| bytes.checked_add(selection_bytes))
             .ok_or(licanius_core::CoreError::WorkspaceOverflow)
     };
@@ -426,6 +422,7 @@ fn validate_array(
         after_batch,
     } = call;
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
+    let ffi_array = take_array_capsule(py, &array_capsule);
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
@@ -436,7 +433,7 @@ fn validate_array(
     if max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
-    let ffi_array = take_array_capsule(py, &array_capsule)?;
+    let ffi_array = ffi_array?;
     let import_schema = arrow_schema.import_schema(schema, None);
     let batch = array::import_batch(ffi_array, import_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
@@ -468,7 +465,7 @@ fn validate_array(
 
 fn validate_stream(
     py: Python<'_>,
-    capsule: &Bound<'_, PyAny>,
+    mut reader: BatchInput,
     call: ArrowCall<'_>,
     mut execution: ArrowExecution<'_>,
 ) -> PyResult<Py<PyTuple>> {
@@ -483,8 +480,6 @@ fn validate_stream(
         requested_workers,
         after_batch,
     } = call;
-    let stream = take_stream_capsule(py, capsule)?;
-    let mut reader = RecordStream::try_new(stream)?;
     let ffi_schema = reader.read_schema()?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;

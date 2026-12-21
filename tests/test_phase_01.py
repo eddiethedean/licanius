@@ -794,8 +794,8 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
         assert lc.arrow.read(source, workers=workers).validate(employee_schema).rows_examined == batch.num_rows
 
     if protocol == "array":
-        # A schema rejection consumes the schema and leaves the array with its caller.
-        assert [count[0] for count, _ in calls] == [1, int(not reject_schema)]
+        # A C Array export transfers both owners even if its metadata fails.
+        assert [count[0] for count, _ in calls] == [1, 1]
     else:
         assert calls[0][0] == [1]
         assert [count for count, _ in records] == ([] if reject_schema else [[1]])

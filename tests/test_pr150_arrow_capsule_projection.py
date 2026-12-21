@@ -296,3 +296,142 @@ def test_opaque_limit_probe_releases_each_batch_and_the_stream_once():
     assert pulls == [0, 1]
     assert releases == [1] and [count for count, _ in records] == [[1], [1]]
     assert stream_callback and next_callback
+
+
+def assert_sliced_root(pa, rows, offset, length, transport):
+    values = pa.array(rows, type=pa.int64())
+    root = pa.StructArray.from_arrays([values, values], names=["ignored", "count"])
+    sliced = root.slice(offset, length)
+    def producer():
+        if transport == "array":
+            return ArraySource(sliced)
+        return StreamSource(pa.chunked_array([sliced]))
+
+    validated = lc.arrow.read(producer()).validate(Projected)
+    assert validated.valid and validated.rows_examined == length
+    report, output = lc.arrow.read(producer()).normalize(Projected)
+    assert report.valid and report.rows_examined == length
+    assert output.to_pylist() == [{"count": n} for n in rows[offset:offset + length]]
+    if length:
+        chunk = output.column(0).chunk(0)
+        assert chunk.offset == offset
+        assert chunk.buffers()[1].address == values.buffers()[1].address
+
+
+@pytest.mark.parametrize("transport", ["array", "stream"])
+def test_sliced_record_root_normalizes_without_copying(transport):
+    assert_sliced_root(pytest.importorskip("pyarrow"), [4, 6, 8, 9], 1, 2, transport)
+
+
+@pytest.mark.parametrize("model", [Row, Projected])
+@pytest.mark.parametrize("operation", ["validate", "normalize", "check_schema"])
+def test_malformed_nested_schema_rejected_on_all_routes(model, operation):
+    pa = pytest.importorskip("pyarrow")
+    from test_phase_08_arrow import ArrayOnly
+
+    child = pa.StructArray.from_arrays([pa.array([1])], fields=[pa.field(b"\xff", pa.int64())])
+    batch = pa.record_batch([pa.array([5]), child], names=["count", "unexpected"])
+    source = ArrayOnly(batch)
+    with pytest.raises(lc.UnsupportedInputError, match="invalid UTF-8") as caught:
+        if operation == "check_schema":
+            lc.arrow.read(None).check_schema(model, SchemaSource(batch.schema))
+        else:
+            getattr(lc.arrow.read(source), operation)(model)
+    assert caught.value.__traceback__ is not None
+    if operation != "check_schema":
+        assert source.released == {"schema": 1, "batch": 1}
+
+
+def assert_failed_normalization_releases_exports(pa, size, cause, transport):
+    from test_phase_04_ffi import TrackedStream
+    from test_phase_08_arrow import ArrayOnly
+
+    batch = pa.record_batch({"count": range(size), "ignored": range(size)})
+    source = ArrayOnly(batch) if transport == "array" else TrackedStream([batch, batch])
+    options = {"max_batches": 0} if cause == "max_batches" else {}
+    output = {"max_output_bytes": 64 + len("count")} if cause == "max_output_bytes" else {}
+    with pytest.raises(lc.LimitExceededError, match=cause) as caught:
+        lc.arrow.read(source, **options).normalize(Projected, **output)
+    assert caught.value.__traceback__ is not None
+    expected = {"schema": 1, "batch": 1}
+    if transport == "stream":
+        expected["stream"] = 1
+    assert source.released == expected
+
+
+@pytest.mark.parametrize("transport", ["array", "stream"])
+@pytest.mark.parametrize("cause", ["max_batches", "max_output_bytes"])
+def test_failed_normalization_releases_exports_with_exception_retained(cause, transport):
+    assert_failed_normalization_releases_exports(pytest.importorskip("pyarrow"), 30, cause, transport)
+
+
+def assert_visible_limit_skips_schema(pa, batches, operation):
+    good = pa.record_batch({"count": [1]})
+    wrong = pa.record_batch({"other": [2]})
+    pulls = []
+
+    def produce():
+        for batch in [good] * batches + [wrong]:
+            pulls.append(batch)
+            yield batch
+
+    visible = pa.RecordBatchReader.from_batches(good.schema, produce())
+    with pytest.raises(lc.LimitExceededError, match="max_batches"):
+        getattr(lc.arrow.read(visible, max_batches=batches), operation)(Projected)
+    assert len(pulls) == batches + 1
+
+
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+def test_visible_stream_probe_skips_schema_of_excess_batch(operation):
+    assert_visible_limit_skips_schema(pytest.importorskip("pyarrow"), 1, operation)
+
+
+def test_projected_text_scan_uses_the_selected_capsule_columns():
+    pa = pytest.importorskip("pyarrow")
+
+    class Aliased(lc.ValidationModel, extra="ignore"):
+        count: Annotated[int, lc.Alias("number", accept=("COUNT",))]
+
+    source = ArraySource(pa.record_batch({"ignored": [2], "COUNT": ["3"]}))
+    text_sources = {"count": lc.Utf8}
+    assert lc.arrow.read(source, text_sources=text_sources).validate(Aliased, coerce=True).valid
+    report, output = lc.arrow.read(source, text_sources=text_sources).normalize(Aliased, coerce=True)
+    assert report.valid and output.to_pylist() == [{"count": 3}]
+
+
+def test_projected_capsule_operations_do_not_import_pyarrow():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    result = subprocess.run(
+        [sys.executable, "-c", """
+import importlib.abc
+import sys
+
+class BlockPyArrow(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'pyarrow' or fullname.startswith('pyarrow.'):
+            raise AssertionError('unexpected PyArrow import')
+
+sys.meta_path.insert(0, BlockPyArrow())
+from test_phase_12_arrow import Batch
+import licanius as lc
+from typing import Annotated
+
+class Model(lc.ValidationModel, extra='ignore'):
+    amount: Annotated[lc.Int64, lc.Alias('quantity', accept=('qty',)), lc.Ge(1)]
+
+source = Batch()
+reader = lc.arrow.read(source)
+assert reader.check_support(Model).supported
+assert isinstance(reader.estimate_workspace(Model), lc.WorkspaceEstimate)
+assert reader.check_schema(Model, source).valid
+report = reader.validate(Model)
+assert report.rows_examined == 3 and report.error_count == 2
+assert source.releases == {'schema': 2, 'field_schema': 2, 'batch': 1, 'column': 1}
+assert 'pyarrow' not in sys.modules
+"""],
+        cwd=Path(__file__).parent, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

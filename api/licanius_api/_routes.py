@@ -1187,19 +1187,11 @@ def _arrow_interval_path(root: StructBinding) -> tuple[str, ...] | None:
     return None
 
 
-def _arrow_batches(reader: Any, schema: Any) -> Iterator[Any]:
-    for batch in reader:
-        if not schema.equals(batch.schema, check_metadata=True):
-            raise ProducerError("Arrow batch schema differs from the declared stream schema")
-        yield batch
-        del batch
-
-
 def _arrow_schema(pa: Any, source: object) -> Any:
     visible = _check_visible_arrow_schema(pa, source)
-    if isinstance(visible, pa.Schema):
-        return visible
     if visible is not None:
+        if isinstance(visible, pa.Schema):
+            return visible
         return _arrow_probe("own_schema", visible.__arrow_c_schema__())
     try:
         bound = _providers._provider_module("arrow").bind_protocol(source, "__arrow_c_schema__")
@@ -1229,20 +1221,33 @@ def _open_arrow_source(source: object) -> Any:
     raise UnsupportedInputError("source implements neither __arrow_c_stream__ nor __arrow_c_array__")
 
 
-def _raw_arrow_batches(pa: Any, source: Any, schema: Any, limit: int | None) -> Iterator[Any]:
+def _raw_arrow_batches(
+    pa: Any, source: Any, schema: Any, batch_schema: Any, limit: int | None,
+) -> Iterator[Any]:
     count = 0
     while True:
         probe = limit is not None and count >= limit
-        found, capsule = _arrow_probe("next_array", source, schema, probe)
+        found, sliced, capsule = _arrow_probe("next_array", source, schema, probe)
         if not found:
             return
         if probe and limit is not None:
             raise LimitExceededError("max_batches", limit)
         count += 1
         try:
-            yield pa.RecordBatch._import_from_c_capsule(schema.__arrow_c_schema__(), capsule)
+            if sliced:
+                # RecordBatch import requires a zero-offset root. A struct
+                # view applies the root slice to its children without copying.
+                array = pa.Array._import_from_c_capsule(schema.__arrow_c_schema__(), capsule)
+                batch = pa.RecordBatch.from_struct_array(array)
+                if batch_schema.metadata is not None:
+                    batch = batch.replace_schema_metadata(batch_schema.metadata)
+                del array
+            else:
+                batch = pa.RecordBatch._import_from_c_capsule(schema.__arrow_c_schema__(), capsule)
         except pa.ArrowException as error:
             raise UnsupportedInputError("could not import Arrow record buffers") from error
+        yield batch
+        del batch
 
 
 
@@ -1411,9 +1416,7 @@ def prepare_arrow(
     if isinstance(execute, _Rejected):
         path = _arrow_capability_path(root, execute.path) if execute.path is not None else None
         return _reason(adapter, op, execute.feature, path, execute.rule_id)
-    # An unsupported request is reported without PyArrow; supported work that
-    # builds tables or renames columns needs it before touching the source.
-    if normalize or rebind:
+    if normalize:
         _pyarrow()
     estimate_options: dict[str, object] = {"max_errors": req.cap, "workers": workers, "summarize": req.summarize,
                                            "mode": "arrow", "text_sources": None}
@@ -1457,7 +1460,7 @@ def prepare_arrow(
     def renamed_schema(pa: Any, arrow_schema: Any, names: _ArrowBinding) -> Any:
         if not names.changed:
             return arrow_schema
-        if not isinstance(arrow_schema, pa.Schema):
+        if pa is None or not isinstance(arrow_schema, pa.Schema):
             return arrow_schema.project(names.indices, names.names)
         fields = (arrow_schema.field(index) for index in names.indices)
         return pa.schema([
@@ -1582,12 +1585,16 @@ def prepare_arrow(
             visible = _check_visible_arrow_schema(sys.modules.get("pyarrow"), arrow_schema)
             report = metadata_report(visible if visible is not None else arrow_schema)
         else:
-            pa = _pyarrow()
-            arrow_schema = _arrow_schema(pa, arrow_schema)
-            binding, reserved = bind(arrow_schema)
-            report = metadata_report(
-                renamed_schema(pa, arrow_schema, binding), binding, reservation=reserved,
-            )
+            pa = sys.modules.get("pyarrow")
+            supplied = _arrow_schema(pa, arrow_schema)
+            try:
+                binding, reserved = bind(supplied)
+                report = metadata_report(
+                    renamed_schema(pa, supplied, binding), binding, reservation=reserved,
+                )
+            finally:
+                if pa is None or not isinstance(supplied, pa.Schema):
+                    supplied.close()
         assert report is not None
         return report
 
@@ -1648,14 +1655,13 @@ def prepare_arrow(
             if req.coerce:
                 execution["defer_output_limit"] = in_memory
         if rebind or (normalize and not req.coerce) or python_stream:
-            pa = _pyarrow()
-            if isinstance(source, pa.RecordBatchReader):
+            if pa is not None and isinstance(source, pa.RecordBatchReader):
                 reader: Any = source
-            elif isinstance(source, pa.Table):
+            elif pa is not None and isinstance(source, pa.Table):
                 table = cast(Any, source)
                 reader = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
                 opened.append(reader)
-            elif isinstance(source, pa.RecordBatch):
+            elif pa is not None and isinstance(source, pa.RecordBatch):
                 batch = cast(Any, source)
                 reader = pa.RecordBatchReader.from_batches(batch.schema, [batch])
                 opened.append(reader)
@@ -1667,6 +1673,19 @@ def prepare_arrow(
             bound_names = None
             if rebind:
                 bound_names, name_reservation = bind(arrow_schema)
+            if raw_source is not None and (not normalize or req.coerce):
+                # Native scans can consume the selected C buffers directly,
+                # including layouts that PyArrow cannot represent.
+                selected = renamed_schema(pa, arrow_schema, bound_names) if bound_names is not None else arrow_schema
+                if bound_names is not None and (bound_names.issues or bound_names.alias_duplicates):
+                    report = metadata_report(selected, bound_names, reservation=name_reservation)
+                    assert report is not None
+                    return (report, None) if normalize else report
+                raw_source.select(selected)
+                result = _call_with_output(execute, raw_source, **execution) if execution else _call(execute, raw_source)
+                if not normalize:
+                    return complete(result, translator(bound_names), name_reservation)
+                return text_output(result, translator(bound_names), name_reservation, pa)
             if raw_source is not None or (bound_names is not None and (
                 bound_names.issues or bound_names.alias_duplicates
             )):
@@ -1680,8 +1699,10 @@ def prepare_arrow(
                 if report is not None:
                     return (report, None) if normalize else report
                 if raw_source is not None:
-                    reader = _raw_arrow_batches(pa, raw_source, selected, batch_limit)
+                    assert pa is not None
                     stream_schema = arrow_schema = pa.Schema._import_from_c_capsule(selected.__arrow_c_schema__())
+                    reader = _raw_arrow_batches(pa, raw_source, selected, arrow_schema, batch_limit)
+                    opened.append(reader)
                     tr = translator(bound_names)
             elif bound_names is not None and bound_names.changed:
                 names = bound_names
@@ -1714,6 +1735,7 @@ def prepare_arrow(
                     except LimitExceededError as error:
                         retained.clear()
                         building = False
+                        del batch
                         if not in_memory:
                             raise
                         limited = error
@@ -1724,10 +1746,19 @@ def prepare_arrow(
 
             def batches() -> Iterator[object]:
                 nonlocal latest, batch_failure, interrupted
-                incoming = iter(_arrow_batches(reader, stream_schema))
+                incoming = iter(reader)
+                count = 0
                 while True:
                     try:
                         batch = next(incoming)
+                        if batch_limit is not None and count >= batch_limit:
+                            del batch
+                            interrupted = LimitExceededError("max_batches", batch_limit)
+                            raise ProducerError("Arrow batch limit exceeded")
+                        count += 1
+                        if not stream_schema.equals(batch.schema, check_metadata=True):
+                            del batch
+                            raise ProducerError("Arrow batch schema differs from the declared stream schema")
                         if names is not None:
                             batch = pa.RecordBatch.from_arrays(
                                 [batch.column(index) for index in names.indices], schema=arrow_schema,
@@ -1752,32 +1783,27 @@ def prepare_arrow(
                     del batch
 
             if names is not None or retained is not None or python_stream or raw_source is not None:
-                source = pa.RecordBatchReader.from_batches(arrow_schema, batches())
+                assert pa is not None
+                iterator = batches()
+                opened.append(iterator)
+                source = pa.RecordBatchReader.from_batches(arrow_schema, iterator)
                 opened.append(source)
         result = None
         try:
             result = _call_with_output(execute, source, **execution) if execution else _call(execute, source)
-        except ProducerError:
-            if interrupted is None:
-                if batch_failure is None:
-                    raise
-                raise ProducerError(batch_failure) from ProducerError(batch_failure)
-        if interrupted is not None:
+        except BaseException as error:
             if retained is not None:
                 retained.clear()
-            raise interrupted
+            latest = None
+            if not isinstance(error, ProducerError):
+                raise
+            if interrupted is not None:
+                raise interrupted from None
+            if batch_failure is not None:
+                raise ProducerError(batch_failure) from ProducerError(batch_failure)
+            raise
         if normalize and req.coerce:
-            if type(result) is not tuple or len(result) != 2:
-                raise TypeError("invalid normalization result")
-            data, output = result
-            report = complete(data, tr, name_reservation)
-            if not report.valid:
-                return report, None
-            pa = _pyarrow()
-            table = _project_arrow(pa, output, root, mode, req.names)
-            # Verify the final projected table against the same logical ceiling.
-            _check_arrow_output(table, req.max_output_bytes)
-            return report, table
+            return text_output(result, tr, name_reservation, pa)
         if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
             result = result[0]
         report = complete(result, tr, name_reservation)
@@ -1794,10 +1820,27 @@ def prepare_arrow(
                 field for _, field in _projected_fields(pa, arrow_schema, root, mode, req.names)
             )
             _check_arrow_output(fixed_cost, req.max_output_bytes)
-        table = pa.Table.from_batches(retained, schema=arrow_schema)
-        output = _project_arrow(pa, table, root, mode, req.names)
-        _check_arrow_output(output, req.max_output_bytes)
-        return report, output
+        try:
+            return report, projected_output(pa, pa.Table.from_batches(retained, schema=arrow_schema))
+        finally:
+            retained.clear()
+
+    def projected_output(pa: Any, output: object) -> object:
+        table = _project_arrow(pa, output, root, mode, req.names)
+        try:
+            _check_arrow_output(table, req.max_output_bytes)
+            return table
+        finally:
+            del table, output
+
+    def text_output(result: object, tr: Translator, reservation: int, pa: Any) -> tuple[ValidationReport, object]:
+        if type(result) is not tuple or len(result) != 2:
+            raise TypeError("invalid normalization result")
+        report = complete(result[0], tr, reservation)
+        try:
+            return report, projected_output(pa, result[1]) if report.valid else None
+        finally:
+            del result
 
     def run(source: object) -> object:
         opened: list[object] = []

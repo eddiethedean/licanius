@@ -347,8 +347,6 @@ def test_root_extension_rejects_metadata_and_data_before_consumption():
     for source in (array, stream):
         with pytest.raises(UnsupportedInputError, match="root may not be an extension type"):
             lc.arrow.read(source).validate(schema)
-    assert array.released == {"schema": 1}
-    array.capsules = None
     assert array.released == {"schema": 1, "batch": 1}
     assert stream.pulls == 0 and stream.released == {"schema": 1, "stream": 1}
 
@@ -383,8 +381,6 @@ def test_raw_extension_markers_are_rejected_before_consumption(location):
             report.error_count,
             report.errors,
         )
-    assert array.released == {"schema": 1}
-    array.capsules = None
     assert array.released == {"schema": 1, "batch": 1}
     assert stream.pulls == 0 and stream.released == {"schema": 1, "stream": 1}
 
@@ -396,8 +392,5 @@ def test_raw_schema_arity_fails_before_arrow_decoder(protocol):
     source = TrackedArray(data, patch_schema=patch) if protocol == "array" else TrackedStream([data], patch_schema=patch)
     with pytest.raises(UnsupportedInputError, match="wrong Arrow schema child count"):
         lc.arrow.read(source).validate(RunField.compile())
-    if protocol == "array":
-        assert source.released == {"schema": 1}
-        source.capsules = None
     assert source.released == ({"batch": 1, "schema": 1} if protocol == "array" else {"schema": 1, "stream": 1})
     assert source.pulls == 0

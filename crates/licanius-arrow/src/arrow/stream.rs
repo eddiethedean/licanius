@@ -5,6 +5,7 @@ use licanius_core::bounded_text;
 use pyo3::{PyErr, PyResult};
 
 use super::array::{ImportSchema, import_batch};
+use super::project::ProjectedInput;
 use crate::NativeProducerError;
 
 /// Keep the record root intact until its validity has been checked.
@@ -54,9 +55,34 @@ impl RecordStream {
         }
         Ok((!array.is_released()).then_some(array))
     }
+}
+
+pub(super) enum BatchInput {
+    Stream(RecordStream),
+    Projected(ProjectedInput),
+}
+
+impl BatchInput {
+    pub(super) fn read_schema(&mut self) -> PyResult<FFI_ArrowSchema> {
+        match self {
+            Self::Stream(source) => source.read_schema(),
+            Self::Projected(source) => source.read_schema(),
+        }
+    }
+
+    pub(super) fn next_array(&mut self) -> PyResult<Option<FFI_ArrowArray>> {
+        match self {
+            Self::Stream(source) => source.next_array(),
+            Self::Projected(source) => source.next_array(false),
+        }
+    }
 
     pub(super) fn probe_batch(&mut self) -> PyResult<bool> {
-        Ok(self.next_array()?.is_some())
+        Ok(match self {
+            Self::Stream(source) => source.next_array()?,
+            Self::Projected(source) => source.next_array(true)?,
+        }
+        .is_some())
     }
 
     pub(super) fn next_batch(&mut self, schema: &ImportSchema) -> PyResult<Option<RecordBatch>> {

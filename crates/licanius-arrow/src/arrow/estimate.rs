@@ -9,7 +9,6 @@ use crate::validate_count;
 
 pub(crate) fn metadata_fields(
     py: Python<'_>,
-    schema: &CompiledSchema,
     nested: bool,
     max_errors: usize,
     selection: Option<&super::text::Selection>,
@@ -20,7 +19,7 @@ pub(crate) fn metadata_fields(
     let scratch = if nested {
         super::nested::SCHEMA_SCRATCH
     } else {
-        super::exact_schema_scratch(schema)
+        licanius_core::exact::SCHEMA_PREFLIGHT_BYTES
     };
     let required = plan
         .required_bytes

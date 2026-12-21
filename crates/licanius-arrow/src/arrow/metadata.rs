@@ -635,7 +635,7 @@ struct SchemaExport {
     private: *mut SchemaExportOwner,
 }
 
-type SharedSchema = std::sync::Arc<std::sync::Mutex<FFI_ArrowSchema>>;
+pub(super) type SharedSchema = std::sync::Arc<std::sync::Mutex<FFI_ArrowSchema>>;
 struct SchemaExportOwner {
     _source: SharedSchema,
     _selection: Option<super::project::Projection>,

@@ -93,11 +93,7 @@ impl<'schema> ArrowExecution<'schema> {
         })?;
         let schema_bytes = SchemaPlan::for_cap(issues.capacity())?
             .required_bytes
-            .checked_add(if schema.has_exact_rules() {
-                crate::exact::SCHEMA_PREFLIGHT_BYTES
-            } else {
-                0
-            })
+            .checked_add(crate::exact::SCHEMA_PREFLIGHT_BYTES)
             .ok_or(CoreError::WorkspaceOverflow)?;
         execution.plan = plan
             .with_reservations(
@@ -633,7 +629,7 @@ mod tests {
     fn default_execution_reserves_large_schema_issue_cap() {
         let schema = two_field_schema();
         let cap = PARALLEL_SAMPLE_CAP + 1;
-        let plan = WorkspacePlan::new(2, cap, 1, false).unwrap();
+        let plan = WorkspacePlan::for_arrow_schema(&schema, cap, 1, false).unwrap();
         let (execution, issues) =
             ArrowExecution::try_new(&schema, cap, 1, false, plan.required_bytes).unwrap();
         assert_eq!(execution.plan(), plan);
@@ -671,7 +667,7 @@ mod tests {
     #[test]
     fn report_uses_reserved_workspace_and_budget_is_enforced() {
         let schema = two_field_schema();
-        let estimate = WorkspacePlan::new(2, 3, 4, true).unwrap();
+        let estimate = WorkspacePlan::for_arrow_schema(&schema, 3, 4, true).unwrap();
         let limit = estimate.required_bytes - 1;
         assert!(matches!(
             ArrowExecution::try_new(&schema, 3, 4, true, limit),
@@ -701,6 +697,7 @@ mod tests {
             SchemaPlan::for_cap(issues.capacity())
                 .unwrap()
                 .required_bytes
+                + crate::exact::SCHEMA_PREFLIGHT_BYTES
         );
         assert_eq!(report.plan.required_bytes, estimate.required_bytes);
     }

@@ -114,11 +114,7 @@ impl WorkspacePlan {
         self.pattern_bytes = crate::PatternScratch::required_bytes(schema.max_pattern_states())
             .and_then(|bytes| bytes.checked_mul(1 + locals))
             .ok_or(CoreError::WorkspaceOverflow)?;
-        let schema_scratch = if schema.has_exact_rules() {
-            crate::exact::SCHEMA_PREFLIGHT_BYTES
-        } else {
-            0
-        };
+        let schema_scratch = crate::exact::SCHEMA_PREFLIGHT_BYTES;
         self.schema_bytes = self
             .schema_bytes
             .checked_add(schema_scratch)

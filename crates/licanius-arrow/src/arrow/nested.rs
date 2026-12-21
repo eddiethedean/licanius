@@ -153,11 +153,21 @@ pub(super) fn validate_many(
         budget,
     )?;
     let work = AssertUnwindSafe(|| {
-        if let Some(method) = optional_protocol(source, pyo3::intern!(py, "__arrow_c_stream__"))? {
+        let stream = if let Ok(raw) = source.cast::<super::RawSource>() {
+            Some(raw.borrow_mut().scan_input(py)?)
+        } else if let Some(method) =
+            optional_protocol(source, pyo3::intern!(py, "__arrow_c_stream__"))?
+        {
             let capsule = method.call0()?;
+            let stream = RecordStream::try_new(take_stream_capsule(py, &capsule)?)?;
+            Some(super::BatchInput::Stream(stream))
+        } else {
+            None
+        };
+        if let Some(stream) = stream {
             return validate_stream(
                 py,
-                &capsule,
+                stream,
                 compiled,
                 nested,
                 arrow_state,
@@ -206,6 +216,7 @@ fn validate_array(
     mut dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyTuple>> {
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
+    let ffi_array = take_array_capsule(py, &array_capsule);
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let actual = RecordSchema::new(&ffi_schema)
         .map_err(|error| map_core_error(py, error, request.metadata.memory_budget))?;
@@ -230,7 +241,7 @@ fn validate_array(
     if request.max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
-    let ffi_array = take_array_capsule(py, &array_capsule)?;
+    let ffi_array = ffi_array?;
     let import_schema = arrow_state.import_schema(compiled, Some(nested));
     let batch = import_batch(ffi_array, import_schema)?;
     scan_batch(
@@ -267,7 +278,7 @@ fn validate_array(
 #[allow(clippy::too_many_arguments)]
 fn validate_stream(
     py: Python<'_>,
-    capsule: &Bound<'_, PyAny>,
+    mut reader: super::BatchInput,
     compiled: &CompiledSchema,
     nested: &NestedSchema,
     arrow_state: &ArrowSchemaState,
@@ -276,8 +287,6 @@ fn validate_stream(
     workspace: &mut Workspace,
     mut dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyTuple>> {
-    let stream = take_stream_capsule(py, capsule)?;
-    let mut reader = RecordStream::try_new(stream)?;
     let ffi_schema = reader.read_schema()?;
     let actual = RecordSchema::new(&ffi_schema)
         .map_err(|error| map_core_error(py, error, request.metadata.memory_budget))?;

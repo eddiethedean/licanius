@@ -5,8 +5,9 @@ import pytest
 
 from test_pr150_arrow_capsule_projection import (
     assert_alternate_nul_is_unsupported, assert_capsule_schema_is_authoritative,
-    assert_ignored_nested_name_rejected, assert_null_root_precedence,
+    assert_failed_normalization_releases_exports, assert_ignored_nested_name_rejected, assert_null_root_precedence,
     assert_opaque_extension_mismatch, assert_wide_binding_reserves_workspace,
+    assert_sliced_root, assert_visible_limit_skips_schema,
 )
 
 DATA_OPS = st.sampled_from(("validate", "normalize"))
@@ -47,6 +48,25 @@ def test_nul_in_an_accepted_spelling_prevents_arrow_acquisition(suffix, nested, 
     assert_alternate_nul_is_unsupported("alternate\0" + suffix, nested, operation)
 
 
-@given(st.integers(8, 200), st.sampled_from(("capsule", "visible")))
+@given(st.integers(32, 200), st.sampled_from(("capsule", "visible")))
 def test_source_width_drives_a_checked_name_binding_peak(width, transport):
     assert_wide_binding_reserves_workspace(pytest.importorskip("pyarrow"), width, transport)
+
+
+@given(st.data(), st.sampled_from(("array", "stream")))
+def test_struct_root_slices_preserve_the_logical_span_and_buffer(data, transport):
+    rows = data.draw(st.lists(st.integers(-100, 100), min_size=2, max_size=20))
+    offset = data.draw(st.integers(1, len(rows) - 1))
+    length = data.draw(st.integers(1, len(rows) - offset))
+    assert_sliced_root(pytest.importorskip("pyarrow"), rows, offset, length, transport)
+
+
+@given(st.integers(1, 32), st.sampled_from(("max_batches", "max_output_bytes")),
+       st.sampled_from(("array", "stream")))
+def test_arrow_failure_releases_producer_owners_before_exception_handler(size, cause, transport):
+    assert_failed_normalization_releases_exports(pytest.importorskip("pyarrow"), size, cause, transport)
+
+
+@given(st.integers(0, 6), DATA_OPS)
+def test_visible_stream_limits_take_precedence_over_excess_batch_schema(batches, operation):
+    assert_visible_limit_skips_schema(pytest.importorskip("pyarrow"), batches, operation)

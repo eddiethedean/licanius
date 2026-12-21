@@ -244,9 +244,16 @@ impl<'a, 'py> Scan<'a, 'py> {
 
     fn stream(&mut self, source: &Bound<'py, PyAny>) -> PyResult<()> {
         let py = source.py();
-        if let Some(export) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
+        let stream = if let Ok(raw) = source.cast::<super::RawSource>() {
+            Some(raw.borrow_mut().scan_input(py)?)
+        } else if let Some(export) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
             let capsule = export.call0()?;
-            let mut stream = RecordStream::try_new(take_stream_capsule(py, &capsule)?)?;
+            let stream = RecordStream::try_new(take_stream_capsule(py, &capsule)?)?;
+            Some(super::BatchInput::Stream(stream))
+        } else {
+            None
+        };
+        if let Some(mut stream) = stream {
             self.check_schema(py, &stream.read_schema()?)?;
             let mut batches = 0usize;
             loop {
@@ -269,11 +276,12 @@ impl<'a, 'py> Scan<'a, 'py> {
         } else if let Some(export) = optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
             let pair = export.call0()?;
             let (schema, array) = unpack_capsule_pair(&pair)?;
+            let array = take_array_capsule(py, &array);
             self.check_schema(py, &take_schema_capsule(py, &schema)?)?;
             if self.request.max_batches == Some(0) {
                 return Err(InputLimit::Batches.exceeded(py, 0));
             }
-            let batch = array::import_batch(take_array_capsule(py, &array)?, self.import_schema())?;
+            let batch = array::import_batch(array?, self.import_schema())?;
             self.batch(py, &batch)?;
         } else {
             return Err(unsupported(

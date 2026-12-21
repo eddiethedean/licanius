@@ -189,9 +189,7 @@ def test_nested_arrow_rejects_malformed_nested_schema_before_batch_pull(protocol
     with pytest.raises(UnsupportedInputError, match="invalid Arrow schema child array"):
         lc.arrow.read(source).validate(schema)
     assert source.pulls == 0
-    expected = {"schema": 1}
-    if protocol == "stream":
-        expected["stream"] = 1
+    expected = {"schema": 1, "stream" if protocol == "stream" else "batch": 1}
     assert source.released == expected
 
 
