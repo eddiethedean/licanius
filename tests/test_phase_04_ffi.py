@@ -52,12 +52,27 @@ def replace(raw, key, value, owner=None):
 def track(owner_address, layout, kind, tracked, patch=None):
     raw = layout.from_address(owner_address)
     original = RELEASE(raw.release)
-    restore = patch(raw) if patch is not None else None
+    restore = None
+    root_fields = {}
+    if patch is not None:
+        # The root may move after export. Patch a private copy so restore
+        # closures can still refer to it, and restore the moved root below.
+        header = layout.from_buffer_copy(raw)
+        restore = patch(header)
+        for name, _ in layout._fields_:
+            previous = getattr(raw, name)
+            patched = getattr(header, name)
+            if previous != patched:
+                root_fields[name] = previous
+                setattr(raw, name, patched)
     released = tracked.released
 
     @RELEASE
     def release(moved):
         released[kind] += 1
+        moved_root = layout.from_address(moved)
+        for name, previous in root_fields.items():
+            setattr(moved_root, name, previous)
         if restore is not None:
             restore()
         original(moved)
@@ -118,6 +133,43 @@ class TrackedStream(Tracked):
     def __arrow_c_stream__(self, requested_schema=None):
         assert requested_schema is None
         return self.capsule
+
+
+def test_tracked_export_restores_moved_root_and_borrowed_child():
+    released = []
+
+    @RELEASE
+    def release(address):
+        moved = _CArrowArray.from_address(address)
+        released.append((moved.length, child(moved, 0).null_count))
+        moved.release = None
+
+    leaf = _CArrowArray(length=1, null_count=0)
+    children = (c.c_void_p * 1)(c.addressof(leaf))
+    root = _CArrowArray(length=1, n_children=1, children=c.addressof(children),
+                        release=c.cast(release, c.c_void_p).value)
+
+    def patch(header):
+        restore_root = replace(header, "length", 2)
+        restore_child = replace(child(header, 0), "null_count", 1)
+
+        def restore():
+            restore_root()
+            restore_child()
+
+        return restore
+
+    tracked = Tracked()
+    track(c.addressof(root), _CArrowArray, "batch", tracked, patch)
+    assert root.length == 2 and leaf.null_count == 1
+    moved = _CArrowArray.from_buffer_copy(root)
+    root.release = None
+    root.length = 9
+    RELEASE(moved.release)(c.addressof(moved))
+
+    assert root.length == 9
+    assert released == [(1, 0)]
+    assert tracked.released == {"batch": 1}
 
 
 def patch_values(array, payload):
