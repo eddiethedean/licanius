@@ -25,8 +25,8 @@ raw = {}
 for module in workers:
     label = module.__name__
     raw[label] = dict(wheels=module.wheel_inventory(root / (label + "-wheels"), root / label), cases={})
-for route in ["arrow"]:
-    cases = [(case,4096,31) for case in ("nested","ordered","dense")]
+for route in ("records", "arrow"):
+    cases = [(case,4096,31) for case in (("nested",) if route == "records" else ("nested", "ordered", "dense"))]
     for case, rows, samples in cases:
         key = f"{route}.{case}.{rows}.{samples}"
         for pair in range(16):
