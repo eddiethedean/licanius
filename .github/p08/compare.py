@@ -11,7 +11,7 @@ if len(sys.argv) == 2:
     root = Path(sys.argv[1])
     labels = ["baseline", "previous", "probe", "candidate"]
     pairs = []
-    for i in range(8):
+    for i in range(12):
         order = labels[i%4:] + labels[:i%4]
         if i >= 4:
             order.reverse()
@@ -62,18 +62,18 @@ class Quantity(lc.ValidationModel):
     qty: Annotated[lc.Int64, lc.Ge(1)]
 
 stats = {}
-def time_call(name, invoke, warm=7, samples=15):
+def time_call(name, invoke, warm=25, samples=31):
     for _ in range(warm):
         invoke()
     times = []
     for _ in range(samples):
         start = perf_counter_ns()
-        invoke()
+        result = invoke()
         times.append(perf_counter_ns()-start)
+        del result
     stats[name] = times
 
-cases = ["plain", "cap100", "predicate", "valid_pred", "single", "triple", "reverse",
-         "flags", "nulls", "shared", "small", "large", "plain_again"]
+cases = ["plain", "predicate", "reverse", "triple", "single", "plain_again"]
 for name in cases[::1 if int(iteration)%2 == 0 else -1]:
     shape = dict(single=Single, triple=Triple, flags=Flags, nulls=Maybe).get(name, Pair)
     class Row(lc.ValidationModel):
@@ -110,7 +110,7 @@ for name in cases[::1 if int(iteration)%2 == 0 else -1]:
     def direct(): return native(rows,max_errors=cap)
     assert direct()[2 if new else 1] == count
     time_call(name,public)
-    if name in ("plain","predicate","flags","nulls","reverse"):
+    if name in ("plain", "reverse"):
         time_call(name+".native",direct)
     del rows
 
@@ -126,6 +126,26 @@ for n in (4096,65536):
     assert data == rows == [{"qty":3}]*n
     if new:
         assert all(a is not b for a,b in zip(rows,data)) and len(set(map(id,data))) == n
+    else:
+        assert all(a is b for a,b in zip(rows,data))
     del report,data
-    time_call("normalize."+str(n),normalize,25,31)
+    # Keep the result alive through the stop timestamp, matching the release controls.
+    samples, free_times = [], []
+    for i in range(56):
+        start = perf_counter_ns()
+        result = normalize()
+        stop = perf_counter_ns()
+        del result
+        free = perf_counter_ns()
+        samples.append(stop-start)
+        free_times.append(free-stop)
+    stats["normalize."+str(n)] = samples[25:]
+    stats["dispose."+str(n)] = free_times[25:]
+    if not new:
+        def owned():
+            report, data = normalize()
+            return report, [item.copy() for item in data]
+        time_call("owned."+str(n),owned)
+    else:
+        stats["owned."+str(n)] = samples[25:]
 print(json.dumps(stats))

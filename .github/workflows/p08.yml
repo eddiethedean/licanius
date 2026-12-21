@@ -1,4 +1,4 @@
-name: PR 150 P08 Same-host Records Diagnostics
+name: PR 150 P08 Retained Results and Reordered Keys
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -131,6 +131,13 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
+          if grep -q 'EPYC 7763' "$RUNNER_TEMP/evidence/environment.txt"; then
+            mkdir -p "$RUNNER_TEMP/replay/evidence"
+            ln -s "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/replay/baseline"
+            ln -s "$RUNNER_TEMP/probe" "$RUNNER_TEMP/replay/candidate"
+            taskset -c "$cpu" python .github/p08/isolate.py "$RUNNER_TEMP/replay"
+            cp "$RUNNER_TEMP/replay/evidence/isolate.json" "$RUNNER_TEMP/evidence/"
+          fi
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
