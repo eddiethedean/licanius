@@ -269,9 +269,12 @@ def test_nested_pairs_preserve_diagnostics_across_dictionary_layouts(cases, cap,
     assert [tuple(row["pair"].items()) for row in rows] == snapshots
 
 
-@given(st.sampled_from((1023, 1024, 4095, 4096, 8191, 8192, 12289, 16383, 16384)),
+@given(st.sampled_from((1023, 1024, 4095, 4096, 8191, 8192, 12289, 16383, 16384,
+                        32767, 32768, 65535, 65536, 65537, 131071, 131072, 131073)),
        st.integers(1, 120), st.booleans())
 @example(8192, 5, True)
+@example(65536, 3, True)
+@example(65537, 1, False)
 def test_uniform_output_strategies_keep_ownership_and_budget(rows, quantity, coerce):
     original = {"quantity": quantity}
     reader = lc.records.read([original] * rows)

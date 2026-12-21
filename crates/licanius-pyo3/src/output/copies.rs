@@ -116,8 +116,8 @@ pub(super) fn extend(
 /// uniform rows with identical key and value objects are interchangeable.
 /// No references survive the call and correctness is allocator independent.
 pub(super) fn distribute_tail(rows: &Bound<'_, PyList>) -> PyResult<()> {
-    const BLOCK: usize = 12 * 1024;
-    const MAX_SWAPS: usize = 8;
+    const BLOCK: usize = 8 * 1024;
+    const MAX_SWAPS: usize = 16;
     let n = rows.len();
     if n <= BLOCK {
         return Ok(());
