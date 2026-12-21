@@ -1,4 +1,4 @@
-name: PR 150 P08 EPYC 9V74 Repeat on Exact Wheels
+name: PR 150 P08 EPYC 9V74 and 7763 Repeat on Exact Wheels
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,13 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - name: Identify runner
         id: cpu
         run: |
           lscpu
-          if grep -q 'EPYC 9V74' /proc/cpuinfo; then echo amd=yes >> "$GITHUB_OUTPUT"; fi
+          if grep -Eq "EPYC (7763|9V74)" /proc/cpuinfo; then echo amd=yes >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.cpu.outputs.amd == 'yes'
         with:
