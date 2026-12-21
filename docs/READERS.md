@@ -8,7 +8,7 @@ search:
 # Phase 0.13 reader-first Python API
 
 **Reader design for 0.13.0.** The [phase plan](phases/0.13.md) records the acceptance criteria.
-The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. The [API reference](API.md) describes the public 0.13.0 interface. This page also records design proposals and targets. See the [release notes](releases/0.13.0.md#known-limitations) for implementation limits. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates.
+The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. The [versioned 0.13.0 API reference](https://licanius.readthedocs.io/en/v0.13.0/docs/API/) describes that release. See the [current API reference](API.md) for the columns reader and portable contract functions. This page also records design proposals and targets. See the [release notes](releases/0.13.0.md#known-limitations) for implementation limits. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates.
 
 ## Start with the data
 

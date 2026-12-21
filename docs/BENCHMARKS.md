@@ -1,6 +1,22 @@
 # Benchmark results
 
-Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
+Compare validation calls on Arrow data, Python records, Python columns and JSON. Each table identifies the measured workload and reporting contract.
+
+## 0.14.0 contract and columns benchmarks
+
+On macOS ARM64 with CPython 3.11.14, installed 0.14.0 wheels built from `680728fe` validated one million nested orders with 244 failures and the same first 100 ordered findings as the published 0.13.0 records reader. Times are medians of three process medians with five timed calls per process.
+
+| Prepared input | Version | Median scan | Managed workspace |
+|---|---|---:|---:|
+| Python records | Published 0.13.0 | 156.236 ms | 68,272 bytes |
+| Python records | 0.14.0 at `680728fe` | 158.826 ms | 68,272 bytes |
+| Python columns | 0.14.0 at `680728fe` | 170.419 ms | 57,488 bytes |
+
+The 0.14 runs loaded a 555-byte contract before the warm scans. On the columns path, median export took 0.096 ms, median load took 0.251 ms, and median load through first validation report took 174.182 ms. The archives report prepared source size and sampled process RSS separately from managed workspace. [Raw measurements](benchmark-results/phase-014-remediation-macos-arm64.json) · [Reproduce the workload](../benchmarks/README.md#phase-014-contracts-and-columns)
+
+Columns used 57,488 managed bytes for this schema at 100,000, 1 million and 5 million rows. With 500 integer fields at cap zero, columns validation used 8,956 bytes and records used 1,244 bytes. With 500 integer fields at cap 100, columns normalization used 89,856 bytes and records used 33,444 bytes. The columns workspace target remains open for these cases. [Workspace probes](releases/0.14.0.md#portable-contract-and-flat-columns-verification)
+
+The earlier `9b4c9d74` run also timed conversion from existing columns to row dictionaries inside the call. That route took 367.117 ms, and prepared columns took 176.766 ms on the same build. [Earlier transposition comparison](releases/0.14.0.md#known-performance-differences)
 
 ## 0.13.0 reader benchmarks
 

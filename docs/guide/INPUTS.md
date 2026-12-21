@@ -8,6 +8,7 @@ Licanius checks flat and nested batches against a compiled schema. Reports give 
 | Ordered CPU Arrow rows in one or more batches | Compile [dataset rules](DATASETS.md) and call `lc.arrow.read(source).validate` once | Adjacent comparisons and exact counts or sums for contiguous groups. |
 | Flat CPU Arrow data with selected UTF-8 or Large UTF-8 columns to convert | `lc.arrow.read(source, text_sources=...).validate(Model, coerce=True)` or `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` | A coercibility report or a report and a bounded typed PyArrow table. Key the source layout by Python field name. |
 | Python dictionaries | `lc.records.read_one(row).validate` or `lc.records.read(rows).validate` | A report from one dictionary or a finite iterable. Key order is immaterial. |
+| One Python dict of equal-length lists or tuples | `lc.columns.read(data).validate` | A report with schema findings for name mismatches or row positions for cell findings. Normalize to a fresh dict of lists. |
 | One UTF-8 JSON array as exact `bytes` | `lc.json.read(data).validate` | A report across element positions, or a document exception for bad framing or syntax. |
 | Python dictionaries or JSON that need scalar conversion | `lc.records.read(rows).validate(Model, coerce=True)` or `lc.json.read(data).validate(Model, coerce=True)` | Report on coercibility. Use `lc.records.read(rows).normalize` or `lc.json.read(data).normalize` when you need normalized rows. |
 | CSV or Parquet files | [CSV tutorial](CSV_RECORDS.md) or [Parquet tutorial](PARQUET.md) | Read through the producer, then validate dictionaries or an Arrow reader. |
@@ -33,6 +34,8 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | Arrow views, fixed-size binary, encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
 Arrow-specific declarations need a model derived from `lc.arrow.Model`. Install the Arrow adapter to read Arrow inputs. The base installation can validate compatible logical values in Python records. [Direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) works without PyArrow for compatible validation sources. Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
+
+Python columns use the same cell representations as strict Python records. Names are checked before cells. Column lengths must match, including for ignored columns. [Column input, diagnostics and output](COLUMNS.md)
 
 ## Decide whether it fits
 

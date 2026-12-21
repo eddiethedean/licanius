@@ -59,7 +59,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
     assert f"[Known performance differences](docs/releases/{version}.md#known-performance-differences)" in home
-    assert "[Run the benchmark](benchmarks/README.md#phase-013-reader-comparison)" in home
+    assert "[Run the benchmark](benchmarks/README.md#phase-014-contracts-and-columns)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
@@ -73,12 +73,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         "\n## Publication\n", 1
     )[1]
     assert "`manifest.json`" in publication and "`digests.sha256`" in publication
-    if "The public release links and artifact checksums are pending verification." in publication:
-        for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
-            assert f"`{project}`" in publication
-    else:
-        assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
-        assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
+    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
+    for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
+        assert f"https://pypi.org/project/{project}/{version}/#files" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     # Earlier README anchors stay valid on the sections that replaced them.
     for heading, previous_slug in (

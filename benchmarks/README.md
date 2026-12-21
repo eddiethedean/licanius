@@ -6,17 +6,23 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
-## Running the current benchmarks
+## Phase 0.14 contracts and columns
 
-Use the 0.13 reader API for current builds. For a comparison with 0.12.2, use that release's schema-first route in the baseline worker. Put the facade, API, records, JSON and Arrow wheels from one build and platform together in a directory. Pass the facade wheel to runners that take a wheel path. For comparisons that verify a baseline revision, generate the adjacent `wheel-manifest.json` with the build command below. Install the pinned producer and conditional typing dependency before the offline Licanius install.
+Run from the repository root with 0.14.0 installed in a virtual environment. The first three routes use the base package. The Arrow route uses the Arrow extra and the tested PyArrow pin. Each process checks the exact count and capped findings before reporting timings. Run each command three times to collect separate process samples.
 
 ```bash
-python -m pip install -r requirements-dev.txt
-python benchmarks/run_refactor_compatibility.py --build-wheel HEAD --out "$benchmark_run/wheels"
-python -m pip install --no-index --find-links "$benchmark_run/wheels" "licanius[arrow,json]==0.13.0"
+python -m pip install --only-binary=:all: "licanius==0.14.0"
+python -I benchmarks/run_phase_14.py records sparse
+python -I benchmarks/run_phase_14.py columns sparse
+python -I benchmarks/run_phase_14.py transpose sparse
+
+python -m pip install --only-binary=:all: "licanius[arrow]==0.14.0" "pyarrow==23.0.1"
+python -I benchmarks/run_phase_14.py arrow sparse
 ```
 
-The numbered workloads retain their fixture names. Historical releases, charts and their commands refer to the runner at the corresponding Git revision. Run those revisions separately to reproduce earlier measurements.
+`records` and `columns` prepare their respective inputs before timing. `transpose` starts with columns and builds row dictionaries inside each timed call. The JSON result records separate export, load and load-through-first-report times, warm scan samples, source size and managed workspace. Choose `--rows 100000` or `--rows 5000000` to measure the reservation at a different row count. For a locally built candidate, follow the contributor wheel build and installation steps. [Contributor setup](../CONTRIBUTING.md#local-setup-and-checks) · [0.14 workload results](../docs/BENCHMARKS.md#0140-contract-and-columns-benchmarks)
+
+The numbered workloads below retain their fixture names. Use the corresponding release revision for historical runners and charts.
 
 ## Adapter competitor charts
 

@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers the Licanius 0.14.0 candidate. Python records and columns work with the candidate base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Licanius 0.14.0. The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers the Licanius 0.14.0 candidate. Python records and columns 
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.13.0 release notes](releases/0.13.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-013) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.14.0 release notes](releases/0.14.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-014) for changes.
 
 ## Models and descriptors
 
@@ -181,7 +181,7 @@ Use an exact `bool` for `strict` and either `"skip"` or `"fail"` for `on_null`. 
 
 Steps and integer bounds require exact Python integers. For an integer type with endpoints `lo` and `hi`, steps range from `lo - hi` through `hi - lo`. Counts range from zero through `2**64 - 1`. Sum bounds must fit the mathematical total domain of up to that many rows, including zero. Supply at least one bound. If both are present, `lower <= upper` must hold.
 
-With dataset rules, `check_schema` only verifies metadata. Record, JSON and
+With dataset rules, `check_schema` only verifies metadata. Records, columns, JSON and
 Arrow text validation return an unsupported report before reading the source.
 Normalization returns `(report, None)`, and `estimate_workspace` on those
 readers returns the `UnsupportedReason`. On an Arrow reader, use the same cap
@@ -193,7 +193,7 @@ ceiling and shows one effective worker for nonempty input or zero for empty inpu
 
 ## CompiledSchema
 
-Construct using `Model.compile()`, with optional `predicates` and `dataset_rules` tuples. `fields` is a tuple of Python field names in final schema order, including inherited fields. `model_name` is the name of the class you compiled. The object is immutable. Pass it to any reader method in place of the model class.
+Construct using `Model.compile()`, `compile_schema()` or `load_contract()`. `Model.compile()` accepts optional `predicates` and `dataset_rules` tuples. `fields` is a tuple of Python field names in final schema order, including inherited fields. `model_name` gives the compiled class name, `RuntimeSchema` for a runtime schema, or the name stored in a portable contract. The object is immutable. Pass it to any reader method in place of the model class.
 
 ### Portable schemas and runtime fields
 
@@ -201,7 +201,7 @@ Construct using `Model.compile()`, with optional `predicates` and `dataset_rules
 
 `compile_schema(fields, *, extra="forbid", limits=ContractLimits())` takes a nonempty tuple of `RuntimeField(name, declaration)` objects. Supply a built-in scalar descriptor such as `Int64().where(Gt(0)).alias("qty")`. Runtime schemas have the display name `RuntimeSchema`.
 
-`ContractLimits` sets the artifact length, JSON depth, field count, metadata bytes and managed scratch ceilings. Invalid options raise `InvalidOptionError`. Invalid schemas or wire data raise `SchemaError`. Configurable size limits raise `LimitExceededError`, and insufficient managed scratch raises `MemoryBudgetError`. An installed native adapter supplies schema compilation and validation checks. See the [format and limits](phases/0.14.md#portable-artifact-version-1) for the candidate.
+`ContractLimits` sets the artifact length, JSON depth, field count, metadata bytes and managed scratch ceilings. Invalid options raise `InvalidOptionError`. Invalid schemas or wire data raise `SchemaError`. Configurable size limits raise `LimitExceededError`, and insufficient managed scratch raises `MemoryBudgetError`. An installed native adapter supplies schema compilation and validation checks. The default ceilings are 2 MiB of artifact bytes, JSON depth 128, 4,096 fields, 8 MiB of metadata and 256 MiB of managed scratch. [Portable contracts guide](guide/CONTRACTS.md) · [Format and limits](phases/0.14.md#limits-and-failure-behavior)
 
 ```python
 import licanius.api as api
@@ -225,9 +225,9 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `lc.json.read(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `lc.arrow.read(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
-The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records.
+The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.columns.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records and columns.
 
-All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Subclass `lc.columns.Reader` for an exact mapping of columns. Each accepts a single settings type parameter.
+All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Subclass `lc.columns.Reader` for an exact dict of columns. Each accepts a single settings type parameter.
 
 Use `isinstance(reader, lc.records.SingleReader)` for a single record or `isinstance(reader, lc.records.Reader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
 
@@ -241,7 +241,7 @@ All four reader modules are importable in the base installation. Calling a JSON 
 
 ### Column inputs
 
-Every column counts toward the common length, including ignored or excluded columns. A non-string key or value other than an exact list or tuple raises `UnsupportedInputError`. A ragged mapping raises `ColumnLengthError` with `column_name`, `expected_length` and `actual_length`. The reader resolves required column names, accepted aliases and extras before accessing cells. Name findings use schema scope and metadata stage. Cell findings use zero-based row indices. Output lists follow model order and are charged by their actual shape.
+Every column counts toward the common length, including ignored or excluded columns. A key other than an exact `str`, or a value other than an exact list or tuple, raises `UnsupportedInputError`. Unequal lengths raise `ColumnLengthError` with `column_name`, `expected_length` and `actual_length`. The reader checks lengths, `max_rows` and column names before accessing cells. Name findings use schema scope at the metadata stage, with zero examined rows. Cell findings use zero-based row indices. Output lists follow model order and are charged by their actual shape. [Columns guide](guide/COLUMNS.md)
 
 ### validate
 
@@ -253,7 +253,7 @@ reader.validate(model, *, coerce=False, options=None) -> ValidationReport
 
 **Returns** A frozen `ValidationReport`. Invalid values never raise.
 
-**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows` or `max_batches`, `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `JsonDocumentError` for a malformed JSON document, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
+**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows` or `max_batches`, `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `JsonDocumentError` for a malformed JSON document, `ColumnLengthError` for unequal column lengths, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
 
 **Example**
 
@@ -278,7 +278,7 @@ reader.normalize(
 ) -> tuple[ValidationReport, output | None]
 ```
 
-**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB. When the reader's input limit is `None`, batch records and JSON normalization allow up to 1,000,000 rows and Arrow normalization allows up to 65,536 batches. Set an explicit reader limit to change the input ceiling. [Memory and limits](guide/RESOURCES.md#stream-and-row-limits)
+**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB. When the reader's input limit is `None`, batch records, columns and JSON normalization allow up to 1,000,000 rows and Arrow normalization allows up to 65,536 batches. Set an explicit reader limit to change the input ceiling. [Memory and limits](guide/RESOURCES.md#stream-and-row-limits)
 
 **Returns** `(report, output)` for a valid scan and `(report, None)` for an invalid or unsupported one. The input is never mutated. Arrow output keeps any shared source buffers alive after the reader closes.
 
@@ -397,7 +397,7 @@ Reports, issues and estimates are immutable. Reports omit source data and cell v
 | `ValidationReport` field | Meaning |
 |---|---|
 | `operation: ValidationOperation` | `validate`, `normalize`, or `check_schema` |
-| `stage: ValidationStage \| None` | `metadata` for an Arrow schema result, `data` after a scan, `None` for an unsupported request |
+| `stage: ValidationStage \| None` | `metadata` for Arrow schema results and columns with name findings, `data` after a scan, `None` for an unsupported request |
 | `status: ValidationStatus` | `valid`, `invalid`, or `unsupported` |
 | `rows_examined: int` | Number of rows examined. Zero for an unsupported operation. |
 | `error_count: int \| None` | Exact total issues for a completed check. An unsupported outcome has no count. |
@@ -486,9 +486,9 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 |---|---|
 | `exact_for_matching_declared_schemas` | Serial Arrow capacity for matching inputs. A metadata mismatch can need additional managed diagnostic space. |
 | `conservative_for_requested_workers` | Arrow capacity for the requested worker ceiling. Actual partition planning can use fewer workers. |
-| `exact_for_reserved_rust_vectors` | Reserved native capacity for Python records. Returned Python objects use separate memory. |
+| `exact_for_reserved_rust_vectors` | Reserved capacity for flat Python records or columns. Columns can also include a `column_metadata` reservation. Returned Python objects use separate memory. |
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
-| `exact_for_reserved_nested_vectors` | Reserved native capacity for nested Python records. |
+| `exact_for_reserved_nested_vectors` | Reserved capacity for nested Python records or columns. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
 | `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. |
 
@@ -546,7 +546,9 @@ Coercion validates token grammar before interpreting numeric value, then finite/
 
 The table's name and order codes apply to top-level fields. Below a top-level field, a missing, extra, duplicate, or reordered struct child produces one `physical_type` issue for the enclosing field, as does a mismatched child type. Inspect `expected_type` and `actual_type` for the nested layouts. [Nested schema troubleshooting](guide/TROUBLESHOOTING.md#an-invalid-metadata-stage-report)
 
-Metadata issues appear in the table's order. Duplicates and extras follow source order. Missing fields, order mismatches, and type mismatches follow declaration order within each code. Reports may contain independent issues for the same field.
+Arrow metadata issues appear in the table’s order. Duplicates and extras follow source order. Missing fields, order mismatches, and type mismatches follow declaration order within each code. Reports may contain independent issues for the same field.
+
+Columns report at most one name issue per active field, in model order. A forbidden Python spelling takes precedence over duplicate or missing names. Extra names follow in Unicode code point order. Column-name issues have `row=None` and `source_index=None`. [Column name handling](guide/COLUMNS.md#input-shape-and-names)
 
 ## Exceptions
 
@@ -566,6 +568,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 | `CountOverflowError` (also `OverflowError`) | Exact count exceeded its supported native range |
 | `ProducerError` | Export, iterator or stream callback failure; inspect the chained cause when available |
 | `LimitExceededError` | Source has more items than allowed; `limit_name: str`, `limit: int` |
+| `ColumnLengthError` (also `ValueError`) | Unequal lengths in a columns source. Carries `column_name: str`, `expected_length: int` and `actual_length: int`. |
 | `JsonDocumentError` (also `ValueError`) | JSON syntax, framing, UTF-8, duplicate-key or trailing-input failure; `code: str`, `byte_offset: int` |
 | `ValidationError` | Explicit raising helper; `report: ValidationReport` |
 
@@ -607,4 +610,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.13.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.14.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

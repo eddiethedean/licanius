@@ -20,7 +20,9 @@ See [model inheritance](SCHEMAS.md#share-fields-with-inheritance) for examples a
 
 ## An invalid metadata-stage report
 
-Compare the source names, order, and physical types with the declaration. Inspect `lc.arrow.read(table).check_schema(Model, table.schema).errors` when metadata is available. A `validate` call on incompatible data returns the same issues with `report.stage == "metadata"`, and `raise_for_errors()` raises `SchemaMismatchError` for it. Look at `report.truncated` before treating the issue sample as complete.
+For columns, check missing or conflicting field spellings and forbidden extra columns. The report contains schema findings with zero examined rows. If the source columns have unequal lengths, the call raises `ColumnLengthError` with the first mismatched column and both lengths. [Columns guide](COLUMNS.md#input-shape-and-names)
+
+For Arrow, compare the source names, order, and physical types with the declaration. Inspect `lc.arrow.read(table).check_schema(Model, table.schema).errors` when metadata is available. A `validate` call on incompatible data returns the same issues with `report.stage == "metadata"`, and `raise_for_errors()` raises `SchemaMismatchError` for it. Look at `report.truncated` before treating the issue sample as complete.
 
 A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. For nested columns, check struct child order and types and use standard 32-bit-offset lists. [Worked Parquet example](PARQUET.md) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [Encoded declarations](ARROW.md#encoded-columns)
 
@@ -32,7 +34,7 @@ Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a su
 
 For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records.read(rows).validate` raises `UnsupportedInputError`. Use `lc.records.read_one(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
-A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report or `normalize` for a report and PyArrow output. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
+A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report or `normalize` for a report and PyArrow output. Compile a second schema without dataset rules for records, columns, JSON or explicit text conversion.
 
 ## A sequence gap went undetected
 
@@ -66,7 +68,7 @@ A producer callback failed during export or iteration. Inspect the message and a
 
 ## The error list is empty or shorter than error_count
 
-`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Arrow calls and records calls without an embedded decoder for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
+`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Arrow calls and on records or columns calls without an embedded decoder for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
 ## Can I validate my current data?
 

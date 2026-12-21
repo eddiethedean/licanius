@@ -1,6 +1,6 @@
 # Optional scalar coercion
 
-Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share the scalar conversion rules. For Arrow, declare selected text columns with [the separate Arrow text methods](ARROW.md#explicit-arrow-text-conversion).
+Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The columns reader applies the same conversions and returns a dict of lists. [Normalize Python columns](COLUMNS.md#conversion-output-and-workspace) The native JSON methods accept raw UTF-8 bytes and share the scalar conversion rules. For Arrow, declare selected text columns with [the separate Arrow text methods](ARROW.md#explicit-arrow-text-conversion).
 
 <!-- typecheck -->
 ```python

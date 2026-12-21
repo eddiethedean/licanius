@@ -11,7 +11,7 @@ The [0.12.2 release record](https://github.com/eddiethedean/licanius/blob/v0.12.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
-The [published 0.13 reader API](docs/READERS.md) is the baseline. [ADR-044](docs/DECISIONS.md#adr-044--2026-12-18--reader-first-python-api) sets the sequence through 0.19. [ADR-047](docs/DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014) adds columns to 0.14 and [ADR-048](docs/DECISIONS.md#adr-048--2026-12-21--separate-parquet-variant-qualification) moves Variant to 0.21. Each phase needs separate implementation and release approval. All future gates are pending.
+The [0.13 reader API](docs/READERS.md) is the baseline for 0.14. For later phases, build on the [portable contracts and columns reader](docs/releases/0.14.0.md). [ADR-044](docs/DECISIONS.md#adr-044--2026-12-18--reader-first-python-api) sets the sequence through 0.19. [ADR-047](docs/DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014) adds columns to 0.14 and [ADR-048](docs/DECISIONS.md#adr-048--2026-12-21--separate-parquet-variant-qualification) moves Variant to 0.21. Each phase needs separate implementation and release approval. All future gates are pending.
 
 ## Scope after 0.13
 
@@ -314,7 +314,7 @@ See the [reader API follow-ups](#reader-api-follow-ups) for work outside these g
 
 > **User story** As a pipeline maintainer, I want to export a versioned validation contract and load it in another job so I can deploy the same field definitions and rules across environments.
 
-Review the proposed [Python interface](docs/phases/0.14.md#proposed-python-interface), [version 1 format](docs/phases/0.14.md#portable-artifact-version-1) and [limits](docs/phases/0.14.md#limits-and-failure-behavior) before approving the [work packages](docs/phases/0.14.md#work-packages). Save and reuse a compiled validation schema across deployments. Build on the resolved model description from 0.13 and define a versioned, round-trippable [contract artifact](docs/CONTRACT.md#portable-contracts-014) with equivalent validation semantics and no user-code execution when loading.
+Save and reuse a compiled validation schema across deployments. The [portable contract guide](docs/guide/CONTRACTS.md) covers the Python API. The phase plan records the [version 1 format](docs/phases/0.14.md#portable-artifact-version-1), [limits](docs/phases/0.14.md#limits-and-failure-behavior) and [work packages](docs/phases/0.14.md#work-packages).
 
 - Specify exactly which released rules the artifact represents. Preserve effective field order, field identities and all input and output names defined by 0.13, extra and exclusion policies, supported format declarations, nullability, nested paths, physical layouts and lossless literal parameters, including UInt64 and supported decimal parameters. Reject unsupported artifact versions, declarations and rules explicitly.
 - Add an explicit runtime schema compiler for ordered scalar descriptors with source names, physical types, nullability and supported constraints. Use the same immutable validation plans as class declarations and artifact loading for equivalent schemas. [Runtime descriptors](https://github.com/eddiethedean/licanius/issues/74)
@@ -464,4 +464,4 @@ Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet
 
 ## Next work
 
-The 0.13.0 reader-first API is published. The next planned phase is 0.14.0 portable validation contracts. [0.13.0 publication record](docs/releases/0.13.0.md#publication) · [0.14.0 plan](docs/phases/0.14.md)
+Phase 0.14 introduces Python portable validation contracts, a columns reader and standalone dotted imports. Its publication and qualification status are recorded in the release notes. Phase 0.15 plans to load the same contract in Python and Node.js. [0.14.0 release notes](docs/releases/0.14.0.md) · [0.15 scope](#0150--nodejs-arrow-validation)

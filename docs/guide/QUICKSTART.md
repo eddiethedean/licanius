@@ -5,7 +5,7 @@ Declare one model and pass it to a reader for each batch. Choose the route that 
 
 | Existing input | Start here | Install |
 |---|---|---|
-| Python columns | [Python columns](#python-columns) | `licanius.columns` in the 0.14 candidate |
+| Python columns | [Python columns](#python-columns) | `licanius` or `licanius.columns` |
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
 | Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
@@ -150,8 +150,7 @@ The row and list indices start at zero. Use `Alias` to match an external key, an
 
 ## Python columns
 
-Install the Phase 0.14 candidate and import the standalone reader. Every
-column must be an exact list or tuple with the same length as its siblings.
+Install the columns adapter or the facade. Pass a built-in dict whose values are built-in lists or tuples of the same length. [Standalone installation](INSTALL.md#standalone-adapters) · [Columns guide](COLUMNS.md)
 
 <!-- typecheck -->
 ```python

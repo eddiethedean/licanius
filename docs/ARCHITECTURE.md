@@ -14,12 +14,13 @@ For Phase 0.8 exact fixed-width leaves, the Python compiler supplies canonical r
 licanius
   Public Python facade
       |
-licanius-api
+licanius.api
   Models, settings, reader lifecycle, schema preparation and public reports
       |
-      +-- licanius-records  Exact dict traversal and fresh output containers
-      +-- licanius-json     Native byte parser and optional Python output
-      +-- licanius-arrow    CPU C Data and C Stream import, optional Arrow output
+      +-- licanius.records  Exact dict traversal and fresh output containers
+      +-- licanius.columns  Checked column binding and shared Python cell traversal
+      +-- licanius.json     Native byte parser and optional Python output
+      +-- licanius.arrow    CPU C Data and C Stream import, optional Arrow output
                 |
                 +-- licanius-core       Rust Arrow layouts and execution
   All adapters share licanius-pyo3      Native schema translation and result protocol
@@ -28,9 +29,9 @@ licanius-api
 
 The engine and core crates are Python-independent. The engine defines shared schemas, scalar rules and conversions. The core connects those rules to Arrow layouts and owns native Arrow scans. The flat Arrow executor separates partition sizing and worker lifecycle, ordered merging, borrowed layouts, dictionary caches and large-cap prefix filling. All workers join before the imported batch can be released. The nested Arrow scanner borrows each imported batch and accepts an interrupt check from the caller.
 
-The PyO3 crate shares declaration translation, boundary checks and native result encoding across adapters. The Arrow adapter owns producer discovery, capsule and stream lifetimes, and GIL transitions for native scans. The records adapter traverses exact dictionaries and handles iteration and limit probing. The JSON adapter uses a native byte reader and prepares key and scalar lookups. Direct report-only scans avoid output allocation. The Python preparation path can stage temporary data for naming, projection or embedded formats.
+The PyO3 crate shares declaration translation, boundary checks and native result encoding across adapters. The Arrow adapter owns producer discovery, capsule and stream lifetimes, and GIL transitions for native scans. The records adapter traverses exact dictionaries and handles iteration and limit probing. The columns adapter binds source columns once and uses the shared Python cell traversal. The JSON adapter uses a native byte reader and prepares key and scalar lookups. Direct report-only scans avoid output allocation. The Python preparation path can stage temporary data for naming, projection or embedded formats.
 
-`licanius-api` resolves declaration scopes in `_annotations.py`, lowers ordered declarations in `_compiler.py`, and caches immutable schemas in `_schema_cache.py`. The facade and direct adapters expose the same shared reader and report classes. Direct CPU Arrow validation can use a compatible producer without PyArrow. Returning a normalized Arrow table requires PyArrow. Arrow Rust array, buffer and schema dependencies are pinned in `Cargo.lock`.
+`licanius.api` resolves declaration scopes in `_annotations.py`, lowers ordered declarations in `_compiler.py`, and caches immutable schemas in `_schema_cache.py`. The facade and direct adapters expose the same shared reader and report classes. Direct CPU Arrow validation can use a compatible producer without PyArrow. Returning a normalized Arrow table requires PyArrow. Arrow Rust array, buffer and schema dependencies are pinned in `Cargo.lock`.
 
 The compiler builds immutable struct and list descriptors from reusable models and supported TypedDict declarations. It shares acyclic child definitions, resolves supported forward annotations, and retains alias, nullability, and constraint metadata at each reference. Arrow, Python records, and JSON use these descriptors with bounded traversal state, typed paths, and checked counters. Nested Arrow scans are serial. Inaccessible descendants are skipped when a parent is null or has the wrong shape. An accessible list still validates its items when the length rule fails. Python traversal checks active ancestors for cycles and validates shared acyclic containers at each occurrence. Explicit Python normalization returns fresh dictionaries and lists, including containers whose values already match the schema. Returned Python objects are accounted for separately from managed native workspace.
 
@@ -57,6 +58,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | `crates/licanius-pyo3/src/` | Shared native schema translation, protocol and Python boundary helpers |
 | `crates/licanius-arrow/src/` | Arrow metadata preflight, C Data and C Stream ownership and batch acquisition |
 | `crates/licanius-records/src/` | Exact dictionary traversal, strict validation, explicit conversion and independent output containers |
+| `crates/licanius-columns/src/` | Native provider for the columns reader and shared Python cell traversal |
 | `crates/licanius-json/src/` | Flat and nested JSON reading, bounded reporting and optional normalized output |
 | `api/licanius_api/` | Declarations, compilation, settings, reader lifecycle, route preparation, reporting and output accounting |
 | `python/licanius/` | Public facade and optional adapter discovery |

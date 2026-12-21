@@ -55,7 +55,7 @@ Each object is checked against its declared schema. Keys remain required when th
 
 ## Validate nested order items
 
-Install the [JSON extra for 0.13.0](INSTALL.md#raw-json) to run this example.
+Install the [JSON extra](INSTALL.md#raw-json) to run this example.
 
 Use a nested object or homogeneous list in the same top-level array. JSON supports numeric, Boolean, and text leaves. Use the [schema guide](SCHEMAS.md#nested-models-and-lists) for list rules and nullability.
 

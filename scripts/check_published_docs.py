@@ -96,11 +96,17 @@ class Homepage(HTMLParser):
             self._term_text.append(data)
 
 
-def verify_homepage(html, label, benchmark):
+def onboarding_anchors(version):
+    if tuple(map(int, version.split("."))) >= (0, 14, 0):
+        return ONBOARDING | {"python-columns"}
+    return ONBOARDING
+
+
+def verify_homepage(html, label, benchmark, *, onboarding=ONBOARDING):
     page = Homepage()
     page.feed(html)
     page.close()
-    missing = {f"{QUICKSTART}#{anchor}" for anchor in ONBOARDING} - page.onboarding
+    missing = {f"{QUICKSTART}#{anchor}" for anchor in onboarding} - page.onboarding
     if missing:
         raise ValueError(f"{label} missing homepage actions: {', '.join(sorted(missing))}")
     if page.has_benchmark != (benchmark is not None):
@@ -124,7 +130,7 @@ def verify_homepage(html, label, benchmark):
 def required_navigation(version, benchmark):
     pages = {
         "": set(),
-        QUICKSTART: ONBOARDING | {f"start-with-licanius-{version.replace('.', '')}"},
+        QUICKSTART: onboarding_anchors(version) | {f"start-with-licanius-{version.replace('.', '')}"},
         "docs/guide/INSTALL/": {"tested-compatibility", "build-from-source"},
         COMPATIBILITY: {"verify-release-artifacts"},
         "docs/guide/JSON_DIAGNOSTICS/": {"document-errors", "resource-limits"},
@@ -137,6 +143,10 @@ def required_navigation(version, benchmark):
         pages["docs/guide/SCHEMAS/"] = {"share-fields-with-inheritance", "combine-models-and-exclude-fields"}
         pages["docs/API/"].update({"ordered-dataset-rules", "model-inheritance"})
         pages["docs/guide/MIGRATIONS/"] = {"upgrade-from-0100"}
+    if tuple(map(int, version.split("."))) >= (0, 14, 0):
+        pages["docs/guide/COLUMNS/"] = {"input-shape-and-names"}
+        pages["docs/guide/CONTRACTS/"] = {"reuse-a-model-across-records-and-columns"}
+        pages["docs/API/"].update({"column-inputs", "portable-schemas-and-runtime-fields"})
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)
@@ -156,7 +166,7 @@ def verify_anchors(html, label, required):
 def verify_navigation_page(html, anchors, base, section, version, benchmark):
     page_url = base + section
     if not section:
-        verify_homepage(html, page_url, benchmark)
+        verify_homepage(html, page_url, benchmark, onboarding=onboarding_anchors(version))
     elif section in {COMPATIBILITY, RELEASES}:
         target = f"{RELEASES}{version}/#publication"
         expected = {base + target, f"{DOCS_ROOT}en/v{version}/{target}"}

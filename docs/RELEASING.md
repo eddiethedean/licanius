@@ -1,6 +1,6 @@
 # Releasing Licanius
 
-Licanius 0.13 uses the [coordinated Python and Rust release procedure](#013-reader-distribution-gates). CI builds and rehearses the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
+Licanius uses the coordinated Python and Rust release procedure. From 0.14 onward, apply the [dotted package release gates](#dotted-python-packages-from-014). CI builds and rehearses the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
 
 ## Release steps for 0.11 and earlier
 

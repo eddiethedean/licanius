@@ -1,13 +1,13 @@
-# licanius-records
+# licanius.records
 
-Native validation for Python dictionaries and nested records in Licanius. Installing `licanius` brings in the matching records adapter. Use `lc.records.read_one()` or `lc.records.read()` to read one dict or an iterable of dicts, or subclass `lc.records.Reader` to read your own source.
+Native validation for Python dictionaries and nested records in Licanius. Install `licanius.records` for standalone use. It pulls in matching `licanius.api` declarations and reports. The `licanius` facade also installs this adapter. Use `read_one()` for one dict, `read()` for an iterable of dicts or subclass `Reader` for a custom source.
 
 ```sh
-python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0"
+python -m pip install --only-binary=:all: "licanius.records==0.14.0"
 ```
 
 ```python
-import licanius as lc
+import licanius.api as lc
 import licanius.records as records
 
 

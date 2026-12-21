@@ -9,21 +9,21 @@
 
 **Validate batches of data against a Python schema.**
 
-Licanius checks flat and nested records in Python, UTF-8 JSON and Arrow against one compiled model. Reports give exact failure counts and an ordered, capped sample of diagnostics, and Arrow validation borrows compatible buffers instead of copying them.
+Validate Python dictionaries, Python columns, UTF-8 JSON and CPU Arrow data with a shared model. Export the model as a portable contract to reuse it in another Python process. Reports give exact failure counts and an ordered, capped sample of diagnostics. Arrow validation can borrow compatible buffers.
 
-[Documentation](https://licanius.readthedocs.io/en/v0.14.0/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.14.0/docs/API/) · [Upgrading from 0.12](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/MIGRATIONS/#upgrade-to-013) · [Release notes](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/)
+[Documentation](https://licanius.readthedocs.io/en/v0.14.0/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.14.0/docs/API/) · [Upgrading to 0.14](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/MIGRATIONS/#upgrade-to-014) · [Release notes](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/)
 
 ## Install
 
 ```bash
-python -m pip install --no-index --find-links dist --only-binary=:all: "licanius==0.14.0"
+python -m pip install --only-binary=:all: "licanius==0.14.0"
 ```
 
-Build the local wheel directory with the [candidate build instructions](https://licanius.readthedocs.io/en/v0.14.0/CONTRIBUTING/#local-setup-and-checks) for Phase 0.14. Use CPython 3.11 or later. The base install includes the native records and columns adapters, including on native Windows ARM64. Add `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#tested-compatibility)
+Use standard CPython 3.11–3.14. The base install includes the native records and columns adapters, including on native Windows ARM64. Add `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#tested-compatibility)
 
 ## <a name="quick-start"></a>Read a source
 
-Create a reader with `lc.records.read_one()`, `lc.records.read()`, `lc.json.read()` or `lc.arrow.read()`. The reader consumes the input when you call an operation. `validate` returns a report. `normalize` returns `(report, output)`, with output keyed by Python field names. Validation is strict unless you pass `coerce=True`.
+Create a reader with `lc.records.read_one()`, `lc.records.read()`, `lc.columns.read()`, `lc.json.read()` or `lc.arrow.read()`. The reader consumes the input when you call an operation. `validate` returns a report. `normalize` returns `(report, output)`, with output keyed by Python field names. Validation is strict unless you pass `coerce=True`.
 
 ```python
 from typing import Annotated
@@ -48,9 +48,15 @@ print(normalized)  # [{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity'
 
 An aliased field accepts only its alias, so a row keyed `order_id` would report `forbidden_name`. [Readers and sessions](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#readers) · [Coercion guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/COERCION/)
 
+## Validate columns and reuse a contract
+
+Use `lc.columns.read()` when your Python data already consists of named lists or tuples. Reuse the same model and rules across columns and records. To carry that model between jobs, export it with `lc.export_contract(Model.compile())` and pass the resulting bytes to `lc.load_contract()` in the receiving job.
+
+[Python columns](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/COLUMNS/) · [Export and load a contract](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/CONTRACTS/)
+
 ## Read your own source
 
-Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. The CSV example yields a one-pass iterator. A context manager keeps the source open, and repeat scans within that session require a reader that can restart traversal. [Reader sessions](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#reader-sessions)
+Subclass `lc.records.Reader`, `lc.columns.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. The CSV example yields a one-pass iterator. A context manager keeps the source open, and repeat scans within that session require a reader that can restart traversal. [Reader sessions](https://licanius.readthedocs.io/en/v0.14.0/docs/API/#reader-sessions)
 
 ```python
 import csv
@@ -122,10 +128,10 @@ except lc.ValidationError as exc:
     print(exc.report is report)  # True
 ```
 
-- **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for an Arrow schema result, `data` for a completed scan and `None` for an unsupported request.
+- **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for a schema check on Arrow or a column-name failure on columns, `data` for a completed scan and `None` for an unsupported request.
 - **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked. An unsupported request examines zero rows and has `error_count=None`.
 - **Samples.** `errors` keeps the first `max_errors` issues in a fixed order, and `truncated` tells you more were found. Each issue has a `row`, `field`, `path`, `code` and `message`, and `render_path()` prints nested paths such as `products[1].quantity`.
-- **Summaries.** With `summarize=True`, Arrow and records calls without an embedded decoder count every issue by field and code in `failure_summary`. JSON and records calls with an embedded decoder return an unsupported report for that option.
+- **Summaries.** With `summarize=True`, Arrow calls and records or columns calls without an embedded decoder count every issue by field and code in `failure_summary`. JSON calls and records or columns calls with an embedded decoder return an unsupported report for that option.
 - **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
 - **Errors.** `raise_for_errors()` raises `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for a capability gap. Each exception carries the report.
 
@@ -179,10 +185,10 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-On an Apple M4 Pro with CPython 3.11, the published 0.13.0 wheels cut paired median validation time by 23.3% versus 0.12.2 for one million nested Python records with sparse failures. Normalizing 65,536 unchanged single-field records took 9.4% longer on an EPYC 7763 runner and 7.7% longer on an EPYC 9V74 runner. [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.14.0/benchmarks/#phase-013-reader-comparison)
+In a macOS ARM64 run of 0.14.0 wheels built from `680728fe`, validating one million nested orders took 170.419 ms with prepared columns and 158.826 ms with prepared records. Columns used 57,488 managed bytes for that workload. At a cap of zero, a 500-field columns schema reserved 8,956 bytes versus 1,244 bytes for records. The benchmark guide separates contract loading, prepared input and transposition costs. [Benchmarks](https://licanius.readthedocs.io/en/v0.14.0/docs/BENCHMARKS/) · [Known performance differences](https://licanius.readthedocs.io/en/v0.14.0/docs/releases/0.14.0/#known-performance-differences) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.14.0/benchmarks/#phase-014-contracts-and-columns)
 
 ## Compatibility
 
-Native adapter wheels target x86-64 and ARM64 on Linux, macOS and Windows. Windows ARM64 covers records, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.14.0/ROADMAP/)
+Native adapter wheels target x86-64 and ARM64 on Linux, macOS and Windows. Windows ARM64 covers records, columns, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.14.0/ROADMAP/)
 
 <a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.14.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.14.0/CHANGELOG/) · [Support](https://licanius.readthedocs.io/en/v0.14.0/SUPPORT/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://licanius.readthedocs.io/en/v0.14.0/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.14.0/LICENSES/THIRD-PARTY-NOTICES/)

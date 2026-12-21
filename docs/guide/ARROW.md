@@ -289,13 +289,14 @@ The same declaration accepts logical scalar values on the Python-record path. In
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.13.0" "licanius-arrow==0.13.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.14.0" "polars==1.39.3"
 ~~~
 
 ~~~python
 from typing import Annotated
 
-import licanius as lc
+import licanius.api as lc
+import licanius.arrow as arrow
 import polars as pl
 
 
@@ -304,7 +305,7 @@ class Reading(lc.ValidationModel):
 
 
 frame = pl.DataFrame({"value": [2, 0]}, schema={"value": pl.UInt64})
-report = lc.arrow.read(frame).validate(Reading.compile(), options=lc.ValidationOptions(max_errors=1))
+report = arrow.read(frame).validate(Reading.compile(), options=lc.ValidationOptions(max_errors=1))
 assert report.rows_examined == 2 and report.error_count == 1
 assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 ~~~

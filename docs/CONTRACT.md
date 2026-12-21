@@ -331,7 +331,7 @@ Enforce the [normalization budgets](READERS.md#default-budgets-and-output-accoun
 
 ### Portable contracts (0.14)
 
-[ADR-051](DECISIONS.md#adr-051--2026-12-21--portable-contract-format-and-runtime-compiler) proposes a [versioned JSON representation](phases/0.14.md#portable-artifact-version-1), [declaration matrix](phases/0.14.md#support-matrix) and [failure behavior](phases/0.14.md#limits-and-failure-behavior) for the requirements below. These details await review.
+[ADR-051](DECISIONS.md#adr-051--2026-12-21--portable-contract-format-and-runtime-compiler) specifies a [versioned JSON representation](phases/0.14.md#portable-artifact-version-1), [declaration matrix](phases/0.14.md#support-matrix) and [failure behavior](phases/0.14.md#limits-and-failure-behavior) for the requirements below. [Public contract API](guide/CONTRACTS.md)
 
 The [14E packaging contract](phases/0.14.md#14e--dotted-distributions-and-standalone-imports) makes the same compiled declarations and public types available through standalone dotted imports and the facade. The [phase plan](phases/0.14.md) separates artifact support, scalar descriptors and the [columns reader](phases/columns-reader.md). The columns reader requires every active field, even if nullable. Resolve [name conflicts](phases/columns-reader.md#alias-acceptance-cases) once per active field in model order. A forbidden Python spelling takes precedence over duplicates and missing names. Schema name failures stop the pass before any cell is checked. Use the shared Python and primary-alias output modes. Charge [normalization output](phases/columns-reader.md#output-budget-acceptance-cases) by the actual container shape and compare records and columns with sufficient budgets for each.
 

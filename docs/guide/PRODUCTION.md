@@ -1,10 +1,10 @@
 # Use Licanius in production
 
-Use a compiled schema for repeated calls over matching data. Check `report.status` before classifying a batch. An invalid data report can drive a quarantine decision. An invalid metadata report identifies an Arrow schema mismatch, and an unsupported report identifies a request the adapter could not run. Malformed sources, producer failures, and exceeded limits raise exceptions and yield no partial report. [Reports and issues](../API.md#reports-and-issues) · [Exceptions](../API.md#exceptions)
+Use a compiled schema for repeated calls over matching data. Check `report.status` before classifying a batch. An invalid data report can drive a quarantine decision. An invalid metadata report identifies an Arrow schema mismatch or a columns name mismatch, and an unsupported report identifies a request the adapter could not run. Malformed sources, producer failures, and exceeded limits raise exceptions and yield no partial report. [Reports and issues](../API.md#reports-and-issues) · [Exceptions](../API.md#exceptions)
 
 ## Choose a workspace budget
 
-1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Arrow calls and records calls without an embedded decoder when you need counts by field and code.
+1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Arrow calls and on records or columns calls without an embedded decoder when you need counts by field and code.
 2. Estimate the matching workspace with those options. Pass a per-call `max_workspace_bytes` in bytes. Check `report.workspace.managed_bytes` and `report.workspace.categories` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
 4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow, ordered dataset and JSON scans are serial.
@@ -13,13 +13,13 @@ For large reports, the requested cap drives the native reservation even when the
 
 ## Bound and recover from producer failures
 
-Use `max_rows` for Python iterables and JSON arrays, and `max_batches` for Arrow streams. A Python iterator or Arrow stream may yield one extra item to distinguish exhaustion from excess. For a complete retry, reopen or recreate a one-pass source. For [ordered dataset rules](DATASETS.md), restart from the beginning of the dataset to recover the preceding value and any open group. An immutable JSON payload can be reused.
+Use `max_rows` for Python iterables, columns and JSON arrays, and `max_batches` for Arrow streams. A Python iterator or Arrow stream may yield one extra item to distinguish exhaustion from excess. For a complete retry, reopen or recreate a one-pass source. For [ordered dataset rules](DATASETS.md), restart from the beginning of the dataset to recover the preceding value and any open group. An immutable JSON payload can be reused.
 
 Set wall-clock deadlines on any reader or callback that can block. The validation limits count input items. Arrow checks signals between batches. Nested Arrow and nested JSON scans also check periodically during native traversal. With a flat JSON schema, pending signals are handled on return to Python. Python record validation checks signals on the main interpreter thread between groups of records. A blocked producer pull can delay those checks. [Arrow execution and signals](ARROW.md#native-partitions) · [Python record behavior](ROWS.md#shape-and-ordering)
 
 ## Own input buffers for the whole call
 
-Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Use the same immutability rule for Python records. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
+Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Keep Python records and columns stable for the full call. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
 
 Strict Arrow normalization can share the source storage, as can unmapped columns during Arrow text conversion. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow output limits](RESOURCES.md#output-limits)
 

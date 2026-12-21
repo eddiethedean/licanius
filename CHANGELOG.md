@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.14.0 candidate
+## 0.14.0
 
 Add portable validation contracts, scalar runtime compilation, native Python
-columns and independent dotted adapter imports. See the
-[candidate notes](docs/releases/0.14.0.md) for verification status.
+columns and standalone dotted imports. The facade includes both records and columns.
+[Release notes](docs/releases/0.14.0.md) · [Upgrade guide](docs/guide/MIGRATIONS.md#upgrade-to-014)
 
 ## 0.13.0
 

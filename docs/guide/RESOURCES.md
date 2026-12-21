@@ -1,6 +1,6 @@
 # Memory, limits, and diagnostics
 
-Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. Native traversal of matching inputs uses fixed reservations at a given schema, error cap and worker setting. Embedded JSON in records also needs temporary storage that depends on the encoded values and decoded structure.
+Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. Native traversal of matching inputs uses fixed reservations at a given schema, error cap and worker setting. Embedded JSON in records or columns also needs temporary storage that depends on the encoded values and decoded structure.
 
 <!-- typecheck -->
 ```python
@@ -32,7 +32,7 @@ Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
 - `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow metadata mismatches and embedded JSON decoding can require more workspace during execution.
-- Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and records calls without an embedded decoder.
+- Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow calls and on records or columns calls without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
@@ -60,13 +60,15 @@ budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Neste
 !!! warning "Managed bytes are not process RAM"
     The budget includes the embedded JSON parser, encoding reservations and temporary decoded containers. It excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, other temporary Python data created during source preparation, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations.
 
+Columns reserve space for source bindings and metadata diagnostic samples. Their managed reservation can be higher for wide schemas with a small error cap or for some normalization workloads. [Measured workspace](../BENCHMARKS.md#0140-contract-and-columns-benchmarks)
+
 ## Stream and row limits
 
-`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. With `None`, validation has no reader-level input ceiling. Normalization defaults to 1,000,000 rows for batch records and JSON or 65,536 batches for Arrow. An explicit limit applies to both methods. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
+`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. With `None`, validation has no reader-level input ceiling. Normalization defaults to 1,000,000 rows for batch records, columns and JSON or 65,536 batches for Arrow. An explicit limit applies to both methods. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The columns reader checks the common length before cell access. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
 
 ## Output limits
 
-`normalize` takes `max_output_bytes`, 256 MiB by default. Arrow output charges the whole returned table: the table and batch nodes, every array node, field names, and every buffer the result keeps alive, including shared source buffers and validity bitmaps. Strict normalization charges each batch before retaining it, and text conversion also checks converted values as it goes. Records and JSON output count the accounted size of the returned Python values. Strict records normalization charges each record as it arrives. Coercing records normalization from a one-pass source charges each record's least possible output before the next pull, then charges the converted result exactly. JSON normalization checks the output it builds against the limit as it goes. A validation finding takes precedence over the output limit: a list or in-memory table is validated in full, and a one-pass source stops at the record or batch that crossed the limit, so only findings up to that point are reported. If the threshold is exceeded, the call raises `LimitExceededError` and returns no partial output. Account for the result separately from managed workspace. [Output charge formula](../READERS.md#default-budgets-and-output-accounting)
+`normalize` takes `max_output_bytes`, 256 MiB by default. Arrow output charges the whole returned table: the table and batch nodes, every array node, field names, and every buffer the result keeps alive, including shared source buffers and validity bitmaps. Strict normalization charges each batch before retaining it, and text conversion also checks converted values as it goes. Records, columns and JSON output count the accounted size of the returned Python values. Strict records normalization charges each record as it arrives. Coercing records normalization from a one-pass source charges each record's least possible output before the next pull, then charges the converted result exactly. JSON normalization checks the output it builds against the limit as it goes. Columns charge the output dict and names, one list per column, list slots and each normalized cell. A validation finding takes precedence over the output limit: a list or in-memory table is validated in full, and a one-pass source stops at the record or batch that crossed the limit, so only findings up to that point are reported. If the threshold is exceeded, the call raises `LimitExceededError` and returns no partial output. Account for the result separately from managed workspace. [Output charge formula](../READERS.md#default-budgets-and-output-accounting)
 
 ```python
 import licanius as lc
@@ -96,11 +98,11 @@ For nested issues, `path` contains Python field names and zero-based list indice
 
 Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing and its `source_name` is `None`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
-An Arrow schema mismatch returns an invalid report at the `metadata` stage, and a capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
+Arrow schema mismatches and columns name failures return an invalid report at the `metadata` stage. A capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
 
 ## Exact failure summaries
 
-`summarize=True` counts each primary code by declared field for Arrow and Python record calls, including Python coercibility checks and normalized output. JSON and records calls with embedded decoders return an unsupported report when summaries are requested. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
+`summarize=True` counts each primary code by declared field for Arrow, records and columns calls, including supported coercibility checks and normalization. JSON calls and records or columns calls with embedded decoders return an unsupported report when summaries are requested. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
 
 ```python
 import licanius as lc

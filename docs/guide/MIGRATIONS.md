@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.13.0 to 0.14.0 | [Upgrade the package set and adopt dotted imports](#upgrade-to-014). |
 | 0.12.2 to 0.13.0 | [Move schema-first calls to readers](#upgrade-to-013). |
 | Partial 0.12.0 publication to 0.12.2 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |
 | 0.11.0 to 0.12.2 | [Select format adapters and handle unsupported reports](#upgrade-from-0110). |
@@ -20,15 +21,16 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade to 0.14
 
-Build and install the [coordinated candidate](INSTALL.md#install-the-014-candidate).
-The facade pulls in the columns adapter. Hyphenated and dotted package
-requirements resolve to the same distribution, including for dependencies
-in existing project metadata. Use the dotted imports beside
-`licanius.api`, or keep the facade and `licanius_api` import paths.
+Upgrade every installed Licanius distribution together and regenerate your lockfile. The facade now installs records and columns. This command upgrades a facade installation that uses both optional formats.
 
-To go back to 0.13, uninstall `licanius.columns`, install
-`licanius==0.13.0` and reinstall any optional adapters at the same version.
-Run `python -m pip check` and verify the imports in a fresh interpreter.
+```sh
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.14.0"
+python -m pip check
+```
+
+Include only the extras you need. If you use a direct Arrow producer without PyArrow, pin `licanius.arrow==0.14.0` directly. Standalone environments can upgrade just their installed adapters and the shared API. Hyphenated, underscored and dotted distribution requirements resolve to the same package. The dotted spelling also gives you the new public imports, such as `import licanius.records as records` and `import licanius.api as lc`. Existing facade and `licanius_api` imports still work. [Install options](INSTALL.md#standalone-adapters)
+
+To downgrade, uninstall `licanius.columns` and pin the facade (if used) and every retained adapter to 0.13.0 in the same pip invocation. Pip selects the matching 0.13.0 API dependency. Use the 0.13 import paths again, run `python -m pip check` and verify the imports in a fresh interpreter.
 
 ## Upgrade to 0.13
 

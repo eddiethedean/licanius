@@ -35,7 +35,7 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == uses_arrow
 
 
-@pytest.mark.parametrize("adapter", ("records", "json", "arrow"))
+@pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow"))
 def test_adapter_readme_example(adapter):
     root = Path(__file__).resolve().parents[1]
     readme = root / "crates" / f"licanius-{adapter}" / "README.md"
@@ -153,6 +153,21 @@ def test_readme_badges_and_hosted_guide_links():
     for link in re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", readme):
         assert link.startswith(docs_url)
     assert not re.search(r"\]\((?:\./)?docs/", readme)
+
+
+@pytest.mark.parametrize("path, project", [
+    ("README.md", "licanius"),
+    ("api/README.md", "licanius.api"),
+    *((f"crates/licanius-{adapter}/README.md", f"licanius.{adapter}")
+      for adapter in ("records", "columns", "json", "arrow")),
+])
+def test_public_readme_install_uses_package_index(path, project):
+    root = Path(__file__).resolve().parents[1]
+    version = documentation_version(root)
+    readme = (root / path).read_text(encoding="utf-8")
+    command, = re.findall(r"^python -m pip install .+$", readme, re.MULTILINE)
+    assert "--no-index" not in command and "--find-links" not in command
+    assert f'"{project}=={version}"' in command
 
 
 def test_install_pins_match_documentation_version():
