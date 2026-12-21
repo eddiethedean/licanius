@@ -69,7 +69,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 - **Context.** In 0.13 the facade owns the public reader modules. Python packaging already normalizes dotted and hyphenated project names to the same identity. A direct install needs the public modules available independently of the facade.
 - **Options.** Change distribution spelling alone, put public modules in each native wheel, or let the shared API supply the public modules with lazy provider loading.
-- **Decision.** Adopt dotted distribution names and matching standalone imports in [14E](phases/0.14.md#14e--dotted-distributions-and-standalone-imports). Plan for the shared API to own the public subpackages and the facade to own the root exports. Preserve the required columns dependency from ADR-047 and existing `licanius_api` imports.
+- **Decision.** Adopt dotted distribution names and matching standalone imports in [14E](phases/0.14.md#14e--dotted-distributions-and-standalone-imports). The shared API owns the public subpackages. The facade owns the root exports and extends the package path with `pkgutil.extend_path` before importing readers so both installation directories are visible. Preserve the required columns dependency from ADR-047 and existing `licanius_api` imports.
 - **Consequences.** Keep the 43-artifact inventory. Test upgrades across the ownership change and exercise remaining adapters after facade removal. Apply the convention to later Python releases, including `licanius.csv` and its `read()` factory in 0.20.
 - **Owner and evidence.** The maintainer requested the naming and import change for 0.14 onward. The proposed layout and migration require installed evidence before release. Implementation and publication approvals are pending.
 
