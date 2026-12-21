@@ -1,4 +1,4 @@
-name: PR 150 P08 AMD Repeat on Exact Wheels
+name: PR 150 P08 Normalization AMD zenlayout
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,13 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Identify runner
         id: cpu
         run: |
           lscpu
-          if grep -q AuthenticAMD /proc/cpuinfo; then echo amd=yes >> "$GITHUB_OUTPUT"; fi
+          if grep -q 'EPYC 9V74' /proc/cpuinfo; then echo amd=yes >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.cpu.outputs.amd == 'yes'
         with:
@@ -55,19 +55,6 @@ jobs:
           python -m pip install psutil==7.2.1 numpy==2.3.5 pyarrow==23.0.1 typing-extensions==4.15.0
           systemd-detect-virt >> "$RUNNER_TEMP/evidence/environment.txt" || true
           python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
-      - name: Wait for the exact PR wheel artifacts
-        if: steps.cpu.outputs.amd == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 1 60); do
-            names=$(gh api repos/${{ github.repository }}/actions/runs/50832882942/artifacts --paginate --jq '.artifacts[].name')
-            if grep -Fxq candidate-native-manylinux-x86_64 <<< "$names" && grep -Fxq candidate-source <<< "$names"; then
-              exit 0
-            fi
-            sleep 15
-          done
-          exit 1
       - uses: actions/download-artifact@v4
         if: steps.cpu.outputs.amd == 'yes'
         with:
@@ -82,41 +69,33 @@ jobs:
           run-id: 50832882942
           name: candidate-source
           path: ${{ runner.temp }}/head
-      - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.amd == 'yes'
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50823027360
-          name: candidate-native-manylinux-x86_64
-          path: ${{ runner.temp }}/previous
-      - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.amd == 'yes'
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50823027360
-          name: candidate-source
-          path: ${{ runner.temp }}/previous
-      - name: Verify exact builds
+      - name: Build each allocation strategy
         if: steps.cpu.outputs.amd == 'yes'
         run: |
-          git diff --exit-code 437343e6fcf6646d9cc7454a77aabee0fafc8520 HEAD -- crates api Cargo.lock benchmarks
+          git diff --exit-code 437343e6fcf6646d9cc7454a77aabee0fafc8520 HEAD -- crates api Cargo.lock
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt 'ziglang==0.15.2' 'patchelf==0.17.2.4'
           python - <<'VERIFY'
           from pathlib import Path
-          import hashlib,json,os,shutil
-          root = Path(os.environ["RUNNER_TEMP"])
-          for artifact_dir, label, commit in [
-              ("head", "candidate", "437343e6fcf6646d9cc7454a77aabee0fafc8520"),
-              ("previous", "previous", "bd00f9ee701d608f7092e0c86183ca0b26951de3"),
-          ]:
-              out = root / (label + "-wheels")
-              out.mkdir(exist_ok=True)
-              for wheel in (root / artifact_dir).glob("*.whl"):
-                  assert json.loads(Path(str(wheel)+".provenance.json").read_text()) == dict(commit=commit, sha256=hashlib.sha256(wheel.read_bytes()).hexdigest())
-                  shutil.copy2(wheel, out / wheel.name)
-                  shutil.copy2(str(wheel)+".provenance.json", root / "evidence" / (label + "-" + wheel.name + ".provenance.json"))
-              assert len(list(out.glob("*.whl"))) == 5
+          import hashlib,json,os
+          root=Path(os.environ["RUNNER_TEMP"])/"head"
+          for wheel in root.glob("*.whl"):
+              assert json.loads(Path(str(wheel)+".provenance.json").read_text()) == dict(commit="437343e6fcf6646d9cc7454a77aabee0fafc8520",sha256=hashlib.sha256(wheel.read_bytes()).hexdigest())
+          assert len(list(root.glob("*.whl"))) == 5
           VERIFY
-          mv "$RUNNER_TEMP"/previous "$RUNNER_TEMP"/previous-provenance
+          cp "$RUNNER_TEMP"/head/*.whl "$RUNNER_TEMP"/candidate-wheels/
+          cp -r LICENSES crates/licanius-records/
+          cp LICENSE crates/licanius-records/LICENSES/
+          out=crates/licanius-pyo3/src/output/copies.rs
+          scan=crates/licanius-records/src/rows/mod.rs
+          for build in dense loose blend; do
+            cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
+            git restore -- "$out" "$scan" crates/licanius-pyo3/src/output.rs
+            python .github/p08/zenlayout.py "$build"
+            git diff -- crates > "$RUNNER_TEMP/evidence/$build.diff"
+            (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
+            test "$(ls "$RUNNER_TEMP/$build-wheels"/licanius_records-*.whl | wc -l)" = 1
+          done
       - name: Verify baseline hashes and install both wheel sets
         if: steps.cpu.outputs.amd == 'yes'
         run: |
@@ -131,21 +110,16 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline previous candidate; do
+          for build in baseline candidate dense loose blend; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
-      - name: Isolate public and native predicate costs
+      - name: Measure allocation strategies and page faults
         if: steps.cpu.outputs.amd == 'yes'
         run: |
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
-      - name: Repeat original publication and normalization controls on AMD
-        if: steps.cpu.outputs.amd == 'yes'
-        run: |
-          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          taskset -c "$cpu" python .github/p08/output_cost.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/zenlayout_compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always() && steps.cpu.outputs.amd == 'yes'
         with:
