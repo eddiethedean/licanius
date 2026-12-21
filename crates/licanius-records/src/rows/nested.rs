@@ -21,7 +21,7 @@ use licanius_pyo3::text::TextScratch;
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
-type OrderedItems<'py> = [Option<Bound<'py, PyAny>>; 2];
+type MatchedItems<'py> = [Option<Bound<'py, PyAny>>; 2];
 
 enum PendingExtra {
     Name(Py<PyString>),
@@ -376,7 +376,7 @@ impl NestedRows<'_> {
         let position = workspace.issues.len();
         // Prove the layout before updating findings or predicate operands.
         // Keep strong references across recursion and release the iterator first.
-        if !OUTPUT && let Some(items) = self.ordered_items(fields, value, *max_key_chars)? {
+        if !OUTPUT && let Some(items) = self.match_items(fields, value, *max_key_chars)? {
             let mut valid = true;
             for (index, (field, item)) in fields.iter().zip(items.into_iter().flatten()).enumerate()
             {
@@ -527,32 +527,39 @@ impl NestedRows<'_> {
     }
 
     #[inline]
-    fn ordered_items<'py>(
+    fn match_items<'py>(
         &self,
         fields: &[Field],
         value: &Bound<'py, PyDict>,
         max_key_chars: usize,
-    ) -> PyResult<Option<OrderedItems<'py>>> {
+    ) -> PyResult<Option<MatchedItems<'py>>> {
         if !matches!(fields.len(), 1 | 2) || value.len() != fields.len() {
             return Ok(None);
         }
         let mut items = [None, None];
         let mut entries = value.iter();
-        for (field, item) in fields.iter().zip(&mut items) {
+        for (index, field) in fields.iter().enumerate() {
             let Some((key, child)) = entries.next() else {
                 return Ok(None);
             };
             let Ok(key) = key.cast_exact::<PyString>() else {
                 return Ok(None);
             };
-            if lookup_key(key, max_key_chars, |name| {
-                (name == self.0.name(field.name_id)).then_some(0)
+            let Some(destination) = lookup_key(key, max_key_chars, |name| {
+                if name == self.0.name(field.name_id) {
+                    Some(index)
+                } else if fields.len() == 2 && name == self.0.name(fields[1 - index].name_id) {
+                    Some(1 - index)
+                } else {
+                    None
+                }
             })?
-            .is_none()
-            {
+            else {
+                return Ok(None);
+            };
+            if items[destination].replace(child).is_some() {
                 return Ok(None);
             }
-            *item = Some(child);
         }
         Ok(entries.next().is_none().then_some(items))
     }

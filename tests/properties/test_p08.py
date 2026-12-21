@@ -219,3 +219,68 @@ def test_ordered_nested_dicts_preserve_predicate_prefix(values, cap):
         ]
         assert reader.normalize(schema, options=options)[0].errors == report.errors
         assert all(tuple(row["pair"]) == keys for row in rows)
+
+
+class BoundedPair(lc.ValidationModel):
+    left: Annotated[int, lc.Ge(0)]
+    right: Annotated[int, lc.Le(0)]
+
+
+class BoundedEnvelope(lc.ValidationModel):
+    pair: BoundedPair
+
+
+@given(st.lists(st.tuples(
+    st.integers(-2, 2), st.integers(-2, 2),
+    st.sampled_from(("ordered", "reversed", "extra", "missing", "invalid_key")),
+), min_size=1, max_size=24), st.integers(0, 8), st.booleans())
+@example([(-1, 1, "reversed"), (-1, 1, "extra"), (0, 0, "ordered")], 4, False)
+def test_nested_pairs_preserve_diagnostics_across_dictionary_layouts(cases, cap, coerce):
+    rows, expected = [], []
+    for index, (left, right, shape) in enumerate(cases):
+        pair = {"right": right, "left": left} if shape == "reversed" else {"left": left, "right": right}
+        if shape in {"extra", "missing", "invalid_key"}:
+            del pair["right"]
+        if shape == "extra":
+            pair["unexpected"] = right
+        if shape == "invalid_key":
+            pair[3] = right
+        rows.append({"pair": pair})
+        if left < 0:
+            expected.append((index, "lower_bound", ("pair", "left")))
+        if "right" not in pair:
+            expected.append((index, "missing_field", ("pair", "right")))
+        elif right > 0:
+            expected.append((index, "upper_bound", ("pair", "right")))
+        if shape == "extra":
+            expected.append((index, "extra_field", ("pair",)))
+        if shape == "invalid_key":
+            expected.append((index, "invalid_key", ("pair",)))
+    snapshots = [tuple(row["pair"].items()) for row in rows]
+
+    reader = lc.records.read(rows)
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    report = reader.validate(BoundedEnvelope, options=options, coerce=coerce)
+    assert report.rows_examined == len(cases) and report.error_count == len(expected)
+    assert [(e.row, e.code, e.path) for e in report.errors] == expected[:cap]
+    normalized, output = reader.normalize(BoundedEnvelope, options=options, coerce=coerce)
+    assert normalized.errors == report.errors and normalized.error_count == len(expected)
+    assert (output is None) == bool(expected)
+    assert [tuple(row["pair"].items()) for row in rows] == snapshots
+
+
+@given(st.sampled_from((1023, 1024, 4095, 4096, 8191, 8192, 12289, 16383, 16384)),
+       st.integers(1, 120), st.booleans())
+@example(8192, 5, True)
+def test_uniform_output_strategies_keep_ownership_and_budget(rows, quantity, coerce):
+    original = {"quantity": quantity}
+    reader = lc.records.read([original] * rows)
+    limit = 64 + rows * (8 + 64 + 48 + len("quantity") + 32)
+    report, output = reader.normalize(Product, coerce=coerce, max_output_bytes=limit)
+    assert report.valid and report.rows_examined == rows
+    assert output == [original] * rows
+    assert len(set(map(id, output))) == rows and all(row is not original for row in output)
+    output[-1]["quantity"] = -1
+    assert output[0] == original == {"quantity": quantity}
+    with pytest.raises(lc.LimitExceededError):
+        reader.normalize(Product, coerce=coerce, max_output_bytes=limit - 1)
