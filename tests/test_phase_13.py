@@ -2090,6 +2090,36 @@ def test_uniform_record_scan_checks_every_dictionary_and_tail(index: int) -> Non
     assert output is None and findings(report) == expected
 
 
+@pytest.mark.parametrize("coerce", [False, True])
+def test_interrupted_uniform_run_discards_private_copies_and_resumes_at_miss(coerce: bool) -> None:
+    class Line(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Ge(1)]
+
+    qty = int("1125899906842641")
+    original = {"qty": qty}
+    rows = [original] * 65_537
+    reader = lc.records.read(rows)
+    schema = Line.compile()
+    exact = 64 + len(rows) * (8 + 64 + 48 + 3 + 32)
+    # Both exceptional rows fall beyond the initial uniform prefix.
+    rows[-3] = {"qty": 0}
+    rows[-2] = {"qty": qty, "extra": 2}
+    before = sys.getrefcount(qty)
+    for budget in (exact, exact - 1):
+        report, result = reader.normalize(schema, coerce=coerce, max_output_bytes=budget)
+        assert result is None and report.rows_examined == len(rows)
+        assert findings(report) == [(65534, "qty", "lower_bound"), (65535, None, "extra_field")]
+        assert sys.getrefcount(qty) == before
+    rows[-3] = {"qty": 4}
+    rows[-2] = original
+    report, result = reader.normalize(schema, coerce=coerce, max_output_bytes=exact)
+    assert report.valid and result == rows
+    assert len(set(map(id, result))) == len(rows)
+    result[-1].clear()
+    assert result[-2] == original == {"qty": qty}
+    assert result[-3] == rows[-3] == {"qty": 4}
+
+
 def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
     class Line(lc.ValidationModel):
         quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]

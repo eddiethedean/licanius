@@ -48,21 +48,30 @@ fn use_shared_record_keys(py: Python<'_>, count: usize) -> bool {
     false
 }
 
-/// Materialize a fully validated uniform list after the complete output fits.
-/// The supplied key and value are independently owned immutable scalars.
+pub enum RepeatedRows {
+    Complete(Py<PyList>),
+    Mismatch(usize),
+    Unavailable,
+}
+
+/// Charge a uniform list before allocating. With a source, the caller has
+/// checked at least the initial template rows and extension must confirm
+/// every subsequent occurrence. Otherwise the entire list is validated.
 pub fn repeat_flat_record<'py>(
     key: &Bound<'py, PyString>,
     value: &Bound<'py, PyAny>,
     count: usize,
     limit: u64,
-) -> PyResult<Option<Py<PyList>>> {
-    if count < 1024
+    source: Option<&Bound<'py, PyList>>,
+) -> PyResult<RepeatedRows> {
+    if (cfg!(Py_GIL_DISABLED) && source.is_some())
+        || count < 1024
         || !(value.is_none()
             || value.is_exact_instance_of::<PyInt>()
             || value.is_exact_instance_of::<PyBool>()
             || value.is_exact_instance_of::<PyFloat>())
     {
-        return Ok(None);
+        return Ok(RepeatedRows::Unavailable);
     }
     let bytes = LIST_ITEM + DICT_BASE + DICT_FIELD + SMALL_SCALAR + key.to_str()?.len() as u64;
     if bytes
@@ -70,7 +79,7 @@ pub fn repeat_flat_record<'py>(
         .and_then(|n| n.checked_add(LIST_BASE))
         .is_none_or(|n| n > limit)
     {
-        return Ok(None);
+        return Ok(RepeatedRows::Unavailable);
     }
     let py = value.py();
     let output = if cfg!(Py_GIL_DISABLED) {
@@ -113,7 +122,10 @@ pub fn repeat_flat_record<'py>(
     };
     #[cfg(not(Py_GIL_DISABLED))]
     {
-        copies::extend(&output, &template, count - start)?;
+        if let Some(index) = copies::extend(&output, &template, count - start, source, key, value)?
+        {
+            return Ok(RepeatedRows::Mismatch(index));
+        }
         copies::distribute_tail(&output)?;
     }
     #[cfg(Py_GIL_DISABLED)]
@@ -123,7 +135,7 @@ pub fn repeat_flat_record<'py>(
         }
         output.set_item(index, template.copy()?)?;
     }
-    Ok(Some(output.unbind()))
+    Ok(RepeatedRows::Complete(output.unbind()))
 }
 
 fn instance_dict<'py>(row_type: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyDict>> {

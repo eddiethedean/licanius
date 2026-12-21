@@ -22,6 +22,7 @@ mod workspace;
 
 use exact::{ExactRow, check_or_convert};
 use licanius_core::text_conversion::HostConverted;
+use licanius_pyo3::output::{RepeatedRows, repeat_flat_record};
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
 use workspace::{RowIssue, RowWorkspace, render_row_report};
@@ -761,6 +762,46 @@ fn matching_end(
     Ok(limit)
 }
 
+struct UniformOutput {
+    limit: Option<u64>,
+    rows: Option<Py<PyList>>,
+}
+
+#[cfg(not(Py_GIL_DISABLED))]
+impl UniformOutput {
+    /// The first row already passed its rule. Avoid speculative copies on
+    /// mixed lists by checking a prefix before starting private output.
+    fn scan<'py>(
+        &mut self,
+        source: &Bound<'py, PyList>,
+        key: &Bound<'py, PyString>,
+        value: &Bound<'py, PyAny>,
+        limit: usize,
+    ) -> PyResult<usize> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if limit >= 16_384
+            && let Some(budget) = self.limit
+        {
+            let prefix = matching_end(source, 1, 1024, key.as_ptr(), value)?;
+            if prefix < 1024 {
+                return Ok(prefix);
+            }
+            source.py().check_signals()?;
+            return match repeat_flat_record(key, value, limit, budget, Some(source))? {
+                RepeatedRows::Complete(rows) => {
+                    self.rows = Some(rows);
+                    Ok(limit)
+                }
+                RepeatedRows::Mismatch(index) => Ok(index),
+                RepeatedRows::Unavailable => {
+                    matching_end(source, prefix, limit, key.as_ptr(), value)
+                }
+            };
+        }
+        matching_end(source, 1, limit, key.as_ptr(), value)
+    }
+}
+
 /// Scan an exact list by index. The cursor always points at the first
 /// unconsumed row, including when a conversion or a diagnostic ends the run.
 fn valid_run<'py>(
@@ -770,7 +811,7 @@ fn valid_run<'py>(
     start: usize,
     limit: usize,
     staging: Option<&Bound<'py, PyList>>,
-    uniform: &mut Option<Bound<'py, PyAny>>,
+    uniform: &mut UniformOutput,
 ) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
     let py = source.py();
     let single = match (config.field_keys, config.row_rules) {
@@ -863,7 +904,11 @@ fn valid_run<'py>(
                 if first.is_none() {
                     #[cfg(not(Py_GIL_DISABLED))]
                     if start == 0 && staging.is_none() && limit >= 1024 {
-                        cursor = matching_end(source, cursor, limit, key, &value)?;
+                        cursor =
+                            uniform.scan(source, config.field_keys[0].bind(py), &value, limit)?;
+                        if uniform.rows.is_some() {
+                            return Ok((limit, None));
+                        }
                     }
                     first = Some(value);
                 } else if second.is_none() {
@@ -875,8 +920,13 @@ fn valid_run<'py>(
             }
         }
     }
-    if start == 0 && second.is_none() {
-        *uniform = first;
+    if start == 0
+        && second.is_none()
+        && let (Some(budget), Some(value), [key]) = (uniform.limit, first, config.field_keys)
+        && let RepeatedRows::Complete(rows) =
+            repeat_flat_record(key.bind(py), &value, limit, budget, None)?
+    {
+        uniform.rows = Some(rows);
     }
     Ok((limit, None))
 }
@@ -928,7 +978,10 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
     let mut probe_list = ordered && list.is_some() && emit.is_none();
-    let mut uniform = None;
+    let mut uniform = UniformOutput {
+        limit: repeat_limit,
+        rows: None,
+    };
     loop {
         let row = if probe_list && let Some((rows, length)) = list {
             let (index, row) = valid_run(
@@ -1017,10 +1070,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     workspace.counters.rows_examined = u64::try_from(row_number)
         .map_err(|_| NativeCountOverflowError::new_err("row count overflow"))?;
     let report = render_row_report(py, &workspace, schema, workspace.managed_bytes)?;
-    if let (Some(limit), Some(value), [key]) = (repeat_limit, uniform, config.field_keys)
-        && let Some(rows) =
-            licanius_pyo3::output::repeat_flat_record(key.bind(py), &value, row_number, limit)?
-    {
+    if let Some(rows) = uniform.rows {
         // This path already checked the caller's output ceiling and built
         // independently owned records with their requested output keys.
         return Ok((report, Some((rows,).into_pyobject(py)?.unbind().into_any())));
