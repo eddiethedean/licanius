@@ -536,3 +536,20 @@ def test_phase_03_release_explorer_matches_raw_timings():
     explorer = (graphics / "phase-0.3.0-explorer.html").read_text(encoding="utf-8")
     assert 'href="phase-0.3.0.csv" download' in explorer
     assert explorer.count("<tr title=") == len(rows)
+
+
+@pytest.mark.parametrize("adapter", ("records", "json", "arrow"))
+def test_adapter_readme_benchmarks_match_evidence(adapter):
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "crates" / f"licanius-{adapter}" / "README.md").read_text(encoding="utf-8")
+    evidence = json.loads((root / "docs/benchmark-results/adapter-competitors-linux-x86_64.json").read_text())
+    assert f"docs/benchmark-graphics/adapter-competitors-{adapter}.png" in readme
+    assert (root / f"docs/benchmark-graphics/adapter-competitors-{adapter}.png").is_file()
+    results = [r for r in evidence["results"] if r["adapter"] == adapter]
+    assert {r["engine"] for r in results} >= {"licanius"}
+    for result in results:
+        assert result["failed_cells"] == (0 if result["scenario"] == "valid" else result["rows"] // 100)
+        assert f"{result['median_ns'] / 1e6:.1f}" in readme
+    assert f"published {evidence['versions']['licanius']} wheels" in readme

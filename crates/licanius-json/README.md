@@ -19,3 +19,11 @@ assert schema.json.validate(b'[{"value": 1}]').valid
 ```
 
 JSON validation works without Arrow or PyArrow. See the [JSON guide](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/JSON/) for supported layouts, parser limits, and explicit conversion.
+
+## Benchmarks
+
+![Bar charts of the median time to count failed cells in one JSON document of 100,000 records. Licanius took 16.2 ms with all rows valid and 17.1 ms with 1% invalid, msgspec 18.8 and 39.7 ms, Pydantic 130.5 and 125.4 ms, fastjsonschema with orjson 162.5 and 146.8 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/adapter-competitors-json.png)
+
+Each engine starts from the same UTF-8 bytes, an array of 100,000 records with five fields, and counts every failed cell. Pydantic calls `validate_json` and collects every error. msgspec decodes straight into typed structs, which stops at the first failure, so when that fails it decodes again without types and checks each record. fastjsonschema checks each record after `orjson.loads`. Licanius also retains the first 100 ordered diagnostics. Pydantic and msgspec build model instances for a valid document, which Licanius does not.
+
+The run used the published 0.12.2 wheels on Linux x86_64 with one thread. These are synthetic flat records, not a general speed claim. [Raw measurements](https://github.com/eddiethedean/licanius/blob/main/docs/benchmark-results/adapter-competitors-linux-x86_64.json) · [How to reproduce](https://github.com/eddiethedean/licanius/blob/main/benchmarks/README.md#adapter-competitor-charts)
