@@ -1,5 +1,5 @@
 """Compare retained output, disposal, and combined latency on fresh processes."""
-import json
+import json, resource, gc
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -9,7 +9,7 @@ from typing import Annotated
 
 if len(sys.argv) == 2:
     root = Path(sys.argv[1])
-    builds = ['baseline', 'candidate', 'small_shared', 'ordinary', 'no_swaps']
+    builds = ['baseline', 'candidate', 'spread', 'dense', 'prefetch']
     pairs = []
     for i in range(10):
         order = builds[i % 5:] + builds[:i % 5]
@@ -21,6 +21,8 @@ if len(sys.argv) == 2:
         pairs.append(pair)
         (root / 'evidence' / 'allocation.json').write_text(json.dumps(pairs))
     for case in pairs[0]['candidate']:
+        print(case, *(round(median(median(p[b][case]) for p in pairs),1) for b in builds))
+        if case.endswith('faults'): continue
         print(case, *(round(100 * (median(median(p[b][case])/median(p['candidate'][case]) for p in pairs) - 1), 1)
                       for b in builds if b != 'candidate'))
     sys.exit()
@@ -35,7 +37,7 @@ class Row(lc.ValidationModel):
 
 schema = Row.compile()
 samples = {}
-for count in (1024, 4096, 8191, 8192, 16384, 65536)[::1 if int(index) % 2 == 0 else -1]:
+for count in (16384, 32768, 65536, 131072)[::1 if int(index) % 2 == 0 else -1]:
     rows = [{'qty': 3} for _ in range(count)]
     if build == 'baseline':
         def normalize():
@@ -53,15 +55,27 @@ for count in (1024, 4096, 8191, 8192, 16384, 65536)[::1 if int(index) % 2 == 0 e
         assert rows[-1]['qty'] == data[0]['qty'] == 3
     del report, data
     retained, disposal, combined = [], [], []
+    faults = []
     for _ in range(56):
+        before = resource.getrusage(0).ru_minflt
         start = perf_counter_ns()
         result = normalize()
         stop = perf_counter_ns()
         del result
         free = perf_counter_ns()
+        faults.append(resource.getrusage(0).ru_minflt-before)
         retained.append(stop - start)
         disposal.append(free - stop)
         combined.append(free - start)
     for label, elapsed in [('retained', retained), ('disposal', disposal), ('combined', combined)]:
         samples[f'{count}.{label}'] = elapsed[25:]
+    samples[f'{count}.faults']=faults[25:]
+    validate = (lambda: schema.validate_rows(rows)) if build=='baseline' else (lambda: lc.records.read(rows).validate(schema))
+    assert validate().error_count==0
+    times=[]
+    for _ in range(56):
+        start=perf_counter_ns()
+        result=validate()
+        times.append(perf_counter_ns()-start)
+    samples[f'{count}.validate']=times[25:]
 print(json.dumps(samples))
