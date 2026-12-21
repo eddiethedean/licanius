@@ -188,3 +188,34 @@ def test_adjacent_arrow_views_follow_slices_across_empty_batches(values, split, 
         previous = value
     assert report.rows_examined == len(values) and report.error_count == len(expected)
     assert [(e.row, e.code, e.rule_id) for e in report.errors] == expected[:cap]
+
+
+class PredicatePair(lc.ValidationModel):
+    left: int
+    right: int
+
+
+class PredicateEnvelope(lc.ValidationModel):
+    pair: PredicatePair
+
+
+@given(st.lists(st.tuples(st.integers(-3, 3), st.integers(-3, 3)), max_size=40),
+       st.integers(0, 42))
+@example([(0, 1), (1, 1), (2, 1)], 1)
+def test_ordered_nested_dicts_preserve_predicate_prefix(values, cap):
+    schema = PredicateEnvelope.compile(predicates=(
+        lc.RowPredicate("equal", lc.Compare(lc.FieldRef("pair", "left"), "==", lc.FieldRef("pair", "right"))),
+    ))
+    expected = [i for i, (left, right) in enumerate(values) if left != right]
+    options = lc.ValidationOptions(max_errors=cap)
+    for keys in (("left", "right"), ("right", "left")):
+        rows = [{"pair": dict(zip(keys, (left, right) if keys[0] == "left" else (right, left)))}
+                for left, right in values]
+        reader = lc.records.read(rows)
+        report = reader.validate(schema, options=options)
+        assert report.error_count == len(expected)
+        assert [(e.row, e.code, e.rule_id) for e in report.errors] == [
+            (index, "predicate_failed", "equal") for index in expected[:cap]
+        ]
+        assert reader.normalize(schema, options=options)[0].errors == report.errors
+        assert all(tuple(row["pair"]) == keys for row in rows)
