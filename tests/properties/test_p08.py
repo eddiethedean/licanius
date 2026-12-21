@@ -287,3 +287,30 @@ def test_uniform_output_strategies_keep_ownership_and_budget(rows, quantity, coe
     assert output[0] == original == {"quantity": quantity}
     with pytest.raises(lc.LimitExceededError):
         reader.normalize(Product, coerce=coerce, max_output_bytes=limit - 1)
+
+
+@given(st.integers(0, 31), st.sampled_from((1024, 16384, 32768, 65536)),
+       st.integers(0, 3), st.booleans())
+@example(15, 65536, 2, True)
+@example(0, 65536, 0, False)
+def test_uniform_scan_resumes_at_first_changed_field(offset, boundary, cap, coerce):
+    # Vary the first miss across both sides of a signal or group boundary.
+    first = boundary - 16 + offset
+    count = max(65536, first + 32)
+    row = {"quantity": 3}
+    source = [row] * count
+    source[first] = {"quantity": "4"}
+    source[first + 1] = {"quantity": 0}
+    source[first + 2] = {"quantity": 3, "other": 0}
+    source[-1] = {}
+    expected = [(first + 1, "lower_bound"), (first + 2, "extra_field"),
+                (count - 1, "missing_field")]
+    if not coerce:
+        expected.insert(0, (first, "type_mismatch"))
+    options = lc.ValidationOptions(max_errors=cap)
+    reader = lc.records.read(source)
+    report, result = reader.normalize(Product, options=options, coerce=coerce)
+    assert result is None and report.rows_examined == count
+    assert report.error_count == len(expected)
+    assert [(issue.row, issue.code) for issue in report.errors] == expected[:cap]
+    assert source[first] == {"quantity": "4"} and row == {"quantity": 3}

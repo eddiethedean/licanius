@@ -651,6 +651,74 @@ fn single_value(dict: &Bound<'_, PyDict>, key: *mut ffi::PyObject) -> Option<*mu
     (found != 0 && name == key).then_some(value)
 }
 
+/// Keep several independent dictionary reads in flight on large Linux lists.
+/// Return the first unconfirmed index. The scalar loop locates any mismatch
+/// within that group and handles the short tail.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", not(Py_GIL_DISABLED)))]
+fn matching_groups(
+    source: &Bound<'_, PyList>,
+    mut start: usize,
+    limit: usize,
+    key: *mut ffi::PyObject,
+    checked: *mut ffi::PyObject,
+) -> PyResult<usize> {
+    use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+    use std::ptr::null_mut;
+
+    const WIDTH: usize = 8;
+    let py = source.py();
+    // Resolve the exact dictionary's length operation once for the run.
+    // SAFETY: Py_mp_length is a stable ABI slot on this live built-in type.
+    let slot =
+        unsafe { ffi::PyType_GetSlot(py.get_type::<PyDict>().as_type_ptr(), ffi::Py_mp_length) };
+    if slot.is_null() {
+        return Ok(start);
+    }
+    // SAFETY: The signature of Py_mp_length is lenfunc. Only pass exact
+    // dictionaries to this function while holding the GIL.
+    let size: ffi::lenfunc = unsafe { std::mem::transmute(slot) };
+    while start + WIDTH <= limit {
+        // Check before the group containing each signal boundary.
+        if (start + WIDTH - 1) % 1024 < WIDTH {
+            py.check_signals()?;
+        }
+        let mut rows = [null_mut(); WIDTH];
+        for (offset, row) in rows.iter_mut().enumerate() {
+            // SAFETY: The exact list owns each borrowed object under the
+            // GIL. No callback or signal check runs while the group is live.
+            *row = unsafe { ffi::PyList_GetItem(source.as_ptr(), (start + offset) as isize) };
+            if row.is_null() {
+                return Err(PyErr::fetch(py));
+            }
+            // SAFETY: The hint addresses a live object. SSE is baseline on x86-64.
+            unsafe { _mm_prefetch(row.cast(), _MM_HINT_T0) };
+        }
+        // SAFETY: Only exact dictionaries reach the size and iteration
+        // calls. Neither can dispatch Python code or change this list.
+        if rows
+            .iter()
+            .any(|&row| unsafe { ffi::PyDict_CheckExact(row) == 0 || size(row) != 1 })
+        {
+            break;
+        }
+        let mut fields = [(0, null_mut(), null_mut()); WIDTH];
+        let mut mismatch = false;
+        for (row, (pos, name, value)) in rows.into_iter().zip(&mut fields) {
+            // SAFETY: Each cursor starts at zero. Only compare the borrowed
+            // field pointers while the list still owns the dictionaries.
+            mismatch |= unsafe { ffi::PyDict_Next(row, pos, name, value) } == 0;
+        }
+        for (_, name, value) in fields {
+            mismatch |= name != key || value != checked;
+        }
+        if mismatch {
+            break;
+        }
+        start += WIDTH;
+    }
+    Ok(start)
+}
+
 /// Consume a run with the same single field and the same checked value.
 /// Leave the first nonmatching row to the ordinary single-field scan.
 #[cfg(not(Py_GIL_DISABLED))]
@@ -662,6 +730,12 @@ fn matching_end(
     checked: &Bound<'_, PyAny>,
 ) -> PyResult<usize> {
     let py = source.py();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", not(Py_GIL_DISABLED)))]
+    let start = if limit >= 16_384 {
+        matching_groups(source, start, limit, key, checked.as_ptr())?
+    } else {
+        start
+    };
     for index in start..limit {
         if index.is_multiple_of(1024) {
             py.check_signals()?;
