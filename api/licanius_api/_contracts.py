@@ -384,7 +384,7 @@ class Decoder:
         annotation = self.annotation(entry["type"], entry["rules"], entry["nullable"], depth)
         family = _family(entry["family"]) if "family" in entry else _family_of(annotation)
         inferred = _family_of(annotation)
-        if inferred is not None and inferred != family:
+        if (typed_dict or inferred is not None) and inferred != family:
             raise SchemaError("portable field family does not match its declaration")
         definition = FieldDef(annotation, alias, JsonFormat() if fmt else None, "format" in entry, family)
         policy = _extra(entry["if_present"]) if not active and entry["if_present"] is not None else None
@@ -419,7 +419,7 @@ class Decoder:
             raise SchemaError("duplicate portable field name")
         if typed_dict:
             if extra != "forbid" or family is not None or len(declared) != len(active) or any(
-                field.definition.alias or field.definition.format_set or field.definition.family
+                field.definition.alias or field.definition.format_set
                 for field in active
             ):
                 raise SchemaError("invalid portable TypedDict declaration")

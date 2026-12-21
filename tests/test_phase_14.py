@@ -291,3 +291,15 @@ def test_loaded_flat_keys_can_match_by_value_and_keep_the_failure_prefix():
         (1200, ("quantity",), "lower_bound", None),
         (1800, ("quantity",), "lower_bound", None),
     ]
+
+
+def test_typed_dict_preserves_specialized_arrow_leaf_family():
+    Child = TypedDict("Child", {"text": lc.arrow.LargeUtf8})
+
+    class Parent(lc.arrow.Model):
+        child: Child
+
+    artifact = lc.export_contract(Parent.compile())
+    loaded = lc.load_contract(artifact)
+    assert lc.export_contract(loaded) == artifact
+    assert lc.records.read([{"child": {"text": "one"}}]).validate(loaded).valid
