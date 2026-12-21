@@ -1,0 +1,32 @@
+name: PR 150 Apple Silicon runner check
+on:
+  push:
+    branches: [codex/p08-rc150-ci]
+    paths: [".github/workflows/p08-mac-fallback.yml"]
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1354bae0ba50614ce38272624d8e93ad5123bdaa
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          architecture: arm64
+      - run: |
+          test "$(uname -m)" = arm64
+          python -m pip install -r requirements-build.txt -r requirements-test.txt
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          python scripts/build_adapter_wheels.py --record-provenance --out dist
+          python -m pip install --no-index --find-links dist 'licanius[arrow,json]==0.13.0'
+          python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-silicon-wheels
+          path: dist/
+          if-no-files-found: error
