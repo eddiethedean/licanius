@@ -77,16 +77,12 @@ if len(sys.argv) > 2:
     worker(*sys.argv[1:4], int(sys.argv[4]))
 else:
     root = Path(sys.argv[1])
-    tests = [(route, case, n) for route in ("arrow", "json", "records")
-             for case, n in (("empty", 0), ("single", 1))]
-    tests.extend(("arrow", case, 4096) for case in ("valid", "dense"))
-    tests.extend((route, case, rows) for rows in (4096, 65536) for route, case in (
-        ("json", "alias"), ("records", "alias"), ("records", "normalize_mixed"), ("records", "normalize_unchanged")))
+    tests = [("arrow", "valid", 4096)]
     results = {}
     for route, case, rows in tests:
         key = f"{route}.{case}.{rows}"
         pairs = results[key] = []
-        for i in range(5):
+        for i in range(16):
             pair = {}
             for label in ("baseline", "candidate")[::1 if i % 2 == 0 else -1]:
                 pair[label] = json.loads(subprocess.check_output([

@@ -105,7 +105,8 @@ def timed(use_open=False):
     return elapsed, report
 
 first, report = timed()
-warm = [timed()[0] for _ in range(3)]
+for _ in range(25): timed()
+warm = [timed()[0] for _ in range(31)]
 session = []
 if candidate:
     with reader:
