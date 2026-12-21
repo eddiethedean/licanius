@@ -9,7 +9,7 @@ if len(sys.argv) == 2:
     for build in ('previous','candidate'):
         results[build] = [json.loads(subprocess.check_output([
             sys.executable, '-I', '-S', __file__, str(root/build), str(n)
-        ])) for n in (16384,65536,131072)]
+        ])) for n in (16383,16384,32768,65536,65537,131072)]
     print(json.dumps(results))
     (root/'evidence/output_cost.json').write_text(json.dumps(results))
     sys.exit()
@@ -36,6 +36,12 @@ assert report.valid and report.rows_examined==n and report.workspace.managed_byt
 out_bytes=sys.getsizeof(data)+sum(map(sys.getsizeof,data))
 in_bytes=sys.getsizeof(source)+sum(map(sys.getsizeof,source))
 assert data==source and all(type(r) is dict for r in data)
+assert len(set(map(id,data)))==n and all(a is not b for a,b in zip(data,source,strict=True))
+if "EPYC 7763" in Path('/proc/cpuinfo').read_text() and site.endswith('candidate'):
+    if n<=65536:
+        assert all(sys.getsizeof(item)==sys.getsizeof(source[0]) for item in data)
+    else:
+        assert sys.getsizeof(data[-1])<sys.getsizeof(source[0])
 data[-1]['new']=True
 assert 'new' not in source[-1] and 'new' not in data[0]
 del data
