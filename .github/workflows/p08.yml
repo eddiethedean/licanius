@@ -1,4 +1,4 @@
-name: PR 150 P08 Normalization Copy Locality
+name: PR 150 P08 Normalization Single Slot Dictionaries
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,13 +77,13 @@ jobs:
           cp LICENSE crates/licanius-records/LICENSES/
           out=crates/licanius-pyo3/src/output/copies.rs
           scan=crates/licanius-records/src/rows/mod.rs
-          for build in colocated reverse nearby; do
+          for build in minimal narrow wider; do
             cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
             git restore -- "$out" crates/licanius-pyo3/src/output.rs
+            python .github/p08/minimal.py
             case "$build" in
-              colocated) sed -i 's/SHARED_KEYS_INITIAL_ROWS: usize = 32/SHARED_KEYS_INITIAL_ROWS: usize = 25/' crates/licanius-pyo3/src/output.rs ;;
-              reverse) sed -i '/copies::distribute_tail/i\        output.reverse()?;' crates/licanius-pyo3/src/output.rs ;;
-              nearby) sed -i 's/SHARED_KEYS_INITIAL_ROWS: usize = 32/SHARED_KEYS_INITIAL_ROWS: usize = 28/' crates/licanius-pyo3/src/output.rs ;;
+              narrow) sed -i 's/BLOCK: usize = 12 \* 1024/BLOCK: usize = 4096/;s/MAX_SWAPS: usize = 8/MAX_SWAPS: usize = 32/' "$out" ;;
+              wider) sed -i 's/BLOCK: usize = 12 \* 1024/BLOCK: usize = 8192/;s/MAX_SWAPS: usize = 8/MAX_SWAPS: usize = 16/' "$out" ;;
             esac
             git diff -- crates/licanius-pyo3/src/ > "$RUNNER_TEMP/evidence/$build.diff"
             (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
@@ -102,7 +102,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline candidate colocated reverse nearby; do
+          for build in baseline candidate minimal narrow wider; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Measure allocation strategies and page faults
@@ -110,7 +110,7 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/locality.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/minimal_compare.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
