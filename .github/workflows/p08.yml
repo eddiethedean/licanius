@@ -1,4 +1,4 @@
-name: PR 150 P08 Portable Wheel Repeat
+name: PR 150 P08 Two-key Matcher and Arrow Control
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6]
+        replicate: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,6 +103,16 @@ jobs:
               assert len(list(out.glob("*.whl"))) == 5
           VERIFY
           mv "$RUNNER_TEMP"/previous "$RUNNER_TEMP"/previous-provenance
+      - name: Build a matcher that validates the remaining key directly
+        run: |
+          cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP"/alternate-wheels
+          python -m pip install -r requirements-build.txt 'ziglang==0.15.2' 'patchelf==0.17.2.4'
+          python .github/p08/match-pair.py
+          git diff -- crates/licanius-records/src/rows/nested.rs > "$RUNNER_TEMP/evidence/alternate.diff"
+          cp -r LICENSES crates/licanius-records/
+          cp LICENSE crates/licanius-records/LICENSES/
+          (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/alternate-wheels")
+          test "$(ls "$RUNNER_TEMP"/alternate-wheels/licanius_records-*.whl | wc -l)" = 1
       - name: Verify baseline hashes and install both wheel sets
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
@@ -116,7 +126,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline previous candidate; do
+          for build in baseline previous candidate alternate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
@@ -125,6 +135,7 @@ jobs:
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/arrow-conversion.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
