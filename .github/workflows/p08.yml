@@ -1,4 +1,4 @@
-name: PR 150 0.13.0 Ownership-Matched Normalization
+name: PR 150 P08 Release Candidate Arrow Repeat
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -21,27 +21,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        replicate: [1, 2, 3, 4, 5, 6]
     steps:
-      - name: Select AMD runners
-        id: cpu
-        run: |
-          lscpu
-          if grep -Eq 'EPYC 7763|EPYC 9V74' /proc/cpuinfo; then
-            echo "matched=yes" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@v4
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@v6
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           python-version: "3.13.18"
           architecture: x64
       - name: Record environment and install build dependencies
-        if: steps.cpu.outputs.matched == 'yes'
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
@@ -58,7 +48,6 @@ jobs:
           systemd-detect-virt >> "$RUNNER_TEMP/evidence/environment.txt" || true
           python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
       - name: Wait for the exact PR wheel artifacts
-        if: steps.cpu.outputs.matched == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -71,35 +60,30 @@ jobs:
           done
           exit 1
       - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50863198478
           name: candidate-native-manylinux-x86_64
           path: ${{ runner.temp }}/head
       - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50863198478
           name: candidate-source
           path: ${{ runner.temp }}/head
       - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50854993334
           name: candidate-native-manylinux-x86_64
           path: ${{ runner.temp }}/previous
       - uses: actions/download-artifact@v4
-        if: steps.cpu.outputs.matched == 'yes'
         with:
           github-token: ${{ github.token }}
           run-id: 50854993334
           name: candidate-source
           path: ${{ runner.temp }}/previous
       - name: Verify exact builds
-        if: steps.cpu.outputs.matched == 'yes'
         run: |
           git diff --exit-code 07455c7768ac2b92e50814da1eea8dbc53a14d0c HEAD -- crates api Cargo.lock benchmarks
           python - <<'VERIFY'
@@ -120,7 +104,6 @@ jobs:
           VERIFY
           mv "$RUNNER_TEMP"/previous "$RUNNER_TEMP"/previous-provenance
       - name: Verify baseline hashes and install both wheel sets
-        if: steps.cpu.outputs.matched == 'yes'
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
           python - <<'PY'
@@ -136,20 +119,20 @@ jobs:
           for build in baseline previous candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
-      - name: Compare independent output after last-row changes
-        if: steps.cpu.outputs.matched == 'yes'
+      - name: Repeat paired Arrow controls
         run: |
-          d="$RUNNER_TEMP"
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
-          echo "Pinned CPU $cpu" >> "$d/evidence/environment.txt"
+          echo "Pinned CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
+          d="$RUNNER_TEMP"
           (cd "$d" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
+          taskset -c "$cpu" python .github/p08/arrow-conversion.py "$d"
           for build in baseline candidate; do
             python -m venv --system-site-packages "$d/$build-env"
             "$d/$build-env/bin/python" -m pip install --no-index --no-deps "$d/$build-wheels"/*.whl
           done
-          taskset -c "$cpu" python .github/p08/normalize-ownership.py "$d/baseline-env/bin/python" "$d/candidate-env/bin/python" "$d/evidence/normalize-ownership.json"
+          taskset -c "$cpu" python .github/p08/sample-nested-orders-new.py --baseline "$d/baseline-env/bin/python" --candidate "$d/candidate-env/bin/python" --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" --repeat 16 --seed 31 --routes arrow --modes flat --output "$d/evidence/nested.json"
       - uses: actions/upload-artifact@v4
-        if: always() && steps.cpu.outputs.matched == 'yes'
+        if: always()
         with:
           name: p08-linux-${{ matrix.replicate }}
           path: |
