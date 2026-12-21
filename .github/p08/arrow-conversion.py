@@ -17,18 +17,21 @@ spec = importlib.util.spec_from_file_location("baseline", historical)
 baseline = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(baseline)
 builds = ["baseline", "previous", "candidate"]
-samples = []
-for i in range(12):
-    order = builds[i % 3:] + builds[:i % 3]
-    if i >= 6:
-        order.reverse()
-    pair = {}
-    for name in order:
-        worker = baseline if name == "baseline" else candidate
-        pair[name] = worker.measure(root / name, "arrow", "conversion", 4096, 31)
-    samples.append(pair)
-    (root / "evidence" / "arrow-conversion.json").write_text(json.dumps(samples))
-for name in ("baseline", "previous"):
-    change = [100 * (median(pair["candidate"]["warm_ns"]) / median(pair[name]["warm_ns"]) - 1)
-              for pair in samples]
-    print("Arrow conversion vs", name, median(change), sum(x > 15 for x in change))
+results = {}
+for case in ("empty", "valid", "nested", "conversion"):
+    samples = []
+    for i in range(12):
+        order = builds[i % 3:] + builds[:i % 3]
+        if i >= 6:
+            order.reverse()
+        pair = {}
+        for name in order:
+            worker = baseline if name == "baseline" else candidate
+            pair[name] = worker.measure(root / name, "arrow", case, 4096, 31)
+        samples.append(pair)
+    results[case] = samples
+    (root / "evidence" / "arrow-controls.json").write_text(json.dumps(results))
+    for name in ("baseline", "previous"):
+        change = [100 * (median(pair["candidate"]["warm_ns"]) / median(pair[name]["warm_ns"]) - 1)
+                  for pair in samples]
+        print("Arrow", case, "vs", name, median(change), sum(x > 15 for x in change))

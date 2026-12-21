@@ -1,4 +1,4 @@
-name: PR 150 P08 Two-key Matcher and Arrow Control
+name: PR 150 Final Adaptive Records P08
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -52,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in $(seq 1 60); do
-            names=$(gh api repos/${{ github.repository }}/actions/runs/50808893333/artifacts --paginate --jq '.artifacts[].name')
+            names=$(gh api repos/${{ github.repository }}/actions/runs/50811306937/artifacts --paginate --jq '.artifacts[].name')
             if grep -Fxq candidate-native-manylinux-x86_64 <<< "$names" && grep -Fxq candidate-source <<< "$names"; then
               exit 0
             fi
@@ -62,13 +62,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50808893333
+          run-id: 50811306937
           name: candidate-native-manylinux-x86_64
           path: ${{ runner.temp }}/head
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50808893333
+          run-id: 50811306937
           name: candidate-source
           path: ${{ runner.temp }}/head
       - uses: actions/download-artifact@v4
@@ -85,13 +85,13 @@ jobs:
           path: ${{ runner.temp }}/previous
       - name: Verify exact builds
         run: |
-          git diff --exit-code a04e16bf0192cd966f6064a57b91b8496c3ae664 HEAD -- crates api Cargo.lock benchmarks
+          git diff --exit-code 1354bae0ba50614ce38272624d8e93ad5123bdaa HEAD -- crates api Cargo.lock benchmarks
           python - <<'VERIFY'
           from pathlib import Path
           import hashlib,json,os,shutil
           root = Path(os.environ["RUNNER_TEMP"])
           for artifact_dir, label, commit in [
-              ("head", "candidate", "a04e16bf0192cd966f6064a57b91b8496c3ae664"),
+              ("head", "candidate", "1354bae0ba50614ce38272624d8e93ad5123bdaa"),
               ("previous", "previous", "10c3889d90fb98794ca5110b815fd671418047df"),
           ]:
               out = root / (label + "-wheels")
@@ -103,16 +103,6 @@ jobs:
               assert len(list(out.glob("*.whl"))) == 5
           VERIFY
           mv "$RUNNER_TEMP"/previous "$RUNNER_TEMP"/previous-provenance
-      - name: Build a matcher that validates the remaining key directly
-        run: |
-          cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP"/alternate-wheels
-          python -m pip install -r requirements-build.txt 'ziglang==0.15.2' 'patchelf==0.17.2.4'
-          python .github/p08/match-pair.py
-          git diff -- crates/licanius-records/src/rows/nested.rs > "$RUNNER_TEMP/evidence/alternate.diff"
-          cp -r LICENSES crates/licanius-records/
-          cp LICENSE crates/licanius-records/LICENSES/
-          (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/alternate-wheels")
-          test "$(ls "$RUNNER_TEMP"/alternate-wheels/licanius_records-*.whl | wc -l)" = 1
       - name: Verify baseline hashes and install both wheel sets
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
@@ -126,7 +116,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline previous candidate alternate; do
+          for build in baseline previous candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
@@ -135,7 +125,21 @@ jobs:
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
           taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
+      - name: Repeat the four reported Arrow controls
+        run: |
+          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           taskset -c "$cpu" python .github/p08/arrow-conversion.py "$RUNNER_TEMP"
+      - name: Rerun the standard and million-order cases
+        if: ${{ matrix.replicate == 1 || matrix.replicate == 2 }}
+        run: |
+          d="$RUNNER_TEMP"
+          cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
+          taskset -c "$cpu" python .github/p08/paired.py "$d"
+          for build in baseline candidate; do
+            python -m venv --system-site-packages "$d/$build-env"
+            "$d/$build-env/bin/python" -m pip install --no-index --no-deps "$d/$build-wheels"/*.whl
+          done
+          taskset -c "$cpu" python .github/p08/sample-nested-orders-new.py --baseline "$d/baseline-env/bin/python" --candidate "$d/candidate-env/bin/python" --baseline-wheels "$d/baseline-wheels" --candidate-wheels "$d/candidate-wheels" --repeat 3 --seed 31 --output "$d/evidence/nested.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
