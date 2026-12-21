@@ -14,6 +14,7 @@ from functools import cache as _memo
 from functools import lru_cache
 import sys
 import threading
+import weakref
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -1068,6 +1069,11 @@ def _arrow_probe(method: str | Callable[..., object], *args: object) -> Any:
         raise ProducerError(_bounded_text(str(error))) from error
 
 
+# The fidelity check depends only on the immutable PyArrow schema. Keep a
+# single weak identity, never a producer, field values or an equality key.
+_visible_schema: weakref.ReferenceType[object] | None = None
+
+
 def _check_visible_arrow_schema(pa: Any, source: object) -> Any:
     """Check name fidelity inside PyArrow without decoding names to Python."""
     if pa is None:
@@ -1076,7 +1082,11 @@ def _check_visible_arrow_schema(pa: Any, source: object) -> Any:
         source = cast(Any, source).schema
     elif isinstance(source, (pa.Array, pa.ChunkedArray)):
         source = cast(Any, source).type
+    global _visible_schema
     if isinstance(source, pa.Schema):
+        previous = _visible_schema
+        if previous is not None and previous() is source:
+            return source
         restore = pa.Schema._import_from_c_capsule
     elif isinstance(source, pa.Field):
         restore = pa.Field._import_from_c_capsule
@@ -1094,6 +1104,8 @@ def _check_visible_arrow_schema(pa: Any, source: object) -> Any:
         restored = restore(capsule)
         if not metadata.equals(restored, check_metadata=True):
             _check_arrow_field_names(pa, metadata)
+    if type(metadata) is pa.Schema:
+        _visible_schema = weakref.ref(metadata)
     return metadata
 
 
@@ -1577,12 +1589,6 @@ def prepare_arrow(
         pa: Any = sys.modules.get("pyarrow")
         _check_visible_arrow_schema(pa, source)
         python_stream = pa is not None and isinstance(source, pa.RecordBatchReader)
-        if direct_report is not None and not python_stream:
-            # Other producers keep the direct native acquisition path.
-            result = _call(execute, source)
-            if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
-                result = result[0]
-            return data_from(result, shared_translator)
         tr = translator()
         retained: list[object] | None = None
         arrow_schema: Any = None
@@ -1816,6 +1822,16 @@ def prepare_arrow(
             del result
 
     def run(source: object) -> object:
+        if direct_report is not None:
+            pa = sys.modules.get("pyarrow")
+            if pa is None or not isinstance(source, pa.RecordBatchReader):
+                _check_visible_arrow_schema(pa, source)
+                result = _call(execute, source)
+                if type(result) is tuple and len(result) == 9:
+                    return direct_report(result)
+                if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
+                    result = result[0]
+                return data_from(result, shared_translator)
         opened: list[object] = []
         try:
             return run_pass(source, opened)

@@ -248,8 +248,9 @@ def _compile(
     }
     if preferred == "canonical":
         mode: WireMode = "canonical_json"
-        description = _lower(model, binding, predicates, dataset_rules, resolver, binder, mode)
-        wires[mode] = _Wire(dataclasses.replace(description, json_bindings=_json_bindings(binding)), mode)
+        canonical = wires[preferred]
+        assert isinstance(canonical, _Wire)
+        wires[mode] = _Wire(dataclasses.replace(canonical.description, json_bindings=_json_bindings(binding)), mode)
         try:
             wires["direct"] = _Wire(
                 _lower(model, binding, predicates, dataset_rules, resolver, binder, "direct"), "direct",

@@ -159,7 +159,7 @@ Parameters = tuple[str, int | float | None, str | None]
 
 
 def parameters(
-    schema: CompiledSchema, code: str, path: tuple[str | int, ...], rule_id: object,
+    schema: CompiledSchema, code: str, path: tuple[str | int, ...], rule_id: object, component: object,
 ) -> Parameters | None:
     """Read only displayable parameters from the immutable lowered declaration."""
     declaration = schema._wire(schema._preferred_mode).description
@@ -209,7 +209,24 @@ def parameters(
         if tree[0] != "scalar":
             return None
         index = tree[1]
-    if index is None or declaration.exact_rules[index] is not None:
+    if index is None:
+        return None
+    exact = declaration.exact_rules[index]
+    if exact is not None:
+        # Interval components use inclusive integer bounds after lowering.
+        # Exact temporal ticks and decimal coefficients stay private.
+        if type(component) is str and exact[2] is not None:
+            for part, ordered in exact[2][3]:
+                if part != component:
+                    continue
+                minimum, maximum, _, _, divisor, _ = ordered
+                if code == "not_multiple_of" and divisor is not None:
+                    return "multiple", int(divisor), None
+                if minimum != maximum:
+                    if code == "lower_bound" and minimum is not None:
+                        return "ge", int(minimum), None
+                    if code == "upper_bound" and maximum is not None:
+                        return "le", int(maximum), None
         return None
     _, primitive, _, low, high, rules = declaration.fields[index]
     if code in ("lower_bound", "upper_bound"):

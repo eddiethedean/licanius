@@ -1005,15 +1005,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         if !self.fits_record(n) {
             return Ok(false);
         }
-        {
-            if self.members >= MAX_RECORD_MEMBERS {
-                return Err(ReadError::Limit {
-                    name: "max_record_members",
-                    value: MAX_RECORD_MEMBERS,
-                });
-            }
-            self.members += 1;
-        }
+        self.increment_member()?;
         self.cursor += n - 1;
         Ok(true)
     }

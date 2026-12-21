@@ -94,3 +94,62 @@ def test_arrow_metadata_packed_directly(cap, summarize):
     assert len(raw[2]) == min(cap, 1)
     assert all(type(item) is tuple and len(item) == 6 for item in raw[2])
     assert reader.validate(Product, options=options).errors == report.errors
+
+
+@given(st.permutations(("p", "tail", "ignored")), st.sampled_from(("python", "alias")))
+@example(["tail", "p", "ignored"], "python")
+def test_unordered_json_output_follows_model_order(keys, names):
+    row = {key: [{"quantity": 1}] if key == "p" else 1 for key in keys}
+    report, data = lc.json.read(json.dumps([row]).encode()).normalize(Shipment, names=names)
+    assert report.valid and list(data[0]) == ["p" if names == "alias" else "products", "tail"]
+
+
+@given(st.integers(-10, 10), st.text(alphabet="abcd", min_size=1, max_size=10))
+@example(0, "suffix")
+def test_arrow_schema_identity_never_caches_values_or_truncated_names(value, suffix):
+    import gc
+    import weakref
+
+    pa = pytest.importorskip("pyarrow")
+    batch = pa.record_batch([pa.array([value])], names=["quantity"])
+    ref = weakref.ref(batch.schema)
+    with patch.object(_routes, "_arrow_probe", wraps=_routes._arrow_probe) as probe:
+        for _ in range(2):
+            assert lc.arrow.read(batch).validate(Product).valid == (value >= 1)
+        assert probe.call_count == 1
+    other = pa.record_batch([pa.array([1 - value])], schema=batch.schema)
+    assert lc.arrow.read(other).validate(Product).valid == (value < 1)
+    del other, batch
+    gc.collect()
+    assert ref() is None
+    invalid = pa.record_batch([pa.array([1])], names=["quantity\0" + suffix])
+    for _ in range(2):
+        with pytest.raises(lc.UnsupportedInputError):
+            lc.arrow.read(invalid).validate(Product)
+
+
+@given(st.integers(1, 1000), st.integers(0, 8))
+@example(123, 8)
+def test_descriptions_only_expose_permitted_parameters(limit, cap):
+    class Row(lc.ValidationModel):
+        a: Annotated[int, lc.Ge(limit)]
+        b: Annotated[int, lc.Ge(limit)]
+        c: Annotated[float, lc.Ge(float(limit))]
+        hidden: Annotated[int, lc.Range(limit, limit)]
+        text: Annotated[str, lc.ExactByteLength(limit)]
+        interval: Annotated[lc.DayTimeInterval, lc.Component("days", lc.Ge(limit))]
+
+    row = dict(a=0, b=0, c=0.0, hidden=0, text="", interval=lc.DayTimeInterval(0, 0))
+    report = lc.records.read([row]).validate(Row, options=lc.ValidationOptions(max_errors=cap))
+    assert report.error_count == 6 and len(report.errors) == min(6, cap)
+    if cap >= 3:
+        a, b, c = report.errors[:3]
+        assert a._description is b._description and a._description is not c._description
+        assert a.message == b.message == c.message == f"Value must be at least {limit}."
+    if cap >= 4:
+        assert report.errors[3]._description is None
+        assert str(limit) not in report.errors[3].message
+    if cap >= 5:
+        assert report.errors[4].message == f"UTF-8 length must be exactly {limit} byte{'s' if limit != 1 else ''}."
+    if cap >= 6:
+        assert report.errors[5].message == f"Value must be at least {limit}."

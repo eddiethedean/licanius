@@ -453,6 +453,24 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
         })
     }
 
+    fn order(
+        &self,
+        object: &Self::Object,
+        fields: &[licanius_core::nested::Field],
+    ) -> PyResult<()> {
+        // This unpublished dictionary owns exact string keys. Moving the
+        // entries in place preserves declaration order without a second tree.
+        for field in fields {
+            let key = self.1[field.name_id as usize].bind(self.0);
+            let value = object
+                .get_item(key)?
+                .ok_or_else(|| crate::errors::internal_error("missing normalized JSON field"))?;
+            object.del_item(key)?;
+            object.set_item(key, value)?;
+        }
+        Ok(())
+    }
+
     fn discard(&self) {
         self.2.discard();
     }

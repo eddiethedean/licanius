@@ -44,6 +44,22 @@ pub fn prepare_settings(
 
 #[pymethods]
 impl SettingsPlan {
+    /// Retained field data and separate per-construction staging. Excludes
+    /// allocator overhead and the optional wide-schema hash index.
+    #[getter]
+    fn storage_bytes(&self) -> (usize, usize) {
+        let retained = size_of::<Self>()
+            + size_of_val(self.0.fields())
+            + self
+                .0
+                .fields()
+                .iter()
+                .map(|field| field.name.capacity())
+                .sum::<usize>()
+            + self.0.prepared_scalar_bytes();
+        (retained, self.0.max_staging_bytes())
+    }
+
     fn check(&self, values: &Bound<'_, PyTuple>) -> PyResult<Option<(usize, &'static str)>> {
         if values.len() != self.0.fields().len() {
             return Err(PyValueError::new_err(

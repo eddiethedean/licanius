@@ -383,6 +383,16 @@ class Translator:
             _invalid("issue path disagrees with its location")
         return tuple(path)
 
+    def _description_pool(self) -> dict[tuple[object, ...], RuleDescription]:
+        # Seed only on a template miss. Cached templates already share their
+        # descriptions, so a warm prefix needs no additional lookup per hit.
+        pool: dict[tuple[object, ...], RuleDescription] = {}
+        for template in tuple(self._templates.values()):
+            if template[2] is not None:
+                desc = cast("RuleDescription", template[2])
+                pool[desc.kind, type(desc.operand), desc.operand, desc.unit] = desc
+        return pool
+
     def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
         key = item[1:]
         try:
@@ -390,7 +400,7 @@ class Translator:
         except TypeError:
             return self._issue(item, row_offset)
         if template is None:
-            built = self._issue(item, row_offset)
+            built = self._issue(item, row_offset, self._description_pool())
             if len(self._templates) < _TEMPLATE_LIMIT:
                 self._templates[key] = built._shared
             return built
@@ -417,7 +427,7 @@ class Translator:
         # Dense failures tend to repeat one rule. Keep the last checked
         # template for this prefix only. The key includes every wire field
         # except the row, including paths, components and rule identifiers.
-        pool: dict[tuple[object, ...], RuleDescription] = {}
+        pool = None
         previous: tuple[object, ...] | None = None
         template = None
         new, set_shared, set_row = object.__new__, _SHARED, _ROW
@@ -430,19 +440,13 @@ class Translator:
                     output.append(self._issue(item, 0))
                     continue
                 previous = key
-                if template is None:
-                    template = self._issue(item, 0, pool)._shared
-                    if len(templates) < _TEMPLATE_LIMIT:
-                        templates[key] = template
-                elif template[2] is not None:
-                    description = cast("RuleDescription", template[2])
-                    shared = pool.setdefault(
-                        (description.kind, type(description.operand), description.operand, description.unit), description,
-                    )
-                    if shared is not description:
-                        template = (*template[:2], shared, *template[3:])
             if template is None:
-                _invalid("missing issue template")
+                if pool is None:
+                    pool = self._description_pool()
+                issue = self._issue(item, 0, pool)
+                template = issue._shared
+                if len(templates) < _TEMPLATE_LIMIT:
+                    templates[key] = template
             else:
                 issue = new(ValidationIssue)
                 set_shared(issue, template)
@@ -519,7 +523,7 @@ class Translator:
         if self.schema is not None and scope in (DiagnosticScope.FIELD, DiagnosticScope.DATASET):
             from ._messages import RuleDescription, parameters
 
-            details = parameters(self.schema, code.value, path, extra.get("rule_id"))
+            details = parameters(self.schema, code.value, path, extra.get("rule_id"), extra.get("component"))
             if details is not None:
                 key = (details[0], type(details[1]), details[1], details[2])
                 description = pool.get(key) if pool is not None else None

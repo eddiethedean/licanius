@@ -370,6 +370,9 @@ pub(super) trait Output {
     ) -> Result<Option<Self::Value>, Self::Error> {
         Ok(None)
     }
+    fn order(&self, _object: &Self::Object, _fields: &[Field]) -> Result<(), Self::Error> {
+        Ok(())
+    }
     fn discard(&self);
 }
 
@@ -890,6 +893,8 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let base = self.workspace.open_slots(fields.len())?;
         let start = self.workspace.cursor;
         let mut end = start;
+        let mut expected = first;
+        let mut reorder = false;
         let policy = self.json_fields.policies.get(&fields[0].name_id);
         loop {
             let mut ignore = false;
@@ -904,6 +909,12 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 } else {
                     ignore = policy.excluded.get(name).copied().unwrap_or(policy.ignore);
                 }
+            }
+            if output.is_some()
+                && let Some(index) = key.index
+            {
+                reorder |= expected != index;
+                expected += 1;
             }
             if ignore {
                 self.reader.require_colon()?;
@@ -1039,6 +1050,15 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
         self.workspace.cursor = end;
         self.workspace.slots.truncate(base);
+        if reorder
+            && self.output.is_some()
+            && !self.builder.exceeded()
+            && let Some(object) = output
+        {
+            self.builder
+                .order(object, fields)
+                .map_err(JsonError::Output)?;
+        }
         Ok(())
     }
 
