@@ -1656,11 +1656,13 @@ The shared API supplies `lc.json.JsonFormat()`, and the records adapter supplies
 | `lc.Column("orderId")` on `order_id` | `lc.Alias("orderId")` keeps the exact key requirement. Add `allow_name=True` to also accept `order_id`. `normalize()` emits `order_id` by default and `orderId` with `names="alias"`. |
 | External names in `FieldRef` and Arrow `text_sources` | Use Python field names, including each nested field segment. Audit references when a spelling changes meaning. |
 | Per-operation `memory_budget`, `max_errors` and `summarize` | Pass `lc.ValidationOptions(max_workspace_bytes=..., max_errors=..., summarize=...)` as `options` |
-| `schema.records.validate_one(row)`, `schema.validate_rows(rows)` | `lc.records.read_one(row).validate(Model)`, `lc.records.read(rows).validate(Model)` |
-| `schema.arrow.validate(table)`, `schema.validate_many(table)` | `lc.arrow.read(table).validate(Model)` |
-| `schema.json.coerce(data)`, `schema.coerce_rows(rows)` | Select the reader and call `normalize(Model, coerce=True)` |
+| `schema.records.validate_one(row)`, `schema.validate_rows(rows)` | `lc.records.read_one(row).validate(schema)`, `lc.records.read(rows).validate(schema)` |
+| `schema.arrow.validate(table)`, `schema.validate_many(table)` | `lc.arrow.read(table).validate(schema)` |
+| `schema.json.coerce(data)`, `schema.coerce_rows(rows)` | Select the reader and call `normalize(schema, coerce=True)` |
 | `schema.arrow.validate_text`, `schema.arrow.coerce_text` | Declare source layouts on `lc.arrow.read` and pass `coerce=True` to `validate` or `normalize` |
-| `schema.check_support(adapter=..., operation=...)` | `reader.check_support(Model, operation=...)` with the same settings as execution |
+| `schema.check_support(adapter=..., operation=...)` | `reader.check_support(schema, operation=...)` with the same settings as execution |
+
+When migrating calls on a compiled schema, recompile under 0.13 with any original predicates or dataset rules and pass that snapshot to the reader.
 
 **Migration tradeoff.** A mechanical `Column` to `Alias` replacement accepts exactly the same input keys. Opt in to the Python name per field with `allow_name=True`. Code that reads normalized output by external key needs `names="alias"`. See [output naming](#output-names-and-round-trips).
 

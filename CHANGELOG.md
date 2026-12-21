@@ -4,7 +4,7 @@
 
 Breaking release: the 0.12 validation methods are replaced by readers. [Release notes](docs/releases/0.13.0.md) · [Migration guide](docs/guide/MIGRATIONS.md#upgrade-to-013)
 
-<!-- Release commit: add the publication date and verified artifact counts, as in the 0.12.2 entry. -->
+Publication status and artifact verification are tracked in the [release record](docs/releases/0.13.0.md#publication).
 
 - Replace the 0.12 validation methods with readers. `lc.records.read_one`, `lc.records.read`, `lc.json.read` and `lc.arrow.read` return readers whose `validate`, `normalize`, `check_support` and `estimate_workspace` methods share one `ValidationReport` and `ValidationIssue` shape. Arrow readers add `check_schema`.
 - Add reader sessions with explicit `open()`, `close()` and context management, `ReaderStateError` and `ReaderExhaustedError`, and custom readers that supply `open_source()`.

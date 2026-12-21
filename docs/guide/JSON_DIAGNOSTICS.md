@@ -23,7 +23,7 @@ A valid non-object array element produces `invalid_row`. An object or array in a
 
 | `limit_name` | Limit | What to change |
 |---|---:|---|
-| `max_rows` | Caller-supplied, or `None` | Supply a smaller valid array or deliberately choose a higher row limit. Every element counts, including `invalid_row`. |
+| `max_rows` | Caller-supplied. With `None`, validation has no row ceiling and normalization allows 1,000,000 rows. | Supply a smaller valid array or deliberately choose a higher row limit. Every element counts, including `invalid_row`. |
 | `max_record_bytes` | 1,048,576 | Reduce the encoded size of individual elements. The count includes internal whitespace and excludes separators and whitespace between rows. |
 | `max_string_token_bytes` | 262,144 | Shorten an encoded key or string token, including its quotes and escapes. |
 | `max_number_token_bytes` | 1,024 | Supply a number within the allowed encoded token length, including sign, fraction, and exponent. |

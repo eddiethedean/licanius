@@ -1,6 +1,6 @@
 # Hypothesis implementation plan for PR #150
 
-**Implemented for the 0.13 reader-first API on [PR #150](https://github.com/eddiethedean/licanius/pull/150).** The implementation baseline is `20fdb3c4`. See the [verification record](#verification-record) for local evidence and pending CI checks. Use the [reader contract](CONTRACT.md#reader-first-python-api-013) and [operation matrix](READERS.md#operation-support) at the revision under test.
+The 0.13 reader property tests were introduced in [PR #150](https://github.com/eddiethedean/licanius/pull/150), starting at `20fdb3c4`. The [verification record](#verification-record) identifies the measured revisions. Use the [reader contract](CONTRACT.md#reader-first-python-api-013) and [operation matrix](READERS.md#operation-support) at the revision under test.
 
 Start with a property that can expose a misplaced finding when a nested item fails two rules and a batch ends at the detail cap. Then cover the records and JSON optimizations, reader state, output ownership and Arrow accounting. Keep the [existing suites](TESTING.md) for their fixed seeds, hand-checked answers, native boundary cases, actual worker dispatch and large workloads.
 
@@ -145,4 +145,4 @@ The local run used freshly built 0.13.0 wheels on macOS ARM64 with CPython 3.11.
 
 The two full-suite timings were single runs. The focused property selection took 1.22 s. The deliberate diagnostic row-offset fault in a temporary copy failed on the two-order explicit example. The same test passed with unchanged observations.
 
-The PR workflow runs the deep profile on Linux and adds the property selection to the installed-wheel and producer-free jobs, including Windows ARM64 and the read-only Alpine containers. Platform results are pending CI. Existing gate evidence remains in the [Phase 0.13 record](phases/0.13.md#completion-evidence).
+The CI workflow runs the deep profile on Linux and includes the property selection in installed-wheel and producer-free jobs, including Windows ARM64 and read-only Alpine containers. These jobs passed for `8dd07cb4`. The phase record tracks the evidence required for the release revision. [CI results](https://github.com/eddiethedean/licanius/actions/runs/50714830772) · [Phase 0.13 evidence](phases/0.13.md#completion-evidence)

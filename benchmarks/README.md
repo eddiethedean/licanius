@@ -8,9 +8,10 @@ benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 
 ## Running the current benchmarks
 
-Use the 0.13 reader API for every build under comparison. Put the facade, API, records, JSON and Arrow wheels from one build and platform together in a directory. Pass the facade wheel to runners that take a wheel path. For comparisons that verify a baseline revision, generate the adjacent `wheel-manifest.json` with the build command below.
+Use the 0.13 reader API for current builds. For a comparison with 0.12.2, use that release's schema-first route in the baseline worker. Put the facade, API, records, JSON and Arrow wheels from one build and platform together in a directory. Pass the facade wheel to runners that take a wheel path. For comparisons that verify a baseline revision, generate the adjacent `wheel-manifest.json` with the build command below. Install the pinned producer and conditional typing dependency before the offline Licanius install.
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python benchmarks/run_refactor_compatibility.py --build-wheel HEAD --out "$benchmark_run/wheels"
 python -m pip install --no-index --find-links "$benchmark_run/wheels" "licanius[arrow,json]==0.13.0"
 ```
@@ -765,7 +766,7 @@ Each build runs in three fresh processes with two checked warmups and five timed
 
 ## Phase 0.13 reader comparison
 
-Use isolated installations of two reader builds with the same CPython and PyArrow versions. Keep the original wheel files in separate directories so the harness can record their hashes.
+Use isolated installations of the baseline and candidate with the same CPython and PyArrow versions. The harness selects schema-first calls for the 0.12.2 baseline and reader calls for 0.13.0. Keep the original wheel files in separate directories so the harness can record their hashes.
 
 ```sh
 python benchmarks/run_phase_12.py --baseline "$baseline_site" --candidate "$candidate_site" \

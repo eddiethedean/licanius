@@ -50,7 +50,7 @@ An aliased field accepts only its alias, so a row keyed `order_id` would report 
 
 ## Read your own source
 
-Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. Use `with reader as session:` to keep one session open across several calls.
+Subclass `lc.records.Reader`, `lc.json.Reader` or `lc.arrow.Reader` and implement `open_source`. The CSV example yields a one-pass iterator. A context manager keeps the source open, and repeat scans within that session require a reader that can restart traversal. [Reader sessions](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#reader-sessions)
 
 ```python
 import csv

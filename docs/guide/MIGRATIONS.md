@@ -32,23 +32,41 @@ python -m pip install --only-binary=:all: "licanius[arrow,json]==0.13.0"
 
 | 0.12 call | 0.13 call |
 |---|---|
-| `schema.validate_row(row)` | `lc.records.read_one(row).validate(Model)` |
-| `schema.validate_rows(rows, max_rows=n)` | `lc.records.read(rows, max_rows=n).validate(Model)` |
-| `schema.coerce_rows(rows)` | `lc.records.read(rows).normalize(Model, coerce=True)` |
-| `schema.validate_json(data, coerce=True)` | `lc.json.read(data).validate(Model, coerce=True)` |
-| `schema.coerce_json(data)` | `lc.json.read(data).normalize(Model, coerce=True)` |
-| `schema.validate_many(source, workers=4)` | `lc.arrow.read(source, workers=4).validate(Model)` |
-| `schema.validate_arrow_text(source, text_sources=m)` | `lc.arrow.read(source, text_sources=m).validate(Model, coerce=True)` |
-| `schema.coerce_arrow_text(source, text_sources=m, ...)` | `lc.arrow.read(source, text_sources=m).normalize(Model, coerce=True)` |
-| `schema.check_schema(metadata)` | `lc.arrow.read(source).check_schema(Model, metadata)` |
-| `schema.estimate_workspace(mode=...)` | `reader.estimate_workspace(Model, operation=..., coerce=...)` |
-| `schema.check_support(adapter=...)` | `reader.check_support(Model, operation=...)` |
+| `schema.validate_row(row)` | `lc.records.read_one(row).validate(schema)` |
+| `schema.validate_rows(rows, max_rows=n)` | `lc.records.read(rows, max_rows=n).validate(schema)` |
+| `schema.coerce_rows(rows)` | `lc.records.read(rows).normalize(schema, coerce=True)` |
+| `schema.validate_json(data, coerce=True)` | `lc.json.read(data).validate(schema, coerce=True)` |
+| `schema.coerce_json(data)` | `lc.json.read(data).normalize(schema, coerce=True)` |
+| `schema.validate_many(source, workers=4)` | `lc.arrow.read(source, workers=4).validate(schema)` |
+| `schema.validate_arrow_text(source, text_sources=m)` | `lc.arrow.read(source, text_sources=m).validate(schema, coerce=True)` |
+| `schema.coerce_arrow_text(source, text_sources=m, ...)` | `lc.arrow.read(source, text_sources=m).normalize(schema, coerce=True)` |
+| `schema.check_schema(metadata)` | `lc.arrow.read(None).check_schema(schema, metadata)` |
+| `schema.estimate_workspace(mode=...)` | `reader.estimate_workspace(schema, operation=..., coerce=...)` |
+| `schema.check_support(adapter=...)` | `reader.check_support(schema, operation=...)` |
 | `max_errors=`, `memory_budget=`, `summarize=` | `options=lc.ValidationOptions(max_errors=..., max_workspace_bytes=..., summarize=...)` |
 | `lc.Column("name")` | `lc.Alias("name")`, plus `allow_name=True` to also accept the Python name |
 | `lc.LargeUtf8`, `lc.Decimal32`–`lc.Decimal256`, `lc.Dictionary`, `lc.RunEndEncoded` | The same names in `lc.arrow`, on a model derived from `lc.arrow.Model` |
 | `SchemaReport`, `SchemaIssue` | A metadata-stage `ValidationReport` and its `ValidationIssue` values |
 
-Review these behavior changes before switching:
+Recompile the model under 0.13 with its original `predicates=` and `dataset_rules=` arguments, then pass that compiled snapshot as `schema`. Passing the class selects its default schema without rules supplied to a separate `compile()` call.
+
+```python
+import licanius as lc
+
+
+class Allocation(lc.ValidationModel):
+    quantity: int
+    available: int
+
+
+schema = Allocation.compile(predicates=(
+    lc.RowPredicate("within_stock", lc.Compare(lc.FieldRef("quantity"), "<=", lc.FieldRef("available"))),
+))
+report = lc.records.read([{"quantity": 3, "available": 2}]).validate(schema)
+assert report.error_count == 1 and report.errors[0].rule_id == "within_stock"
+```
+
+Review these behavior changes before switching.
 
 - Rule references, `formats`, `text_sources` and diagnostic paths use Python names, even when a field has an alias. Aliased fields reject their Python name with `forbidden_name` unless `allow_name=True`.
 - `normalize()` returns Python names by default. Pass `names="alias"` for output that revalidates against the same model.
@@ -126,7 +144,7 @@ assert lc.records.read_one(row).validate(Order).valid
 
 ### Declare Arrow-specific types
 
-Install the Arrow adapter to define models that use Arrow-specific storage types.
+Arrow-specific declarations are available in the shared API. Install the Arrow adapter to validate Arrow input or check its metadata.
 
 ```python
 from typing import Annotated

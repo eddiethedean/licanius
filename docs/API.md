@@ -255,7 +255,7 @@ reader.normalize(
 ) -> tuple[ValidationReport, output | None]
 ```
 
-**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB.
+**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB. When the reader's input limit is `None`, batch records and JSON normalization allow up to 1,000,000 rows and Arrow normalization allows up to 65,536 batches. Set an explicit reader limit to change the input ceiling. [Memory and limits](guide/RESOURCES.md#stream-and-row-limits)
 
 **Returns** `(report, output)` for a valid scan and `(report, None)` for an invalid or unsupported one. The input is never mutated. Arrow output keeps any shared source buffers alive after the reader closes.
 

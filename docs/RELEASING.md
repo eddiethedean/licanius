@@ -1,6 +1,6 @@
 # Releasing Licanius
 
-The current Python and Rust release path starts by merging a finished version to `main` and pushing its version tag. GitHub Actions tests, builds, verifies and publishes that exact commit. The protected tag identifies the approved commit directly. The same commit approval applies to the [planned npm release](#planned-npm-release-gates).
+Licanius 0.13 uses the [coordinated Python and Rust release procedure](#013-reader-distribution-gates). CI builds and rehearses the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
 
 ## Release steps for 0.11 and earlier
 
@@ -91,7 +91,7 @@ Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 wit
 
    ```sh
    python scripts/adapter_release.py check "$bundle" --expected-commit "$candidate_commit"
-   (cd "$bundle" && sha256sum -c digests.sha256)
+   (cd "$bundle" && shasum -a 256 -c digests.sha256)
    ```
 
 3. Resolve the [open gates](releases/0.13.0.md#candidate-evidence) before authorizing the reviewed bundle. Approval must identify the exact release commit and manifest digest. The protected tag identifies the approved commit. If the merge creates a new commit, build and verify the bundle from that revision before publication.
@@ -117,38 +117,27 @@ For Phase 0.6, apply the `phase-0.6-evidence` label to the release candidate PR.
 
 CI verifies that each wheel and the sdist contain the declared license and notice files and that their contents match the source checkout. The sdist must contain exactly one regular file at each declared license or notice path. LF and CRLF line endings are equivalent for this comparison.
 
-Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
+For 0.13, use the successful **CI** run for the PR head and its `release-distributions` artifact. The archive contains the files directly, including provenance records, `manifest.json` and `digests.sha256`. Compare the manifest commit with the full PR head SHA. For a tagged release review, use the approved tagged SHA.
 
-This example uses the macOS ARM64 wheel. For a PR run without macOS jobs, choose a wheel listed in the manifest and use a matching platform. Set `run_id` to the CI run ID and set `wheel_name` to the exact filename from the manifest. GitHub CLI requires access to the run artifacts.
+Set `run_id` to the CI run ID and `candidate_commit` to the full candidate SHA from GitHub. Run from the repository root. Pip selects the platform's wheels from the verified bundle. The example installs the base packages and the JSON adapter.
 
 ```bash
 run_id=123456789
-wheel_name=licanius-X.Y.Z-cp311-abi3-macosx_11_0_arm64.whl
+candidate_commit="replace-with-the-full-candidate-sha"
 review_dir="$(mktemp -d)"
-gh run download "$run_id" --repo eddiethedean/licanius --name release-distributions --dir "$review_dir"
+bundle="$review_dir/bundle"
+gh run download "$run_id" --repo eddiethedean/licanius --name release-distributions --dir "$bundle"
+python3 scripts/adapter_release.py check "$bundle" --expected-commit "$candidate_commit"
+(cd "$bundle" && shasum -a 256 -c digests.sha256)
 python3 -m venv "$review_dir/.venv"
 review_python="$review_dir/.venv/bin/python"
-"$review_python" - "$review_dir" "$wheel_name" <<'VERIFY_WHEEL'
-import hashlib
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-bundle = Path(sys.argv[1])
-manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-wheel = bundle / "dist" / sys.argv[2]
-with wheel.open("rb") as stream:
-    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-if digest != manifest["files"].get(wheel.name):
-    raise SystemExit(f"Wheel checksum differs from the CI manifest for {wheel.name}")
-print(manifest["version"], manifest["commit"], digest)
-subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", str(wheel)], check=True)
-VERIFY_WHEEL
+"$review_python" -m pip download --only-binary=:all: --dest "$review_dir/dependencies" "typing_extensions==4.15.0; python_version < '3.13'"
+"$review_python" -m pip install --no-index --only-binary=:all: --find-links "$bundle" --find-links "$review_dir/dependencies" "licanius[json]==0.13.0"
+"$review_python" -m pip check
 "$review_python" -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ```
 
-For PowerShell, use the environment's `Scripts\python.exe` and the wheel selected for your Windows architecture. Compare the installed version with the version printed from the manifest. For Arrow examples, add the compatible PyArrow wheel from [Install and compatibility](guide/INSTALL.md#arrow-tables-batches-and-streams) to this environment.
+For PowerShell, use the environment's `Scripts\python.exe` and `Get-FileHash -Algorithm SHA256` to check files against the checksum list. For Arrow examples, download a compatible PyArrow wheel into the dependency directory and install `licanius[arrow,json]==0.13.0` from the same bundle. To test a direct Arrow producer without PyArrow, install the matching `licanius-arrow` wheel alongside the base installation. [Install options](guide/INSTALL.md)
 
 ## Manual Apple Silicon wheel handoff
 
@@ -185,7 +174,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The 0.12 check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
