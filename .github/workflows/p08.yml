@@ -1,4 +1,4 @@
-name: PR 150 P08 Two-field Layout Experiment
+name: PR 150 P08 Normalization Allocation Strategies
 on:
   push:
     paths: [".github/p08/**", ".github/workflows/p08.yml"]
@@ -59,7 +59,7 @@ jobs:
           run-id: 50803812330
           name: candidate-source
           path: ${{ runner.temp }}/head
-      - name: Rebuild the records extension before and after the experimental patch
+      - name: Build each allocation strategy
         run: |
           git diff --exit-code 10c3889d90fb98794ca5110b815fd671418047df HEAD -- crates api Cargo.lock
           rustup toolchain install 1.96.0 --profile minimal
@@ -75,15 +75,19 @@ jobs:
           cp "$RUNNER_TEMP"/head/*.whl "$RUNNER_TEMP"/candidate-wheels/
           cp -r LICENSES crates/licanius-records/
           cp LICENSE crates/licanius-records/LICENSES/
-          for build in control experiment; do
+          cp crates/licanius-pyo3/src/output.rs "$RUNNER_TEMP/original-output.rs"
+          for build in small_shared ordinary no_swaps; do
             cp -r "$RUNNER_TEMP"/candidate-wheels "$RUNNER_TEMP/$build-wheels"
-            if [[ "$build" == experiment ]]; then
-              git apply --unidiff-zero .github/p08/order.patch
-            fi
+            cp "$RUNNER_TEMP/original-output.rs" crates/licanius-pyo3/src/output.rs
+            case "$build" in
+              small_shared) sed -i 's/SHARED_KEYS_MIN_ROWS: usize = 8192/SHARED_KEYS_MIN_ROWS: usize = 1024/' crates/licanius-pyo3/src/output.rs ;;
+              ordinary) sed -i 's/SHARED_KEYS_MIN_ROWS: usize = 8192/SHARED_KEYS_MIN_ROWS: usize = usize::MAX/' crates/licanius-pyo3/src/output.rs ;;
+              no_swaps) sed -i '/copies::distribute_tail(&output)?;/d' crates/licanius-pyo3/src/output.rs ;;
+            esac
+            git diff -- crates/licanius-pyo3/src/output.rs > "$RUNNER_TEMP/evidence/$build.diff"
             (cd crates/licanius-records && python -m maturin build --release --locked --target x86_64-unknown-linux-gnu --zig --compatibility manylinux_2_17 --out "$RUNNER_TEMP/$build-wheels")
             test "$(ls "$RUNNER_TEMP/$build-wheels"/licanius_records-*.whl | wc -l)" = 1
           done
-          git diff -- crates/licanius-records/src/rows/nested.rs > "$RUNNER_TEMP/evidence/experiment.diff"
       - name: Verify baseline hashes and install both wheel sets
         run: |
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
@@ -97,7 +101,7 @@ jobs:
           actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
-          for build in baseline control experiment candidate; do
+          for build in baseline candidate small_shared ordinary no_swaps; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5 typing-extensions==4.15.0
           done
       - name: Isolate public and native predicate costs
@@ -105,7 +109,7 @@ jobs:
           cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "Pinned follow-up CPU $cpu" >> "$RUNNER_TEMP/evidence/environment.txt"
           (cd "$RUNNER_TEMP" && sha256sum *-wheels/*.whl > evidence/tested.sha256)
-          taskset -c "$cpu" python .github/p08/compare.py "$RUNNER_TEMP"
+          taskset -c "$cpu" python .github/p08/allocation.py "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
