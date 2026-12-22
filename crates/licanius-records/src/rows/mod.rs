@@ -15,6 +15,7 @@ use crate::errors::{
 };
 use crate::protocol::row_iterator;
 
+mod column_scan;
 mod exact;
 pub(crate) mod nested;
 mod output;
@@ -258,6 +259,7 @@ fn check_cell<const COERCE: bool, const POINTS: usize>(
     index: usize,
     value: &Bound<'_, PyAny>,
     text: &mut licanius_pyo3::text::UnicodeScratch<POINTS>,
+    text_size: Option<&mut Option<u64>>,
 ) -> PyResult<(Option<licanius_core::exact::Finding>, Option<HostConverted>)> {
     let rule = config.row_rules[index];
     let (finding, replacement) = if value.is_none() {
@@ -280,7 +282,11 @@ fn check_cell<const COERCE: bool, const POINTS: usize>(
             .field(index)
             .ok_or_else(|| internal_error("invalid compiled row field index"))?;
         if matches!(rule, RowRule::Variable) {
-            (text.validate(value, field)?.map(Into::into), None)
+            (
+                text.validate_measured(value, field, text_size)?
+                    .map(Into::into),
+                None,
+            )
         } else {
             let (code, replacement) =
                 rule.validate_fallback::<COERCE>(value, field.spec().primitive, || field);
@@ -432,7 +438,7 @@ fn scan_row<
             }
             schema_order &= position == index;
             let (finding, replacement) =
-                check_cell::<COERCE, POINTS>(config, index, &value, &mut workspace.text)?;
+                check_cell::<COERCE, POINTS>(config, index, &value, &mut workspace.text, None)?;
             if OUTPUT && build_output && finding.is_none() {
                 workspace.conversions[index] = replacement;
                 changed_count += usize::from(replacement.is_some());
@@ -1238,13 +1244,48 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize, const EMIT: bool>(
                 list.cast_into_exact::<PyList>().map_err(PyErr::from)
             })
             .transpose()?;
-        for row in 0..length {
+        let numeric_range = if !EMIT
+            && !COERCE
+            && length >= column_scan::MIN_ROWS
+            && !matches!(config.exact_rows.get(index), Some(Some(_)))
+        {
+            column_scan::NumericRange::from_rule(config.row_rules[index])
+        } else {
+            None
+        };
+        let mut next_probe = 0;
+        let mut cursor = 0;
+        while cursor < length {
+            if cursor == next_probe
+                && let Some(range) = numeric_range
+            {
+                let stop = range.valid_prefix(&column, cursor, length)?;
+                if stop == length {
+                    break;
+                }
+                // Give the ordinary checker one block after a short run. A single
+                // early error must not disable acceleration for the whole column.
+                next_probe = if stop - cursor < 8 {
+                    stop.saturating_add(column_scan::CHECK_INTERVAL)
+                } else {
+                    stop + 1
+                };
+                cursor = stop;
+            }
+            let row = cursor;
+            cursor += 1;
             if row.is_multiple_of(1024) {
                 py.check_signals()?;
             }
             let value = crate::columns::cell(&column, row)?;
-            let (finding, replacement) =
-                check_cell::<COERCE, POINTS>(&config, index, &value, &mut workspace.text)?;
+            let mut text_size = None;
+            let (finding, replacement) = check_cell::<COERCE, POINTS>(
+                &config,
+                index,
+                &value,
+                &mut workspace.text,
+                dest.as_ref().map(|_| &mut text_size),
+            )?;
             if let Some(finding) = finding {
                 workspace.counters.error_count =
                     checked_count_add(workspace.counters.error_count, 1).ok_or_else(|| {
@@ -1270,7 +1311,7 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize, const EMIT: bool>(
                     *latest = issue;
                 }
             } else if let (Some(list), Some(cost), Some(left)) = (&dest, &cost, remaining) {
-                remaining = left.checked_sub(cost(&value, replacement.as_ref())?);
+                remaining = left.checked_sub(cost(&value, replacement.as_ref(), text_size)?);
                 if remaining.is_some() {
                     let item = match replacement {
                         Some(value) => output::box_scalar(py, value)?,

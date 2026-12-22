@@ -77,6 +77,16 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
         value: &Bound<'_, PyAny>,
         field: CompiledField<'_>,
     ) -> PyResult<Option<ErrorCode>> {
+        self.validate_measured(value, field, None)
+    }
+
+    /// Optionally report the UTF-8 size of valid text to the output builder.
+    pub fn validate_measured(
+        &mut self,
+        value: &Bound<'_, PyAny>,
+        field: CompiledField<'_>,
+        size: Option<&mut Option<u64>>,
+    ) -> PyResult<Option<ErrorCode>> {
         let rules = field.scalar_rules();
         if !field.spec().primitive.is_text() {
             let Ok(value) = value.cast_exact::<PyBytes>() else {
@@ -108,6 +118,9 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
                     pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
                 })?;
             }
+            if let Some(slot) = size {
+                *slot = Some(bytes);
+            }
             let chars = || points.iter().copied().filter_map(char::from_u32);
             let Some(rules) = rules else {
                 return Ok(None);
@@ -133,7 +146,7 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
                 .map_err(|error| NativeInvalidOptionError::new_err(error.to_string()));
         }
         let read = |index| read_point(value, index);
-        let Some(rules) = rules else {
+        if rules.is_none() && size.is_none() {
             for index in 0..count {
                 let point = read(index);
                 if point == u32::MAX {
@@ -160,6 +173,12 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
                 pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
             })?;
         }
+        if let Some(slot) = size {
+            *slot = Some(bytes);
+        }
+        let Some(rules) = rules else {
+            return Ok(None);
+        };
         // The first pass verified every code point in this exact immutable string.
         let chars = (0..count).filter_map(|index| char::from_u32(read(index)));
         let code = rules

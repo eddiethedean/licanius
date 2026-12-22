@@ -69,6 +69,7 @@ impl ColumnRows {
     }
 }
 
+#[inline(always)]
 pub(crate) fn cell<'py>(column: &Bound<'py, PyAny>, row: usize) -> PyResult<Bound<'py, PyAny>> {
     let value = if let Ok(list) = column.cast_exact::<PyList>() {
         list.get_item(row)

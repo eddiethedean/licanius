@@ -319,14 +319,17 @@ fn text_bytes(value: &Bound<'_, PyString>) -> PyResult<u64> {
 /// Measure one list slot and its validated scalar before boxing a conversion.
 pub fn scalar_list_item_cost<'py>(
     decimal: &Bound<'py, PyType>,
-) -> impl Fn(&Bound<'py, PyAny>, Option<&HostConverted>) -> PyResult<u64> + 'py {
+) -> impl Fn(&Bound<'py, PyAny>, Option<&HostConverted>, Option<u64>) -> PyResult<u64> + 'py {
     let types = Types::new(decimal.py(), decimal);
-    move |value, replacement| {
+    move |value, replacement, text_size| {
         let bytes = match replacement {
             Some(HostConverted::Scalar(_)) => SMALL_SCALAR,
             Some(HostConverted::Rich(RichValue::Decimal { .. })) => DECIMAL,
             Some(HostConverted::Rich(RichValue::Date(_) | RichValue::Timestamp { .. })) => TEMPORAL,
-            None => types.scalar_cost_with(value, crate::text::validated_utf8_bytes)?,
+            None => types.scalar_cost_with(value, |text| match text_size {
+                Some(bytes) => Ok(bytes),
+                None => crate::text::validated_utf8_bytes(text),
+            })?,
         };
         Ok(LIST_ITEM + bytes)
     }

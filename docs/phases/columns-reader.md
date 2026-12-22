@@ -178,6 +178,20 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 - Measure import time of `licanius` before and after the new required dependency.
 
 
+### Flat scan and normalization
+
+Specialize strict validation for long lists and tuples of range-checked Int64
+and Float64 fields. The scan advances over accepted built-in numbers and
+passes each miss to the regular checker. After a short run of accepted values
+it checks one block through the regular path before trying again. Both paths
+preserve exact counts and row-major diagnostic order. Keep each borrowed
+Python reference inside one checked read under the GIL and use owned
+references in free-threaded builds.
+
+When flat normalization validates a text cell, carry the measured UTF-8 byte
+length to output accounting. Keep the source string immutable and avoid
+populating its UTF-8 cache.
+
 ### Managed workspace status
 
 Compare the full peak with records for the same schema, operation, conversion, summary and diagnostic cap. Include both the selected column binding and any row scratch. The total must fit the records reservation. [Measurements](../releases/0.14.0.md#columns-workspace-and-the-original-c6-limit)

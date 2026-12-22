@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 import json
 import subprocess
@@ -889,3 +890,79 @@ def test_embedded_columns_keep_invalid_json_distinct_from_null():
         (1, "items", "invalid_json"), (1, "count", "null_not_allowed"),
     ]
     assert data == {"items": [b"[1]", b"[", b"[3]"], "count": [1, None, 3]}
+
+
+@pytest.mark.parametrize("sequence_type", [list, tuple])
+@pytest.mark.parametrize("cap", [0, 1, 7, 100])
+def test_strict_numeric_columns_keep_order_counts_and_exact_types(sequence_type, cap):
+    class IntSubclass(int):
+        def __index__(self):
+            raise AssertionError("strict validation called __index__")
+
+    class FloatSubclass(float):
+        def __float__(self):
+            raise AssertionError("strict validation called __float__")
+
+    class Model(lc.ValidationModel):
+        quantity: Annotated[lc.Int64, lc.Range(-10, 10)]
+        price: Annotated[lc.Float64, lc.Range(0.0, 100.0)] | None
+
+    # Early misses, misses just before and after the retry interval, and late
+    # misses in each column. Expected codes are derived from the declarations.
+    changes = [
+        (0, "price", float("nan"), "non_finite"),
+        (1, "quantity", None, "null_not_allowed"),
+        (1, "price", float("inf"), "non_finite"),
+        (2, "quantity", True, "type_mismatch"),
+        (7, "quantity", IntSubclass(0), "type_mismatch"),
+        (63, "price", FloatSubclass(1.0), "type_mismatch"),
+        (1023, "quantity", 2**63, "out_of_range"),
+        (1024, "quantity", -(2**80), "out_of_range"),
+        (1024, "price", 1, "type_mismatch"),
+        (1025, "quantity", -11, "lower_bound"),
+        (1025, "price", 100.5, "upper_bound"),
+        (2050, "quantity", 11, "upper_bound"),
+        (2051, "price", -0.5, "lower_bound"),
+    ]
+    values = {"price": [-0.0, 100.0, None] * 684, "quantity": [-10, 10, 0] * 684}
+    for row, field, value, _ in changes:
+        values[field][row] = value
+    data = {field: sequence_type(column) for field, column in values.items()}
+    expected = [(row, (field,), code, None) for row, field, _, code in changes]
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+
+    reader = lc.columns.read(data)
+    report = reader.validate(Model, options=options)
+    assert report.rows_examined == 2052
+    assert report.error_count == len(expected)
+    assert not report.valid
+    assert issues(report) == expected[:cap]
+    assert {(entry.field, entry.code.value): entry.count for entry in report.failure_summary} == Counter(
+        (field, code) for _, field, _, code in changes
+    )
+    for field, column in data.items():
+        assert all(current is original for current, original in zip(column, values[field], strict=True))
+
+
+@pytest.mark.parametrize("length", [0, 1, 128, 129])
+@pytest.mark.parametrize("ruled", [False, True])
+def test_column_normalization_measures_each_text_value_at_exact_budget(length, ruled):
+    field = lc.String().where(lc.MinLength(0)) if ruled else lc.String()
+    schema = lc.compile_schema((lc.RuntimeField("text", field),))
+    values = [(ch + "a") * (length // 2) + ch * (length % 2) for ch in ("a", "é", "€", "😀")]
+    before = [sys.getsizeof(text) for text in values]
+    # Header plus one list slot and exactly the UTF-8 payload charge for each value.
+    payload = sum(width * ((length + 1) // 2) + length // 2 for width in range(1, 5))
+    fit = 64 + 48 + len("text") + 64 + len(values) * (8 + 64) + payload
+    reader = lc.columns.read({"text": values})
+    report, output = reader.normalize(schema, max_output_bytes=fit)
+    assert report.valid and output == {"text": values}
+    assert output["text"] is not values
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader.normalize(schema, max_output_bytes=fit - 1)
+    assert [sys.getsizeof(text) for text in values] == before
+
+    invalid = [*values, "é" * 129 + "\ud800"]
+    report, output = lc.columns.read({"text": invalid}).normalize(schema, max_output_bytes=fit - 1)
+    assert output is None
+    assert issues(report) == [(len(values), ("text",), "invalid_unicode", None)]
