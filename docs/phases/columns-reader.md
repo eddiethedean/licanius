@@ -103,7 +103,7 @@ Order data findings by row, then by field order, then by path, exactly as record
 - Add the `licanius-columns` crate with the `_columns_native` module and a `licanius_columns._provider` protocol 2 provider. Bind `RecordPlan`-equivalent plans in this wheel. Never pass native handles between wheels.
 - Move the records cell decoders in `rows/exact.rs`, `rows/scalar.rs`, `rows/text.rs` and `rows/nested.rs` into a shared module so both wheels link the same code. Use `licanius-pyo3` or a feature of `licanius-engine`, whichever avoids a PyO3 dependency in the engine. Records output and diagnostics must not change. Prove it with the existing records suites before adding columns.
 - Finish column metadata validation before allocating native scan workspace. On success, keep only the column binding and the bounded row scratch. Reserve the maximum of the metadata and scan phases. The scan can omit top-level extra-key storage after validating all source names. Nested scan scratch still covers deferred extras inside cells.
-- Flat report-only validation retains column references in schema order and runs the shared scalar checks directly. Metadata resolves aliases before the scan, including for canonical plans. Nested fields, predicates, and normalization use the row kernel.
+- Bind column references in schema order once. Flat calls without predicates or embedded formats run the shared scalar checks directly. Normalization stages one row of values and appends those values to the output columns under the output budget. Other calls use the shared row kernel. Canonical preparation starts from the bound field order and resolves names inside nested values.
 - The reference scan is row-major. For each row, read the cell at that position from each bound column in model order. This shares row predicates, nested rows and embedded JSON with records unchanged. A column-major scan for flat scalar models is a measured candidate only. Accept it only with identical findings, counts and order, and a measured gain under U6.
 - Add `"columns"` to the provider discovery in `licanius_api._providers`. Missing `licanius.columns` in a facade install raises the same reinstall error as missing records.
 - Columns preparation checks the same capability matrix as records. A feature records rejects, columns rejects with the same unsupported reason, before acquisition.
@@ -174,8 +174,23 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 
 - Primary case: the 1M-order flat model from 0.13 with one failure every 4,096 rows, as columns, as records and as an Arrow table built from the same lists. Include the transposition a caller would otherwise write before `lc.records.read`.
 - Clean and dense-failure controls. Narrow and wide schemas. Strict and converted. Validation and normalization timed separately.
-- Report managed workspace, output bytes and sampled RSS separately at 100K, 1M and 5M rows. Columns must not reserve more workspace than records for the same model.
+- Report managed workspace, output bytes and sampled RSS separately at 100K, 1M and 5M rows. Compare shared scan workspace with records and verify the columns allowance below.
 - Measure import time of `licanius` before and after the new required dependency.
+
+
+### Managed workspace allowance
+
+Compare records and columns with the same schema, operation, conversion, summary and diagnostic cap. Columns must stay within the records reservation for the shared scan after accounting for the column binding and the current row of scratch. The owner approved this allowance for 0.14 as part of PR #157. It preserves a strong reference to each selected column throughout the pass.
+
+| Component | Managed bytes |
+|---|---:|
+| Column binding | 224 + 8 × active fields |
+| Flat validation scratch beyond the shared kernel | 0 |
+| Flat normalization scratch beyond the shared kernel | 64 + 8 × active fields |
+| Scratch for a row passed to the general kernel | 160 + 104 × active fields |
+| Metadata peak | Binding + 96 × diagnostic cap, plus 96 × (active fields + 1) with summaries |
+
+For matching inputs, require the reported peak to fit within the larger of the metadata reservation and the records reservation plus the binding and applicable row scratch. Check the itemized reservation for each phase, including exact fit and one byte short. Keep the allowance independent of row count. Output stays subject to its separate byte ceiling. For embedded formats, also measure the decoder workspace under matched payloads because its peak depends on the input.
 
 ## Release gates
 
@@ -188,7 +203,7 @@ These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation
 | C3 — diagnostics and parity | Independent oracle results, classification of every records fixture and parity for each losslessly comparable case with sufficient budgets. Row indices and order as specified. |
 | C4 — normalization, ownership and limits | Output shape, [per-representation byte limits](#output-budget-acceptance-cases), atomicity, source immutability and lifecycle traces. |
 | C5 — distribution | The [14E matrix](0.14.md#installed-acceptance-matrix) passes. Wheels for all eight targets. Columns-only install check passes. Facade, extras and upgrade matrix pass on CPython 3.11–3.14. Artifact inventory and release tooling updated. |
-| C6 — performance | Matched results above with no records regression from the shared cell module. |
+| C6 — performance | Matched results above, the managed workspace allowance verified, and no records regression from the shared cell module. |
 
 ## Out of scope
 

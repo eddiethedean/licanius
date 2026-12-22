@@ -60,7 +60,7 @@ budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Neste
 !!! warning "Managed bytes are not process RAM"
     The budget includes the embedded JSON parser, encoding reservations and temporary decoded containers. It excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, other temporary Python data created during source preparation, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations.
 
-Columns reserve space for source bindings and metadata diagnostic samples. Their managed reservation can be higher for wide schemas with a small error cap or for some normalization workloads. [Measured workspace](../BENCHMARKS.md#0140-contract-and-columns-benchmarks)
+Columns reserve space for source bindings, metadata findings and any row scratch. During the scan, reports itemize the binding as `column_binding` and row scratch as `column_row_scratch`. When metadata preparation needs the larger reservation, reports itemize that peak as `column_metadata`. The binding and row scratch depend on schema width, and metadata findings also depend on the diagnostic cap and summary setting. [Measured workspace](../BENCHMARKS.md#0140-contract-and-columns-benchmarks)
 
 ## Stream and row limits
 

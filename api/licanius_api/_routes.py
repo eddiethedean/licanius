@@ -648,10 +648,13 @@ def prepare_records(
     root = schema._binding
     max_rows = getattr(settings, "max_rows", None)
     normalize = op is ValidationOperation.NORMALIZE
-    compact = columns and not normalize and not formats and not schema._predicates and all(
+    compact = columns and not formats and not schema._predicates and all(
         field.node.kind == "scalar" for field in root.active
     )
-    reserved, metadata = reservations(root, req, compact=compact) if columns else (0, 0)
+    binding_bytes, row_scratch, metadata = (
+        reservations(root, req, compact=compact, normalize=normalize) if columns else (0, 0, 0)
+    )
+    reserved = binding_bytes + row_scratch
     if columns:
         req = replace(req, options=replace(req.options, max_workspace_bytes=max(0, req.budget - reserved)))
     row_limit = max_rows if max_rows is not None or not normalize else DEFAULT_NORMALIZE_ROWS
@@ -681,12 +684,18 @@ def prepare_records(
         if isinstance(prepared, _Rejected):
             return _reason(adapter, op, prepared.feature, prepared.path, prepared.rule_id)
         normalizer = prepared
-    estimate_mode = "rows_output" if normalize and req.coerce else ("rows_coerce" if req.coerce else "rows")
+    if normalize and req.coerce:
+        estimate_mode = "rows_output"
+    else:
+        estimate_mode = "rows_coerce" if req.coerce else "rows"
     native_estimate = _estimate(
         schema, mode, adapter,
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
     column_provider = _providers._provider_module("columns") if columns else None
+    column_categories: tuple[tuple[str, int], ...] = (("column_binding", binding_bytes),)
+    if row_scratch:
+        column_categories += (("column_row_scratch", row_scratch),)
     provider = _providers._provider_module(adapter) if formats else None
     parser_bytes, max_embedded_bytes = provider.embedded_json_workspace() if provider is not None else (0, 0)
 
@@ -701,14 +710,14 @@ def prepare_records(
             return replace(planned, required_bytes=metadata, categories=(("column_metadata", metadata),))
         return replace(
             planned, required_bytes=data_bytes,
-            categories=(*planned.categories, ("column_binding", reserved)),
+            categories=(*planned.categories, *column_categories),
         )
 
     translator = Translator(root, mode, schema)
     streaming = not normalize and not single
     ceiling = None if columns else max_rows
     stream_normalizer = _native_later(schema, mode, adapter, "normalize_stream", {
-        **validate_options, "max_rows": row_limit,
+        **validate_options, "max_rows": None if compact else row_limit,
     }) if normalize and not single else None
     validate_now = _native_later(schema, mode, adapter, "validate", {
         **validate_options, "max_errors": req.cap, "max_rows": ceiling if streaming else None,
@@ -747,8 +756,10 @@ def prepare_records(
 
     def run(source: object) -> object:
         incremental = normalize and not single and (columns or type(source) is not list or mode == "canonical")
-        if single:
-            rows: Iterable[object] = [source]
+        if compact:
+            rows = cast(Iterable[object], source)
+        elif single:
+            rows = [source]
         elif incremental or streaming:
             rows = (
                 _iter_rows(cast(Iterable[object], source), adapter)
@@ -767,8 +778,9 @@ def prepare_records(
                 provider.decode_embedded_json, provider.new_embedded_json_parser,
                 reserved, req.budget, parser_bytes, max_embedded_bytes,
             )
-        if mode == "canonical":
+        if mode == "canonical" and not compact:
             canon = Canonicalizer(root, formats, embedded.decode if embedded is not None else None)
+            prepare_row = canon.bound_row if columns else canon.row
             findings = _Findings(req.cap)
             tracked = findings
 
@@ -781,7 +793,8 @@ def prepare_records(
                             raise LimitExceededError("max_rows", row_limit)
                         if embedded is not None:
                             embedded.used = 0
-                        value = canon.row(row)
+                        value = prepare_row(row)
+                        del row
                     except BaseException as error:
                         failure.append(error)
                         raise
@@ -815,7 +828,10 @@ def prepare_records(
                     if columns:
                         if column_output is None:
                             column_output = ColumnOutput(builder, root)
-                        column_output.append(row)
+                        if compact:
+                            column_output.append_values(row)
+                        else:
+                            column_output.append(row)
                     else:
                         built.append(builder.record_growth(row, root))
                 except LimitExceededError as error:
@@ -894,24 +910,26 @@ def prepare_records(
 
     if column_provider is not None:
         def run_columns(source: object) -> object:
-            bound = inspect_columns(source, root, public_req, row_limit, metadata, compact=compact)
+            bound = inspect_columns(source, root, public_req, row_limit, metadata)
             if isinstance(bound, ValidationReport):
                 return (bound, None) if normalize else bound
             length, entries = bound
             if compact:
                 rows = column_provider.column_rows.compact(entries, length)
+            elif mode == "canonical":
+                rows = column_provider.column_rows.ordered(entries, length)
             else:
-                rows = column_provider.column_rows(tuple(entries), length)
-                entries.clear()
+                keys = tuple(field.key(mode) for field in root.active)
+                rows = column_provider.column_rows.named(entries, keys, length)
             try:
-                result = finish(_call(validate_now(), rows), None, None) if compact else run(rows)
+                result = finish(_call(validate_now(), rows), None, None) if compact and not normalize else run(rows)
             except MemoryBudgetError as error:
                 required = None if error.required_bytes is None else error.required_bytes + reserved
                 raise MemoryBudgetError(required, public_req.budget) from error
             report, output = cast(tuple[ValidationReport, object], result) if normalize else (cast(ValidationReport, result), None)
             workspace = report.workspace
             managed = workspace.managed_bytes + reserved
-            categories = (*workspace.categories, ("column_binding", reserved))
+            categories = (*workspace.categories, *column_categories)
             if metadata > managed:
                 managed, categories = metadata, (("column_metadata", metadata),)
             report = ValidationReport._data(

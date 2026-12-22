@@ -23,18 +23,25 @@ def _display(name: str) -> str:
     return bound_source_name(name[:257].encode("utf-8", "replace").decode("utf-8"))
 
 
-def reservations(root: StructBinding, req: Request, *, compact: bool) -> tuple[int, int]:
-    # Compact scans keep one Python list of strong column references. The
-    # charge covers the list's capacity and the native iterator object.
-    binding = (224 + 16 * len(root.active)) if compact else (256 + 160 * len(root.active))
-    # Prefix selection and binding overlap during metadata validation. Only
-    # the binding and one kernel row stay live during the native scan.
-    metadata = binding + 96 * req.cap
-    return binding, metadata
+def reservations(root: StructBinding, req: Request, *, compact: bool, normalize: bool) -> tuple[int, int, int]:
+    width = len(root.active)
+    # The preflight fills an exact-size list of strong references in schema order.
+    binding = 224 + 8 * width
+    if compact:
+        # Normalization reuses one exact-size list for the current row of values.
+        row_scratch = 64 + 8 * width if normalize else 0
+    else:
+        # The general kernel uses one keyed row. Canonical preparation can also
+        # hold an ordered list while preparing its dict. Include container growth.
+        row_scratch = 160 + 104 * width
+    # Metadata holds the binding, the prefix and, when requested, one group per
+    # active field plus a group for extras. Scan scratch starts after preflight.
+    metadata = binding + 96 * (req.cap + (width + 1 if req.summarize else 0))
+    return binding, row_scratch, metadata
 
 
 def inspect_columns(
-    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int, *, compact: bool,
+    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int,
 ) -> tuple[int, list[object]] | ValidationReport:
     if type(source) is not dict:
         raise UnsupportedInputError("columns source must be an exact dict")
@@ -51,7 +58,7 @@ def inspect_columns(
     if limit is not None and count > limit:
         raise LimitExceededError("max_rows", limit)
 
-    bound: list[object] = []
+    bound: list[object] = [None] * len(root.active)
     findings: list[ValidationIssue] = []
     total = 0
     summary: list[FailureCount] = []
@@ -64,7 +71,7 @@ def inspect_columns(
             False, source_name=_display(name) if name is not None else None, source_index=None,
         )
 
-    for field in root.active:
+    for position, field in enumerate(root.active):
         if field.alias is not None and not field.allow_name and field.name in source:
             code, spelling = Code.FORBIDDEN_NAME, field.name
         else:
@@ -79,7 +86,7 @@ def inspect_columns(
             elif second is not None:
                 code, spelling = Code.DUPLICATE_FIELD, second
             else:
-                bound.append(source[first] if compact else (first, source[first]))
+                bound[position] = source[first]
                 continue
         total += 1
         if len(findings) < req.cap:
@@ -140,6 +147,13 @@ class ColumnOutput:
         for wire, key, node in self.plan:
             self.builder.budget.charge(LIST_ITEM)
             self.output[key].append(self.builder.value(row[wire], node))
+
+    def append_values(self, row: object) -> None:
+        if type(row) is not list:
+            raise TypeError("invalid native column row")
+        for (_, key, node), item in zip(self.plan, row, strict=True):
+            self.builder.budget.charge(LIST_ITEM)
+            self.output[key].append(self.builder.value(item, node))
 
     def clear(self) -> None:
         self.output.clear()

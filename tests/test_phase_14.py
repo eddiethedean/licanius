@@ -605,3 +605,100 @@ def test_models_can_exclude_unsupported_fields(annotation, nested):
     active = type("Active", (lc.ValidationModel,), {"__annotations__": {"value": annotation}})
     with pytest.raises(lc.SchemaError):
         active.compile()
+
+
+@pytest.mark.parametrize("coerce", [False, True])
+@pytest.mark.parametrize("names,key", [("python", "count"), ("alias", "qty")])
+def test_flat_column_normalization_budgets_and_atomicity(coerce, names, key):
+    class Model(lc.ValidationModel, extra="ignore"):
+        count: lc.Field = lc.Int64().alias("qty", accept=("amount",)).where(lc.Gt(0))
+        label: str | None
+
+    source = {"label": ["α", None], "amount": ("1", "2") if coerce else (1, 2), "ignored": [3, 4]}
+    reader = lc.columns.read(source)
+    options = lc.ValidationOptions(max_errors=1, summarize=True)
+    workspace = reader.estimate_workspace(Model, operation="normalize", options=options, coerce=coerce)
+    fit = workspace.required_bytes
+    assert fit is not None
+    options = replace(options, max_workspace_bytes=fit)
+    # Dict, two column headers, four slots, and exact cell costs.
+    output_fit = 64 + (48 + len(key) + 64) + (48 + 5 + 64) + 4 * 8 + 3 * 32 + 66
+    kwargs = {"coerce": coerce, "names": names}
+    report, output = reader.normalize(Model, options=options, max_output_bytes=output_fit, **kwargs)
+    assert report.valid and report.workspace.managed_bytes == fit
+    assert report.workspace.categories == workspace.categories
+    assert output == {key: [1, 2], "label": ["α", None]}
+    assert output is not None and list(output) == [key, "label"] and output["label"] is not source["label"]
+    assert source["amount"] == (("1", "2") if coerce else (1, 2))
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.normalize(Model, options=replace(options, max_workspace_bytes=fit - 1), **kwargs)
+    with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+        reader.normalize(Model, options=options, max_output_bytes=output_fit - 1, **kwargs)
+
+    source["amount"] = ("1", "0") if coerce else (1, 0)
+    report, output = reader.normalize(Model, options=options, max_output_bytes=64, **kwargs)
+    assert output is None
+    assert issues(report) == [(1, ("count",), "lower_bound", None)]
+    assert report.error_count == 1 and report.failure_summary[0].count == 1
+
+
+@pytest.mark.parametrize("width,cap", [(16, 0), (500, 0), (500, 100)])
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+def test_columns_workspace_shared_cost_and_bounded_allowance(width, cap, nested, operation):
+    attr = {f"field_{index}": list[int] if nested else int for index in range(width)}
+    model = type("Bound", (lc.ValidationModel,), {"__annotations__": attr})
+    row = {key: [1] if nested else 1 for key in attr}
+    records = lc.records.read([row, row])
+    options = lc.ValidationOptions(max_errors=cap)
+    baseline = records.estimate_workspace(model, operation=operation, options=options).required_bytes
+    assert baseline is not None
+    binding = 224 + 8 * width
+    row_scratch = (160 + 104 * width) if nested else ((64 + 8 * width) if operation == "normalize" else 0)
+    for count in (0, 2):
+        reader = lc.columns.read({key: [row[key]] * count for key in reversed(row)})
+        estimate = reader.estimate_workspace(model, operation=operation, options=options)
+        fit = estimate.required_bytes
+        assert fit is not None and fit <= max(binding + 96 * cap, baseline + binding + row_scratch)
+        result = getattr(reader, operation)(model, options=replace(options, max_workspace_bytes=fit))
+        report = result[0] if operation == "normalize" else result
+        assert report.valid and report.rows_examined == count and report.workspace.managed_bytes == fit
+        parts = dict(report.workspace.categories)
+        if "column_metadata" not in parts:
+            assert parts.pop("column_binding") == binding
+            assert parts.pop("column_row_scratch", 0) == row_scratch
+            assert sum(parts.values()) <= baseline
+        with pytest.raises(lc.MemoryBudgetError):
+            getattr(reader, operation)(model, options=replace(options, max_workspace_bytes=fit - 1))
+
+
+def test_bound_columns_canonical_predicate_and_nested_aliases():
+    class Item(lc.ValidationModel):
+        count: lc.Field = lc.Int64().alias("qty", accept=("Q",)).where(lc.Gt(0))
+
+    class Model(lc.ValidationModel):
+        low: lc.Field = lc.Int64().alias("L", accept=("min",))
+        high: int
+        item: Item
+
+    predicate = lc.RowPredicate("range", lc.Compare(lc.FieldRef("low"), "<=", lc.FieldRef("high")))
+    schema = Model.compile(predicates=(predicate,))
+    cells = [{"Q": 2}, {"Q": 0}]
+    data = {"item": cells, "high": [3, 1], "min": (1, 2)}
+    reader = lc.columns.read(data)
+    options = lc.ValidationOptions(max_errors=10, summarize=True)
+    expected = lc.records.read([
+        {"min": 1, "high": 3, "item": {"Q": 2}},
+        {"min": 2, "high": 1, "item": {"Q": 0}},
+    ]).validate(schema, options=options)
+    report, output = reader.normalize(schema, options=options)
+    assert output is None and report.error_count == expected.error_count == 2
+    assert issues(report) == issues(expected)
+    assert report.errors[0].rule_id == "range"
+    assert report.failure_summary == expected.failure_summary
+    cells[1] = {"Q": 4}
+    data["high"][1] = 3
+    report, output = reader.normalize(schema, options=options)
+    assert report.valid
+    assert output == {"low": [1, 2], "high": [3, 3], "item": [{"count": 2}, {"count": 4}]}
+    assert cells == [{"Q": 2}, {"Q": 4}]

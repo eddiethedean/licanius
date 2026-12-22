@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ._generated import DiagnosticCode
 
@@ -116,6 +116,24 @@ class Canonicalizer:
                     self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, field_path))
                     continue
             output[binding.key(self.mode)] = self._value(item, binding.node, field_path, field_names, index)
+        return output
+
+    def bound_row(self, values: object) -> dict[object, object]:
+        """Prepare ordered cells whose root names were validated before scanning."""
+        assert type(values) is list
+        self.findings = []
+        output: dict[object, object] = {}
+        for binding, item in zip(self.root.active, cast(list[object], values), strict=True):
+            index = binding.index
+            assert index is not None
+            name = (binding.name,)
+            if name in self.formats:
+                assert self.decode is not None
+                ok, item = self.decode(item)
+                if not ok:
+                    self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, name))
+                    continue
+            output[binding.key(self.mode)] = self._value(item, binding.node, name, name, index)
         return output
 
     def _value(

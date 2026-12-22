@@ -1044,6 +1044,15 @@ fn run_with_text<
     let max_errors = config.max_errors;
     let memory_budget = config.memory_budget;
     let list = input.preflight()?;
+    let compact_columns = if matches!(input, RowInput::Many { max_rows: None, .. })
+        && output_source.is_none()
+        && let Ok(columns) = source.cast_exact::<ColumnRows>()
+        && columns.borrow().is_compact(py, config.field_keys.len())
+    {
+        Some(columns)
+    } else {
+        None
+    };
     let mode = if OUTPUT {
         RowWorkspaceMode::Normalize
     } else {
@@ -1069,13 +1078,9 @@ fn run_with_text<
         ));
     }
 
-    if matches!(input, RowInput::Many { max_rows: None, .. })
-        && output_source.is_none()
-        && emit.is_none()
-        && let Ok(columns) = source.cast_exact::<ColumnRows>()
-        && columns.borrow().matches(py, config.field_keys)?
-    {
-        return run_columns::<COERCE, SUMMARY, POINTS>(config, columns, workspace);
+    if let Some(columns) = compact_columns {
+        let report = run_columns::<COERCE, SUMMARY, POINTS>(config, columns, workspace, emit)?;
+        return Ok((report, None));
     }
     let mut output = output_source.map(NormalizedRows::new);
     let mut next = if list.is_some() {
@@ -1187,13 +1192,20 @@ fn run_with_text<
     Ok((report, output.map(|rows| rows.finish().into_any())))
 }
 
-/// Validate matching flat columns in row order with the shared scalar checks.
+/// Validate matching flat columns and stream normalized values in schema order.
 fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize>(
     config: RowValidationConfig<'_>,
     columns: &Bound<'py, ColumnRows>,
     mut workspace: RowWorkspace<POINTS>,
-) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
+    mut emit: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Py<PyTuple>> {
     let py = columns.py();
+    let width = config.row_rules.len();
+    let mut row = if emit.is_some() {
+        Some(PyList::new(py, (0..width).map(|_| py.None()))?)
+    } else {
+        None
+    };
     let mut count = 0u64;
     loop {
         let mut bound = columns.try_borrow_mut()?;
@@ -1204,28 +1216,58 @@ fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize
             py.check_signals()?;
         }
         let mut errors = 0u64;
-        for index in 0..config.row_rules.len() {
+        for index in 0..width {
             let value = bound.cell(py, index)?;
-            let (finding, _) =
+            let (finding, replacement) =
                 check_cell::<COERCE, POINTS>(&config, index, &value, &mut workspace.text)?;
             errors += u64::from(finding.is_some());
             workspace.codes[index] = workspace::FieldFinding::new(finding);
+            if errors == 0
+                && let Some(staging) = &row
+            {
+                if COERCE {
+                    workspace.conversions[index] = replacement;
+                } else {
+                    staging.set_item(index, value)?;
+                }
+            }
+        }
+        if COERCE
+            && errors == 0
+            && let Some(staging) = &row
+        {
+            // Build output objects once the whole row passes. The converted
+            // representations live in the shared, budgeted conversion slots.
+            for (index, replacement) in workspace.conversions.iter().enumerate() {
+                let value = match *replacement {
+                    Some(value) => output::box_scalar(py, value)?,
+                    None => bound.cell(py, index)?,
+                };
+                staging.set_item(index, value)?;
+            }
         }
         bound.position += 1;
+        drop(bound);
         if errors != 0 {
             workspace.counters.error_count =
                 checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
                     NativeCountOverflowError::new_err("validation error count overflow")
                 })?;
             emit_fields::<SUMMARY, POINTS>(py, &config, count, &mut workspace)?;
+            if let Some(callback) = emit.take() {
+                callback.call1((py.None(),))?;
+                row = None;
+            }
+        } else if let (Some(callback), Some(staging)) = (emit, &row)
+            && !callback.call1((staging,))?.is_truthy()?
+        {
+            emit = None;
+            row = None;
         }
         count = checked_count_add(count, 1)
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
     }
     py.check_signals()?;
     workspace.counters.rows_examined = count;
-    Ok((
-        render_row_report(py, &workspace, config.schema, workspace.managed_bytes)?,
-        None,
-    ))
+    render_row_report(py, &workspace, config.schema, workspace.managed_bytes)
 }
