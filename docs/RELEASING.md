@@ -33,7 +33,7 @@ The release workflow performs build, test, package and version checks. It does n
 
 The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the distribution set. Before 0.12 release approval, rehearse a coordinated build from one commit for the pure Python interface, the three adapters and the shared Rust libraries. Verify the exact wheels, source distributions and packaged crates in clean environments. Include records-only, each extra, combined extras and direct Arrow installation without PyArrow. Record supported platforms and hashes per distribution.
 
-Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-15` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory and verifies it against the supplied manifest. It also checks each source archive for every `License-File` declared in its metadata at the path relative to the archive root. It checks Python artifact hashes against the `.provenance.json` records written by the build jobs and requires one revision across those records and the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
 
@@ -212,13 +212,13 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
 | macOS Intel | x86_64-apple-darwin | macos-15-intel | macOS 10.12+ tag |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-26 | macOS 11.0+ ARM64 |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-15 | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
 For releases through 0.11, regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
 
-For 0.14, the Apple Silicon job uses the hosted ARM64 `macos-26` runner. Its wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+For 0.14, the Apple Silicon job uses the hosted ARM64 `macos-15` runner. Its wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
