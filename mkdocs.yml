@@ -103,6 +103,7 @@ nav:
   - Evaluate:
       - Compatibility and support: docs/guide/COMPATIBILITY.md
       - Benchmark results: docs/BENCHMARKS.md
+      - Python-list competitor benchmarks: docs/benchmark-results/phase-0.14-columns-peers.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
       - Dependencies: docs/DEPENDENCIES.md

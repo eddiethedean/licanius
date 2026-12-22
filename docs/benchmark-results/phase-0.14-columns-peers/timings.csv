@@ -1,0 +1,136 @@
+suite,rows,case,engine,tool,conversion,verified,bad_cells,bad_rows,median_ms,low_ms,high_ms
+counts,1000000,mixed,columns,Licanius Columns,Direct lists,Failed cells,93750,31250,8.066667,8.050666,8.108041
+counts,1000000,mixed,polars,Polars expressions,Polars frame,Failed cells,93750,31250,13.557209,12.798375,13.97625
+counts,1000000,mixed,patito,Patito,Polars frame,Pass / fail,93750,31250,13.676417,13.645417,13.98525
+counts,1000000,mixed,pandera-polars,Pandera · Polars,Polars frame,Pass / fail,93750,31250,17.8025,16.9935,18.354166
+counts,1000000,mixed,framelaw,FrameLaw,Polars frame,Pass / fail,93750,31250,18.971708,18.701708,19.264792
+counts,1000000,mixed,arrow,Licanius Arrow,Arrow table,Failed cells,93750,31250,21.194459,21.180042,21.622625
+counts,1000000,mixed,pyarrow,PyArrow compute,Arrow table,Failed cells,93750,31250,21.741,21.714708,21.947875
+counts,1000000,mixed,datafusion,DataFusion SQL,Arrow + register,Failed cells,93750,31250,23.058667,22.966792,23.092167
+counts,1000000,mixed,pointblank,Pointblank · Polars,Polars frame,Failed cells,93750,31250,24.583708,24.176583,24.627834
+counts,1000000,mixed,duckdb,DuckDB SQL,Arrow + register,Failed cells,93750,31250,28.519584,28.109542,28.610375
+counts,1000000,mixed,numpy,NumPy masks,NumPy arrays,Failed cells,93750,31250,36.868875,36.657709,39.159875
+counts,1000000,mixed,pandas,pandas masks,pandas frame,Failed cells,93750,31250,40.09075,39.832375,40.275917
+counts,1000000,mixed,soda,Soda · DuckDB,Arrow + register,Failed cells,93750,31250,44.337458,43.600209,44.68025
+counts,1000000,mixed,stdlib,Python loop,Direct lists,Failed cells,93750,31250,93.800625,93.472208,93.846125
+counts,1000000,mixed,records,Licanius Records,Row dictionaries,Failed cells,93750,31250,94.946458,94.902041,95.220708
+counts,1000000,mixed,gx,Great Expectations,pandas frame,Failed cells,93750,31250,96.527084,94.474083,97.469042
+counts,1000000,mixed,pandera-pandas,Pandera · pandas,pandas frame,Pass / fail,93750,31250,124.694875,123.024125,128.377166
+counts,1000000,mixed,msgspec,msgspec per row,Row dictionaries,Failed rows,93750,31250,226.36625,222.84775,228.124584
+counts,1000000,mixed,pydantic,Pydantic per row,Row dictionaries,Failed rows,93750,31250,629.802292,619.108125,633.0255
+counts,1000000,sparse,columns,Licanius Columns,Direct lists,Failed cells,244,244,6.717666,6.699708,6.74875
+counts,1000000,sparse,patito,Patito,Polars frame,Pass / fail,244,244,12.343916,12.33725,12.537541
+counts,1000000,sparse,polars,Polars expressions,Polars frame,Failed cells,244,244,12.633334,12.259666,13.153916
+counts,1000000,sparse,pandera-polars,Pandera · Polars,Polars frame,Pass / fail,244,244,15.35275,14.43275,15.416
+counts,1000000,sparse,framelaw,FrameLaw,Polars frame,Pass / fail,244,244,18.731334,18.274875,18.8
+counts,1000000,sparse,arrow,Licanius Arrow,Arrow table,Failed cells,244,244,21.088875,21.086875,21.257417
+counts,1000000,sparse,pyarrow,PyArrow compute,Arrow table,Failed cells,244,244,21.634917,21.615667,21.644916
+counts,1000000,sparse,datafusion,DataFusion SQL,Arrow + register,Failed cells,244,244,22.47475,22.469042,22.532167
+counts,1000000,sparse,pointblank,Pointblank · Polars,Polars frame,Failed cells,244,244,23.955083,23.932208,23.976417
+counts,1000000,sparse,duckdb,DuckDB SQL,Arrow + register,Failed cells,244,244,27.576,27.561042,27.815167
+counts,1000000,sparse,soda,Soda · DuckDB,Arrow + register,Failed cells,244,244,38.025,36.967292,38.226041
+counts,1000000,sparse,numpy,NumPy masks,NumPy arrays,Failed cells,244,244,39.724208,39.060958,40.044542
+counts,1000000,sparse,pandas,pandas masks,pandas frame,Failed cells,244,244,39.921459,39.811792,40.054625
+counts,1000000,sparse,pandera-pandas,Pandera · pandas,pandas frame,Pass / fail,244,244,45.930625,45.815625,46.523209
+counts,1000000,sparse,records,Licanius Records,Row dictionaries,Failed cells,244,244,93.868167,93.269792,95.94775
+counts,1000000,sparse,stdlib,Python loop,Direct lists,Failed cells,244,244,93.878375,92.001084,94.283666
+counts,1000000,sparse,gx,Great Expectations,pandas frame,Failed cells,244,244,96.229458,93.458125,96.330708
+counts,1000000,sparse,msgspec,msgspec per row,Row dictionaries,Failed rows,244,244,214.332667,212.281083,214.452708
+counts,1000000,sparse,pydantic,Pydantic per row,Row dictionaries,Failed rows,244,244,615.582959,610.062083,618.395083
+counts,1000000,valid,columns,Licanius Columns,Direct lists,Failed cells,0,0,6.732916,6.717417,6.741459
+counts,1000000,valid,polars,Polars expressions,Polars frame,Failed cells,0,0,12.06525,11.992375,12.734417
+counts,1000000,valid,patito,Patito,Polars frame,Pass / fail,0,0,12.232667,12.157833,12.526708
+counts,1000000,valid,pandera-polars,Pandera · Polars,Polars frame,Pass / fail,0,0,13.512625,12.880167,13.883583
+counts,1000000,valid,framelaw,FrameLaw,Polars frame,Pass / fail,0,0,17.811667,17.542625,18.146375
+counts,1000000,valid,arrow,Licanius Arrow,Arrow table,Failed cells,0,0,21.099292,21.08375,21.383125
+counts,1000000,valid,pyarrow,PyArrow compute,Arrow table,Failed cells,0,0,21.638542,21.62375,22.197417
+counts,1000000,valid,datafusion,DataFusion SQL,Arrow + register,Failed cells,0,0,22.487417,22.464625,22.499125
+counts,1000000,valid,pointblank,Pointblank · Polars,Polars frame,Failed cells,0,0,24.269792,23.849041,24.344541
+counts,1000000,valid,duckdb,DuckDB SQL,Arrow + register,Failed cells,0,0,27.597375,27.441458,27.629875
+counts,1000000,valid,soda,Soda · DuckDB,Arrow + register,Failed cells,0,0,37.155917,36.246958,37.159375
+counts,1000000,valid,numpy,NumPy masks,NumPy arrays,Failed cells,0,0,38.157792,37.369709,39.383833
+counts,1000000,valid,pandas,pandas masks,pandas frame,Failed cells,0,0,39.859042,39.70425,40.321958
+counts,1000000,valid,pandera-pandas,Pandera · pandas,pandas frame,Pass / fail,0,0,41.657042,40.829959,41.778125
+counts,1000000,valid,stdlib,Python loop,Direct lists,Failed cells,0,0,93.328375,91.466625,94.796875
+counts,1000000,valid,records,Licanius Records,Row dictionaries,Failed cells,0,0,94.015459,93.102666,94.218958
+counts,1000000,valid,gx,Great Expectations,pandas frame,Failed cells,0,0,94.78075,92.311875,97.905375
+counts,1000000,valid,msgspec,msgspec per row,Row dictionaries,Failed rows,0,0,216.925875,216.284625,217.65475
+counts,1000000,valid,pydantic,Pydantic per row,Row dictionaries,Failed rows,0,0,612.214125,609.06625,618.511667
+counts,100000,sparse,columns,Licanius Columns,Direct lists,Failed cells,24,24,0.687167,0.672208,0.689458
+counts,100000,sparse,polars,Polars expressions,Polars frame,Failed cells,24,24,1.250875,1.229291,1.271083
+counts,100000,sparse,patito,Patito,Polars frame,Pass / fail,24,24,1.383667,1.377291,1.414417
+counts,100000,sparse,framelaw,FrameLaw,Polars frame,Pass / fail,24,24,1.82975,1.767875,1.845542
+counts,100000,sparse,arrow,Licanius Arrow,Arrow table,Failed cells,24,24,2.135625,2.115875,2.16225
+counts,100000,sparse,pyarrow,PyArrow compute,Arrow table,Failed cells,24,24,2.217,2.210458,2.256083
+counts,100000,sparse,datafusion,DataFusion SQL,Arrow + register,Failed cells,24,24,2.459917,2.4535,2.474375
+counts,100000,sparse,pandera-polars,Pandera · Polars,Polars frame,Pass / fail,24,24,2.72025,2.618583,2.73275
+counts,100000,sparse,duckdb,DuckDB SQL,Arrow + register,Failed cells,24,24,2.979917,2.969458,2.985291
+counts,100000,sparse,numpy,NumPy masks,NumPy arrays,Failed cells,24,24,3.845167,3.649666,3.955292
+counts,100000,sparse,pandas,pandas masks,pandas frame,Failed cells,24,24,4.126208,4.105375,4.19125
+counts,100000,sparse,records,Licanius Records,Row dictionaries,Failed cells,24,24,8.393458,8.360584,8.468834
+counts,100000,sparse,pandera-pandas,Pandera · pandas,pandas frame,Pass / fail,24,24,8.460375,8.316208,8.554833
+counts,100000,sparse,pointblank,Pointblank · Polars,Polars frame,Failed cells,24,24,9.055584,9.006416,9.166666
+counts,100000,sparse,stdlib,Python loop,Direct lists,Failed cells,24,24,9.356834,8.993541,9.372041
+counts,100000,sparse,soda,Soda · DuckDB,Arrow + register,Failed cells,24,24,9.766458,9.277875,9.90975
+counts,100000,sparse,msgspec,msgspec per row,Row dictionaries,Failed rows,24,24,20.901292,20.450416,21.150542
+counts,100000,sparse,gx,Great Expectations,pandas frame,Failed cells,24,24,21.876333,21.719459,22.234208
+counts,100000,sparse,pydantic,Pydantic per row,Row dictionaries,Failed rows,24,24,59.918542,59.504666,60.316292
+counts,100000,valid,columns,Licanius Columns,Direct lists,Failed cells,0,0,0.689125,0.681833,0.714916
+counts,100000,valid,polars,Polars expressions,Polars frame,Failed cells,0,0,1.224333,1.21675,1.387708
+counts,100000,valid,patito,Patito,Polars frame,Pass / fail,0,0,1.412042,1.343542,1.485417
+counts,100000,valid,framelaw,FrameLaw,Polars frame,Pass / fail,0,0,1.76525,1.725042,1.780375
+counts,100000,valid,pandera-polars,Pandera · Polars,Polars frame,Pass / fail,0,0,1.82575,1.776875,1.882583
+counts,100000,valid,arrow,Licanius Arrow,Arrow table,Failed cells,0,0,2.152333,2.138917,2.157292
+counts,100000,valid,pyarrow,PyArrow compute,Arrow table,Failed cells,0,0,2.221416,2.211416,2.241208
+counts,100000,valid,datafusion,DataFusion SQL,Arrow + register,Failed cells,0,0,2.485,2.46225,2.4875
+counts,100000,valid,duckdb,DuckDB SQL,Arrow + register,Failed cells,0,0,2.973209,2.966292,2.993458
+counts,100000,valid,numpy,NumPy masks,NumPy arrays,Failed cells,0,0,3.7375,3.663666,3.953375
+counts,100000,valid,pandas,pandas masks,pandas frame,Failed cells,0,0,4.26325,4.023458,4.364917
+counts,100000,valid,pandera-pandas,Pandera · pandas,pandas frame,Pass / fail,0,0,4.5345,4.507625,4.629459
+counts,100000,valid,records,Licanius Records,Row dictionaries,Failed cells,0,0,8.326458,8.322584,8.383083
+counts,100000,valid,pointblank,Pointblank · Polars,Polars frame,Failed cells,0,0,9.093333,9.078541,9.160875
+counts,100000,valid,stdlib,Python loop,Direct lists,Failed cells,0,0,9.385125,9.150625,9.525708
+counts,100000,valid,soda,Soda · DuckDB,Arrow + register,Failed cells,0,0,9.682584,9.27275,9.746958
+counts,100000,valid,msgspec,msgspec per row,Row dictionaries,Failed rows,0,0,20.832291,20.507791,20.933084
+counts,100000,valid,gx,Great Expectations,pandas frame,Failed cells,0,0,21.683834,21.204542,21.953541
+counts,100000,valid,pydantic,Pydantic per row,Row dictionaries,Failed rows,0,0,60.714458,60.547625,61.168042
+details,1000000,mixed,columns,Licanius Columns,Direct lists,Count + details,93750,31250,8.233208,8.2105,8.242125
+details,1000000,mixed,polars,Polars expressions,Polars frame,Count + details,93750,31250,14.360083,14.120417,14.955625
+details,1000000,mixed,arrow,Licanius Arrow,Arrow table,Count + details,93750,31250,21.244542,21.229833,21.265667
+details,1000000,mixed,pyarrow,PyArrow compute,Arrow table,Count + details,93750,31250,26.953916,26.944875,27.048458
+details,1000000,mixed,pandas,pandas masks,pandas frame,Count + details,93750,31250,39.831083,39.272792,40.039708
+details,1000000,mixed,numpy,NumPy masks,NumPy arrays,Count + details,93750,31250,40.3485,40.1515,40.485042
+details,1000000,mixed,stdlib,Python loop,Direct lists,Count + details,93750,31250,67.566875,67.47325,67.774416
+details,1000000,mixed,records,Licanius Records,Row dictionaries,Count + details,93750,31250,95.576334,95.163417,97.066541
+details,1000000,sparse,columns,Licanius Columns,Direct lists,Count + details,244,244,6.805209,6.804,6.811625
+details,1000000,sparse,polars,Polars expressions,Polars frame,Count + details,244,244,13.466667,12.767834,13.877375
+details,1000000,sparse,arrow,Licanius Arrow,Arrow table,Count + details,244,244,21.643542,21.498458,21.90875
+details,1000000,sparse,pyarrow,PyArrow compute,Arrow table,Count + details,244,244,22.974125,22.911333,23.135292
+details,1000000,sparse,numpy,NumPy masks,NumPy arrays,Count + details,244,244,38.524375,37.937625,38.569875
+details,1000000,sparse,pandas,pandas masks,pandas frame,Count + details,244,244,40.3945,39.77725,40.662458
+details,1000000,sparse,stdlib,Python loop,Direct lists,Count + details,244,244,64.439083,64.205583,66.246875
+details,1000000,sparse,records,Licanius Records,Row dictionaries,Count + details,244,244,94.607125,94.322,95.438666
+details,1000000,valid,columns,Licanius Columns,Direct lists,Count + details,0,0,6.741375,6.737667,6.757541
+details,1000000,valid,polars,Polars expressions,Polars frame,Count + details,0,0,12.896708,12.719042,13.107166
+details,1000000,valid,arrow,Licanius Arrow,Arrow table,Count + details,0,0,21.156416,21.10625,21.45725
+details,1000000,valid,pyarrow,PyArrow compute,Arrow table,Count + details,0,0,21.687291,21.665166,21.733541
+details,1000000,valid,numpy,NumPy masks,NumPy arrays,Count + details,0,0,39.026083,38.811,39.121209
+details,1000000,valid,pandas,pandas masks,pandas frame,Count + details,0,0,39.444459,39.21525,39.707584
+details,1000000,valid,stdlib,Python loop,Direct lists,Count + details,0,0,64.720334,63.522542,66.208709
+details,1000000,valid,records,Licanius Records,Row dictionaries,Count + details,0,0,94.832667,94.603125,95.587708
+details,100000,sparse,columns,Licanius Columns,Direct lists,Count + details,24,24,0.69825,0.696583,0.699042
+details,100000,sparse,polars,Polars expressions,Polars frame,Count + details,24,24,1.459583,1.40475,1.460584
+details,100000,sparse,arrow,Licanius Arrow,Arrow table,Count + details,24,24,2.206917,2.2,2.262541
+details,100000,sparse,pyarrow,PyArrow compute,Arrow table,Count + details,24,24,2.360708,2.357125,2.503208
+details,100000,sparse,numpy,NumPy masks,NumPy arrays,Count + details,24,24,3.91275,3.770625,3.925166
+details,100000,sparse,pandas,pandas masks,pandas frame,Count + details,24,24,4.2435,4.116541,4.336375
+details,100000,sparse,stdlib,Python loop,Direct lists,Count + details,24,24,6.549709,6.382209,6.587
+details,100000,sparse,records,Licanius Records,Row dictionaries,Count + details,24,24,8.504125,8.482834,8.668166
+details,100000,valid,columns,Licanius Columns,Direct lists,Count + details,0,0,0.683709,0.679625,0.684791
+details,100000,valid,polars,Polars expressions,Polars frame,Count + details,0,0,1.38325,1.370666,1.420708
+details,100000,valid,arrow,Licanius Arrow,Arrow table,Count + details,0,0,2.144792,2.135583,2.1455
+details,100000,valid,pyarrow,PyArrow compute,Arrow table,Count + details,0,0,2.222625,2.22225,2.225083
+details,100000,valid,numpy,NumPy masks,NumPy arrays,Count + details,0,0,3.898958,3.798042,3.968417
+details,100000,valid,pandas,pandas masks,pandas frame,Count + details,0,0,4.096208,4.071958,4.204541
+details,100000,valid,stdlib,Python loop,Direct lists,Count + details,0,0,6.447083,6.288125,6.672833
+details,100000,valid,records,Licanius Records,Row dictionaries,Count + details,0,0,8.355292,8.291,8.648792

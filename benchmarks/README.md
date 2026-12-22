@@ -47,6 +47,36 @@ Run the contract compiler controls with the candidate interpreter. These control
 
 The numbered workloads below retain their fixture names. Use the corresponding release revision for historical runners and charts.
 
+## Phase 0.14 Python-list competitor benchmarks
+
+The [Python-list study](../docs/benchmark-results/phase-0.14-columns-peers.md) starts every route with the same Python lists. Each measured call includes any DataFrame, array, Arrow table, or row dictionary construction needed by that route. Use CPython 3.11 on macOS ARM64 and the coordinated 0.14.0 wheelhouse built from the revision named in the evidence. Run from the repository root with `benchmark_run` set as above and `candidate_wheelhouse` pointing at those six wheels.
+
+```bash
+peer_runner=docs/benchmark-results/phase-0.14-columns-peers
+peer_envs="$benchmark_run/environments"
+
+for peer in core gx pointblank soda; do
+  python3.11 -m venv "$peer_envs/$peer"
+  peer_python="$peer_envs/$peer/bin/python"
+  "$peer_python" -m pip install -r "$peer_runner/requirements-$peer.txt"
+  "$peer_python" -m pip install --no-deps "$candidate_wheelhouse"/*.whl
+  "$peer_python" -m pip check
+done
+
+peer_python="$peer_envs/core/bin/python"
+peer_site=$("$peer_python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+cp "$peer_runner/details.py" "$peer_site/details.py"
+
+"$peer_python" -I "$peer_runner/bench.py" collect \
+  --env-root "$peer_envs" --wheels "$candidate_wheelhouse" \
+  --out "$benchmark_run/peer-counts.json" --log-root "$benchmark_run/count-logs"
+"$peer_python" -I "$peer_runner/bench.py" collect --report \
+  --env-root "$peer_envs" --wheels "$candidate_wheelhouse" \
+  --out "$benchmark_run/peer-details.json" --log-root "$benchmark_run/detail-logs"
+```
+
+For the documented comparison, keep runs with `boundary == "lists"` and `defaults == false`. Convert each process's median from nanoseconds to milliseconds, then take the median of the three process medians for the same workload and engine. The median range is the minimum and maximum of those same three medians. The archived JSON retains the raw call timings and probe results.
+
 ## Adapter competitor charts
 
 `run_adapter_competitors.py` compares each adapter with its closest Python peers on one shared five-field workload. The records adapter runs against Pydantic, msgspec and fastjsonschema on 100,000 dictionaries. The JSON adapter runs against the same three on one 100,000-record document, with orjson decoding for fastjsonschema. The Arrow adapter runs against PyArrow compute, Polars expressions, DuckDB SQL and Pandera's Polars backend on a 1,000,000-row table. Each engine counts every failed cell in a valid scenario and in a scenario where 1% of rows break one field. Every measured count is checked against the generator's count.
