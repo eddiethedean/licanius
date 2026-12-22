@@ -11,11 +11,12 @@ from subprocess import PIPE, Popen, check_output
 import sys
 from time import sleep
 
-import psutil
+from benchmark_wheels import check_split_package, distribution_wheels
 
 
 SCAN = "benchmarks/run_phase_14.py"
 OUTPUT = "benchmarks/run_phase_14_column_output.py"
+EMBEDDED = "benchmarks/run_phase_14_embedded.py"
 ROWS = (100_000, 1_000_000, 5_000_000)
 PROCESSES = 3
 RSS_INTERVAL = 0.001
@@ -27,6 +28,8 @@ def sha256(path: Path) -> str:
 
 
 def run(python: Path, script: str, args: tuple[str, ...]) -> dict:
+    import psutil
+
     command = [str(python), "-I", script, *args, "--wait"]
     print(" ".join(command), file=sys.stderr, flush=True)
     with Popen(command, stdin=PIPE, stdout=PIPE, text=True) as child:
@@ -55,15 +58,45 @@ def run(python: Path, script: str, args: tuple[str, ...]) -> dict:
 
 
 def metadata(python: Path, wheelhouse: Path, revision: str, version: str) -> dict:
-    wheels = {path.name: sha256(path) for path in sorted(wheelhouse.glob("*.whl"))}
-    if not wheels:
-        raise ValueError(f"no wheels found in {wheelhouse}")
+    packages = distribution_wheels(wheelhouse / f"licanius-{version}-py3-none-any.whl")
+    if version == "0.14.0":
+        columns, = wheelhouse.glob(f"licanius_columns-{version}-*.whl")
+        packages["licanius_columns"] = columns
+    if set(wheelhouse.glob("*.whl")) != set(packages.values()):
+        raise ValueError("wheelhouse must contain one coordinated build")
+
+    # Resolve the actual imports with the interpreter that will run the workers.
+    probe = """
+import importlib.util
+import json
+import sys
+import sysconfig
+site = sysconfig.get_path("purelib")
+print(json.dumps([site, {name: importlib.util.find_spec(name).origin for name in sys.argv[1:]}]))
+"""
+    site, origins = json.loads(check_output([str(python), "-I", "-c", probe, *packages], text=True))
+    site = Path(site).resolve()
+    for package, origin in origins.items():
+        if Path(origin).resolve() != site / package / "__init__.py":
+            raise ValueError(f"unexpected import location for {package}: {origin}")
+    wheels = {}
+    facade_wheels = (packages["licanius"],)
+    if version == "0.14.0":
+        facade_wheels += (packages["licanius_api"],)
+    wheels.update(check_split_package(site, facade_wheels, package="licanius"))
+    for package, path in packages.items():
+        if package != "licanius":
+            wheels.update(check_split_package(site, (path,), package=package))
     distributions = json.loads(check_output([str(python), "-I", "-m", "pip", "list", "--format", "json"], text=True))
-    assert any(item["name"] == "licanius" and item["version"] == version for item in distributions)
+    installed = {item["name"].lower().replace("-", "_").replace(".", "_"): item["version"] for item in distributions}
+    if {name: installed.get(name) for name in packages} != dict.fromkeys(packages, version):
+        raise ValueError("installed Licanius distributions do not match the wheelhouse version")
     return {"revision": revision, "wheels": wheels, "installed_distributions": distributions}
 
 
 def main() -> None:
+    import psutil
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-python", type=Path, required=True)
     parser.add_argument("--candidate-wheels", type=Path, required=True)
@@ -83,15 +116,17 @@ def main() -> None:
         provenance = json.loads((args.candidate_wheels / f"{name}.provenance.json").read_text())
         assert provenance == {"commit": args.candidate_revision, "sha256": digest}
 
+    embedded = json.loads(check_output([str(args.candidate_python), "-I", EMBEDDED], text=True))
     observations = []
     evidence = {
         "platform": platform.platform(), "cpu": args.cpu, "conditions": args.conditions,
         "memory_bytes": psutil.virtual_memory().total, "builds": builds,
-        "benchmark_sha256": {name: sha256(Path(name)) for name in (SCAN, OUTPUT, __file__)},
+        "benchmark_sha256": {name: sha256(Path(name)) for name in (SCAN, OUTPUT, EMBEDDED, "benchmarks/benchmark_wheels.py", __file__)},
         "rust": check_output(["rustc", "--version"], text=True).strip(),
         "maturin": check_output(["maturin", "--version"], text=True).strip(),
         "rss_sampling_interval_seconds": RSS_INTERVAL, "processes": PROCESSES,
         "warmups_per_process": 2, "timed_calls_per_process": 5, "runs": observations,
+        "embedded_workspace_probe": {"suite": "candidate", **embedded},
     }
 
     def collect(script: str, workload: tuple[str, ...], routes: list[tuple[str, str]]) -> None:

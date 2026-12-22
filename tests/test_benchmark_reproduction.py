@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -223,3 +224,22 @@ def test_phase_12_worker_dispatches_through_namespaced_reader(route):
     assert measurements["rows"] == 4096
     assert measurements["error_count"] == 1
     assert measurements["budget_checks"] == ["exact_fit", "one_byte_short", "detail_count_overflow"]
+
+
+def test_benchmark_verifies_shared_namespace_against_both_wheels(tmp_path):
+    from benchmarks.benchmark_wheels import check_split_package
+
+    site = tmp_path / "site"
+    facade = tmp_path / "licanius.whl"
+    api = tmp_path / "licanius_api.whl"
+    for wheel, name in [(facade, "licanius/__init__.py"), (api, "licanius/columns/__init__.py")]:
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"current wheel")
+        with ZipFile(wheel, "w") as archive:
+            archive.writestr(name, path.read_bytes())
+
+    assert set(check_split_package(site, (facade, api), package="licanius")) == {facade.name, api.name}
+    (site / "licanius/columns/__init__.py").write_bytes(b"earlier build")
+    with pytest.raises(ValueError, match="differs from"):
+        check_split_package(site, (facade, api), package="licanius")

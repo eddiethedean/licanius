@@ -35,7 +35,15 @@ python benchmarks/run_phase_14_c6.py \
   --out "$benchmark_run/phase-014-c6-complete.json"
 ```
 
-The archive includes exact wheel and harness hashes, raw timings, import measurements, managed bytes, accounted output bytes and sampled RSS. [C6 release evidence](../docs/releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
+The collector verifies the installed facade, API and native adapter files against the supplied wheels before measuring either build. It also runs the embedded JSON probe with 12-byte and 10,000-byte payloads and checks exact-fit and one-byte-short workspace budgets. The archive includes wheel and harness hashes, raw timings, import measurements, managed bytes, accounted output bytes and sampled RSS. [C6 release evidence](../docs/releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
+
+Run the contract compiler controls with the candidate interpreter. These controls measure cold class compilation, runtime compilation, export, load and preparation at three schema widths. The late failure control measures normalization with an invalid final row after the default row ceiling would have been reached.
+
+```bash
+"$candidate_env/bin/python" benchmarks/run_phase_14_contracts.py all \
+  --wheel-dir "$candidate_wheelhouse" --revision "$candidate_commit" \
+  --out "$benchmark_run/phase-014-contract-performance.json"
+```
 
 The numbered workloads below retain their fixture names. Use the corresponding release revision for historical runners and charts.
 

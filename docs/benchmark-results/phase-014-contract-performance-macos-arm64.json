@@ -1,0 +1,3024 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "python": "3.11.14",
+  "build": {
+    "revision": "d21995264fd656f20212a5d912b8c3d76eebd003",
+    "wheels": {
+      "licanius-0.14.0-py3-none-any.whl": "07f55a2904cf8abf7b2c7ac4b5dfa0a54dc943f23c429aa9f75058d5e9838614",
+      "licanius_api-0.14.0-py3-none-any.whl": "a47dd989a2dec14e327abef62a2848fc113688d367011d79db9f178038427670",
+      "licanius_records-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "d9c9f108815c8a30abce1297f8f4aa1cd026bacdc5f33b23fd69af542f35f5a1",
+      "licanius_json-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "6f44bcad38a6109dec012b87d21aca8ae0df410be5ef544f6dfb134ae0ade4de",
+      "licanius_arrow-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "1ab570171c54722150d40bacad6362bcb67aa8a92c9d9fbf204afe3b52b8d3f1",
+      "licanius_columns-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "32e96c40f4a2dc836bd219cfc3e84943efd772582e4e3fc1d3bd3362dd96a228"
+    },
+    "installed_distributions": [
+      {
+        "name": "a2wsgi",
+        "version": "1.10.10"
+      },
+      {
+        "name": "accessible-pygments",
+        "version": "0.0.5"
+      },
+      {
+        "name": "agate",
+        "version": "1.9.1"
+      },
+      {
+        "name": "aiofiles",
+        "version": "25.1.0"
+      },
+      {
+        "name": "aiosmtplib",
+        "version": "5.1.0"
+      },
+      {
+        "name": "aiosqlite",
+        "version": "0.21.0"
+      },
+      {
+        "name": "alabaster",
+        "version": "0.7.16"
+      },
+      {
+        "name": "alembic",
+        "version": "1.18.4"
+      },
+      {
+        "name": "altair",
+        "version": "6.0.0"
+      },
+      {
+        "name": "amplitude-analytics",
+        "version": "1.2.3"
+      },
+      {
+        "name": "annotated-doc",
+        "version": "0.0.4"
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.7.0"
+      },
+      {
+        "name": "anyio",
+        "version": "4.13.0"
+      },
+      {
+        "name": "apache-airflow",
+        "version": "3.1.8"
+      },
+      {
+        "name": "apache-airflow-core",
+        "version": "3.1.8"
+      },
+      {
+        "name": "apache-airflow-providers-common-compat",
+        "version": "1.14.2"
+      },
+      {
+        "name": "apache-airflow-providers-common-io",
+        "version": "1.7.2"
+      },
+      {
+        "name": "apache-airflow-providers-common-sql",
+        "version": "1.34.0"
+      },
+      {
+        "name": "apache-airflow-providers-smtp",
+        "version": "2.4.4"
+      },
+      {
+        "name": "apache-airflow-providers-standard",
+        "version": "1.12.2"
+      },
+      {
+        "name": "apache-airflow-task-sdk",
+        "version": "1.1.8"
+      },
+      {
+        "name": "appnope",
+        "version": "0.1.4"
+      },
+      {
+        "name": "apprise",
+        "version": "1.9.9"
+      },
+      {
+        "name": "argcomplete",
+        "version": "3.6.3"
+      },
+      {
+        "name": "argon2-cffi",
+        "version": "25.1.0"
+      },
+      {
+        "name": "argon2-cffi-bindings",
+        "version": "25.1.0"
+      },
+      {
+        "name": "arrow",
+        "version": "1.4.0"
+      },
+      {
+        "name": "asgi-lifespan",
+        "version": "2.1.0"
+      },
+      {
+        "name": "asgiref",
+        "version": "3.11.1"
+      },
+      {
+        "name": "asn1crypto",
+        "version": "1.5.1"
+      },
+      {
+        "name": "asttokens",
+        "version": "3.0.1"
+      },
+      {
+        "name": "async-lru",
+        "version": "2.3.0"
+      },
+      {
+        "name": "asyncer",
+        "version": "0.0.17"
+      },
+      {
+        "name": "asynclet",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/asynclet"
+      },
+      {
+        "name": "asyncpg",
+        "version": "0.31.0"
+      },
+      {
+        "name": "attrs",
+        "version": "26.1.0"
+      },
+      {
+        "name": "audit-app",
+        "version": "0.1.0",
+        "editable_project_location": "/private/tmp/hedron-scaffold-audit"
+      },
+      {
+        "name": "axe-playwright-python",
+        "version": "0.1.8"
+      },
+      {
+        "name": "babel",
+        "version": "2.18.0"
+      },
+      {
+        "name": "backrefs",
+        "version": "6.2"
+      },
+      {
+        "name": "bandit",
+        "version": "1.9.4"
+      },
+      {
+        "name": "beanie",
+        "version": "2.1.0"
+      },
+      {
+        "name": "beartype",
+        "version": "0.22.9"
+      },
+      {
+        "name": "beautifulsoup4",
+        "version": "4.14.3"
+      },
+      {
+        "name": "black",
+        "version": "26.3.1"
+      },
+      {
+        "name": "bleach",
+        "version": "6.3.0"
+      },
+      {
+        "name": "blinker",
+        "version": "1.9.0"
+      },
+      {
+        "name": "boolean.py",
+        "version": "5.0"
+      },
+      {
+        "name": "boto3",
+        "version": "1.42.81"
+      },
+      {
+        "name": "botocore",
+        "version": "1.42.81"
+      },
+      {
+        "name": "bracex",
+        "version": "2.6"
+      },
+      {
+        "name": "build",
+        "version": "1.5.0"
+      },
+      {
+        "name": "CacheControl",
+        "version": "0.14.4"
+      },
+      {
+        "name": "cachetools",
+        "version": "7.0.5"
+      },
+      {
+        "name": "cadwyn",
+        "version": "5.4.6"
+      },
+      {
+        "name": "cffi",
+        "version": "2.0.0"
+      },
+      {
+        "name": "cfgv",
+        "version": "3.5.0"
+      },
+      {
+        "name": "chardet",
+        "version": "5.2.0"
+      },
+      {
+        "name": "click",
+        "version": "8.3.1"
+      },
+      {
+        "name": "cloudpickle",
+        "version": "3.1.2"
+      },
+      {
+        "name": "codepact-cli",
+        "version": "0.10.0"
+      },
+      {
+        "name": "colorama",
+        "version": "0.4.6"
+      },
+      {
+        "name": "colorlog",
+        "version": "6.10.1"
+      },
+      {
+        "name": "comm",
+        "version": "0.2.3"
+      },
+      {
+        "name": "contourpy",
+        "version": "1.3.3"
+      },
+      {
+        "name": "coolname",
+        "version": "4.1.0"
+      },
+      {
+        "name": "coverage",
+        "version": "7.13.4"
+      },
+      {
+        "name": "cron_descriptor",
+        "version": "2.0.8"
+      },
+      {
+        "name": "croniter",
+        "version": "6.2.2"
+      },
+      {
+        "name": "cronsim",
+        "version": "2.7"
+      },
+      {
+        "name": "cryptography",
+        "version": "46.0.6"
+      },
+      {
+        "name": "csscompressor",
+        "version": "0.9.5"
+      },
+      {
+        "name": "csvdir",
+        "version": "0.9.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/csvdir"
+      },
+      {
+        "name": "cycler",
+        "version": "0.12.1"
+      },
+      {
+        "name": "cyclonedx-python-lib",
+        "version": "11.7.0"
+      },
+      {
+        "name": "cyclopts",
+        "version": "4.10.1"
+      },
+      {
+        "name": "daff",
+        "version": "1.4.2"
+      },
+      {
+        "name": "databricks-sdk",
+        "version": "0.57.0"
+      },
+      {
+        "name": "dataframe_api_compat",
+        "version": "0.2.7"
+      },
+      {
+        "name": "dateparser",
+        "version": "1.4.0"
+      },
+      {
+        "name": "dbt-adapters",
+        "version": "1.22.10"
+      },
+      {
+        "name": "dbt-common",
+        "version": "1.37.3"
+      },
+      {
+        "name": "dbt-core",
+        "version": "1.11.7"
+      },
+      {
+        "name": "dbt-extractor",
+        "version": "0.6.0"
+      },
+      {
+        "name": "dbt-protos",
+        "version": "1.0.443"
+      },
+      {
+        "name": "dbt-semantic-interfaces",
+        "version": "0.9.0"
+      },
+      {
+        "name": "debugpy",
+        "version": "1.8.20"
+      },
+      {
+        "name": "decopatch",
+        "version": "1.4.10"
+      },
+      {
+        "name": "decorator",
+        "version": "5.2.1"
+      },
+      {
+        "name": "deepdiff",
+        "version": "8.6.2"
+      },
+      {
+        "name": "defusedxml",
+        "version": "0.7.1"
+      },
+      {
+        "name": "delta-spark",
+        "version": "3.0.0"
+      },
+      {
+        "name": "Deprecated",
+        "version": "1.3.1"
+      },
+      {
+        "name": "dice-contracts",
+        "version": "1.0.0"
+      },
+      {
+        "name": "diff_cover",
+        "version": "10.2.0"
+      },
+      {
+        "name": "dill",
+        "version": "0.4.1"
+      },
+      {
+        "name": "distlib",
+        "version": "0.4.0"
+      },
+      {
+        "name": "Django",
+        "version": "5.2.12"
+      },
+      {
+        "name": "dnspython",
+        "version": "2.8.0"
+      },
+      {
+        "name": "docker",
+        "version": "7.1.0"
+      },
+      {
+        "name": "docstring_parser",
+        "version": "0.17.0"
+      },
+      {
+        "name": "docutils",
+        "version": "0.21.2"
+      },
+      {
+        "name": "duckdb",
+        "version": "1.5.1"
+      },
+      {
+        "name": "duckdb_engine",
+        "version": "0.17.0"
+      },
+      {
+        "name": "ecdsa",
+        "version": "0.19.2"
+      },
+      {
+        "name": "elric",
+        "version": "0.1.2"
+      },
+      {
+        "name": "email-validator",
+        "version": "2.3.0"
+      },
+      {
+        "name": "entei-core",
+        "version": "0.2.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/entie/packages/entei-core"
+      },
+      {
+        "name": "entie",
+        "version": "0.2.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/entie/packages/entie"
+      },
+      {
+        "name": "et_xmlfile",
+        "version": "2.0.0"
+      },
+      {
+        "name": "exceptiongroup",
+        "version": "1.3.1"
+      },
+      {
+        "name": "execnet",
+        "version": "2.1.2"
+      },
+      {
+        "name": "executing",
+        "version": "2.2.1"
+      },
+      {
+        "name": "Faker",
+        "version": "40.69.0"
+      },
+      {
+        "name": "fakeredis",
+        "version": "2.34.1"
+      },
+      {
+        "name": "fastapi",
+        "version": "0.141.1"
+      },
+      {
+        "name": "fastapi-cli",
+        "version": "0.0.24"
+      },
+      {
+        "name": "fastapi-cloud-cli",
+        "version": "0.17.0"
+      },
+      {
+        "name": "fastapi-workbench",
+        "version": "0.3.1"
+      },
+      {
+        "name": "fastar",
+        "version": "0.11.0"
+      },
+      {
+        "name": "fastjsonschema",
+        "version": "2.21.2"
+      },
+      {
+        "name": "filelock",
+        "version": "3.25.2"
+      },
+      {
+        "name": "fluxlit",
+        "version": "0.13.2"
+      },
+      {
+        "name": "fonttools",
+        "version": "4.65.0"
+      },
+      {
+        "name": "foundry-platform-sdk",
+        "version": "1.101.0"
+      },
+      {
+        "name": "fqdn",
+        "version": "1.5.1"
+      },
+      {
+        "name": "frozendict",
+        "version": "2.4.7"
+      },
+      {
+        "name": "fsspec",
+        "version": "2026.3.0"
+      },
+      {
+        "name": "fullmetalcopy",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/fullmetalcopy"
+      },
+      {
+        "name": "furo",
+        "version": "2025.12.19"
+      },
+      {
+        "name": "ghp-import",
+        "version": "2.1.0"
+      },
+      {
+        "name": "gitdb",
+        "version": "4.0.12"
+      },
+      {
+        "name": "GitPython",
+        "version": "3.1.46"
+      },
+      {
+        "name": "google-api-core",
+        "version": "2.30.1"
+      },
+      {
+        "name": "google-auth",
+        "version": "2.49.1"
+      },
+      {
+        "name": "google-cloud-bigquery",
+        "version": "3.41.0"
+      },
+      {
+        "name": "google-cloud-core",
+        "version": "2.5.1"
+      },
+      {
+        "name": "google-crc32c",
+        "version": "1.8.0"
+      },
+      {
+        "name": "google-resumable-media",
+        "version": "2.8.2"
+      },
+      {
+        "name": "googleapis-common-protos",
+        "version": "1.73.1"
+      },
+      {
+        "name": "graphviz",
+        "version": "0.21"
+      },
+      {
+        "name": "greenback",
+        "version": "1.3.0"
+      },
+      {
+        "name": "greenlet",
+        "version": "3.3.2"
+      },
+      {
+        "name": "griffe",
+        "version": "2.0.2"
+      },
+      {
+        "name": "griffecli",
+        "version": "2.0.2"
+      },
+      {
+        "name": "griffelib",
+        "version": "2.0.2"
+      },
+      {
+        "name": "grpcio",
+        "version": "1.80.0"
+      },
+      {
+        "name": "grpcio-status",
+        "version": "1.80.0"
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0"
+      },
+      {
+        "name": "h2",
+        "version": "4.3.0"
+      },
+      {
+        "name": "hatchling",
+        "version": "1.27.0"
+      },
+      {
+        "name": "hedron",
+        "version": "0.18.0"
+      },
+      {
+        "name": "hedron-core",
+        "version": "0.18.0"
+      },
+      {
+        "name": "hermit-reasoner",
+        "version": "0.3.1a1"
+      },
+      {
+        "name": "hf-xet",
+        "version": "1.4.3"
+      },
+      {
+        "name": "hpack",
+        "version": "4.1.0"
+      },
+      {
+        "name": "html5lib",
+        "version": "1.1"
+      },
+      {
+        "name": "html5rdf",
+        "version": "1.2.1"
+      },
+      {
+        "name": "htmlmin2",
+        "version": "0.1.13"
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9"
+      },
+      {
+        "name": "httpcore2",
+        "version": "2.18.1"
+      },
+      {
+        "name": "httptools",
+        "version": "0.7.1"
+      },
+      {
+        "name": "httpx",
+        "version": "0.28.1"
+      },
+      {
+        "name": "httpx-sse",
+        "version": "0.4.3"
+      },
+      {
+        "name": "httpx2",
+        "version": "2.18.1"
+      },
+      {
+        "name": "huggingface_hub",
+        "version": "1.11.0"
+      },
+      {
+        "name": "humanize",
+        "version": "4.15.0"
+      },
+      {
+        "name": "hyperframe",
+        "version": "6.1.0"
+      },
+      {
+        "name": "hypothesis",
+        "version": "6.151.9"
+      },
+      {
+        "name": "identify",
+        "version": "2.6.18"
+      },
+      {
+        "name": "idna",
+        "version": "3.21"
+      },
+      {
+        "name": "imagesize",
+        "version": "2.0.0"
+      },
+      {
+        "name": "importlib_metadata",
+        "version": "8.7.1"
+      },
+      {
+        "name": "iniconfig",
+        "version": "2.3.0"
+      },
+      {
+        "name": "ipykernel",
+        "version": "7.2.0"
+      },
+      {
+        "name": "ipython",
+        "version": "9.13.0"
+      },
+      {
+        "name": "ipython_pygments_lexers",
+        "version": "1.1.1"
+      },
+      {
+        "name": "ipywidgets",
+        "version": "8.1.8"
+      },
+      {
+        "name": "isodate",
+        "version": "0.6.1"
+      },
+      {
+        "name": "isoduration",
+        "version": "20.11.0"
+      },
+      {
+        "name": "itsdangerous",
+        "version": "2.2.0"
+      },
+      {
+        "name": "janus",
+        "version": "2.0.0"
+      },
+      {
+        "name": "jedi",
+        "version": "0.20.0"
+      },
+      {
+        "name": "Jinja2",
+        "version": "3.1.6"
+      },
+      {
+        "name": "jinja2-humanize-extension",
+        "version": "0.4.0"
+      },
+      {
+        "name": "jmespath",
+        "version": "1.1.0"
+      },
+      {
+        "name": "Js2Py",
+        "version": "0.74"
+      },
+      {
+        "name": "jsmin",
+        "version": "3.0.1"
+      },
+      {
+        "name": "json5",
+        "version": "0.14.0"
+      },
+      {
+        "name": "jsonpatch",
+        "version": "1.33"
+      },
+      {
+        "name": "jsonpointer",
+        "version": "3.1.1"
+      },
+      {
+        "name": "jsonschema",
+        "version": "4.26.0"
+      },
+      {
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1"
+      },
+      {
+        "name": "jupyter",
+        "version": "1.1.1"
+      },
+      {
+        "name": "jupyter_client",
+        "version": "8.8.0"
+      },
+      {
+        "name": "jupyter-console",
+        "version": "6.6.3"
+      },
+      {
+        "name": "jupyter_core",
+        "version": "5.9.1"
+      },
+      {
+        "name": "jupyter-events",
+        "version": "0.12.1"
+      },
+      {
+        "name": "jupyter-lsp",
+        "version": "2.3.1"
+      },
+      {
+        "name": "jupyter_server",
+        "version": "2.18.2"
+      },
+      {
+        "name": "jupyter_server_terminals",
+        "version": "0.5.4"
+      },
+      {
+        "name": "jupyterlab",
+        "version": "4.5.7"
+      },
+      {
+        "name": "jupyterlab_pygments",
+        "version": "0.3.0"
+      },
+      {
+        "name": "jupyterlab_server",
+        "version": "2.28.0"
+      },
+      {
+        "name": "jupyterlab_widgets",
+        "version": "3.0.16"
+      },
+      {
+        "name": "kafka-python",
+        "version": "2.3.0"
+      },
+      {
+        "name": "kiwisolver",
+        "version": "1.5.1"
+      },
+      {
+        "name": "lark",
+        "version": "1.3.1"
+      },
+      {
+        "name": "lazy-model",
+        "version": "0.4.0"
+      },
+      {
+        "name": "lazy-object-proxy",
+        "version": "1.12.0"
+      },
+      {
+        "name": "leather",
+        "version": "0.4.1"
+      },
+      {
+        "name": "libcst",
+        "version": "1.8.6"
+      },
+      {
+        "name": "librt",
+        "version": "0.8.1"
+      },
+      {
+        "name": "licanius",
+        "version": "0.14.0"
+      },
+      {
+        "name": "licanius.api",
+        "version": "0.14.0"
+      },
+      {
+        "name": "licanius.arrow",
+        "version": "0.14.0"
+      },
+      {
+        "name": "licanius.columns",
+        "version": "0.14.0"
+      },
+      {
+        "name": "licanius.json",
+        "version": "0.14.0"
+      },
+      {
+        "name": "licanius.records",
+        "version": "0.14.0"
+      },
+      {
+        "name": "license-expression",
+        "version": "30.4.4"
+      },
+      {
+        "name": "linkify-it-py",
+        "version": "2.1.0"
+      },
+      {
+        "name": "lockfile",
+        "version": "0.12.2"
+      },
+      {
+        "name": "lupa",
+        "version": "2.6"
+      },
+      {
+        "name": "luxin",
+        "version": "0.4.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/luxin"
+      },
+      {
+        "name": "luxin-core",
+        "version": "0.4.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/luxin/luxin_core"
+      },
+      {
+        "name": "luxin-nb",
+        "version": "0.4.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/luxin/luxin_nb"
+      },
+      {
+        "name": "lxml",
+        "version": "6.1.1"
+      },
+      {
+        "name": "makefun",
+        "version": "1.16.0"
+      },
+      {
+        "name": "Mako",
+        "version": "1.3.10"
+      },
+      {
+        "name": "Markdown",
+        "version": "3.10.2"
+      },
+      {
+        "name": "markdown-it-py",
+        "version": "3.0.0"
+      },
+      {
+        "name": "MarkupSafe",
+        "version": "3.0.3"
+      },
+      {
+        "name": "mashumaro",
+        "version": "3.14"
+      },
+      {
+        "name": "matplotlib",
+        "version": "3.11.2"
+      },
+      {
+        "name": "matplotlib-inline",
+        "version": "0.2.2"
+      },
+      {
+        "name": "maturin",
+        "version": "1.14.1"
+      },
+      {
+        "name": "mdit-py-plugins",
+        "version": "0.6.1"
+      },
+      {
+        "name": "mergedeep",
+        "version": "1.3.4"
+      },
+      {
+        "name": "methodtools",
+        "version": "0.4.7"
+      },
+      {
+        "name": "mistune",
+        "version": "3.2.1"
+      },
+      {
+        "name": "mkdocs",
+        "version": "1.6.1"
+      },
+      {
+        "name": "mkdocs-autorefs",
+        "version": "1.4.4"
+      },
+      {
+        "name": "mkdocs-get-deps",
+        "version": "0.2.2"
+      },
+      {
+        "name": "mkdocs-git-revision-date-localized-plugin",
+        "version": "1.5.3"
+      },
+      {
+        "name": "mkdocs-include-markdown-plugin",
+        "version": "7.3.0"
+      },
+      {
+        "name": "mkdocs-material",
+        "version": "9.7.7"
+      },
+      {
+        "name": "mkdocs-material-extensions",
+        "version": "1.3.1"
+      },
+      {
+        "name": "mkdocs-minify-plugin",
+        "version": "0.8.0"
+      },
+      {
+        "name": "mkdocs-redirects",
+        "version": "1.2.3"
+      },
+      {
+        "name": "mkdocstrings",
+        "version": "1.0.3"
+      },
+      {
+        "name": "mkdocstrings-python",
+        "version": "2.0.3"
+      },
+      {
+        "name": "moltres",
+        "version": "1.1.0",
+        "editable_project_location": "/Volumes/T7/coding/moltres"
+      },
+      {
+        "name": "moltres-core",
+        "version": "1.1.0",
+        "editable_project_location": "/Volumes/T7/coding/moltres/moltres-core"
+      },
+      {
+        "name": "mongomock",
+        "version": "4.3.0"
+      },
+      {
+        "name": "mpmath",
+        "version": "1.3.0"
+      },
+      {
+        "name": "msgpack",
+        "version": "1.1.2"
+      },
+      {
+        "name": "msgspec",
+        "version": "0.20.0"
+      },
+      {
+        "name": "mypy",
+        "version": "1.19.1"
+      },
+      {
+        "name": "mypy_extensions",
+        "version": "1.1.0"
+      },
+      {
+        "name": "myst-parser",
+        "version": "4.0.1"
+      },
+      {
+        "name": "narwhals",
+        "version": "2.18.1"
+      },
+      {
+        "name": "natsort",
+        "version": "8.4.0"
+      },
+      {
+        "name": "nbclient",
+        "version": "0.10.4"
+      },
+      {
+        "name": "nbconvert",
+        "version": "7.17.1"
+      },
+      {
+        "name": "nbformat",
+        "version": "5.10.4"
+      },
+      {
+        "name": "nest-asyncio",
+        "version": "1.6.0"
+      },
+      {
+        "name": "networkx",
+        "version": "3.6.1"
+      },
+      {
+        "name": "nodeenv",
+        "version": "1.10.0"
+      },
+      {
+        "name": "notebook",
+        "version": "7.5.6"
+      },
+      {
+        "name": "notebook_shim",
+        "version": "0.2.4"
+      },
+      {
+        "name": "numpy",
+        "version": "2.4.3"
+      },
+      {
+        "name": "oauthlib",
+        "version": "3.3.1"
+      },
+      {
+        "name": "ontomodel",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ontomodel"
+      },
+      {
+        "name": "ontosql",
+        "version": "0.5.0"
+      },
+      {
+        "name": "openpyxl",
+        "version": "3.1.5"
+      },
+      {
+        "name": "opentelemetry-api",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-exporter-otlp",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-exporter-otlp-proto-common",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-exporter-otlp-proto-grpc",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-exporter-otlp-proto-http",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-proto",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-sdk",
+        "version": "1.40.0"
+      },
+      {
+        "name": "opentelemetry-semantic-conventions",
+        "version": "0.61b0"
+      },
+      {
+        "name": "orderly-set",
+        "version": "5.5.0"
+      },
+      {
+        "name": "orjson",
+        "version": "3.11.8"
+      },
+      {
+        "name": "outcome",
+        "version": "1.3.0.post0"
+      },
+      {
+        "name": "overrides",
+        "version": "7.7.0"
+      },
+      {
+        "name": "owlrl",
+        "version": "7.1.4"
+      },
+      {
+        "name": "oxiland",
+        "version": "0.9.0"
+      },
+      {
+        "name": "packageurl-python",
+        "version": "0.17.6"
+      },
+      {
+        "name": "packaging",
+        "version": "26.0"
+      },
+      {
+        "name": "paginate",
+        "version": "0.5.7"
+      },
+      {
+        "name": "pandas",
+        "version": "2.3.3"
+      },
+      {
+        "name": "pandas-stubs",
+        "version": "3.0.0.260204"
+      },
+      {
+        "name": "pandocfilters",
+        "version": "1.5.1"
+      },
+      {
+        "name": "parsedatetime",
+        "version": "2.6"
+      },
+      {
+        "name": "parso",
+        "version": "0.8.7"
+      },
+      {
+        "name": "passlib",
+        "version": "1.7.4"
+      },
+      {
+        "name": "pathspec",
+        "version": "0.12.1"
+      },
+      {
+        "name": "pendulum",
+        "version": "3.2.0"
+      },
+      {
+        "name": "pexpect",
+        "version": "4.9.0"
+      },
+      {
+        "name": "pg8000",
+        "version": "1.31.5"
+      },
+      {
+        "name": "pillow",
+        "version": "12.1.1"
+      },
+      {
+        "name": "pip",
+        "version": "26.0"
+      },
+      {
+        "name": "pip-api",
+        "version": "0.0.34"
+      },
+      {
+        "name": "pip_audit",
+        "version": "2.10.0"
+      },
+      {
+        "name": "pip-requirements-parser",
+        "version": "32.0.1"
+      },
+      {
+        "name": "pip-tools",
+        "version": "7.5.3"
+      },
+      {
+        "name": "pipeline_builder",
+        "version": "2.9.4",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/sparkforge"
+      },
+      {
+        "name": "pipeline-builder-base",
+        "version": "2.2.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/sparkforge/src/pipeline_builder_base"
+      },
+      {
+        "name": "pkginfo",
+        "version": "1.12.1.2"
+      },
+      {
+        "name": "planframe-pandas",
+        "version": "1.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/planframe/packages/planframe-pandas"
+      },
+      {
+        "name": "planframe-polars",
+        "version": "1.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/planframe/packages/planframe-polars"
+      },
+      {
+        "name": "planframe-spark",
+        "version": "0.7.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/planframe/packages/planframe-spark"
+      },
+      {
+        "name": "planframe-sparkless",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/planframe/packages/planframe-sparkless"
+      },
+      {
+        "name": "platformdirs",
+        "version": "4.9.4"
+      },
+      {
+        "name": "playwright",
+        "version": "1.62.0"
+      },
+      {
+        "name": "pluggy",
+        "version": "1.6.0"
+      },
+      {
+        "name": "polars",
+        "version": "1.39.3"
+      },
+      {
+        "name": "polars-runtime-32",
+        "version": "1.39.3"
+      },
+      {
+        "name": "polyfactory",
+        "version": "3.5.0"
+      },
+      {
+        "name": "pre_commit",
+        "version": "4.5.1"
+      },
+      {
+        "name": "prefect",
+        "version": "3.6.24"
+      },
+      {
+        "name": "prettytable",
+        "version": "3.17.0"
+      },
+      {
+        "name": "prometheus_client",
+        "version": "0.24.1"
+      },
+      {
+        "name": "prompt_toolkit",
+        "version": "3.0.52"
+      },
+      {
+        "name": "properdocs",
+        "version": "1.6.7"
+      },
+      {
+        "name": "proto-plus",
+        "version": "1.27.2"
+      },
+      {
+        "name": "protobuf",
+        "version": "6.33.6"
+      },
+      {
+        "name": "psutil",
+        "version": "7.2.2"
+      },
+      {
+        "name": "psycopg",
+        "version": "3.3.4"
+      },
+      {
+        "name": "psycopg-binary",
+        "version": "3.3.4"
+      },
+      {
+        "name": "psycopg2-binary",
+        "version": "2.9.11"
+      },
+      {
+        "name": "ptyprocess",
+        "version": "0.7.0"
+      },
+      {
+        "name": "pure_eval",
+        "version": "0.2.3"
+      },
+      {
+        "name": "py-key-value-aio",
+        "version": "0.4.4"
+      },
+      {
+        "name": "py-serializable",
+        "version": "2.1.0"
+      },
+      {
+        "name": "py4j",
+        "version": "0.10.9.9"
+      },
+      {
+        "name": "pyarrow",
+        "version": "23.0.1"
+      },
+      {
+        "name": "pyasn1",
+        "version": "0.6.3"
+      },
+      {
+        "name": "pyasn1_modules",
+        "version": "0.4.2"
+      },
+      {
+        "name": "pycparser",
+        "version": "3.0"
+      },
+      {
+        "name": "pydandict",
+        "version": "0.1.0",
+        "editable_project_location": "/Volumes/T7/coding/pydandict"
+      },
+      {
+        "name": "pydantable",
+        "version": "1.19.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/pydantable"
+      },
+      {
+        "name": "pydantable-native",
+        "version": "1.16.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/pydantable/pydantable-native"
+      },
+      {
+        "name": "pydantable-protocol",
+        "version": "1.19.2"
+      },
+      {
+        "name": "pydantable-rag",
+        "version": "0.1.2",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/pydantable/pydantable-rag"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.13.4"
+      },
+      {
+        "name": "pydantic_core",
+        "version": "2.46.4"
+      },
+      {
+        "name": "pydantic-extra-types",
+        "version": "2.11.1"
+      },
+      {
+        "name": "pydantic-settings",
+        "version": "2.13.1"
+      },
+      {
+        "name": "pydata-sphinx-theme",
+        "version": "0.16.1"
+      },
+      {
+        "name": "pydeck",
+        "version": "0.9.1"
+      },
+      {
+        "name": "pydocket",
+        "version": "0.18.2"
+      },
+      {
+        "name": "pyee",
+        "version": "13.0.1"
+      },
+      {
+        "name": "Pygments",
+        "version": "2.19.2"
+      },
+      {
+        "name": "pygtrie",
+        "version": "2.5.0"
+      },
+      {
+        "name": "pyjsparser",
+        "version": "2.7.1"
+      },
+      {
+        "name": "PyJWT",
+        "version": "2.12.1"
+      },
+      {
+        "name": "PyLD",
+        "version": "3.1.0"
+      },
+      {
+        "name": "pymdown-extensions",
+        "version": "10.21.2"
+      },
+      {
+        "name": "pymongo",
+        "version": "4.16.0"
+      },
+      {
+        "name": "PyMySQL",
+        "version": "1.1.2"
+      },
+      {
+        "name": "pyOpenSSL",
+        "version": "26.0.0"
+      },
+      {
+        "name": "pyoxigraph",
+        "version": "0.5.9"
+      },
+      {
+        "name": "pyparsing",
+        "version": "3.3.2"
+      },
+      {
+        "name": "pyproject-api",
+        "version": "1.10.0"
+      },
+      {
+        "name": "pyproject_hooks",
+        "version": "1.2.0"
+      },
+      {
+        "name": "pyright",
+        "version": "1.1.411"
+      },
+      {
+        "name": "pyshacl",
+        "version": "0.31.0"
+      },
+      {
+        "name": "pyspark",
+        "version": "3.5.8"
+      },
+      {
+        "name": "pytest",
+        "version": "9.1.1"
+      },
+      {
+        "name": "pytest-asyncio",
+        "version": "1.3.0"
+      },
+      {
+        "name": "pytest-cases",
+        "version": "3.10.1"
+      },
+      {
+        "name": "pytest-cov",
+        "version": "7.0.0"
+      },
+      {
+        "name": "pytest-green-light",
+        "version": "0.2.0"
+      },
+      {
+        "name": "pytest-timeout",
+        "version": "2.4.0"
+      },
+      {
+        "name": "pytest-xdist",
+        "version": "3.8.0"
+      },
+      {
+        "name": "python-daemon",
+        "version": "3.1.2"
+      },
+      {
+        "name": "python-dateutil",
+        "version": "2.9.0.post0"
+      },
+      {
+        "name": "python-discovery",
+        "version": "1.3.1"
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0"
+      },
+      {
+        "name": "python-dotenv",
+        "version": "1.2.2"
+      },
+      {
+        "name": "python-jose",
+        "version": "3.5.0"
+      },
+      {
+        "name": "python-json-logger",
+        "version": "4.1.0"
+      },
+      {
+        "name": "python-multipart",
+        "version": "0.0.22"
+      },
+      {
+        "name": "python-slugify",
+        "version": "8.0.4"
+      },
+      {
+        "name": "pytimeparse",
+        "version": "1.1.8"
+      },
+      {
+        "name": "pytokens",
+        "version": "0.4.1"
+      },
+      {
+        "name": "pytz",
+        "version": "2026.1.post1"
+      },
+      {
+        "name": "PyYAML",
+        "version": "6.0.3"
+      },
+      {
+        "name": "pyyaml_env_tag",
+        "version": "1.1"
+      },
+      {
+        "name": "pyzmq",
+        "version": "27.1.0"
+      },
+      {
+        "name": "raikou-core",
+        "version": "0.1.0"
+      },
+      {
+        "name": "range-key-dict-2",
+        "version": "2.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/range-key-dict-2"
+      },
+      {
+        "name": "rapcsv",
+        "version": "0.2.1"
+      },
+      {
+        "name": "rapfiles",
+        "version": "0.2.1"
+      },
+      {
+        "name": "rapsqlite",
+        "version": "0.4.0",
+        "editable_project_location": "/Volumes/T7/coding/rap-project/rapsqlite"
+      },
+      {
+        "name": "rdflib",
+        "version": "7.6.0"
+      },
+      {
+        "name": "rdflib-sqlalchemy",
+        "version": "0.5.4"
+      },
+      {
+        "name": "readchar",
+        "version": "4.2.1"
+      },
+      {
+        "name": "redis",
+        "version": "7.4.0"
+      },
+      {
+        "name": "referencing",
+        "version": "0.37.0"
+      },
+      {
+        "name": "regex",
+        "version": "2026.3.32"
+      },
+      {
+        "name": "requests-oauthlib",
+        "version": "2.0.0"
+      },
+      {
+        "name": "retrying",
+        "version": "1.4.2"
+      },
+      {
+        "name": "rfc3339-validator",
+        "version": "0.1.4"
+      },
+      {
+        "name": "rfc3986-validator",
+        "version": "0.1.1"
+      },
+      {
+        "name": "rfc3987-syntax",
+        "version": "1.1.0"
+      },
+      {
+        "name": "rich-argparse",
+        "version": "1.7.2"
+      },
+      {
+        "name": "rich-rst",
+        "version": "1.3.2"
+      },
+      {
+        "name": "rich-toolkit",
+        "version": "0.19.7"
+      },
+      {
+        "name": "rignore",
+        "version": "0.7.6"
+      },
+      {
+        "name": "roman-numerals",
+        "version": "4.1.0"
+      },
+      {
+        "name": "roman-numerals-py",
+        "version": "4.1.0"
+      },
+      {
+        "name": "rpds-py",
+        "version": "0.30.0"
+      },
+      {
+        "name": "rsa",
+        "version": "4.9.1"
+      },
+      {
+        "name": "ruamel.yaml",
+        "version": "0.19.1"
+      },
+      {
+        "name": "ruamel.yaml.clib",
+        "version": "0.2.15"
+      },
+      {
+        "name": "ruff",
+        "version": "0.16.3"
+      },
+      {
+        "name": "ryact",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact"
+      },
+      {
+        "name": "ryact-build",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-build"
+      },
+      {
+        "name": "ryact-dom",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-dom"
+      },
+      {
+        "name": "ryact-native",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-native"
+      },
+      {
+        "name": "ryact-pyx",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-pyx"
+      },
+      {
+        "name": "ryact-testkit",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-testkit"
+      },
+      {
+        "name": "ryact-vite",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-vite"
+      },
+      {
+        "name": "ryact-zod",
+        "version": "0.0.1",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/ryact-zod"
+      },
+      {
+        "name": "s3transfer",
+        "version": "0.16.0"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.7.0"
+      },
+      {
+        "name": "schedulyr",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/ryact/packages/schedulyr"
+      },
+      {
+        "name": "scipy",
+        "version": "1.17.1"
+      },
+      {
+        "name": "scramp",
+        "version": "1.4.8"
+      },
+      {
+        "name": "semblance",
+        "version": "0.11.0",
+        "editable_project_location": "/Volumes/T7/CodexData/worktrees/semblance-pr42/semblance"
+      },
+      {
+        "name": "semblance-databricks",
+        "version": "0.4.0",
+        "editable_project_location": "/Volumes/T7/CodexData/worktrees/semblance-pr42/semblance/packages/semblance-databricks"
+      },
+      {
+        "name": "semblance-foundry",
+        "version": "0.3.0",
+        "editable_project_location": "/Volumes/T7/CodexData/worktrees/semblance-pr42/semblance/packages/semblance-foundry"
+      },
+      {
+        "name": "semsql",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/coding/semsql"
+      },
+      {
+        "name": "semver",
+        "version": "3.0.4"
+      },
+      {
+        "name": "Send2Trash",
+        "version": "2.1.0"
+      },
+      {
+        "name": "sentinels",
+        "version": "1.1.1"
+      },
+      {
+        "name": "sentry-sdk",
+        "version": "2.58.0"
+      },
+      {
+        "name": "setproctitle",
+        "version": "1.3.7"
+      },
+      {
+        "name": "setuptools",
+        "version": "80.10.2"
+      },
+      {
+        "name": "shellingham",
+        "version": "1.5.4"
+      },
+      {
+        "name": "six",
+        "version": "1.17.0"
+      },
+      {
+        "name": "smmap",
+        "version": "5.0.3"
+      },
+      {
+        "name": "sniffio",
+        "version": "1.3.1"
+      },
+      {
+        "name": "snowballstemmer",
+        "version": "3.0.1"
+      },
+      {
+        "name": "snowflake-connector-python",
+        "version": "4.4.0"
+      },
+      {
+        "name": "snowplow-tracker",
+        "version": "1.1.0"
+      },
+      {
+        "name": "sortedcontainers",
+        "version": "2.4.0"
+      },
+      {
+        "name": "soupsieve",
+        "version": "2.8.3"
+      },
+      {
+        "name": "sparkdantic",
+        "version": "2.8.0"
+      },
+      {
+        "name": "sparkless",
+        "version": "4.5.3"
+      },
+      {
+        "name": "sparqlmodel",
+        "version": "0.13.1"
+      },
+      {
+        "name": "Sphinx",
+        "version": "8.2.3"
+      },
+      {
+        "name": "sphinx-autodoc-typehints",
+        "version": "2.3.0"
+      },
+      {
+        "name": "sphinx-basic-ng",
+        "version": "1.0.0b2"
+      },
+      {
+        "name": "sphinx-copybutton",
+        "version": "0.5.2"
+      },
+      {
+        "name": "sphinx_design",
+        "version": "0.7.0"
+      },
+      {
+        "name": "sphinx_rtd_theme",
+        "version": "3.1.0"
+      },
+      {
+        "name": "sphinxcontrib-applehelp",
+        "version": "2.0.0"
+      },
+      {
+        "name": "sphinxcontrib-devhelp",
+        "version": "2.0.0"
+      },
+      {
+        "name": "sphinxcontrib-htmlhelp",
+        "version": "2.1.0"
+      },
+      {
+        "name": "sphinxcontrib-jquery",
+        "version": "4.1"
+      },
+      {
+        "name": "sphinxcontrib-jsmath",
+        "version": "1.0.1"
+      },
+      {
+        "name": "sphinxcontrib-qthelp",
+        "version": "2.0.0"
+      },
+      {
+        "name": "sphinxcontrib-serializinghtml",
+        "version": "2.0.0"
+      },
+      {
+        "name": "SQLAlchemy",
+        "version": "2.0.51"
+      },
+      {
+        "name": "SQLAlchemy-JSONField",
+        "version": "1.0.2"
+      },
+      {
+        "name": "SQLAlchemy-Utils",
+        "version": "0.42.1"
+      },
+      {
+        "name": "sqlite-vec",
+        "version": "0.1.9"
+      },
+      {
+        "name": "sqlmodel",
+        "version": "0.0.39"
+      },
+      {
+        "name": "sqlmodel-semsql",
+        "version": "0.1.0"
+      },
+      {
+        "name": "sqlparse",
+        "version": "0.5.4"
+      },
+      {
+        "name": "sqlrules",
+        "version": "1.0.0"
+      },
+      {
+        "name": "sqlrules-mssql",
+        "version": "1.0.0"
+      },
+      {
+        "name": "sqlrules-mysql",
+        "version": "1.0.0"
+      },
+      {
+        "name": "sqlrules-postgresql",
+        "version": "1.0.0"
+      },
+      {
+        "name": "sqlrules-sqlite",
+        "version": "1.0.0"
+      },
+      {
+        "name": "stack-data",
+        "version": "0.6.3"
+      },
+      {
+        "name": "starlette",
+        "version": "1.10.0"
+      },
+      {
+        "name": "staticframe",
+        "version": "0.1.0",
+        "editable_project_location": "/Users/odosmatthews/Documents/static-frame"
+      },
+      {
+        "name": "stevedore",
+        "version": "5.10.0"
+      },
+      {
+        "name": "stipulate",
+        "version": "0.1.0",
+        "editable_project_location": "/Volumes/T7/coding/stipulate"
+      },
+      {
+        "name": "streamlit",
+        "version": "1.55.0"
+      },
+      {
+        "name": "structlog",
+        "version": "25.5.0"
+      },
+      {
+        "name": "svcs",
+        "version": "25.1.0"
+      },
+      {
+        "name": "sympy",
+        "version": "1.14.0"
+      },
+      {
+        "name": "tabulate",
+        "version": "0.10.0"
+      },
+      {
+        "name": "tenacity",
+        "version": "9.1.4"
+      },
+      {
+        "name": "termcolor",
+        "version": "3.3.0"
+      },
+      {
+        "name": "terminado",
+        "version": "0.18.1"
+      },
+      {
+        "name": "testing.common.database",
+        "version": "2.0.3"
+      },
+      {
+        "name": "testing.mysqld",
+        "version": "1.4.0"
+      },
+      {
+        "name": "testing.postgresql",
+        "version": "1.3.0"
+      },
+      {
+        "name": "text-unidecode",
+        "version": "1.3"
+      },
+      {
+        "name": "tinycss2",
+        "version": "1.4.0"
+      },
+      {
+        "name": "tokenizers",
+        "version": "0.22.2"
+      },
+      {
+        "name": "toml",
+        "version": "0.10.2"
+      },
+      {
+        "name": "tomli",
+        "version": "2.4.1"
+      },
+      {
+        "name": "tomli_w",
+        "version": "1.2.0"
+      },
+      {
+        "name": "tomlkit",
+        "version": "0.14.0"
+      },
+      {
+        "name": "torch",
+        "version": "2.11.0"
+      },
+      {
+        "name": "tornado",
+        "version": "6.5.5"
+      },
+      {
+        "name": "tox",
+        "version": "4.54.0"
+      },
+      {
+        "name": "tqdm",
+        "version": "4.67.3"
+      },
+      {
+        "name": "traitlets",
+        "version": "5.15.0"
+      },
+      {
+        "name": "transformers",
+        "version": "5.5.4"
+      },
+      {
+        "name": "triplemodel",
+        "version": "0.12.0"
+      },
+      {
+        "name": "trove-classifiers",
+        "version": "2026.9.21.13"
+      },
+      {
+        "name": "truststore",
+        "version": "0.10.5"
+      },
+      {
+        "name": "twine",
+        "version": "6.1.0"
+      },
+      {
+        "name": "ty",
+        "version": "0.0.37"
+      },
+      {
+        "name": "typer",
+        "version": "0.24.1"
+      },
+      {
+        "name": "types-PyYAML",
+        "version": "6.0.12.20261206"
+      },
+      {
+        "name": "typing_extensions",
+        "version": "4.15.0"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.2"
+      },
+      {
+        "name": "tzdata",
+        "version": "2025.3"
+      },
+      {
+        "name": "tzlocal",
+        "version": "5.3.1"
+      },
+      {
+        "name": "uc-micro-py",
+        "version": "2.0.0"
+      },
+      {
+        "name": "uncalled-for",
+        "version": "0.2.0"
+      },
+      {
+        "name": "universal_pathlib",
+        "version": "0.2.6"
+      },
+      {
+        "name": "uri-template",
+        "version": "1.3.0"
+      },
+      {
+        "name": "uuid6",
+        "version": "2025.0.1"
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.42.0"
+      },
+      {
+        "name": "uvloop",
+        "version": "0.22.1"
+      },
+      {
+        "name": "virtualenv",
+        "version": "21.2.0"
+      },
+      {
+        "name": "watchdog",
+        "version": "6.0.0"
+      },
+      {
+        "name": "watchfiles",
+        "version": "1.1.1"
+      },
+      {
+        "name": "wcmatch",
+        "version": "10.1"
+      },
+      {
+        "name": "wcwidth",
+        "version": "0.7.0"
+      },
+      {
+        "name": "webcolors",
+        "version": "25.10.0"
+      },
+      {
+        "name": "webencodings",
+        "version": "0.5.1"
+      },
+      {
+        "name": "websocket-client",
+        "version": "1.9.0"
+      },
+      {
+        "name": "websockets",
+        "version": "16.0"
+      },
+      {
+        "name": "wheel",
+        "version": "0.46.3"
+      },
+      {
+        "name": "widgetsnbextension",
+        "version": "4.0.15"
+      },
+      {
+        "name": "wirerope",
+        "version": "1.0.0"
+      },
+      {
+        "name": "wrapt",
+        "version": "2.1.2"
+      },
+      {
+        "name": "zipp",
+        "version": "3.23.0"
+      }
+    ]
+  },
+  "benchmark_sha256": "efce5ca08eae5be50794c889cd69da6eef54715d09a40534b47f3eb31f5a0e95",
+  "runs": [
+    {
+      "round": 0,
+      "case": "compiler",
+      "fields": 1,
+      "artifact_bytes": 351,
+      "retained_python_traced_bytes": 6096,
+      "peak_python_traced_bytes": 10661,
+      "observations": [
+        {
+          "class_compile_ns": 103458,
+          "runtime_compile_ns": 82250,
+          "export_ns": 48417,
+          "load_ns": 132250,
+          "check_support_ns": 69792,
+          "prepared_first_validate_ns": 24708,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 77750,
+          "runtime_compile_ns": 74709,
+          "export_ns": 44833,
+          "load_ns": 128042,
+          "check_support_ns": 25000,
+          "prepared_first_validate_ns": 21916,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 75416,
+          "runtime_compile_ns": 70167,
+          "export_ns": 43667,
+          "load_ns": 122125,
+          "check_support_ns": 26209,
+          "prepared_first_validate_ns": 20417,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 75417,
+          "runtime_compile_ns": 103083,
+          "export_ns": 43292,
+          "load_ns": 126041,
+          "check_support_ns": 24125,
+          "prepared_first_validate_ns": 19958,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 82375,
+          "runtime_compile_ns": 68709,
+          "export_ns": 49250,
+          "load_ns": 124917,
+          "check_support_ns": 23750,
+          "prepared_first_validate_ns": 20833,
+          "managed_validation_bytes": 32945
+        }
+      ],
+      "samples_ns": [
+        132250,
+        128042,
+        122125,
+        126041,
+        124917
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "1",
+        "--wait"
+      ],
+      "rss_before_bytes": 28491776,
+      "rss_peak_bytes": 29179904,
+      "rss_delta_bytes": 688128
+    },
+    {
+      "round": 1,
+      "case": "compiler",
+      "fields": 1,
+      "artifact_bytes": 351,
+      "retained_python_traced_bytes": 6096,
+      "peak_python_traced_bytes": 10661,
+      "observations": [
+        {
+          "class_compile_ns": 102209,
+          "runtime_compile_ns": 85958,
+          "export_ns": 47333,
+          "load_ns": 133750,
+          "check_support_ns": 71375,
+          "prepared_first_validate_ns": 24875,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 76750,
+          "runtime_compile_ns": 78625,
+          "export_ns": 46083,
+          "load_ns": 130500,
+          "check_support_ns": 25667,
+          "prepared_first_validate_ns": 22042,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 76292,
+          "runtime_compile_ns": 69167,
+          "export_ns": 43250,
+          "load_ns": 124375,
+          "check_support_ns": 26500,
+          "prepared_first_validate_ns": 20708,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 96500,
+          "runtime_compile_ns": 178542,
+          "export_ns": 79959,
+          "load_ns": 150500,
+          "check_support_ns": 41625,
+          "prepared_first_validate_ns": 32875,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 139500,
+          "runtime_compile_ns": 71667,
+          "export_ns": 47083,
+          "load_ns": 127292,
+          "check_support_ns": 25000,
+          "prepared_first_validate_ns": 21625,
+          "managed_validation_bytes": 32945
+        }
+      ],
+      "samples_ns": [
+        133750,
+        130500,
+        124375,
+        150500,
+        127292
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "1",
+        "--wait"
+      ],
+      "rss_before_bytes": 28229632,
+      "rss_peak_bytes": 28901376,
+      "rss_delta_bytes": 671744
+    },
+    {
+      "round": 2,
+      "case": "compiler",
+      "fields": 1,
+      "artifact_bytes": 351,
+      "retained_python_traced_bytes": 6096,
+      "peak_python_traced_bytes": 10661,
+      "observations": [
+        {
+          "class_compile_ns": 104042,
+          "runtime_compile_ns": 84000,
+          "export_ns": 48417,
+          "load_ns": 134000,
+          "check_support_ns": 70958,
+          "prepared_first_validate_ns": 24959,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 79709,
+          "runtime_compile_ns": 75750,
+          "export_ns": 45208,
+          "load_ns": 133500,
+          "check_support_ns": 27875,
+          "prepared_first_validate_ns": 22084,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 74833,
+          "runtime_compile_ns": 82208,
+          "export_ns": 43333,
+          "load_ns": 126417,
+          "check_support_ns": 27250,
+          "prepared_first_validate_ns": 20666,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 73791,
+          "runtime_compile_ns": 103333,
+          "export_ns": 43292,
+          "load_ns": 125291,
+          "check_support_ns": 24083,
+          "prepared_first_validate_ns": 20125,
+          "managed_validation_bytes": 32945
+        },
+        {
+          "class_compile_ns": 83000,
+          "runtime_compile_ns": 66833,
+          "export_ns": 45750,
+          "load_ns": 122917,
+          "check_support_ns": 24292,
+          "prepared_first_validate_ns": 20167,
+          "managed_validation_bytes": 32945
+        }
+      ],
+      "samples_ns": [
+        134000,
+        133500,
+        126417,
+        125291,
+        122917
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "1",
+        "--wait"
+      ],
+      "rss_before_bytes": 28540928,
+      "rss_peak_bytes": 29294592,
+      "rss_delta_bytes": 753664
+    },
+    {
+      "round": 0,
+      "case": "compiler",
+      "fields": 128,
+      "artifact_bytes": 22976,
+      "retained_python_traced_bytes": 104161,
+      "peak_python_traced_bytes": 355928,
+      "observations": [
+        {
+          "class_compile_ns": 2520416,
+          "runtime_compile_ns": 2784417,
+          "export_ns": 2402959,
+          "load_ns": 5990000,
+          "check_support_ns": 57917,
+          "prepared_first_validate_ns": 28792,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2303541,
+          "runtime_compile_ns": 2787667,
+          "export_ns": 2470000,
+          "load_ns": 6268916,
+          "check_support_ns": 70958,
+          "prepared_first_validate_ns": 42042,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2319459,
+          "runtime_compile_ns": 2710709,
+          "export_ns": 2632000,
+          "load_ns": 6230166,
+          "check_support_ns": 79292,
+          "prepared_first_validate_ns": 46250,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2467250,
+          "runtime_compile_ns": 2736833,
+          "export_ns": 2482041,
+          "load_ns": 5997125,
+          "check_support_ns": 55250,
+          "prepared_first_validate_ns": 26250,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2310250,
+          "runtime_compile_ns": 2731375,
+          "export_ns": 2437750,
+          "load_ns": 6094083,
+          "check_support_ns": 53750,
+          "prepared_first_validate_ns": 25208,
+          "managed_validation_bytes": 33072
+        }
+      ],
+      "samples_ns": [
+        5990000,
+        6268916,
+        6230166,
+        5997125,
+        6094083
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "128",
+        "--wait"
+      ],
+      "rss_before_bytes": 29360128,
+      "rss_peak_bytes": 32047104,
+      "rss_delta_bytes": 2686976
+    },
+    {
+      "round": 1,
+      "case": "compiler",
+      "fields": 128,
+      "artifact_bytes": 22976,
+      "retained_python_traced_bytes": 104161,
+      "peak_python_traced_bytes": 355928,
+      "observations": [
+        {
+          "class_compile_ns": 2436834,
+          "runtime_compile_ns": 2771125,
+          "export_ns": 2378291,
+          "load_ns": 5890250,
+          "check_support_ns": 58250,
+          "prepared_first_validate_ns": 29917,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2310542,
+          "runtime_compile_ns": 2773083,
+          "export_ns": 2479500,
+          "load_ns": 6080458,
+          "check_support_ns": 69834,
+          "prepared_first_validate_ns": 35583,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2334958,
+          "runtime_compile_ns": 2732917,
+          "export_ns": 2458125,
+          "load_ns": 5990042,
+          "check_support_ns": 57667,
+          "prepared_first_validate_ns": 32292,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2449959,
+          "runtime_compile_ns": 2725750,
+          "export_ns": 2414625,
+          "load_ns": 6056125,
+          "check_support_ns": 62291,
+          "prepared_first_validate_ns": 26042,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2328208,
+          "runtime_compile_ns": 2737959,
+          "export_ns": 2412417,
+          "load_ns": 6049875,
+          "check_support_ns": 58875,
+          "prepared_first_validate_ns": 26208,
+          "managed_validation_bytes": 33072
+        }
+      ],
+      "samples_ns": [
+        5890250,
+        6080458,
+        5990042,
+        6056125,
+        6049875
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "128",
+        "--wait"
+      ],
+      "rss_before_bytes": 29114368,
+      "rss_peak_bytes": 31801344,
+      "rss_delta_bytes": 2686976
+    },
+    {
+      "round": 2,
+      "case": "compiler",
+      "fields": 128,
+      "artifact_bytes": 22976,
+      "retained_python_traced_bytes": 104161,
+      "peak_python_traced_bytes": 355928,
+      "observations": [
+        {
+          "class_compile_ns": 2474875,
+          "runtime_compile_ns": 2809959,
+          "export_ns": 2443000,
+          "load_ns": 5924250,
+          "check_support_ns": 62375,
+          "prepared_first_validate_ns": 30292,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2316791,
+          "runtime_compile_ns": 2791792,
+          "export_ns": 2534792,
+          "load_ns": 6032084,
+          "check_support_ns": 55417,
+          "prepared_first_validate_ns": 27041,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2320417,
+          "runtime_compile_ns": 2750584,
+          "export_ns": 2513125,
+          "load_ns": 6046667,
+          "check_support_ns": 71583,
+          "prepared_first_validate_ns": 36791,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2459791,
+          "runtime_compile_ns": 2758875,
+          "export_ns": 2478750,
+          "load_ns": 5919000,
+          "check_support_ns": 54958,
+          "prepared_first_validate_ns": 26416,
+          "managed_validation_bytes": 33072
+        },
+        {
+          "class_compile_ns": 2321250,
+          "runtime_compile_ns": 2750500,
+          "export_ns": 2470625,
+          "load_ns": 5966958,
+          "check_support_ns": 53958,
+          "prepared_first_validate_ns": 25167,
+          "managed_validation_bytes": 33072
+        }
+      ],
+      "samples_ns": [
+        5924250,
+        6032084,
+        6046667,
+        5919000,
+        5966958
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "128",
+        "--wait"
+      ],
+      "rss_before_bytes": 29229056,
+      "rss_peak_bytes": 32030720,
+      "rss_delta_bytes": 2801664
+    },
+    {
+      "round": 0,
+      "case": "compiler",
+      "fields": 2047,
+      "artifact_bytes": 367524,
+      "retained_python_traced_bytes": 1660925,
+      "peak_python_traced_bytes": 5967532,
+      "observations": [
+        {
+          "class_compile_ns": 36297083,
+          "runtime_compile_ns": 48963000,
+          "export_ns": 38841542,
+          "load_ns": 95336375,
+          "check_support_ns": 505209,
+          "prepared_first_validate_ns": 109542,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 42282667,
+          "runtime_compile_ns": 43719916,
+          "export_ns": 39214959,
+          "load_ns": 103991792,
+          "check_support_ns": 484416,
+          "prepared_first_validate_ns": 97250,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36297000,
+          "runtime_compile_ns": 43861917,
+          "export_ns": 39317875,
+          "load_ns": 112504750,
+          "check_support_ns": 527000,
+          "prepared_first_validate_ns": 132042,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 37249417,
+          "runtime_compile_ns": 56224708,
+          "export_ns": 38556750,
+          "load_ns": 96784500,
+          "check_support_ns": 499834,
+          "prepared_first_validate_ns": 96541,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36365500,
+          "runtime_compile_ns": 55039500,
+          "export_ns": 39859333,
+          "load_ns": 100616250,
+          "check_support_ns": 501083,
+          "prepared_first_validate_ns": 123667,
+          "managed_validation_bytes": 34991
+        }
+      ],
+      "samples_ns": [
+        95336375,
+        103991792,
+        112504750,
+        96784500,
+        100616250
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "2047",
+        "--wait"
+      ],
+      "rss_before_bytes": 34766848,
+      "rss_peak_bytes": 64913408,
+      "rss_delta_bytes": 30146560
+    },
+    {
+      "round": 1,
+      "case": "compiler",
+      "fields": 2047,
+      "artifact_bytes": 367524,
+      "retained_python_traced_bytes": 1660925,
+      "peak_python_traced_bytes": 5967532,
+      "observations": [
+        {
+          "class_compile_ns": 35667917,
+          "runtime_compile_ns": 48795459,
+          "export_ns": 38587333,
+          "load_ns": 96071625,
+          "check_support_ns": 494333,
+          "prepared_first_validate_ns": 103375,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 41593042,
+          "runtime_compile_ns": 43520500,
+          "export_ns": 38560000,
+          "load_ns": 102822625,
+          "check_support_ns": 511917,
+          "prepared_first_validate_ns": 97000,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 37375833,
+          "runtime_compile_ns": 46102291,
+          "export_ns": 39715542,
+          "load_ns": 104693625,
+          "check_support_ns": 487875,
+          "prepared_first_validate_ns": 95916,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36053667,
+          "runtime_compile_ns": 54462375,
+          "export_ns": 39867666,
+          "load_ns": 96173333,
+          "check_support_ns": 479084,
+          "prepared_first_validate_ns": 95625,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36145625,
+          "runtime_compile_ns": 53861083,
+          "export_ns": 38463334,
+          "load_ns": 94932833,
+          "check_support_ns": 466666,
+          "prepared_first_validate_ns": 89084,
+          "managed_validation_bytes": 34991
+        }
+      ],
+      "samples_ns": [
+        96071625,
+        102822625,
+        104693625,
+        96173333,
+        94932833
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "2047",
+        "--wait"
+      ],
+      "rss_before_bytes": 35127296,
+      "rss_peak_bytes": 67878912,
+      "rss_delta_bytes": 32751616
+    },
+    {
+      "round": 2,
+      "case": "compiler",
+      "fields": 2047,
+      "artifact_bytes": 367524,
+      "retained_python_traced_bytes": 1660925,
+      "peak_python_traced_bytes": 5967532,
+      "observations": [
+        {
+          "class_compile_ns": 36497334,
+          "runtime_compile_ns": 48520792,
+          "export_ns": 38555166,
+          "load_ns": 96700666,
+          "check_support_ns": 484750,
+          "prepared_first_validate_ns": 103375,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 42263083,
+          "runtime_compile_ns": 44184000,
+          "export_ns": 39365166,
+          "load_ns": 102942625,
+          "check_support_ns": 490167,
+          "prepared_first_validate_ns": 100792,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36722917,
+          "runtime_compile_ns": 43475708,
+          "export_ns": 38739042,
+          "load_ns": 105241166,
+          "check_support_ns": 477250,
+          "prepared_first_validate_ns": 99000,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 36648750,
+          "runtime_compile_ns": 52370542,
+          "export_ns": 38767667,
+          "load_ns": 96378000,
+          "check_support_ns": 486625,
+          "prepared_first_validate_ns": 101791,
+          "managed_validation_bytes": 34991
+        },
+        {
+          "class_compile_ns": 35912917,
+          "runtime_compile_ns": 54284625,
+          "export_ns": 38467500,
+          "load_ns": 95779417,
+          "check_support_ns": 478375,
+          "prepared_first_validate_ns": 95709,
+          "managed_validation_bytes": 34991
+        }
+      ],
+      "samples_ns": [
+        96700666,
+        102942625,
+        105241166,
+        96378000,
+        95779417
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "compiler",
+        "--width",
+        "2047",
+        "--wait"
+      ],
+      "rss_before_bytes": 34979840,
+      "rss_peak_bytes": 68304896,
+      "rss_delta_bytes": 33325056
+    },
+    {
+      "round": 0,
+      "case": "late-failure",
+      "rows": 1000001,
+      "source_container_bytes": 8000248,
+      "output_budget_bytes": 40000224,
+      "retained_output_bytes": 0,
+      "default_row_limit_rejected": true,
+      "finding_row": 1000000,
+      "observations": [
+        {
+          "normalize_ns": 424897041,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 415008292,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 415114500,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 412458208,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 411916584,
+          "managed_validation_bytes": 9832
+        }
+      ],
+      "samples_ns": [
+        424897041,
+        415008292,
+        415114500,
+        412458208,
+        411916584
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "late-failure",
+        "--wait"
+      ],
+      "rss_before_bytes": 45252608,
+      "rss_peak_bytes": 105791488,
+      "rss_delta_bytes": 60538880
+    },
+    {
+      "round": 1,
+      "case": "late-failure",
+      "rows": 1000001,
+      "source_container_bytes": 8000248,
+      "output_budget_bytes": 40000224,
+      "retained_output_bytes": 0,
+      "default_row_limit_rejected": true,
+      "finding_row": 1000000,
+      "observations": [
+        {
+          "normalize_ns": 532569084,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 419068625,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 418280750,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 425535708,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 415465333,
+          "managed_validation_bytes": 9832
+        }
+      ],
+      "samples_ns": [
+        532569084,
+        419068625,
+        418280750,
+        425535708,
+        415465333
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "late-failure",
+        "--wait"
+      ],
+      "rss_before_bytes": 45760512,
+      "rss_peak_bytes": 106184704,
+      "rss_delta_bytes": 60424192
+    },
+    {
+      "round": 2,
+      "case": "late-failure",
+      "rows": 1000001,
+      "source_container_bytes": 8000248,
+      "output_budget_bytes": 40000224,
+      "retained_output_bytes": 0,
+      "default_row_limit_rejected": true,
+      "finding_row": 1000000,
+      "observations": [
+        {
+          "normalize_ns": 419468542,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 417274625,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 416905333,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 416883083,
+          "managed_validation_bytes": 9832
+        },
+        {
+          "normalize_ns": 421443958,
+          "managed_validation_bytes": 9832
+        }
+      ],
+      "samples_ns": [
+        419468542,
+        417274625,
+        416905333,
+        416883083,
+        421443958
+      ],
+      "command": [
+        "-I",
+        "benchmarks/run_phase_14_contracts.py",
+        "late-failure",
+        "--wait"
+      ],
+      "rss_before_bytes": 45531136,
+      "rss_peak_bytes": 106102784,
+      "rss_delta_bytes": 60571648
+    }
+  ]
+}

@@ -1,0 +1,379 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "python": "3.13.11",
+  "candidate_revision": "d21995264fd656f20212a5d912b8c3d76eebd003",
+  "candidate_wheels": {
+    "licanius-0.14.0-py3-none-any.whl": "07f55a2904cf8abf7b2c7ac4b5dfa0a54dc943f23c429aa9f75058d5e9838614",
+    "licanius_api-0.14.0-py3-none-any.whl": "a47dd989a2dec14e327abef62a2848fc113688d367011d79db9f178038427670",
+    "licanius_arrow-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "1ab570171c54722150d40bacad6362bcb67aa8a92c9d9fbf204afe3b52b8d3f1",
+    "licanius_columns-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "32e96c40f4a2dc836bd219cfc3e84943efd772582e4e3fc1d3bd3362dd96a228",
+    "licanius_json-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "6f44bcad38a6109dec012b87d21aca8ae0df410be5ef544f6dfb134ae0ade4de",
+    "licanius_records-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "d9c9f108815c8a30abce1297f8f4aa1cd026bacdc5f33b23fd69af542f35f5a1"
+  },
+  "baseline_wheels": {
+    "licanius-0.13.0-py3-none-any.whl": "9a52010996bbd63437dabb15af3f172241bda87d41fc7ad99676fe5c929511e0",
+    "licanius_api-0.13.0-py3-none-any.whl": "10e40bf639979ee49201449551f204c7c1f1c7ea818ecc292290e98444ce934e",
+    "licanius_arrow-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "a00a16c2da4aa0fdd15705b67965043ba69d1c6b712eef59cf168568d8a33152",
+    "licanius_json-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "57ae0bfa8a652accd3b85a3a557520503c71a16485dd46c18a599a5f3314e7ee",
+    "licanius_records-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "c8ff7cb7fde889a5bdf7a682e933bdb4f76a460e9c6a1846a28f4951ffc77091"
+  },
+  "dependency_wheels": {
+    "pyarrow-23.0.1-cp313-cp313-macosx_12_0_arm64.whl": "6b8fda694640b00e8af3c824f99f789e836720aa8c9379fb435d4c4953a756b8"
+  },
+  "results": [
+    {
+      "stage": "API only",
+      "distributions": {
+        "licanius-api": "0.14.0"
+      },
+      "owned_files": 148,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, adapter first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "records",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, API first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, adapter first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "columns",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, API first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, adapter first",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "json",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, API first",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, adapter first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "arrow",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone, API first",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Standalone Arrow with producer",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 213,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade base",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 340,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Facade JSON extra",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 405,
+      "first_adapter": "-",
+      "arrow_producer": false
+    },
+    {
+      "stage": "Facade Arrow extra",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 405,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Optional adapter after facade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 471,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '-' requirements, before upgrade",
+      "distributions": {
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 320,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '-' requirements, after upgrade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 345,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '-' requirements, after downgrade",
+      "distributions": {
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 320,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '.' requirements, before upgrade",
+      "distributions": {
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 320,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '.' requirements, after upgrade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 345,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Direct with '.' requirements, after downgrade",
+      "distributions": {
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 320,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Standalone adapters before facade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius-arrow": "0.14.0"
+      },
+      "owned_files": 345,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade after standalone adapters",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 473,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade removed, all adapters remain",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 410,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "JSON removed, sibling adapters remain",
+      "distributions": {
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 344,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '-' requirements, before upgrade",
+      "distributions": {
+        "licanius": "0.13.0",
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 389,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '-' requirements, after upgrade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 473,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '-' requirements, after downgrade",
+      "distributions": {
+        "licanius": "0.13.0",
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 389,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '.' requirements, before upgrade",
+      "distributions": {
+        "licanius": "0.13.0",
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 389,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '.' requirements, after upgrade",
+      "distributions": {
+        "licanius-json": "0.14.0",
+        "licanius-api": "0.14.0",
+        "licanius-records": "0.14.0",
+        "licanius": "0.14.0",
+        "licanius-arrow": "0.14.0",
+        "licanius-columns": "0.14.0"
+      },
+      "owned_files": 473,
+      "first_adapter": "-",
+      "arrow_producer": true
+    },
+    {
+      "stage": "Facade with '.' requirements, after downgrade",
+      "distributions": {
+        "licanius": "0.13.0",
+        "licanius-arrow": "0.13.0",
+        "licanius-records": "0.13.0",
+        "licanius-api": "0.13.0",
+        "licanius-json": "0.13.0"
+      },
+      "owned_files": 389,
+      "first_adapter": "-",
+      "arrow_producer": true
+    }
+  ]
+}

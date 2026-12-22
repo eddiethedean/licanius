@@ -109,7 +109,7 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 
 ## Python adapter additions
 
-- In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The candidate fixture job runs `scripts/archive_phase_014_fixture.py` on the installed wheels.
+- In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
 - In [0.20](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
 
 ## Planned npm release gates

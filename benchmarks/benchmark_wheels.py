@@ -60,9 +60,9 @@ def _check_package_paths(site_root: Path, wheel: Path, files: set[str], package:
             raise ValueError(f"{site_root} contains a package path absent from {wheel}: {relative.as_posix()!r}")
 
 
-def check_artifact(site, wheel, *, package="licanius"):
+def _check_wheel_members(site, wheel, package, files):
     site_root = site.resolve()
-    files = set()
+    start_count = len(files)
     with ZipFile(wheel) as archive:
         for member in archive.infolist():
             if member.is_dir():
@@ -91,10 +91,22 @@ def check_artifact(site, wheel, *, package="licanius"):
             if not _matches_wheel_member(archive, member, installed):
                 raise ValueError(f"{site} differs from {wheel}: {name!r}")
             files.add(destination)
-        if not files:
+        if len(files) == start_count:
             raise ValueError(f"{site} differs from {wheel}")
-    _check_package_paths(site_root, wheel, files, package)
-    return {"filename": wheel.name, "sha256": digest_file(wheel)}
+
+
+def check_split_package(site: Path, wheels: tuple[Path, ...], *, package: str) -> dict[str, str]:
+    """Verify all files of one package, which may be shared by multiple wheels."""
+    files: set[str] = set()
+    for wheel in wheels:
+        _check_wheel_members(site, wheel, package, files)
+    _check_package_paths(site.resolve(), wheels[0], files, package)
+    return {wheel.name: digest_file(wheel) for wheel in wheels}
+
+
+def check_artifact(site, wheel, *, package="licanius"):
+    digests = check_split_package(site, (wheel,), package=package)
+    return {"filename": wheel.name, "sha256": digests[wheel.name]}
 
 
 def copy_wheel_metadata(wheel: Path, snapshot: Path, package: str = "licanius") -> None:

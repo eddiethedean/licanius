@@ -248,20 +248,6 @@ jobs:
           python -m pip install -r requirements-test.txt
           python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.14.0"
           python -m pytest -q tests
-      - name: Archive the portable contract candidate fixture
-        if: ${{ matrix.name == 'macos-aarch64' }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/phase-014-wheels"
-          cp interface-dist/*.whl dist/*.whl "$RUNNER_TEMP/phase-014-wheels/"
-          python scripts/archive_phase_014_fixture.py --wheel-dir "$RUNNER_TEMP/phase-014-wheels" --out "$RUNNER_TEMP/phase-014-fixture"
-      - uses: actions/upload-artifact@v4
-        if: ${{ matrix.name == 'macos-aarch64' }}
-        with:
-          name: phase-014-candidate-fixture
-          path: ${{ runner.temp }}/phase-014-fixture/
-          if-no-files-found: error
-          retention-days: 30
       - name: Set up CPython 3.14 for the same wheels
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
         uses: actions/setup-python@v6
@@ -400,6 +386,25 @@ jobs:
           mv "$RUNNER_TEMP/original.crate" "$restored"
           python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
           python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
+      - name: Archive the portable contract fixture from the verified bundle
+        shell: bash
+        run: |
+          wheels="$RUNNER_TEMP/phase-014-wheels"
+          fixture="$RUNNER_TEMP/phase-014-fixture"
+          mkdir -p "$wheels"
+          cp dist/*-py3-none-any.whl dist/*-manylinux*x86_64.whl "$wheels/"
+          python -m venv "$RUNNER_TEMP/phase-014-env"
+          fixture_python="$RUNNER_TEMP/phase-014-env/bin/python"
+          "$fixture_python" -m pip install --only-binary=:all: typing_extensions==4.15.0 pyarrow==23.0.1
+          "$fixture_python" -m pip install --no-index --only-binary=:all: --find-links "$wheels" "licanius[arrow]==0.14.0"
+          "$fixture_python" -m pip check
+          "$fixture_python" -I scripts/archive_phase_014_fixture.py --wheel-dir "$wheels" --out "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-014-candidate-fixture
+          path: ${{ runner.temp }}/phase-014-fixture/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: release-distributions

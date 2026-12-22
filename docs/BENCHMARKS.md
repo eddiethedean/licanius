@@ -8,11 +8,13 @@ The installed 0.14.0 candidate wheels from `d2199526` matched 244 findings and t
 
 | Input and route | Flat sparse validation | Nested sparse validation |
 |---|---:|---:|
-| Prepared records, published 0.13.0 | 5.010 ms | 161.768 ms |
-| Prepared records, 0.14.0 candidate | 4.939 ms | 159.776 ms |
-| Prepared columns, 0.14.0 candidate | 13.253 ms | 184.126 ms |
-| Prepared Arrow, 0.14.0 candidate | 0.258 ms | 53.031 ms |
-| Columns transposed during the records call, 0.14.0 candidate | 60.121 ms | 369.404 ms |
+| Prepared records, published 0.13.0 | 4.611 ms | 159.913 ms |
+| Prepared records, 0.14.0 candidate | 4.647 ms | 157.921 ms |
+| Prepared columns, 0.14.0 candidate | 13.602 ms | 182.383 ms |
+| Prepared Arrow, 0.14.0 candidate | 0.257 ms | 52.689 ms |
+| Columns transposed during the records call, 0.14.0 candidate | 59.004 ms | 365.611 ms |
+
+![Nested order validation took 157.9 ms for prepared records, 182.4 ms for prepared columns, 52.7 ms for prepared Arrow and 365.6 ms with caller transposition.](benchmark-graphics/phase-0.14-c6-nested.png)
 
 For nested validation, columns used 57,568 managed bytes at 100,000, 1 million and 5 million rows. Records used 68,272 managed bytes at those sizes. The archive tracks the costs of the prepared inputs, normalized output and sampled process RSS separately from managed workspace. It also records artifact export, load and first-report timings. [Complete C6 archive](benchmark-results/phase-014-c6-complete-macos-arm64.json) · [Workspace allowance and earlier comparisons](releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate) · [Reproduction](../benchmarks/README.md#phase-014-contracts-and-columns)
 
