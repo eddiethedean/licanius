@@ -49,9 +49,18 @@ The numbered workloads below retain their fixture names. Use the corresponding r
 
 ## Phase 0.14 Python-list competitor benchmarks
 
-The [Python-list study](../docs/benchmark-results/phase-0.14-columns-peers.md) starts every route with the same Python lists. Each measured call includes any DataFrame, array, Arrow table, or row dictionary construction needed by that route. Use CPython 3.11 on macOS ARM64 and the coordinated 0.14.0 wheelhouse built from the revision named in the evidence. Run from the repository root with `benchmark_run` set as above and `candidate_wheelhouse` pointing at those six wheels.
+The [Python-list study](../docs/benchmark-results/phase-0.14-columns-peers.md) starts every route with the same Python lists. Each measured call includes any DataFrame, array, Arrow table, or row dictionary construction needed by that route. Use CPython 3.11 on macOS ARM64. Run from the repository root with `benchmark_run` set as above. Build the six wheels from the recorded runtime revision in a clean worktree. Keep the generated `*.whl.provenance.json` files beside the wheels. The collector reads the source revision from the Columns provenance file.
 
 ```bash
+candidate_source="$benchmark_run/columns-source"
+candidate_wheelhouse="$benchmark_run/columns-wheels"
+git worktree add --detach "$candidate_source" 971ab3440a63debcc662d4f26e5a40422c06609a
+python3.11 -m venv "$benchmark_run/wheel-build"
+build_python="$benchmark_run/wheel-build/bin/python"
+"$build_python" -m pip install -r "$candidate_source/requirements-build.txt"
+(cd "$candidate_source" && MACOSX_DEPLOYMENT_TARGET=11.0 "$build_python" scripts/build_adapter_wheels.py \
+  --record-provenance --out "$candidate_wheelhouse")
+
 peer_runner=docs/benchmark-results/phase-0.14-columns-peers
 peer_envs="$benchmark_run/environments"
 
@@ -81,10 +90,10 @@ For the documented comparison, keep runs with `boundary == "lists"` and `default
 
 `run_adapter_competitors.py` compares each adapter with its closest Python peers on one shared five-field workload. The records adapter runs against Pydantic, msgspec and fastjsonschema on 100,000 dictionaries. The JSON adapter runs against the same three on one 100,000-record document, with orjson decoding for fastjsonschema. The Arrow adapter runs against PyArrow compute, Polars expressions, DuckDB SQL and Pandera's Polars backend on a 1,000,000-row table. Each engine counts every failed cell in a valid scenario and in a scenario where 1% of rows break one field. Every measured count is checked against the generator's count.
 
-Input preparation and validator compilation happen before timing. Each engine runs in its own fresh process with one thread, and the default is three processes with two warm-ups and five measured calls each. The charts in the adapter READMEs use the [published 0.12.2 wheels on Linux x86_64](../docs/benchmark-results/adapter-competitors-linux-x86_64.json).
+Input preparation and validator compilation happen before timing. Each engine runs in its own fresh process with one thread, and the default is three processes with two warm-ups and five measured calls each. The charts in the adapter READMEs use the [published 0.12.2 wheels on Linux x86_64](../docs/benchmark-results/adapter-competitors-linux-x86_64.json). To reproduce those charts with the 0.12.2 API, use the [archived benchmark instructions](https://github.com/eddiethedean/licanius/blob/a07ac240884e11a46efb095ad0583f07618e5b4d/benchmarks/README.md#adapter-competitor-charts). For the current runner, install 0.14.0 with the Arrow and JSON extras.
 
 ```bash
-python -m pip install --only-binary=:all: "pyarrow==23.0.1" \
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.14.0" "pyarrow==23.0.1" \
   pydantic msgspec fastjsonschema orjson polars duckdb pandera matplotlib
 python benchmarks/run_adapter_competitors.py --output "$benchmark_run/adapter-competitors.json"
 python benchmarks/plot_adapter_competitors.py "$benchmark_run/adapter-competitors.json" "$benchmark_run/charts"
@@ -94,16 +103,22 @@ Use `--adapter json`, `--engine msgspec` or `--rows 10000` for a smaller run.
 
 ## JavaScript and TypeScript comparison
 
-`run_cross_language.py` uses a release-profile Licanius wheel, Node.js 22 or newer, and the benchmark-only npm lockfile. Run from the repository root with the Python dependencies in `requirements-dev.txt` installed.
+`run_cross_language.py` uses a release-profile Licanius wheel, Node.js 22 or newer, and the benchmark-only npm lockfile. Use the historical checkout below to build the single-wheel Python distribution and the matching benchmark harness. Run these commands from the current repository root with `benchmark_run` set as above and a CPython 3.11 virtual environment activated.
 
 ```bash
-maturin build --release --locked --out "$benchmark_run/dist"
-python -m pip install --no-deps --target "$benchmark_run/site" "$benchmark_run"/dist/licanius-*.whl
-npm --prefix benchmarks/cross_language ci --ignore-scripts
-npm --prefix benchmarks/cross_language run build
-python benchmarks/run_cross_language.py \
-  --site "$benchmark_run/site" --wheel "$benchmark_run"/dist/licanius-*.whl \
-  --output "$benchmark_run/cross-language.json"
+cross_source="$benchmark_run/cross-language-source"
+git worktree add --detach "$cross_source" 75b2c0db877ba3850a1c0cb4f828eba1e2591637
+(
+  cd "$cross_source"
+  python -m pip install -r requirements-dev.txt
+  python -m maturin build --release --locked --out "$benchmark_run/dist"
+  python -m pip install --no-deps --target "$benchmark_run/site" "$benchmark_run"/dist/licanius-*.whl
+  npm --prefix benchmarks/cross_language ci --ignore-scripts
+  npm --prefix benchmarks/cross_language run build
+  python benchmarks/run_cross_language.py \
+    --site "$benchmark_run/site" --wheel "$benchmark_run"/dist/licanius-*.whl \
+    --output "$benchmark_run/cross-language.json"
+)
 ```
 
 | Input | Peers | Timed result |
@@ -131,21 +146,24 @@ The isolated Node-API addon calls the same `licanius-core` schema, Arrow executi
 
 The wrapper accepts fixed, unshared JavaScript IPC backing and borrows it only for the synchronous native copy. Callers keep the source stable until the call returns. The native handle keeps owned Arrow arrays, so it remains usable after the source bytes are modified or released. Arrow decoding checks the stream and may allocate alignment copies. The encoded and copied IPC byte counts in the evidence are separate from Arrow decoder allocations, engine-managed workspace, and sampled RSS.
 
-Build the addon and run its integration checks from the repository root after the npm and Python setup above. The following uses the macOS library name.
+Build the addon in the same historical worktree after the npm and Python setup above. The following uses the macOS library name.
 
 ```bash
-cargo build --manifest-path benchmarks/cross_language/node_prototype/Cargo.toml \
-  --target-dir target/node-prototype --release --locked
-addon=target/node-prototype/release/licanius_node_prototype.node
-cp target/node-prototype/release/liblicanius_node_prototype.dylib "$addon"
-node benchmarks/cross_language/node_prototype/smoke.mjs "$addon"
-python benchmarks/run_cross_language.py \
-  --site "$benchmark_run/site" --wheel "$benchmark_run"/dist/licanius-*.whl \
-  --node-prototype "$addon" \
-  --case arrow:100000:valid:100 --case arrow:1000000:sparse:100 \
-  --case arrow:1000000:dense:0 --case arrow:1000000:dense:100 \
-  --case arrow:5000000:valid:100 --case arrow-u64:1000000:sparse:100 \
-  --output "$benchmark_run/node-prototype.json"
+(
+  cd "$cross_source"
+  cargo build --manifest-path benchmarks/cross_language/node_prototype/Cargo.toml \
+    --target-dir target/node-prototype --release --locked
+  addon="$PWD/target/node-prototype/release/licanius_node_prototype.node"
+  cp target/node-prototype/release/liblicanius_node_prototype.dylib "$addon"
+  node benchmarks/cross_language/node_prototype/smoke.mjs "$addon"
+  python benchmarks/run_cross_language.py \
+    --site "$benchmark_run/site" --wheel "$benchmark_run"/dist/licanius-*.whl \
+    --node-prototype "$addon" \
+    --case arrow:100000:valid:100 --case arrow:1000000:sparse:100 \
+    --case arrow:1000000:dense:0 --case arrow:1000000:dense:100 \
+    --case arrow:5000000:valid:100 --case arrow-u64:1000000:sparse:100 \
+    --output "$benchmark_run/node-prototype.json"
+)
 ```
 
 `--node-prototype` adds the three native Node modes to the Arrow cases and records the binary and source hashes. The Python wheel, Rust addon, Node peers, and report adapters use the same fixture and independent count/prefix oracle. The separate first-call RSS measurements include input already present at the start of the measured call.

@@ -111,10 +111,12 @@ Managed workspace was 202,240 bytes for the fused path and 35,030 bytes for the 
 
 ## Reproduce
 
-From the repository root with CPython 3.11, the pinned Rust toolchain, and the dependencies in `requirements-build.txt`:
+Start from the repository root with CPython 3.11, the pinned Rust toolchain, and the dependencies in `requirements-build.txt`. Use the historical checkout below for both recipes. It contains the CSV prototype, lockfile and matching 0.13.0 adapter build used for the pandas comparison.
 
 ```bash
 trial_dir=$(mktemp -d)
+git worktree add --detach "$trial_dir/source" 315a373d5a331b0734da23ea0ec2c4c13fc31f90
+cd "$trial_dir/source"
 python3.11 scripts/build_adapter_wheels.py --out "$trial_dir/wheels"
 python3.11 -m pip download --only-binary=:all: --no-deps \
   --dest "$trial_dir/wheels" typing_extensions==4.15.0

@@ -1,6 +1,10 @@
 # licanius.arrow
 
-Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. The example adds PyArrow as the producer. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
+Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
+
+For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.14.0"`. Use this route on Windows ARM64.
+
+The example below uses PyArrow 23.0.1. On macOS, its wheels require version 12 or later. On Windows, the pinned wheels target x86-64. Check wheel availability for your Python and platform before running the example. [Platform matrix](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```sh
 python -m pip install --only-binary=:all: "licanius.arrow==0.14.0" "pyarrow==23.0.1"
@@ -19,7 +23,7 @@ class Reading(lc.ValidationModel):
 assert arrow.read(pa.table({"value": [1, 2]})).validate(Reading).valid
 ```
 
-For validation with a compatible Arrow C Data or C Stream producer, install `licanius.arrow` alone. Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
 
 ## Historical benchmarks from 0.12.2
 
@@ -27,4 +31,4 @@ For validation with a compatible Arrow C Data or C Stream producer, install `lic
 
 Each engine counts every failed or null cell in the same prepared 1,000,000-row table with five columns: two bounded Int64 columns, a bounded Float64, a non-empty string and a boolean. PyArrow compute, Polars expressions and DuckDB SQL are hand-written counting queries. They return a number only, with no schema check and no row positions. Pandera checks the Polars frame with `lazy=True` and returns a table of every failure. Licanius checks the Arrow schema, counts every failure and retains the first 100 ordered diagnostics with their row and field. The Polars frames were built before timing. Every engine used one thread.
 
-On this workload, the counting-only PyArrow and Polars queries were about twice as fast as Licanius. Licanius was close to DuckDB and Pandera with valid data, and twice as fast as Pandera once 1% of rows failed. The run used the published 0.12.2 wheels on Linux x86_64. [Raw measurements](https://github.com/eddiethedean/licanius/blob/main/docs/benchmark-results/adapter-competitors-linux-x86_64.json) · [How to reproduce](https://github.com/eddiethedean/licanius/blob/main/benchmarks/README.md#adapter-competitor-charts)
+On this workload, the counting-only PyArrow and Polars queries were about twice as fast as Licanius. Licanius was close to DuckDB and Pandera with valid data, and twice as fast as Pandera once 1% of rows failed. The run used the published 0.12.2 wheels on Linux x86_64. [Raw measurements](https://github.com/eddiethedean/licanius/blob/a07ac240884e11a46efb095ad0583f07618e5b4d/docs/benchmark-results/adapter-competitors-linux-x86_64.json) · [How to reproduce](https://github.com/eddiethedean/licanius/blob/a07ac240884e11a46efb095ad0583f07618e5b4d/benchmarks/README.md#adapter-competitor-charts)
