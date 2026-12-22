@@ -63,5 +63,15 @@ jobs:
             tests/test_prepare_docs.py::test_arrow_migration_example \
             tests/test_prepare_docs.py::test_api_reference_examples \
             tests/test_prepare_docs.py::test_flat_json_guide
+      - name: Verify the standalone Columns install and README
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/licanius-public-columns"
+          columns_python="$RUNNER_TEMP/licanius-public-columns/bin/python"
+          "$columns_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
+            --only-binary=:all: "licanius.columns==$RELEASE_VERSION" "pytest==9.1.1"
+          "$columns_python" -I -m pip check
+          "$columns_python" -I scripts/check_adapter_only_install.py columns
+          "$columns_python" -m pytest -q 'tests/test_readme.py::test_adapter_readme_example[columns]'
       - name: Verify versioned public pages and anchors
         run: python scripts/check_published_docs.py --verify-navigation --verify-stable

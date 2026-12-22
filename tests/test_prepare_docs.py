@@ -59,7 +59,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
     assert f"[Known performance differences](docs/releases/{version}.md#known-performance-differences)" in home
-    assert "[Run the benchmark](benchmarks/README.md#phase-014-contracts-and-columns)" in home
+    assert "[Python-list comparison](docs/benchmark-results/phase-0.14-columns-peers.md)" in home
+    assert f"[Optimized C6 results](docs/releases/{version}.md#rerun-after-the-columns-optimizations)" in home
+    assert "[Reproduce the Python-list benchmark](benchmarks/README.md#phase-014-python-list-competitor-benchmarks)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home

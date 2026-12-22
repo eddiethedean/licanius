@@ -6,7 +6,7 @@ Compare validation calls on Arrow data, Python records, Python columns and JSON.
 
 The Python-list study measures 19 routes from the same three lists, including conversion during each call. On one million rows with 244 failed cells, Licanius Columns returned the exact count in 6.72 ms and Polars expressions took 12.63 ms, including DataFrame construction. [Python-list charts, timings and methodology](benchmark-results/phase-0.14-columns-peers.md)
 
-The macOS ARM64 wheels from `4009986c` kept total columns workspace below records in all 384 matched budget checks. At cap zero, strict validation of 500 fields used 712 bytes for flat columns, 8,608 bytes for a nested model and 17,104 bytes for a model with a row predicate. The corresponding records reservations were 1,244, 8,832 and 17,328 bytes. [Current timings and workspace checks](releases/0.14.0.md#columns-workspace-and-the-original-c6-limit) · [Raw results](benchmark-results/phase-014-c6-original-limit-macos-arm64.json)
+The optimized macOS ARM64 wheels from `971ab344` passed the original C6 matrix. For the one-million-row flat quantity fixture, validation took 2.30 ms with columns, 4.76 ms with prepared records and 54.01 ms when timing the conversion to records. This fixture retains the first 100 findings. Columns stayed within the matching records workspace budget in all 384 comparisons, with 33 bytes to spare in the tightest case. [Optimized C6 timings and workspace checks](releases/0.14.0.md#rerun-after-the-columns-optimizations) · [Raw C6 results](benchmark-results/phase-014-c6-columns-optimization-macos-arm64.json)
 
 ### Earlier candidate comparison
 

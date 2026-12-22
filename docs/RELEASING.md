@@ -187,7 +187,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. A fresh environment installs `licanius.columns` directly from PyPI, checks that the facade and sibling adapters are absent, and runs the standalone checker and README example. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
@@ -197,7 +197,7 @@ Use the same tag and package version for later releases. Run this after the stab
 
 ## Python wheel targets
 
-Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The release targets match the Skarmory project; the Intel macOS build uses a native Intel runner.
+Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The 0.14 coordinated bundle includes all eight targets, including native Intel and Apple Silicon macOS builds.
 
 | Target | Rust target | Runner | Compatibility |
 |---|---|---|---|
@@ -205,14 +205,14 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux glibc AArch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | manylinux_2_28 |
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
-| macOS Intel (opt-in) | x86_64-apple-darwin | macos-15-intel | Native macOS |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-15 | macOS 11.0+ ARM64 |
+| macOS Intel | x86_64-apple-darwin | macos-15-intel | macOS 10.12+ tag |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-26 | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
 For releases through 0.11, regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
 
-The macOS Apple Silicon job uses the standard ARM64 hosted `macos-15` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+For 0.14, the Apple Silicon job uses the hosted ARM64 `macos-26` runner. Its wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
