@@ -64,7 +64,7 @@ python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry" -
 python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
 ```
 
-The legacy tag workflow fails its first check for 0.12 and 0.13 tags, so it builds and publishes nothing. It only knows the earlier single-package layout. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
+The legacy tag workflow accepts only 0.11 and earlier. Coordinated releases use the separately authorized publication procedure. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
 
 ## 0.13 reader distribution gates
 
@@ -111,6 +111,12 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
 - In [0.20](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
+
+### Merge and tag 0.14.0
+
+1. Review the successful PR CI run, its complete bundle and its candidate 14B fixture. Merge after the candidate gates pass. If the merge creates a new SHA, use the successful push CI run on that SHA to verify the release bundle and replay the candidate fixture again.
+2. Before tagging, confirm publisher access for the six Python distributions, including first publication of `licanius.columns`, and the three Rust crates. The maintainer approves 0.14.0, the exact commit on `main` and the SHA-256 of its verified manifest.
+3. The maintainer creates the protected `v0.14.0` tag on that approved commit. The tag identifies the release and enables versioned documentation. Publish the verified bundle through the separately authorized coordinated procedure, following the dependency order above. Record the [live publication checks](#verify-the-public-install-and-docs) and archive 14B from the verified published wheel.
 
 ## Planned npm release gates
 
