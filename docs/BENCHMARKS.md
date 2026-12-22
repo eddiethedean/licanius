@@ -4,19 +4,17 @@ Compare validation calls on Arrow data, Python records, Python columns and JSON.
 
 ## 0.14.0 contract and columns benchmarks
 
-On macOS ARM64 with CPython 3.11.14, installed 0.14.0 wheels built from `680728fe` validated one million nested orders with 244 failures and the same first 100 ordered findings as the published 0.13.0 records reader. Times are medians of three process medians with five timed calls per process.
+The installed 0.14.0 candidate wheels from `d2199526` matched 244 findings and the complete cap-100 prefix across four routes for both one-million-row fixtures. Timings on Apple M4 Pro with CPython 3.11.14 are medians of three process medians with five timed calls per process.
 
-| Prepared input | Version | Median scan | Managed workspace |
-|---|---|---:|---:|
-| Python records | Published 0.13.0 | 156.236 ms | 68,272 bytes |
-| Python records | 0.14.0 at `680728fe` | 158.826 ms | 68,272 bytes |
-| Python columns | 0.14.0 at `680728fe` | 170.419 ms | 57,488 bytes |
+| Input and route | Flat sparse validation | Nested sparse validation |
+|---|---:|---:|
+| Prepared records, published 0.13.0 | 5.010 ms | 161.768 ms |
+| Prepared records, 0.14.0 candidate | 4.939 ms | 159.776 ms |
+| Prepared columns, 0.14.0 candidate | 13.253 ms | 184.126 ms |
+| Prepared Arrow, 0.14.0 candidate | 0.258 ms | 53.031 ms |
+| Columns transposed during the records call, 0.14.0 candidate | 60.121 ms | 369.404 ms |
 
-The 0.14 runs loaded a 555-byte contract before the warm scans. On the columns path, median export took 0.096 ms, median load took 0.251 ms, and median load through first validation report took 174.182 ms. The archives report prepared source size and sampled process RSS separately from managed workspace. [Raw measurements](benchmark-results/phase-014-remediation-macos-arm64.json) · [Reproduce the workload](../benchmarks/README.md#phase-014-contracts-and-columns)
-
-Columns used 57,488 managed bytes for this schema at 100,000, 1 million and 5 million rows. With 500 integer fields at cap zero, columns validation used 8,956 bytes and records used 1,244 bytes. With 500 integer fields at cap 100, columns normalization used 89,856 bytes and records used 33,444 bytes. Both measurements precede the compact normalization path and the revised C6 allowance. [Earlier workspace probes](releases/0.14.0.md#portable-contract-and-flat-columns-verification) · [Revised C6 measurements](releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
-
-The earlier `9b4c9d74` run also timed conversion from existing columns to row dictionaries inside the call. That route took 367.117 ms, and prepared columns took 176.766 ms on the same build. [Earlier transposition comparison](releases/0.14.0.md#known-performance-differences)
+For nested validation, columns used 57,568 managed bytes at 100,000, 1 million and 5 million rows. Records used 68,272 managed bytes at those sizes. The archive tracks the costs of the prepared inputs, normalized output and sampled process RSS separately from managed workspace. It also records artifact export, load and first-report timings. [Complete C6 archive](benchmark-results/phase-014-c6-complete-macos-arm64.json) · [Workspace allowance and earlier comparisons](releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate) · [Reproduction](../benchmarks/README.md#phase-014-contracts-and-columns)
 
 ## 0.13.0 reader benchmarks
 

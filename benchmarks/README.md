@@ -22,7 +22,20 @@ python -I benchmarks/run_phase_14.py arrow sparse
 
 `records` and `columns` prepare their respective inputs before timing. `transpose` starts with columns and builds row dictionaries inside each timed call. The JSON result records separate export, load and load-through-first-report times, warm scan samples, source size and managed workspace. Choose `--rows 100000` or `--rows 5000000` to measure the reservation at a different row count. For a locally built candidate, follow the contributor wheel build and installation steps. [Contributor setup](../CONTRIBUTING.md#local-setup-and-checks) · [0.14 workload results](../docs/BENCHMARKS.md#0140-contract-and-columns-benchmarks)
 
-For the 500-field normalization workload, run `python -I benchmarks/run_phase_14_column_output.py columns`. Run the same command with `records` for a matched records input and `--coerce` for conversion of integer text. The harness verifies independent output values and container ownership, and records managed and accounted output bytes separately.
+For the 500-field normalization workload, run `python -I benchmarks/run_phase_14_column_output.py columns`. Use `records` for the matched records input, `--coerce` to convert integer text, or `--operation validate` to measure validation alone. The runner sets a row ceiling and an output budget sized for the fixture. Use `--width 1 --rows 5000000` for the five-million-row normalization control.
+
+To reproduce the complete C6 archive, install the candidate wheels with PyArrow 23.0.1 in one environment and the published 0.13.0 wheels in another. Run the collector on the same host with `psutil` installed. It runs each workload in three fresh processes with two warmups and five timed calls per process. The five-million-row records normalization control needs enough RAM to hold the input and detached output at once.
+
+```bash
+python benchmarks/run_phase_14_c6.py \
+  --candidate-python "$candidate_env/bin/python" \
+  --candidate-wheels "$candidate_wheelhouse" --candidate-revision "$candidate_commit" \
+  --baseline-python "$baseline_env/bin/python" --baseline-wheels "$baseline_wheelhouse" \
+  --cpu "$benchmark_cpu" --conditions "$benchmark_conditions" \
+  --out "$benchmark_run/phase-014-c6-complete.json"
+```
+
+The archive includes exact wheel and harness hashes, raw timings, import measurements, managed bytes, accounted output bytes and sampled RSS. [C6 release evidence](../docs/releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
 
 The numbered workloads below retain their fixture names. Use the corresponding release revision for historical runners and charts.
 
