@@ -3,99 +3,79 @@
 use crate::NativeProducerError;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple, PyType};
+use pyo3::types::{PyDict, PyIterator, PyList, PyTuple, PyType};
 
-enum RowKind {
-    Flat,
-    Named(Py<PyTuple>),
-    Ordered,
+enum Source {
+    Flat(Py<PyIterator>),
+    Ordered(Py<PyList>),
 }
 
-/// Hold the selected columns in schema order for the whole pass.
 #[pyclass(module = "licanius_columns._columns_native")]
 pub(crate) struct ColumnRows {
-    values: Py<PyList>,
-    kind: RowKind,
-    pub(crate) position: usize,
+    source: Source,
+    position: usize,
     pub(crate) length: usize,
 }
 
 #[pymethods]
 impl ColumnRows {
     #[staticmethod]
-    fn compact(values: &Bound<'_, PyList>, length: usize) -> Self {
-        Self::with_kind(values, length, RowKind::Flat)
+    fn compact(values: Py<PyIterator>, length: usize) -> Self {
+        Self {
+            source: Source::Flat(values),
+            position: 0,
+            length,
+        }
     }
 
     #[staticmethod]
-    fn named(values: &Bound<'_, PyList>, keys: &Bound<'_, PyTuple>, length: usize) -> Self {
-        Self::with_kind(values, length, RowKind::Named(keys.clone().unbind()))
-    }
-
-    #[staticmethod]
-    fn ordered(values: &Bound<'_, PyList>, length: usize) -> Self {
-        Self::with_kind(values, length, RowKind::Ordered)
+    fn ordered(values: Py<PyList>, length: usize) -> Self {
+        Self {
+            source: Source::Ordered(values),
+            position: 0,
+            length,
+        }
     }
 
     fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
         slf
     }
 
-    fn __next__<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn __next__<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyList>>> {
         if self.position == self.length {
             return Ok(None);
         }
-        let row = match &self.kind {
-            RowKind::Flat => {
-                return Err(PyRuntimeError::new_err(
-                    "compact columns require the flat column kernel",
-                ));
-            }
-            RowKind::Named(keys) => {
-                let row = PyDict::new(py);
-                for (index, key) in keys.bind(py).iter().enumerate() {
-                    row.set_item(key, self.cell(py, index)?)?;
-                }
-                row.into_any()
-            }
-            RowKind::Ordered => {
-                let row = PyList::empty(py);
-                for index in 0..self.values.bind(py).len() {
-                    row.append(self.cell(py, index)?)?;
-                }
-                row.into_any()
-            }
+        let Source::Ordered(columns) = &self.source else {
+            return Err(PyRuntimeError::new_err(
+                "compact columns require the flat column kernel",
+            ));
         };
+        let columns = columns.bind(py);
+        let row = PyList::new(py, (0..columns.len()).map(|_| py.None()))?;
+        for (index, column) in columns.iter().enumerate() {
+            row.set_item(index, cell(&column, self.position)?)?;
+        }
         self.position += 1;
         Ok(Some(row))
     }
 }
 
 impl ColumnRows {
-    fn with_kind(values: &Bound<'_, PyList>, length: usize, kind: RowKind) -> Self {
-        Self {
-            values: values.clone().unbind(),
-            kind,
-            position: 0,
-            length,
+    pub(crate) fn flat<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyIterator>> {
+        match &self.source {
+            Source::Flat(iter) => Some(iter.bind(py).clone()),
+            Source::Ordered(_) => None,
         }
     }
+}
 
-    pub(crate) fn is_compact(&self, py: Python<'_>, fields: usize) -> bool {
-        matches!(self.kind, RowKind::Flat) && self.values.bind(py).len() == fields
-    }
-
-    pub(crate) fn cell<'py>(&self, py: Python<'py>, field: usize) -> PyResult<Bound<'py, PyAny>> {
-        let column = self.values.bind(py).get_item(field)?;
-        let value = if let Ok(list) = column.cast_exact::<PyList>() {
-            list.get_item(self.position)
-        } else {
-            column.cast_exact::<PyTuple>()?.get_item(self.position)
-        };
-        value.map_err(|_| {
-            NativeProducerError::new_err("bound column changed length during the pass")
-        })
-    }
+pub(crate) fn cell<'py>(column: &Bound<'py, PyAny>, row: usize) -> PyResult<Bound<'py, PyAny>> {
+    let value = if let Ok(list) = column.cast_exact::<PyList>() {
+        list.get_item(row)
+    } else {
+        column.cast_exact::<PyTuple>()?.get_item(row)
+    };
+    value.map_err(|_| NativeProducerError::new_err("bound column changed length during the pass"))
 }
 
 /// Private, schema-ordered output lists. Python has charged their headers.

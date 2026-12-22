@@ -642,7 +642,7 @@ def test_flat_column_normalization_budgets_and_atomicity(coerce, names, key):
     assert report.error_count == 1 and report.failure_summary[0].count == 1
 
 
-@pytest.mark.parametrize("width,cap", [(16, 0), (500, 0), (500, 100)])
+@pytest.mark.parametrize("width,cap", [(1, 0), (37, 0), (500, 0), (500, 10), (500, 100)])
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
 def test_columns_workspace_itemized_reservation(width, cap, nested, operation):
@@ -653,13 +653,13 @@ def test_columns_workspace_itemized_reservation(width, cap, nested, operation):
     options = lc.ValidationOptions(max_errors=cap)
     baseline = records.estimate_workspace(model, operation=operation, options=options).required_bytes
     assert baseline is not None
-    binding = 224 + 8 * width
-    row_scratch = 160 + 104 * width if nested else 0
+    binding = 224 + 8 * width if nested else 480
+    row_scratch = 64 + 8 * width if nested else 0
     for count in (0, 2):
         reader = lc.columns.read({key: [row[key]] * count for key in reversed(row)})
         estimate = reader.estimate_workspace(model, operation=operation, options=options)
         fit = estimate.required_bytes
-        assert fit is not None and fit <= max(binding + 96 * cap, baseline + binding + row_scratch)
+        assert fit is not None and fit <= baseline
         result = getattr(reader, operation)(model, options=replace(options, max_workspace_bytes=fit))
         report = result[0] if operation == "normalize" else result
         assert report.valid and report.rows_examined == count and report.workspace.managed_bytes == fit
@@ -685,10 +685,8 @@ def test_flat_normalization_fits_validation_workspace(cap, summarize, coerce):
     scan = reader.estimate_workspace(model, options=options, coerce=coerce)
     estimate = reader.estimate_workspace(model, operation="normalize", options=options, coerce=coerce)
     records = lc.records.read([]).estimate_workspace(model, options=options, coerce=coerce)
-    binding = 224 + 8 * width
-    metadata = binding + 96 * (cap + (width + 1 if summarize else 0))
     fit = estimate.required_bytes
-    assert fit == scan.required_bytes <= max(metadata, records.required_bytes + binding)
+    assert fit == scan.required_bytes <= records.required_bytes
     assert estimate.categories == scan.categories
     assert "column_row_scratch" not in dict(estimate.categories)
     exact = replace(options, max_workspace_bytes=fit)
@@ -700,7 +698,7 @@ def test_flat_normalization_fits_validation_workspace(cap, summarize, coerce):
     with pytest.raises(lc.MemoryBudgetError):
         reader.normalize(model, options=replace(options, max_workspace_bytes=fit - 1), coerce=coerce)
 
-    # Exhaust the budget during the first row, then fail twice on the last.
+    # Exhaust the budget after one value, then fail twice on the last row.
     source["f499"][-1] = None
     source["f1"][-1] = None
     header = 64 + sum(48 + len(key) + 64 for key in fields)
@@ -763,3 +761,65 @@ def test_bound_columns_canonical_predicate_and_nested_aliases():
     assert report.valid
     assert output == {"low": [1, 2], "high": [3, 3], "item": [{"count": 2}, {"count": 4}]}
     assert cells == [{"Q": 2}, {"Q": 4}]
+
+
+@pytest.mark.parametrize("cap", [0, 1, 3, 100, 500])
+def test_column_major_prefix_keeps_earliest_rows_and_field_order(cap):
+    class Model(lc.ValidationModel):
+        first: lc.Field = lc.Int64().alias("A", accept=("old",)).where(lc.Gt(0))
+        second: Annotated[int, lc.Gt(0)]
+        third: Annotated[int, lc.Gt(0)]
+
+    data = {"third": [0] * 150, "second": [0] * 150, "old": (1,) * 25 + (0,) * 125}
+    expected = [(i, name, "lower_bound") for i in range(150) for name in ("first", "second", "third")
+                if name != "first" or i >= 25]
+    reader = lc.columns.read(data)
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    report, output = reader.normalize(Model, options=options)
+    assert output is None and report.rows_examined == 150 and report.error_count == len(expected)
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+    assert [item.count for item in report.failure_summary] == [125, 150, 150]
+    assert data["old"][:25] == (1,) * 25
+
+
+@pytest.mark.parametrize("width,cap", [(2, 0), (500, 0), (500, 10), (500, 100)])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_predicate_column_workspace_and_ordered_output(width, cap, coerce):
+    fields = {f"f{i}": int for i in range(width)}
+    model = type("Range", (lc.ValidationModel,), {"__annotations__": fields})
+    predicate = lc.RowPredicate("ascending", lc.Compare(lc.FieldRef("f0"), "<=", lc.FieldRef("f1")))
+    plan = model.compile(predicates=(predicate,))
+    options = lc.ValidationOptions(max_errors=cap)
+    row = {key: str(i) if coerce else i for i, key in enumerate(fields)}
+    source = {key: [row[key]] for key in reversed(row)}
+    reader = lc.columns.read(source)
+    for operation in ("validate", "normalize"):
+        args = dict(operation=operation, options=options, coerce=coerce)
+        fit = reader.estimate_workspace(plan, **args).required_bytes
+        assert fit <= lc.records.read([row]).estimate_workspace(plan, **args).required_bytes
+        call = getattr(reader, operation)
+        result = call(plan, options=replace(options, max_workspace_bytes=fit), coerce=coerce)
+        if operation == "normalize":
+            report, output = result
+            assert output == {name: [i] for i, name in enumerate(fields)}
+            assert list(output) == list(fields)
+        else:
+            report = result
+        assert report.valid and report.workspace.managed_bytes == fit
+        with pytest.raises(lc.MemoryBudgetError):
+            call(plan, options=replace(options, max_workspace_bytes=fit - 1), coerce=coerce)
+    assert source == {key: [value] for key, value in row.items()}
+
+
+def test_embedded_columns_keep_invalid_json_distinct_from_null():
+    class Row(lc.ValidationModel):
+        items: lc.Field = lc.List(lc.Int64()).format(lc.json.JsonFormat())
+        count: int
+
+    data = {"items": [b"[1]", b"[", b"[3]"], "count": [1, None, 3]}
+    report, output = lc.columns.read(data).normalize(Row)
+    assert output is None and report.error_count == 2
+    assert [(e.row, e.field, e.code) for e in report.errors] == [
+        (1, "items", "invalid_json"), (1, "count", "null_not_allowed"),
+    ]
+    assert data == {"items": [b"[1]", b"[", b"[3]"], "count": [1, None, 3]}

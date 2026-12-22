@@ -29,6 +29,28 @@ pub(super) struct RowIssue {
     pub(super) finding: Finding,
 }
 
+// The flat columns heap ranks one primary finding per cell. Distinct
+// findings therefore always have distinct (row, field) coordinates.
+impl Ord for RowIssue {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.row, self.field_index).cmp(&(other.row, other.field_index))
+    }
+}
+
+impl PartialOrd for RowIssue {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for RowIssue {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RowIssue {}
+
 // One byte per field preserves the reservation for existing wide row schemas.
 #[derive(Clone, Copy)]
 pub(super) struct FieldFinding(u8);
@@ -104,9 +126,9 @@ impl<const POINTS: usize> RowWorkspace<POINTS> {
             .map_err(|_| CoreError::Reservation("could not reserve row extra-key samples"))?;
         let mut codes = Vec::new();
         codes
-            .try_reserve_exact(field_count)
+            .try_reserve_exact(layout.field_capacity)
             .map_err(|_| CoreError::Reservation("could not reserve row field slots"))?;
-        codes.resize(field_count, FieldFinding::MISSING);
+        codes.resize(layout.field_capacity, FieldFinding::MISSING);
         let mut extra_names = Vec::new();
         extra_names
             .try_reserve_exact(layout.extra_capacity)
@@ -227,6 +249,7 @@ impl<const POINTS: usize> RowWorkspace<POINTS> {
 pub(crate) struct RowWorkspaceLayout {
     max_errors: usize,
     field_count: usize,
+    field_capacity: usize,
     extra_capacity: usize,
     conversion_capacity: usize,
     mode: RowWorkspaceMode,
@@ -260,7 +283,10 @@ impl RowWorkspaceLayout {
             size_of::<RowWorkspace<SHORT_TEXT_POINTS>>()
         };
         let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
-        let field_slot_bytes = field_count
+        // Column scans count each cell immediately and retain the bounded
+        // prefix in the sample heap, so no per-field finding array is needed.
+        let field_capacity = if prebound_columns { 0 } else { field_count };
+        let field_slot_bytes = field_capacity
             .checked_mul(size_of::<FieldFinding>())
             .ok_or(CoreError::WorkspaceOverflow)?;
         let sample_bytes = max_errors
@@ -294,6 +320,7 @@ impl RowWorkspaceLayout {
         Ok(Self {
             max_errors,
             field_count,
+            field_capacity,
             extra_capacity,
             conversion_capacity: if matches!(mode, RowWorkspaceMode::Normalize) {
                 field_count

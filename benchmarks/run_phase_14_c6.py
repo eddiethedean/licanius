@@ -20,6 +20,7 @@ else:
 SCAN = "benchmarks/run_phase_14.py"
 OUTPUT = "benchmarks/run_phase_14_column_output.py"
 EMBEDDED = "benchmarks/run_phase_14_embedded.py"
+WORKSPACE = "benchmarks/run_phase_14_workspace.py"
 ROWS = (100_000, 1_000_000, 5_000_000)
 PROCESSES = 3
 RSS_INTERVAL = 0.001
@@ -102,22 +103,10 @@ def check_workspace(columns: dict, records: dict) -> None:
     for key in ("rows", "cap", "case", "width", "operation", "coerce"):
         if columns.get(key) != records.get(key):
             raise ValueError(f"unmatched C6 workload: {key}")
-    width = columns.get("width", 1)
-    nested = columns.get("case") in {"valid", "sparse", "dense"}
-    binding = 224 + 8 * width
-    scratch = 160 + 104 * width if nested else 0
-    metadata = binding + 96 * columns["cap"]
-    parts = dict(columns["managed_categories"])
-    peak = columns["managed_bytes"]
-    if sum(parts.values()) != peak:
+    if sum(dict(columns["managed_categories"]).values()) != columns["managed_bytes"]:
         raise ValueError("columns categories do not match the reported peak")
-    if "column_metadata" in parts:
-        if parts != {"column_metadata": metadata}:
-            raise ValueError("incorrect columns metadata reservation")
-    elif (parts.pop("column_binding", 0) != binding
-          or parts.pop("column_row_scratch", 0) != scratch
-          or sum(parts.values()) > records["managed_bytes"]):
-        raise ValueError("columns exceeded the C6 scan allowance")
+    if columns["managed_bytes"] > records["managed_bytes"]:
+        raise ValueError(f"columns exceed records workspace: {columns['managed_bytes']} > {records['managed_bytes']}")
 
 
 def main() -> None:
@@ -143,15 +132,17 @@ def main() -> None:
         assert provenance == {"commit": args.candidate_revision, "sha256": digest}
 
     embedded = json.loads(check_output([str(args.candidate_python), "-I", EMBEDDED], text=True))
+    workspace = json.loads(check_output([str(args.candidate_python), "-I", WORKSPACE], text=True))
     observations = []
     evidence = {
         "platform": platform.platform(), "cpu": args.cpu, "conditions": args.conditions,
         "memory_bytes": psutil.virtual_memory().total, "builds": builds,
-        "benchmark_sha256": {name: sha256(Path(name)) for name in (SCAN, OUTPUT, EMBEDDED, "benchmarks/benchmark_wheels.py", __file__)},
+        "benchmark_sha256": {name: sha256(Path(name)) for name in (SCAN, OUTPUT, EMBEDDED, WORKSPACE, "benchmarks/benchmark_wheels.py", __file__)},
         "rust": check_output(["rustc", "--version"], text=True).strip(),
         "maturin": check_output(["maturin", "--version"], text=True).strip(),
         "rss_sampling_interval_seconds": RSS_INTERVAL, "processes": PROCESSES,
         "warmups_per_process": 2, "timed_calls_per_process": 5, "runs": observations,
+        "workspace_probe": {"suite": "candidate", **workspace},
         "embedded_workspace_probe": {"suite": "candidate", **embedded},
     }
 

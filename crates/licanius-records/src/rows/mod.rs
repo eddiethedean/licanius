@@ -1047,12 +1047,15 @@ fn run_with_text<
     let compact_columns = if matches!(input, RowInput::Many { max_rows: None, .. })
         && output_source.is_none()
         && let Ok(columns) = source.cast_exact::<ColumnRows>()
-        && columns.borrow().is_compact(py, config.field_keys.len())
+        && let Some(iter) = columns.borrow().flat(py)
     {
-        Some(columns)
+        Some((iter, columns.borrow().length))
     } else {
         None
     };
+    if config.prebound_columns && compact_columns.is_none() {
+        return Err(internal_error("expected a flat column source"));
+    }
     let mode = if OUTPUT && compact_columns.is_none() {
         RowWorkspaceMode::Normalize
     } else {
@@ -1078,8 +1081,8 @@ fn run_with_text<
         ));
     }
 
-    if let Some(columns) = compact_columns {
-        let report = run_columns::<COERCE, SUMMARY, POINTS>(config, columns, workspace, emit)?;
+    if let Some((columns, length)) = compact_columns {
+        let report = run_columns::<COERCE, POINTS>(config, columns, length, workspace, emit)?;
         return Ok((report, None));
     }
     let mut output = output_source.map(NormalizedRows::new);
@@ -1192,81 +1195,94 @@ fn run_with_text<
     Ok((report, output.map(|rows| rows.finish().into_any())))
 }
 
-/// Append each accepted scalar directly to its provisional output list.
-/// Neither a staged row nor a second pass over the source is needed.
-fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize>(
+/// Scan one pinned sequence at a time. The bounded max-heap keeps the
+/// earliest row-major findings even when a later field fails on an earlier row.
+fn run_columns<'py, const COERCE: bool, const POINTS: usize>(
     config: RowValidationConfig<'_>,
-    columns: &Bound<'py, ColumnRows>,
+    mut columns: Bound<'py, pyo3::types::PyIterator>,
+    length: usize,
     mut workspace: RowWorkspace<POINTS>,
     emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyTuple>> {
     let py = columns.py();
-    let width = config.row_rules.len();
     let mut sink = emit
         .map(|value| value.extract::<PyRefMut<'_, FlatOutput>>())
         .transpose()?;
-    let mut output = sink.as_ref().map(|sink| sink.targets.bind(py).clone());
-    if output
-        .as_ref()
-        .is_some_and(|targets| targets.len() != width)
-    {
-        return Err(internal_error(
-            "column output width does not match the plan",
-        ));
-    }
+    let output = sink.as_ref().map(|sink| sink.targets.bind(py).clone());
+    let mut targets = output.as_ref().map(|dict| dict.iter());
     let cost = sink
         .as_ref()
         .map(|sink| licanius_pyo3::output::scalar_list_item_cost(sink.decimal.bind(py)));
     let mut remaining = sink.as_ref().and_then(|sink| sink.remaining);
-    let mut bound = columns.try_borrow_mut()?;
-    while bound.position < bound.length {
-        if bound.position.is_multiple_of(1024) {
-            py.check_signals()?;
-        }
-        let mut errors = 0u64;
-        // The dictionary was created in field order. Iterating its values
-        // avoids a second width-sized array of output references.
-        let mut targets = output.as_ref().map(|dict| dict.iter());
-        for index in 0..width {
-            let value = bound.cell(py, index)?;
+    // Reuse the exact, already charged sample allocation. Never push past cap.
+    let mut samples = std::collections::BinaryHeap::from(std::mem::take(&mut workspace.samples));
+    for index in 0..config.row_rules.len() {
+        let column = columns
+            .next()
+            .ok_or_else(|| internal_error("missing input column"))??;
+        let mut dest = targets
+            .as_mut()
+            .map(|iter| {
+                let (_, list) = iter
+                    .next()
+                    .ok_or_else(|| internal_error("missing output column"))?;
+                list.cast_into_exact::<PyList>().map_err(PyErr::from)
+            })
+            .transpose()?;
+        for row in 0..length {
+            if row.is_multiple_of(1024) {
+                py.check_signals()?;
+            }
+            let value = crate::columns::cell(&column, row)?;
             let (finding, replacement) =
                 check_cell::<COERCE, POINTS>(&config, index, &value, &mut workspace.text)?;
-            errors += u64::from(finding.is_some());
-            workspace.codes[index] = workspace::FieldFinding::new(finding);
-            if errors == 0
-                && let (Some(dest), Some(cost), Some(left)) = (&mut targets, &cost, remaining)
-            {
+            if let Some(finding) = finding {
+                workspace.counters.error_count =
+                    checked_count_add(workspace.counters.error_count, 1).ok_or_else(|| {
+                        NativeCountOverflowError::new_err("validation error count overflow")
+                    })?;
+                let field = Some(index as u32);
+                if let Some(summary) = &mut workspace.summary {
+                    summary
+                        .add(Some(index), finding.code, 1)
+                        .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+                }
+                let issue = RowIssue {
+                    row: row as u64,
+                    field_index: field,
+                    extra_name: None,
+                    finding,
+                };
+                if samples.len() < config.max_errors {
+                    samples.push(issue);
+                } else if let Some(mut latest) = samples.peek_mut()
+                    && issue < *latest
+                {
+                    *latest = issue;
+                }
+            } else if let (Some(list), Some(cost), Some(left)) = (&dest, &cost, remaining) {
                 let item = match replacement {
                     Some(value) => output::box_scalar(py, value)?,
                     None => value,
                 };
                 remaining = left.checked_sub(cost(&item)?);
                 if remaining.is_some() {
-                    let (_, list) = dest
-                        .next()
-                        .ok_or_else(|| internal_error("missing output column"))?;
-                    list.cast_exact::<PyList>()?.append(item)?;
+                    list.append(item)?;
+                }
+            }
+            if (finding.is_some() || remaining.is_none()) && dest.take().is_some() {
+                targets = None;
+                if let Some(dict) = &output {
+                    dict.clear();
                 }
             }
         }
-        if errors != 0 {
-            workspace.counters.error_count =
-                checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
-                    NativeCountOverflowError::new_err("validation error count overflow")
-                })?;
-            emit_fields::<SUMMARY, POINTS>(py, &config, bound.position as u64, &mut workspace)?;
-        }
-        if (errors != 0 || remaining.is_none())
-            && let Some(dict) = output.take()
-        {
-            dict.clear();
-        }
-        bound.position += 1;
     }
     py.check_signals()?;
     if let Some(sink) = &mut sink {
         sink.remaining = remaining;
     }
-    workspace.counters.rows_examined = bound.position as u64;
+    workspace.samples = samples.into_sorted_vec();
+    workspace.counters.rows_examined = length as u64;
     render_row_report(py, &workspace, config.schema, workspace.managed_bytes)
 }

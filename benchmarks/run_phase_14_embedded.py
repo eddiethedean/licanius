@@ -50,7 +50,7 @@ def main() -> None:
             measurements[kind] = {"managed_bytes": required, "managed_categories": categories}
         cols, rec = (measurements[k] for k in ("columns", "records"))
         assert cols["managed_categories"]["embedded_json"] == rec["managed_categories"]["embedded_json"]
-        assert cols["managed_bytes"] <= rec["managed_bytes"] + (224 + 8) + (160 + 104)
+        assert cols["managed_bytes"] <= rec["managed_bytes"]
         results.append({"operation": operation, "payload_bytes_per_cell": size, "exact_fit": True,
                         "one_byte_short_rejected": True, **measurements})
     print(json.dumps({

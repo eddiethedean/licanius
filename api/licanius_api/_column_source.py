@@ -25,24 +25,35 @@ def _display(name: str) -> str:
 
 def reservations(root: StructBinding, req: Request, *, compact: bool) -> tuple[int, int, int]:
     width = len(root.active)
-    # The preflight fills an exact-size list of strong references in schema order.
-    binding = 224 + 8 * width
-    if compact:
-        # Flat scans write accepted scalars directly to provisional output.
-        row_scratch = 0
-    else:
-        # The general kernel uses one keyed row. Canonical preparation can also
-        # hold an ordered list while preparing its dict. Include container growth.
-        row_scratch = 160 + 104 * width
+    # Flat scans keep the exact mapping alive through a single cursor.
+    # The general kernel uses two exact-size lists in place of root dict slots.
+    binding = 480 if compact else 224 + 8 * width
+    row_scratch = 0 if compact else 64 + 8 * width
     # Metadata holds the binding, the prefix and, when requested, one group per
     # active field plus a group for extras. Scan scratch starts after preflight.
     metadata = binding + 96 * (req.cap + (width + 1 if req.summarize else 0))
     return binding, row_scratch, metadata
 
 
+def _selected(source: dict[str, object], root: StructBinding) -> Iterator[object]:
+    """The exact input dict owns every column. Pin each selected sequence while scanning it."""
+    for field in root.active:
+        if field.alias is None:
+            yield source[field.name]
+        elif field.alias in source:
+            yield source[field.alias]
+        else:
+            for key in field.accept:
+                if key in source:
+                    yield source[key]
+                    break
+            else:
+                yield source[field.name]
+
+
 def inspect_columns(
-    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int,
-) -> tuple[int, list[object]] | ValidationReport:
+    source: object, root: StructBinding, req: Request, limit: int | None, reserved: int, *, compact: bool,
+) -> tuple[int, list[object] | Iterator[object]] | ValidationReport:
     if type(source) is not dict:
         raise UnsupportedInputError("columns source must be an exact dict")
     length: int | None = None
@@ -58,7 +69,7 @@ def inspect_columns(
     if limit is not None and count > limit:
         raise LimitExceededError("max_rows", limit)
 
-    bound: list[object] = [None] * len(root.active)
+    bound: list[object] | None = None if compact else [None] * len(root.active)
     findings: list[ValidationIssue] = []
     total = 0
     summary: list[FailureCount] = []
@@ -86,7 +97,8 @@ def inspect_columns(
             elif second is not None:
                 code, spelling = Code.DUPLICATE_FIELD, second
             else:
-                bound[position] = source[first]
+                if bound is not None:
+                    bound[position] = source[first]
                 continue
         total += 1
         if len(findings) < req.cap:
@@ -116,7 +128,7 @@ def inspect_columns(
         for _ in unbound:
             pass
     if total == 0:
-        return count, bound
+        return count, _selected(source, root) if bound is None else bound
     if req.summarize and total != before_extras:
         summary.append(FailureCount(None, None, Code.EXTRA_FIELD, total - before_extras))
     return ValidationReport._metadata(
@@ -133,20 +145,21 @@ class ColumnOutput:
 
     def __init__(self, builder: Builder, root: StructBinding):
         self.builder = builder
-        self.plan = builder._plan(root)
+        self.plan = root.active
         budget = builder.budget
         budget.charge(DICT_BASE)
         self.output: dict[str, list[object]] = {}
-        for _, key, _ in self.plan:
+        for field in self.plan:
+            key = field.alias if builder.names == "alias" and field.alias is not None else field.name
             budget.charge(DICT_FIELD + len(key.encode("utf-8")) + LIST_BASE)
             self.output[key] = []
 
     def append(self, row: object) -> None:
-        if type(row) is not dict:
+        if type(row) is not list:
             raise TypeError("invalid native row while building columns")
-        for wire, key, node in self.plan:
+        for field, target, item in zip(self.plan, self.output.values(), row, strict=True):
             self.builder.budget.charge(LIST_ITEM)
-            self.output[key].append(self.builder.value(row[wire], node))
+            target.append(self.builder.value(item, field.node))
 
     def clear(self) -> None:
         self.output.clear()

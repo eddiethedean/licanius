@@ -17,7 +17,7 @@ use crate::errors::{
 };
 use crate::reports::render_nested_issues;
 use licanius_core::exact::Finding;
-use licanius_pyo3::text::TextScratch;
+use licanius_pyo3::text::{SHORT_TEXT_POINTS, TextScratch, UnicodeScratch};
 use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
@@ -35,7 +35,7 @@ struct DictEntry {
 
 type RowOperand = Operand<Py<PyAny>>;
 
-struct Workspace {
+struct Workspace<const POINTS: usize> {
     issues: Vec<NestedIssue>,
     path: Vec<Segment>,
     pending: Vec<PendingExtra>,
@@ -44,7 +44,7 @@ struct Workspace {
     item_operands: Vec<RowOperand>,
     predicate_bytes: usize,
     counts: Option<FailureCounts>,
-    text: TextScratch,
+    text: UnicodeScratch<POINTS>,
     error_count: u64,
     rows_examined: u64,
     max_errors: usize,
@@ -118,7 +118,11 @@ impl NestedRows<'_> {
         summarize: bool,
         prebound_columns: bool,
     ) -> PyResult<WorkspaceLayout> {
-        let report = size_of::<Workspace>();
+        let report = if prebound_columns {
+            size_of::<Workspace<0>>()
+        } else {
+            size_of::<Workspace<SHORT_TEXT_POINTS>>()
+        };
         let path_capacity = if compiled.predicates().is_some() {
             PATH_CAPACITY
         } else {
@@ -141,7 +145,16 @@ impl NestedRows<'_> {
         let extras = extra_capacity
             .checked_mul(size_of::<PendingExtra>())
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
-        let field_capacity = self.0.max_active_slots();
+        // Ordered columns supply the root cells and take replacements in place.
+        // Only nested dictionaries need native slots.
+        let field_capacity = if prebound_columns {
+            self.0
+                .max_active_slots()
+                .checked_sub(self.0.root_field_count())
+                .ok_or_else(|| schema_error("invalid root slot count"))?
+        } else {
+            self.0.max_active_slots()
+        };
         let field_slots = field_capacity
             .checked_mul(size_of::<Option<DictEntry>>())
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
@@ -199,6 +212,22 @@ impl NestedRows<'_> {
         config: RowValidationConfig<'_>,
         coerce: bool,
         output_source: Option<&Bound<'py, PyList>>,
+        emit: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
+        if config.prebound_columns {
+            self.run_with_text::<0>(input, config, coerce, output_source, emit)
+        } else {
+            self.run_with_text::<SHORT_TEXT_POINTS>(input, config, coerce, output_source, emit)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_with_text<'py, const POINTS: usize>(
+        &self,
+        input: RowInput<'_, 'py>,
+        config: RowValidationConfig<'_>,
+        coerce: bool,
+        output_source: Option<&Bound<'py, PyList>>,
         mut emit: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         let output = output_source.is_some() || (coerce && emit.is_some());
@@ -217,7 +246,7 @@ impl NestedRows<'_> {
                 config.memory_budget,
             ));
         }
-        let mut workspace = Workspace::new(py, self.0, config, plan)?;
+        let mut workspace = Workspace::<POINTS>::new(py, self.0, config, plan)?;
         let mut staged: Option<Bound<'py, PyList>> = None;
         let mut next = input.open(exact_list.is_some())?;
         let mut row_number = 0usize;
@@ -225,9 +254,15 @@ impl NestedRows<'_> {
             let mut active = [0usize; MAX_SCHEMA_DEPTH];
             let mut normalized = None;
             let build_output = output && workspace.error_count == 0;
-            if let Ok(dictionary) = row.cast_exact::<PyDict>() {
+            if config.prebound_columns {
+                if coerce {
+                    self.scan_columns::<true, POINTS>(&row, config, &mut workspace, build_output)?;
+                } else {
+                    self.scan_columns::<false, POINTS>(&row, config, &mut workspace, false)?;
+                }
+            } else if let Ok(dictionary) = row.cast_exact::<PyDict>() {
                 let (valid, replacement) = match (coerce, build_output) {
-                    (true, true) => self.scan_struct::<true, true>(
+                    (true, true) => self.scan_struct::<true, true, POINTS>(
                         self.0.root(),
                         dictionary,
                         None,
@@ -238,7 +273,7 @@ impl NestedRows<'_> {
                         &mut workspace,
                         true,
                     )?,
-                    (true, false) => self.scan_struct::<true, false>(
+                    (true, false) => self.scan_struct::<true, false, POINTS>(
                         self.0.root(),
                         dictionary,
                         None,
@@ -249,7 +284,7 @@ impl NestedRows<'_> {
                         &mut workspace,
                         false,
                     )?,
-                    (false, true) => self.scan_struct::<false, true>(
+                    (false, true) => self.scan_struct::<false, true, POINTS>(
                         self.0.root(),
                         dictionary,
                         None,
@@ -260,7 +295,7 @@ impl NestedRows<'_> {
                         &mut workspace,
                         true,
                     )?,
-                    (false, false) => self.scan_struct::<false, false>(
+                    (false, false) => self.scan_struct::<false, false, POINTS>(
                         self.0.root(),
                         dictionary,
                         None,
@@ -329,8 +364,63 @@ impl NestedRows<'_> {
         Ok((report, output_rows))
     }
 
+    /// Scan the private ordered root directly. Only nested containers use
+    /// dictionary lookup. An invalid embedded cell carries a pass-local marker
+    /// so its missing finding can be translated at the original position.
+    fn scan_columns<const COERCE: bool, const POINTS: usize>(
+        &self,
+        row: &Bound<'_, PyAny>,
+        config: RowValidationConfig<'_>,
+        workspace: &mut Workspace<POINTS>,
+        build_output: bool,
+    ) -> PyResult<()> {
+        let Node::Struct { fields, .. } = self.0.root() else {
+            return Err(internal_error("expected a columns root"));
+        };
+        let (values, missing) = if let Ok(pair) = row.cast_exact::<PyTuple>() {
+            (
+                pair.get_item(0)?.cast_into_exact::<PyList>()?,
+                Some(pair.get_item(1)?),
+            )
+        } else {
+            (row.cast_exact::<PyList>()?.clone(), None)
+        };
+        if values.len() != fields.len() {
+            return Err(internal_error("column row width does not match the plan"));
+        }
+        let mut active = [0usize; MAX_SCHEMA_DEPTH];
+        let position = workspace.issues.len();
+        for (index, field) in fields.iter().enumerate() {
+            let value = values.get_item(index)?;
+            workspace.descend(0, Segment::Field(field.name_id))?;
+            let root = Some(index as u32);
+            if missing.as_ref().is_some_and(|marker| value.is(marker)) {
+                workspace.record(root, ErrorCode::MissingField, 1)?;
+                continue;
+            }
+            let (_, replacement) = self.scan_field::<COERCE, COERCE, POINTS>(
+                &field.node,
+                &value,
+                root,
+                1,
+                0,
+                &mut active,
+                config,
+                workspace,
+                build_output && workspace.error_count == 0,
+            )?;
+            if let Some(item) = replacement {
+                values.set_item(index, item)?;
+            }
+        }
+        if let Some(plan) = config.schema.predicates() {
+            workspace.finish_predicates(row.py(), plan.row(), None, 0, position)?;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn scan_struct<const COERCE: bool, const OUTPUT: bool>(
+    fn scan_struct<const COERCE: bool, const OUTPUT: bool, const POINTS: usize>(
         &self,
         node: &Node,
         value: &Bound<'_, PyDict>,
@@ -339,7 +429,7 @@ impl NestedRows<'_> {
         slot_start: usize,
         active: &mut [usize; MAX_SCHEMA_DEPTH],
         config: RowValidationConfig<'_>,
-        workspace: &mut Workspace,
+        workspace: &mut Workspace<POINTS>,
         build_output: bool,
     ) -> PyResult<(bool, Option<Py<PyAny>>)> {
         let Node::Struct {
@@ -365,7 +455,7 @@ impl NestedRows<'_> {
             .is_some()
         {
             workspace.descend(path_len, Segment::Field(field.name_id))?;
-            let result = self.scan_node::<COERCE, OUTPUT>(
+            let result = self.scan_node::<COERCE, OUTPUT, POINTS>(
                 &field.node,
                 &item,
                 root_field.or(Some(0)),
@@ -395,7 +485,7 @@ impl NestedRows<'_> {
             {
                 workspace.descend(path_len, Segment::Field(field.name_id))?;
                 valid &= self
-                    .scan_field::<COERCE, OUTPUT>(
+                    .scan_field::<COERCE, OUTPUT, POINTS>(
                         &field.node,
                         &item,
                         root_field.or(Some(index as u32)),
@@ -494,7 +584,7 @@ impl NestedRows<'_> {
                 valid = false;
                 continue;
             };
-            let (child_valid, replacement) = self.scan_field::<COERCE, OUTPUT>(
+            let (child_valid, replacement) = self.scan_field::<COERCE, OUTPUT, POINTS>(
                 &field.node,
                 entry.value.bind(value.py()),
                 child_root,
@@ -600,7 +690,7 @@ impl NestedRows<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn scan_field<const COERCE: bool, const OUTPUT: bool>(
+    fn scan_field<const COERCE: bool, const OUTPUT: bool, const POINTS: usize>(
         &self,
         node: &Node,
         value: &Bound<'_, PyAny>,
@@ -609,7 +699,7 @@ impl NestedRows<'_> {
         slot_start: usize,
         active: &mut [usize; MAX_SCHEMA_DEPTH],
         config: RowValidationConfig<'_>,
-        workspace: &mut Workspace,
+        workspace: &mut Workspace<POINTS>,
         build_output: bool,
     ) -> PyResult<(bool, Option<Py<PyAny>>)> {
         if let Some(plan) = config.schema.predicates()
@@ -647,7 +737,7 @@ impl NestedRows<'_> {
                             Operand::Unavailable
                         }
                     } else {
-                        Self::operand::<COERCE>(value, *leaf, config, &mut workspace.text)?
+                        Self::operand::<COERCE, POINTS>(value, *leaf, config, &mut workspace.text)?
                     };
                     workspace.operands_mut(is_row)[*slot] = operand;
                 }
@@ -660,7 +750,7 @@ impl NestedRows<'_> {
                 Capture::NullableStruct(_) => {}
             }
         }
-        self.scan_node::<COERCE, OUTPUT>(
+        self.scan_node::<COERCE, OUTPUT, POINTS>(
             node,
             value,
             root_field,
@@ -674,7 +764,7 @@ impl NestedRows<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn scan_node<const COERCE: bool, const OUTPUT: bool>(
+    fn scan_node<const COERCE: bool, const OUTPUT: bool, const POINTS: usize>(
         &self,
         node: &Node,
         value: &Bound<'_, PyAny>,
@@ -683,7 +773,7 @@ impl NestedRows<'_> {
         slot_start: usize,
         active: &mut [usize; MAX_SCHEMA_DEPTH],
         config: RowValidationConfig<'_>,
-        workspace: &mut Workspace,
+        workspace: &mut Workspace<POINTS>,
         build_output: bool,
     ) -> PyResult<(bool, Option<Py<PyAny>>)> {
         if let Node::Nullable { nullable, inner } = node {
@@ -694,7 +784,7 @@ impl NestedRows<'_> {
                 workspace.record(root_field, ErrorCode::NullNotAllowed, path_len)?;
                 return Ok((false, None));
             }
-            return self.scan_node::<COERCE, OUTPUT>(
+            return self.scan_node::<COERCE, OUTPUT, POINTS>(
                 inner,
                 value,
                 root_field,
@@ -777,7 +867,7 @@ impl NestedRows<'_> {
                 let mut normalized: Option<Bound<'_, PyList>> = None;
                 for (index, element) in list.iter().enumerate() {
                     workspace.descend(path_len, Segment::Index(index))?;
-                    let (item_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
+                    let (item_valid, replacement) = self.scan_node::<COERCE, OUTPUT, POINTS>(
                         item,
                         &element,
                         root_field,
@@ -815,7 +905,7 @@ impl NestedRows<'_> {
                     workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;
                     return Ok((false, None));
                 };
-                self.scan_struct::<COERCE, OUTPUT>(
+                self.scan_struct::<COERCE, OUTPUT, POINTS>(
                     node,
                     dictionary,
                     root_field,
@@ -831,11 +921,11 @@ impl NestedRows<'_> {
         }
     }
 
-    fn operand<const COERCE: bool>(
+    fn operand<const COERCE: bool, const POINTS: usize>(
         value: &Bound<'_, PyAny>,
         index: usize,
         config: RowValidationConfig<'_>,
-        scratch: &mut TextScratch,
+        scratch: &mut UnicodeScratch<POINTS>,
     ) -> PyResult<RowOperand> {
         #[cfg(test)]
         crate::row_engine::count_python_operand();
@@ -885,10 +975,10 @@ impl NestedRows<'_> {
         }))
     }
 
-    fn report(
+    fn report<const POINTS: usize>(
         &self,
         py: Python<'_>,
-        workspace: &Workspace,
+        workspace: &Workspace<POINTS>,
         schema: &CompiledSchema,
     ) -> PyResult<Py<PyTuple>> {
         let errors = render_nested_issues(py, self.0, &workspace.issues, schema.predicates())?;
@@ -909,7 +999,7 @@ impl NestedRows<'_> {
             effective: usize::from(workspace.rows_examined != 0),
             layout: crate::REPORT_LAYOUT,
             capacities: ReportCapacities {
-                report: size_of::<Workspace>(),
+                report: size_of::<Workspace<POINTS>>(),
                 fields: workspace.slots.capacity() * size_of::<Option<DictEntry>>(),
                 samples: workspace.issues.capacity() * size_of::<NestedIssue>()
                     + workspace.path.capacity() * size_of::<Segment>(),
@@ -935,7 +1025,7 @@ fn operand_bytes(schema: &CompiledSchema, (row, item): (usize, usize)) -> Option
         .checked_add(licanius_core::predicate::stack_bytes(schema))
 }
 
-impl Workspace {
+impl<const POINTS: usize> Workspace<POINTS> {
     fn new(
         py: Python<'_>,
         schema: &NestedSchema,
@@ -974,7 +1064,7 @@ impl Workspace {
                     "could not reserve nested summary counters",
                 )
             })?;
-        let text = TextScratch::try_new(
+        let text = UnicodeScratch::<POINTS>::try_new(
             config.schema.max_pattern_states(),
             config.schema.max_staging_bytes(),
         )

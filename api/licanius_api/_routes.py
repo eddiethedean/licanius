@@ -783,7 +783,10 @@ def prepare_records(
             tracked = findings
 
             def rewrite(items: Iterable[object]) -> Iterator[object]:
-                for index, row in enumerate(items):
+                # enumerate caches its previous pair across pulls. Release the
+                # ordered row before the producer allocates the next one.
+                index = 0
+                for row in items:
                     try:
                         # The native end probe pulls through this generator.
                         # Stop before rewriting or decoding the excess row.
@@ -801,6 +804,7 @@ def prepare_records(
                     yield value
                     # Release the previous canonical row before decoding the next.
                     del value
+                    index += 1
 
             rows = rewrite(rows) if streaming or incremental else list(rewrite(rows))
         if incremental:
@@ -930,17 +934,14 @@ def prepare_records(
             return report, output
 
         def run_columns(source: object) -> object:
-            bound = inspect_columns(source, root, public_req, row_limit, metadata)
+            bound = inspect_columns(source, root, public_req, row_limit, metadata, compact=compact)
             if isinstance(bound, ValidationReport):
                 return (bound, None) if normalize else bound
             length, entries = bound
             if compact:
                 rows = column_provider.column_rows.compact(entries, length)
-            elif mode == "canonical":
-                rows = column_provider.column_rows.ordered(entries, length)
             else:
-                keys = tuple(field.key(mode) for field in root.active)
-                rows = column_provider.column_rows.named(entries, keys, length)
+                rows = column_provider.column_rows.ordered(entries, length)
             try:
                 result = run_flat(rows) if compact else run(rows)
             except MemoryBudgetError as error:

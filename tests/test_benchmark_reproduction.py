@@ -250,14 +250,12 @@ def test_c6_rejects_hidden_scan_and_staging_regressions():
 
     workload = dict(rows=200, width=500, operation="normalize", coerce=True, cap=0)
     records = dict(workload, managed_bytes=1244)
-    parts = {"column_binding": 4224, "report": 1244}
-    columns = dict(workload, managed_bytes=sum(parts.values()), managed_categories=parts)
+    parts = {"column_binding": 480, "report": 764}
+    columns = dict(workload, managed_bytes=1244, managed_categories=parts)
     check_workspace(columns, records)
     with pytest.raises(ValueError, match="unmatched"):
         check_workspace(columns, dict(records, cap=1))
-    with pytest.raises(ValueError, match="scan allowance"):
-        check_workspace(columns, dict(records, managed_bytes=1243))
-    with pytest.raises(ValueError, match="scan allowance"):
-        check_workspace(dict(columns, managed_categories={**parts, "report": 1243, "column_row_scratch": 1}), records)
-    with pytest.raises(ValueError, match="metadata reservation"):
-        check_workspace(dict(columns, managed_categories={"column_metadata": columns["managed_bytes"]}), records)
+    for component in ("column_binding", "column_row_scratch", "column_metadata"):
+        over = {**parts, component: parts.get(component, 0) + 1}
+        with pytest.raises(ValueError, match="exceed records"):
+            check_workspace(dict(columns, managed_bytes=1245, managed_categories=over), records)

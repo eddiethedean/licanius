@@ -76,7 +76,7 @@ Every column in the mapping has the same length. That length is the row count of
 - The first value's length is the expected length. Report the first column whose length differs. Never scan rows when lengths differ.
 - A mapping with no keys has zero rows. Validation then gives only the name findings for required fields.
 - Check lengths once per pass after acquisition and before any cell access. A caller may change a reusable mapping between passes, so a later pass checks again.
-- Hold a reference to each column for the pass. Read cells through checked indexing. No Python code runs during the scan, so lengths cannot change mid-pass. If a checked read still fails, raise `ProducerError` with no report or output.
+- Keep the exact source dict alive for the whole pass. It owns strong references to every column. Pin each flat sequence while scanning it. The general kernel also holds an ordered list of references. Callers must keep the mapping and sequences stable during the pass. Use checked indexing and raise `ProducerError` on a failed read without publishing a report or output.
 
 **Agreed direction.** Unequal lengths raise `ColumnLengthError`, a new subclass of `LicaniusError` and `ValueError`. It carries the bounded column name, the expected length and the actual length. It never includes cell values. This follows the rule that [malformed top-level documents raise](../READERS.md#schema-checks-and-raising-errors), like `JsonDocumentError`. A ragged mapping is not a table, so it has no rows to report against. No report is published. `raise_for_errors()` is unchanged.
 
@@ -103,8 +103,8 @@ Order data findings by row, then by field order, then by path, exactly as record
 - Add the `licanius-columns` crate with the `_columns_native` module and a `licanius_columns._provider` protocol 2 provider. Bind `RecordPlan`-equivalent plans in this wheel. Never pass native handles between wheels.
 - Move the records cell decoders in `rows/exact.rs`, `rows/scalar.rs`, `rows/text.rs` and `rows/nested.rs` into a shared module so both wheels link the same code. Use `licanius-pyo3` or a feature of `licanius-engine`, whichever avoids a PyO3 dependency in the engine. Records output and diagnostics must not change. Prove it with the existing records suites before adding columns.
 - Finish column metadata validation before allocating native scan workspace. On success, keep only the column binding and the bounded row scratch. Reserve the maximum of the metadata and scan phases. The scan can omit top-level extra-key storage after validating all source names. Nested scan scratch still covers deferred extras inside cells.
-- Bind column references in schema order once. Flat calls without predicates or embedded formats run the shared scalar checks directly. Flat normalization charges and appends each accepted scalar directly to provisional output lists. A data error discards those lists. An exhausted output budget stops appends while validation continues. Other calls use the shared row kernel. Canonical preparation starts from the bound field order and resolves names inside nested values.
-- The reference scan is row-major. For each row, read the cell at that position from each bound column in model order. This shares row predicates, nested rows and embedded JSON with records unchanged. A column-major scan for flat scalar models is a measured candidate only. Accept it only with identical findings, counts and order, and a measured gain under U6.
+- After name and length checks, flat scalar models without predicates or embedded formats scan one sequence at a time. Keep the earliest findings by (row, field) in a bounded max-heap and sort that prefix in place. Count all failures and summary entries. Charge each accepted scalar before appending it to private output. Stop output growth on a failure or exhausted budget and finish validation.
+- Other calls scan in row order. Read one private, exact-size list of cells per row and reuse it for canonicalization and converted values. Only nested dictionaries need native dictionary slots. The root fields and row predicates run in declaration order.
 - Add `"columns"` to the provider discovery in `licanius_api._providers`. Missing `licanius.columns` in a facade install raises the same reinstall error as missing records.
 - Columns preparation checks the same capability matrix as records. A feature records rejects, columns rejects with the same unsupported reason, before acquisition.
 
@@ -180,17 +180,17 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 
 ### Managed workspace status
 
-**C6 is open.** Compare records and columns with the same schema, operation, conversion, summary and diagnostic cap. The candidate exceeds the records reservation for wide flat schemas at small caps, and for schemas with nested fields or row predicates at small caps or large widths. [Measured gap](../releases/0.14.0.md#columns-workspace-and-the-open-c6-gate)
-
-The candidate holds a strong reference to each selected column throughout the pass and adds these reservations. They describe the implementation and don't change the C6 limit.
+Compare the full peak with records for the same schema, operation, conversion, summary and diagnostic cap. Include both the selected column binding and any row scratch. The total must fit the records reservation. [Measurements](../releases/0.14.0.md#columns-workspace-and-the-open-c6-gate)
 
 | Component | Managed bytes |
 |---|---:|
-| Column binding | 224 + 8 × active fields |
-| Flat validation scratch beyond the shared kernel | 0 |
-| Flat normalization scratch beyond the shared kernel | 0 |
-| Scratch for a row passed to the general kernel | 160 + 104 × active fields |
+| Flat scalar cursor and binding | 480 |
+| Flat row scratch and conversion slots | 0 |
+| General kernel column binding | 224 + 8 × active fields |
+| General kernel ordered row | 64 + 8 × active fields |
 | Metadata peak | Binding + 96 × diagnostic cap, plus 96 × (active fields + 1) with summaries |
+
+Flat scans reuse the reserved diagnostic vector for the heap. The general kernel replaces the root dictionary slots with its two lists. Both paths read Unicode code points directly, eliminating the inline 128-code-point buffer. The peak is the larger of metadata and the scan, including binding and row scratch.
 
 Check the itemized reservation for each phase, including exact fit and one byte short. Keep the reservation independent of row count. Output stays subject to its separate byte ceiling. For embedded formats, also measure the decoder workspace under matched payloads because its peak depends on the input.
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from ._generated import DiagnosticCode
 
@@ -118,23 +118,28 @@ class Canonicalizer:
             output[binding.key(self.mode)] = self._value(item, binding.node, field_path, field_names, index)
         return output
 
-    def bound_row(self, values: object) -> dict[object, object]:
-        """Prepare ordered cells whose root names were validated before scanning."""
+    def bound_row(self, values: object) -> object:
+        """Rewrite the private ordered row in place, leaving source columns untouched."""
         assert type(values) is list
         self.findings = []
-        output: dict[object, object] = {}
-        for binding, item in zip(self.root.active, cast(list[object], values), strict=True):
+        missing = None
+        for position, binding in enumerate(self.root.active):
             index = binding.index
             assert index is not None
             name = (binding.name,)
+            item = values[position]
             if name in self.formats:
                 assert self.decode is not None
                 ok, item = self.decode(item)
                 if not ok:
                     self.findings.append(Finding(DiagnosticCode.INVALID_JSON, index, name))
+                    # A fresh marker cannot collide with any caller-provided cell.
+                    if missing is None:
+                        missing = object()
+                    values[position] = missing
                     continue
-            output[binding.key(self.mode)] = self._value(item, binding.node, name, name, index)
-        return output
+            values[position] = self._value(item, binding.node, name, name, index)
+        return values if missing is None else (values, missing)
 
     def _value(
         self, value: object, node: NodeBinding, path: tuple[str | int, ...], names: tuple[str, ...], top: int,
