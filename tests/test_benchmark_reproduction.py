@@ -243,3 +243,21 @@ def test_benchmark_verifies_shared_namespace_against_both_wheels(tmp_path):
     (site / "licanius/columns/__init__.py").write_bytes(b"earlier build")
     with pytest.raises(ValueError, match="differs from"):
         check_split_package(site, (facade, api), package="licanius")
+
+
+def test_c6_rejects_hidden_scan_and_staging_regressions():
+    from benchmarks.run_phase_14_c6 import check_workspace
+
+    workload = dict(rows=200, width=500, operation="normalize", coerce=True, cap=0)
+    records = dict(workload, managed_bytes=1244)
+    parts = {"column_binding": 4224, "report": 1244}
+    columns = dict(workload, managed_bytes=sum(parts.values()), managed_categories=parts)
+    check_workspace(columns, records)
+    with pytest.raises(ValueError, match="unmatched"):
+        check_workspace(columns, dict(records, cap=1))
+    with pytest.raises(ValueError, match="scan allowance"):
+        check_workspace(columns, dict(records, managed_bytes=1243))
+    with pytest.raises(ValueError, match="scan allowance"):
+        check_workspace(dict(columns, managed_categories={**parts, "report": 1243, "column_row_scratch": 1}), records)
+    with pytest.raises(ValueError, match="metadata reservation"):
+        check_workspace(dict(columns, managed_categories={"column_metadata": columns["managed_bytes"]}), records)

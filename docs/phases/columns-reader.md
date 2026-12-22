@@ -103,7 +103,7 @@ Order data findings by row, then by field order, then by path, exactly as record
 - Add the `licanius-columns` crate with the `_columns_native` module and a `licanius_columns._provider` protocol 2 provider. Bind `RecordPlan`-equivalent plans in this wheel. Never pass native handles between wheels.
 - Move the records cell decoders in `rows/exact.rs`, `rows/scalar.rs`, `rows/text.rs` and `rows/nested.rs` into a shared module so both wheels link the same code. Use `licanius-pyo3` or a feature of `licanius-engine`, whichever avoids a PyO3 dependency in the engine. Records output and diagnostics must not change. Prove it with the existing records suites before adding columns.
 - Finish column metadata validation before allocating native scan workspace. On success, keep only the column binding and the bounded row scratch. Reserve the maximum of the metadata and scan phases. The scan can omit top-level extra-key storage after validating all source names. Nested scan scratch still covers deferred extras inside cells.
-- Bind column references in schema order once. Flat calls without predicates or embedded formats run the shared scalar checks directly. Normalization stages one row of values and appends those values to the output columns under the output budget. Other calls use the shared row kernel. Canonical preparation starts from the bound field order and resolves names inside nested values.
+- Bind column references in schema order once. Flat calls without predicates or embedded formats run the shared scalar checks directly. Flat normalization charges and appends each accepted scalar directly to provisional output lists. A data error discards those lists. An exhausted output budget stops appends while validation continues. Other calls use the shared row kernel. Canonical preparation starts from the bound field order and resolves names inside nested values.
 - The reference scan is row-major. For each row, read the cell at that position from each bound column in model order. This shares row predicates, nested rows and embedded JSON with records unchanged. A column-major scan for flat scalar models is a measured candidate only. Accept it only with identical findings, counts and order, and a measured gain under U6.
 - Add `"columns"` to the provider discovery in `licanius_api._providers`. Missing `licanius.columns` in a facade install raises the same reinstall error as missing records.
 - Columns preparation checks the same capability matrix as records. A feature records rejects, columns rejects with the same unsupported reason, before acquisition.
@@ -186,7 +186,7 @@ Compare records and columns with the same schema, operation, conversion, summary
 |---|---:|
 | Column binding | 224 + 8 × active fields |
 | Flat validation scratch beyond the shared kernel | 0 |
-| Flat normalization scratch beyond the shared kernel | 64 + 8 × active fields |
+| Flat normalization scratch beyond the shared kernel | 0 |
 | Scratch for a row passed to the general kernel | 160 + 104 × active fields |
 | Metadata peak | Binding + 96 × diagnostic cap, plus 96 × (active fields + 1) with summaries |
 

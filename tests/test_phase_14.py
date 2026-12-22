@@ -654,7 +654,7 @@ def test_columns_workspace_shared_cost_and_bounded_allowance(width, cap, nested,
     baseline = records.estimate_workspace(model, operation=operation, options=options).required_bytes
     assert baseline is not None
     binding = 224 + 8 * width
-    row_scratch = (160 + 104 * width) if nested else ((64 + 8 * width) if operation == "normalize" else 0)
+    row_scratch = 160 + 104 * width if nested else 0
     for count in (0, 2):
         reader = lc.columns.read({key: [row[key]] * count for key in reversed(row)})
         estimate = reader.estimate_workspace(model, operation=operation, options=options)
@@ -670,6 +670,67 @@ def test_columns_workspace_shared_cost_and_bounded_allowance(width, cap, nested,
             assert sum(parts.values()) <= baseline
         with pytest.raises(lc.MemoryBudgetError):
             getattr(reader, operation)(model, options=replace(options, max_workspace_bytes=fit - 1))
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100])
+@pytest.mark.parametrize("summarize", [False, True])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_flat_normalization_fits_validation_workspace(cap, summarize, coerce):
+    width = 500
+    fields = {f"f{i}": int for i in range(width)}
+    model = type("Wide", (lc.ValidationModel,), {"__annotations__": fields})
+    options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
+    source = {key: [str(i) if coerce else i] * 3 for i, key in reversed(list(enumerate(fields)))}
+    reader = lc.columns.read(source)
+    scan = reader.estimate_workspace(model, options=options, coerce=coerce)
+    estimate = reader.estimate_workspace(model, operation="normalize", options=options, coerce=coerce)
+    records = lc.records.read([]).estimate_workspace(model, options=options, coerce=coerce)
+    binding = 224 + 8 * width
+    metadata = binding + 96 * (cap + (width + 1 if summarize else 0))
+    fit = estimate.required_bytes
+    assert fit == scan.required_bytes <= max(metadata, records.required_bytes + binding)
+    assert estimate.categories == scan.categories
+    assert "column_row_scratch" not in dict(estimate.categories)
+    exact = replace(options, max_workspace_bytes=fit)
+    report, output = reader.normalize(model, options=exact, coerce=coerce)
+    assert report.valid and report.workspace.managed_bytes == fit
+    assert report.workspace.categories == estimate.categories
+    assert output == {key: [i] * 3 for i, key in enumerate(fields)}
+    assert list(output) == list(fields)
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.normalize(model, options=replace(options, max_workspace_bytes=fit - 1), coerce=coerce)
+
+    # Exhaust the budget during the first row, then fail twice on the last.
+    source["f499"][-1] = None
+    source["f1"][-1] = None
+    header = 64 + sum(48 + len(key) + 64 for key in fields)
+    report, output = reader.normalize(model, options=exact, coerce=coerce, max_output_bytes=header + 40)
+    assert output is None and report.rows_examined == 3 and report.error_count == 2
+    assert [(e.row, e.field, e.code) for e in report.errors] == [
+        (2, "f1", "null_not_allowed"), (2, "f499", "null_not_allowed"),
+    ][:cap]
+    if summarize:
+        assert sum(item.count for item in report.failure_summary) == 2
+
+
+def test_native_flat_output_scalar_charges():
+    from datetime import date
+    from decimal import Decimal
+
+    fields = {"amount": Annotated[Decimal, lc.arrow.Decimal128(8, 2)], "day": date,
+              "payload": bytes, "label": str, "enabled": bool, "value": float}
+    model = type("Mixed", (lc.arrow.Model,), {"__annotations__": fields})
+    source = {"payload": (b"abc",), "label": ["α"], "day": [date(2025, 1, 1)],
+              "enabled": [True], "amount": [Decimal("1.20")], "value": [2.5]}
+    reader = lc.columns.read(source)
+    header = 64 + sum(48 + len(key) + 64 for key in fields)
+    fit = header + 6 * 8 + 128 + 64 + 67 + 66 + 32 + 32
+    report, output = reader.normalize(model, max_output_bytes=fit)
+    assert report.valid and output == {key: list(source[key]) for key in fields}
+    assert all(output[key] is not source[key] for key in fields)
+    for limit in (header - 1, fit - 1):
+        with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+            reader.normalize(model, max_output_bytes=limit)
 
 
 def test_bound_columns_canonical_predicate_and_nested_aliases():

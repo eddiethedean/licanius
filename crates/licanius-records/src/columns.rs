@@ -3,7 +3,7 @@
 use crate::NativeProducerError;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyTuple, PyType};
 
 enum RowKind {
     Flat,
@@ -95,5 +95,31 @@ impl ColumnRows {
         value.map_err(|_| {
             NativeProducerError::new_err("bound column changed length during the pass")
         })
+    }
+}
+
+/// Private, schema-ordered output lists. Python has charged their headers.
+/// A depleted budget stops output growth but must not stop validation.
+#[pyclass(module = "licanius_columns._columns_native")]
+pub(crate) struct FlatOutput {
+    pub(crate) targets: Py<PyDict>,
+    pub(crate) decimal: Py<PyType>,
+    pub(crate) remaining: Option<u64>,
+}
+
+#[pymethods]
+impl FlatOutput {
+    #[new]
+    fn new(targets: Py<PyDict>, decimal: Py<PyType>, remaining: u64) -> Self {
+        Self {
+            targets,
+            decimal,
+            remaining: Some(remaining),
+        }
+    }
+
+    #[getter]
+    fn limited(&self) -> bool {
+        self.remaining.is_none()
     }
 }

@@ -11,7 +11,10 @@ from subprocess import PIPE, Popen, check_output
 import sys
 from time import sleep
 
-from benchmark_wheels import check_split_package, distribution_wheels
+if __package__:
+    from .benchmark_wheels import check_split_package, distribution_wheels
+else:
+    from benchmark_wheels import check_split_package, distribution_wheels
 
 
 SCAN = "benchmarks/run_phase_14.py"
@@ -94,6 +97,29 @@ print(json.dumps([site, {name: importlib.util.find_spec(name).origin for name in
     return {"revision": revision, "wheels": wheels, "installed_distributions": distributions}
 
 
+def check_workspace(columns: dict, records: dict) -> None:
+    """Check one matched pair from the fixed C6 workloads (summaries off)."""
+    for key in ("rows", "cap", "case", "width", "operation", "coerce"):
+        if columns.get(key) != records.get(key):
+            raise ValueError(f"unmatched C6 workload: {key}")
+    width = columns.get("width", 1)
+    nested = columns.get("case") in {"valid", "sparse", "dense"}
+    binding = 224 + 8 * width
+    scratch = 160 + 104 * width if nested else 0
+    metadata = binding + 96 * columns["cap"]
+    parts = dict(columns["managed_categories"])
+    peak = columns["managed_bytes"]
+    if sum(parts.values()) != peak:
+        raise ValueError("columns categories do not match the reported peak")
+    if "column_metadata" in parts:
+        if parts != {"column_metadata": metadata}:
+            raise ValueError("incorrect columns metadata reservation")
+    elif (parts.pop("column_binding", 0) != binding
+          or parts.pop("column_row_scratch", 0) != scratch
+          or sum(parts.values()) > records["managed_bytes"]):
+        raise ValueError("columns exceeded the C6 scan allowance")
+
+
 def main() -> None:
     import psutil
 
@@ -131,11 +157,15 @@ def main() -> None:
 
     def collect(script: str, workload: tuple[str, ...], routes: list[tuple[str, str]]) -> None:
         for index in range(PROCESSES):
+            candidate = {}
             for suite, route in routes[index % len(routes):] + routes[:index % len(routes)]:
                 python = args.candidate_python if suite == "candidate" else args.baseline_python
                 result = run(python, script, (route, *workload))
+                if suite == "candidate":
+                    candidate[route] = result
                 observations.append({**result, "suite": suite, "round": index})
                 print(f"{suite} {route} {median(result['samples_ns']) / 1e6:.3f} ms", flush=True)
+            check_workspace(candidate["columns"], candidate["records"])
         args.out.write_text(json.dumps(evidence, indent=2) + "\n")
 
     prepared = [("candidate", "records"), ("candidate", "columns")]
@@ -153,7 +183,10 @@ def main() -> None:
         for operation in operations:
             for conversion in ((), ("--coerce",)):
                 routes = prepared + records_baseline
-                collect(OUTPUT, (*dimensions, "--operation", operation, *conversion), routes)
+                workload = (*dimensions, "--operation", operation, *conversion)
+                collect(OUTPUT, workload, routes)
+                if width == 500:
+                    collect(OUTPUT, (*workload, "--cap", "0"), routes)
 
 
 if __name__ == "__main__":

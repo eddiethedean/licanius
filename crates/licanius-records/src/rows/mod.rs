@@ -1,5 +1,5 @@
 //! Serial traversal of exact Python dictionaries and one-pass producers.
-use crate::columns::ColumnRows;
+use crate::columns::{ColumnRows, FlatOutput};
 use crate::errors::internal_error;
 use crate::row_engine as licanius_core;
 use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
@@ -1053,7 +1053,7 @@ fn run_with_text<
     } else {
         None
     };
-    let mode = if OUTPUT {
+    let mode = if OUTPUT && compact_columns.is_none() {
         RowWorkspaceMode::Normalize
     } else {
         RowWorkspaceMode::Report
@@ -1192,30 +1192,41 @@ fn run_with_text<
     Ok((report, output.map(|rows| rows.finish().into_any())))
 }
 
-/// Validate matching flat columns and stream normalized values in schema order.
+/// Append each accepted scalar directly to its provisional output list.
+/// Neither a staged row nor a second pass over the source is needed.
 fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize>(
     config: RowValidationConfig<'_>,
     columns: &Bound<'py, ColumnRows>,
     mut workspace: RowWorkspace<POINTS>,
-    mut emit: Option<&Bound<'py, PyAny>>,
+    emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyTuple>> {
     let py = columns.py();
     let width = config.row_rules.len();
-    let mut row = if emit.is_some() {
-        Some(PyList::new(py, (0..width).map(|_| py.None()))?)
-    } else {
-        None
-    };
-    let mut count = 0u64;
-    loop {
-        let mut bound = columns.try_borrow_mut()?;
-        if bound.position == bound.length {
-            break;
-        }
+    let mut sink = emit
+        .map(|value| value.extract::<PyRefMut<'_, FlatOutput>>())
+        .transpose()?;
+    let mut output = sink.as_ref().map(|sink| sink.targets.bind(py).clone());
+    if output
+        .as_ref()
+        .is_some_and(|targets| targets.len() != width)
+    {
+        return Err(internal_error(
+            "column output width does not match the plan",
+        ));
+    }
+    let cost = sink
+        .as_ref()
+        .map(|sink| licanius_pyo3::output::scalar_list_item_cost(sink.decimal.bind(py)));
+    let mut remaining = sink.as_ref().and_then(|sink| sink.remaining);
+    let mut bound = columns.try_borrow_mut()?;
+    while bound.position < bound.length {
         if bound.position.is_multiple_of(1024) {
             py.check_signals()?;
         }
         let mut errors = 0u64;
+        // The dictionary was created in field order. Iterating its values
+        // avoids a second width-sized array of output references.
+        let mut targets = output.as_ref().map(|dict| dict.iter());
         for index in 0..width {
             let value = bound.cell(py, index)?;
             let (finding, replacement) =
@@ -1223,51 +1234,39 @@ fn run_columns<'py, const COERCE: bool, const SUMMARY: bool, const POINTS: usize
             errors += u64::from(finding.is_some());
             workspace.codes[index] = workspace::FieldFinding::new(finding);
             if errors == 0
-                && let Some(staging) = &row
+                && let (Some(dest), Some(cost), Some(left)) = (&mut targets, &cost, remaining)
             {
-                if COERCE {
-                    workspace.conversions[index] = replacement;
-                } else {
-                    staging.set_item(index, value)?;
+                let item = match replacement {
+                    Some(value) => output::box_scalar(py, value)?,
+                    None => value,
+                };
+                remaining = left.checked_sub(cost(&item)?);
+                if remaining.is_some() {
+                    let (_, list) = dest
+                        .next()
+                        .ok_or_else(|| internal_error("missing output column"))?;
+                    list.cast_exact::<PyList>()?.append(item)?;
                 }
             }
         }
-        if COERCE
-            && errors == 0
-            && let Some(staging) = &row
-        {
-            // Build output objects once the whole row passes. The converted
-            // representations live in the shared, budgeted conversion slots.
-            for (index, replacement) in workspace.conversions.iter().enumerate() {
-                let value = match *replacement {
-                    Some(value) => output::box_scalar(py, value)?,
-                    None => bound.cell(py, index)?,
-                };
-                staging.set_item(index, value)?;
-            }
-        }
-        bound.position += 1;
-        drop(bound);
         if errors != 0 {
             workspace.counters.error_count =
                 checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
                     NativeCountOverflowError::new_err("validation error count overflow")
                 })?;
-            emit_fields::<SUMMARY, POINTS>(py, &config, count, &mut workspace)?;
-            if let Some(callback) = emit.take() {
-                callback.call1((py.None(),))?;
-                row = None;
-            }
-        } else if let (Some(callback), Some(staging)) = (emit, &row)
-            && !callback.call1((staging,))?.is_truthy()?
-        {
-            emit = None;
-            row = None;
+            emit_fields::<SUMMARY, POINTS>(py, &config, bound.position as u64, &mut workspace)?;
         }
-        count = checked_count_add(count, 1)
-            .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+        if (errors != 0 || remaining.is_none())
+            && let Some(dict) = output.take()
+        {
+            dict.clear();
+        }
+        bound.position += 1;
     }
     py.check_signals()?;
-    workspace.counters.rows_examined = count;
+    if let Some(sink) = &mut sink {
+        sink.remaining = remaining;
+    }
+    workspace.counters.rows_examined = bound.position as u64;
     render_row_report(py, &workspace, config.schema, workspace.managed_bytes)
 }

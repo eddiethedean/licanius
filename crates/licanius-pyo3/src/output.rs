@@ -315,6 +315,15 @@ fn text_bytes(value: &Bound<'_, PyString>) -> PyResult<u64> {
     }
 }
 
+/// Charge one list slot and its scalar using the same model as record output.
+/// Resolve the built-in types once for the whole scan.
+pub fn scalar_list_item_cost<'py>(
+    decimal: &Bound<'py, PyType>,
+) -> impl Fn(&Bound<'py, PyAny>) -> PyResult<u64> + 'py {
+    let types = Types::new(decimal.py(), decimal);
+    move |value| Ok(LIST_ITEM + types.scalar_cost(value)?)
+}
+
 /// The exact types the cost model names, compared by identity.
 struct Types {
     int: *mut ffi::PyTypeObject,

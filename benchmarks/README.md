@@ -24,7 +24,7 @@ python -I benchmarks/run_phase_14.py arrow sparse
 
 For the 500-field normalization workload, run `python -I benchmarks/run_phase_14_column_output.py columns`. Use `records` for the matched records input, `--coerce` to convert integer text, or `--operation validate` to measure validation alone. The runner sets a row ceiling and an output budget sized for the fixture. Use `--width 1 --rows 5000000` for the five-million-row normalization control.
 
-To reproduce the complete C6 archive, install the candidate wheels with PyArrow 23.0.1 in one environment and the published 0.13.0 wheels in another. Run the collector on the same host with `psutil` installed. It runs each workload in three fresh processes with two warmups and five timed calls per process. The five-million-row records normalization control needs enough RAM to hold the input and detached output at once.
+To run the complete C6 matrix, install the candidate wheels with PyArrow 23.0.1 in one environment and the published 0.13.0 wheels in another. Run the collector on the same host with `psutil` installed. It runs each workload in three fresh processes with two warmups and five timed calls per process. The five-million-row records normalization control needs enough RAM to hold the input and detached output at once.
 
 ```bash
 python benchmarks/run_phase_14_c6.py \
@@ -35,7 +35,7 @@ python benchmarks/run_phase_14_c6.py \
   --out "$benchmark_run/phase-014-c6-complete.json"
 ```
 
-The collector verifies the installed facade, API and native adapter files against the supplied wheels before measuring either build. It also runs the embedded JSON probe with 12-byte and 10,000-byte payloads and checks exact-fit and one-byte-short workspace budgets. The archive includes wheel and harness hashes, raw timings, import measurements, managed bytes, accounted output bytes and sampled RSS. [C6 release evidence](../docs/releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
+The collector verifies the installed facade, API and native adapter files against the supplied wheels before measuring either build. It checks each matched records and columns pair against the workspace allowance, including 500-field scans at caps 0 and 100. It also runs the embedded JSON probe with 12-byte and 10,000-byte payloads and checks exact-fit and one-byte-short workspace budgets. The archive includes wheel and harness hashes, raw timings, import measurements, managed bytes, accounted output bytes and sampled RSS. [C6 release evidence](../docs/releases/0.14.0.md#columns-workspace-under-the-revised-c6-gate)
 
 Run the contract compiler controls with the candidate interpreter. These controls measure cold class compilation, runtime compilation, export, load and preparation at three schema widths. The late failure control measures normalization with an invalid final row after the default row ceiling would have been reached.
 

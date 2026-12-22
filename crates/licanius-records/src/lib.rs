@@ -159,5 +159,6 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 /// Install the column source type from this copy of the shared scan kernel.
 pub fn register_columns(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<columns::FlatOutput>()?;
     module.add_class::<columns::ColumnRows>()
 }

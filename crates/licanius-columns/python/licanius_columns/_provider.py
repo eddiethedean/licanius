@@ -17,5 +17,6 @@ embedded_json_workspace = _native.embedded_json_workspace
 decode_embedded_json = partial(_record_provider.decode_embedded_json, _native)
 open_rows = partial(_record_provider.open_rows, _native)
 column_rows = _native.ColumnRows
+flat_output = _native.FlatOutput
 
 ADAPTER = _record_provider.RecordProvider("columns", _native)

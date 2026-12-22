@@ -23,13 +23,13 @@ def _display(name: str) -> str:
     return bound_source_name(name[:257].encode("utf-8", "replace").decode("utf-8"))
 
 
-def reservations(root: StructBinding, req: Request, *, compact: bool, normalize: bool) -> tuple[int, int, int]:
+def reservations(root: StructBinding, req: Request, *, compact: bool) -> tuple[int, int, int]:
     width = len(root.active)
     # The preflight fills an exact-size list of strong references in schema order.
     binding = 224 + 8 * width
     if compact:
-        # Normalization reuses one exact-size list for the current row of values.
-        row_scratch = 64 + 8 * width if normalize else 0
+        # Flat scans write accepted scalars directly to provisional output.
+        row_scratch = 0
     else:
         # The general kernel uses one keyed row. Canonical preparation can also
         # hold an ordered list while preparing its dict. Include container growth.
@@ -147,13 +147,6 @@ class ColumnOutput:
         for wire, key, node in self.plan:
             self.builder.budget.charge(LIST_ITEM)
             self.output[key].append(self.builder.value(row[wire], node))
-
-    def append_values(self, row: object) -> None:
-        if type(row) is not list:
-            raise TypeError("invalid native column row")
-        for (_, key, node), item in zip(self.plan, row, strict=True):
-            self.builder.budget.charge(LIST_ITEM)
-            self.output[key].append(self.builder.value(item, node))
 
     def clear(self) -> None:
         self.output.clear()
