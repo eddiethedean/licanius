@@ -4,6 +4,10 @@ Compare validation calls on Arrow data, Python records, Python columns and JSON.
 
 ## 0.14.0 contract and columns benchmarks
 
+The macOS ARM64 wheels from `4009986c` kept total columns workspace below records in all 384 matched budget checks. At cap zero, strict validation of 500 fields used 712 bytes for flat columns, 8,608 bytes for a nested model and 17,104 bytes for a model with a row predicate. The corresponding records reservations were 1,244, 8,832 and 17,328 bytes. [Current timings and workspace checks](releases/0.14.0.md#columns-workspace-and-the-original-c6-limit) · [Raw results](benchmark-results/phase-014-c6-original-limit-macos-arm64.json)
+
+### Earlier candidate comparison
+
 The installed 0.14.0 candidate wheels from `d2199526` matched 244 findings and the complete cap-100 prefix across four routes for both one-million-row fixtures. Timings on Apple M4 Pro with CPython 3.11.14 are medians of three process medians with five timed calls per process.
 
 | Input and route | Flat sparse validation | Nested sparse validation |
@@ -16,7 +20,7 @@ The installed 0.14.0 candidate wheels from `d2199526` matched 244 findings and t
 
 ![Nested order validation took 157.9 ms for prepared records, 182.4 ms for prepared columns, 52.7 ms for prepared Arrow and 365.6 ms with caller transposition.](benchmark-graphics/phase-0.14-c6-nested.png)
 
-For nested validation, columns used 57,568 managed bytes at 100,000, 1 million and 5 million rows. Records used 68,272 managed bytes at those sizes. The archive tracks the costs of the prepared inputs, normalized output and sampled process RSS separately from managed workspace. It also records artifact export, load and first-report timings. [Complete C6 archive](benchmark-results/phase-014-c6-complete-macos-arm64.json) · [Open C6 workspace gate and earlier comparisons](releases/0.14.0.md#columns-workspace-and-the-open-c6-gate) · [Reproduction](../benchmarks/README.md#phase-014-contracts-and-columns)
+For nested validation, columns used 57,568 managed bytes at 100,000, 1 million and 5 million rows. Records used 68,272 managed bytes at those sizes. The archive tracks the costs of the prepared inputs, normalized output and sampled process RSS separately from managed workspace. It also records artifact export, load and first-report timings. [Complete C6 archive](benchmark-results/phase-014-c6-complete-macos-arm64.json) · [C6 workspace checks and earlier comparisons](releases/0.14.0.md#columns-workspace-and-the-original-c6-limit) · [Reproduction](../benchmarks/README.md#phase-014-contracts-and-columns)
 
 ## 0.13.0 reader benchmarks
 

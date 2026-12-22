@@ -180,7 +180,7 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 
 ### Managed workspace status
 
-Compare the full peak with records for the same schema, operation, conversion, summary and diagnostic cap. Include both the selected column binding and any row scratch. The total must fit the records reservation. [Measurements](../releases/0.14.0.md#columns-workspace-and-the-open-c6-gate)
+Compare the full peak with records for the same schema, operation, conversion, summary and diagnostic cap. Include both the selected column binding and any row scratch. The total must fit the records reservation. [Measurements](../releases/0.14.0.md#columns-workspace-and-the-original-c6-limit)
 
 | Component | Managed bytes |
 |---|---:|
