@@ -174,13 +174,15 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 
 - Primary case: the 1M-order flat model from 0.13 with one failure every 4,096 rows, as columns, as records and as an Arrow table built from the same lists. Include the transposition a caller would otherwise write before `lc.records.read`.
 - Clean and dense-failure controls. Narrow and wide schemas. Strict and converted. Validation and normalization timed separately.
-- Report managed workspace, output bytes and sampled RSS separately at 100K, 1M and 5M rows. Compare shared scan workspace with records and verify the columns allowance below.
+- Report managed workspace, output bytes and sampled RSS separately at 100K, 1M and 5M rows. Columns must not reserve more workspace than records for the same model.
 - Measure import time of `licanius` before and after the new required dependency.
 
 
-### Managed workspace allowance
+### Managed workspace status
 
-Compare records and columns with the same schema, operation, conversion, summary and diagnostic cap. Columns must stay within the records reservation for the shared scan after accounting for the column binding and the current row of scratch. The owner approved this allowance for 0.14 as part of PR #157. It preserves a strong reference to each selected column throughout the pass.
+**C6 is open.** Compare records and columns with the same schema, operation, conversion, summary and diagnostic cap. The candidate exceeds the records reservation for wide flat schemas at small caps, and for schemas with nested fields or row predicates at small caps or large widths. [Measured gap](../releases/0.14.0.md#columns-workspace-and-the-open-c6-gate)
+
+The candidate holds a strong reference to each selected column throughout the pass and adds these reservations. They describe the implementation and don't change the C6 limit.
 
 | Component | Managed bytes |
 |---|---:|
@@ -190,7 +192,7 @@ Compare records and columns with the same schema, operation, conversion, summary
 | Scratch for a row passed to the general kernel | 160 + 104 × active fields |
 | Metadata peak | Binding + 96 × diagnostic cap, plus 96 × (active fields + 1) with summaries |
 
-For matching inputs, require the reported peak to fit within the larger of the metadata reservation and the records reservation plus the binding and applicable row scratch. Check the itemized reservation for each phase, including exact fit and one byte short. Keep the allowance independent of row count. Output stays subject to its separate byte ceiling. For embedded formats, also measure the decoder workspace under matched payloads because its peak depends on the input.
+Check the itemized reservation for each phase, including exact fit and one byte short. Keep the reservation independent of row count. Output stays subject to its separate byte ceiling. For embedded formats, also measure the decoder workspace under matched payloads because its peak depends on the input.
 
 ## Release gates
 
@@ -203,7 +205,7 @@ These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation
 | C3 — diagnostics and parity | Independent oracle results, classification of every records fixture and parity for each losslessly comparable case with sufficient budgets. Row indices and order as specified. |
 | C4 — normalization, ownership and limits | Output shape, [per-representation byte limits](#output-budget-acceptance-cases), atomicity, source immutability and lifecycle traces. |
 | C5 — distribution | The [14E matrix](0.14.md#installed-acceptance-matrix) passes. Wheels for all eight targets. Columns-only install check passes. Facade, extras and upgrade matrix pass on CPython 3.11–3.14. Artifact inventory and release tooling updated. |
-| C6 — performance | Matched results above, the managed workspace allowance verified, and no records regression from the shared cell module. |
+| C6 — performance | Matched results above with no records regression from the shared cell module. |
 
 ## Out of scope
 
