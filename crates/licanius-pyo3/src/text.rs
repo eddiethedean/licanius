@@ -5,6 +5,30 @@ use pyo3::types::{PyBytes, PyString};
 
 use crate::errors::NativeInvalidOptionError;
 
+fn read_point(value: &Bound<'_, PyString>, index: usize) -> u32 {
+    // SAFETY: the exact immutable str stays live and Python is attached.
+    // Callers iterate over its code-point length, in the Py_ssize_t domain.
+    unsafe { pyo3::ffi::PyUnicode_ReadChar(value.as_ptr(), index as pyo3::ffi::Py_ssize_t) }
+}
+
+/// Measure validated exact text without allocating or caching its UTF-8 encoding.
+pub(crate) fn validated_utf8_bytes(value: &Bound<'_, PyString>) -> PyResult<u64> {
+    let mut bytes = 0u64;
+    for index in 0..value.as_any().len()? {
+        let point = read_point(value, index);
+        if point == u32::MAX {
+            return Err(PyErr::fetch(value.py()));
+        }
+        let ch = char::from_u32(point).ok_or_else(|| {
+            pyo3::exceptions::PyUnicodeError::new_err("invalid Unicode in validated output text")
+        })?;
+        bytes = bytes
+            .checked_add(ch.len_utf8() as u64)
+            .ok_or_else(|| pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow"))?;
+    }
+    Ok(bytes)
+}
+
 // Inline UCS-4 storage avoids one stable-ABI read call per character on short
 // strings without adding a separate allocation to the checked workspace.
 pub const SHORT_TEXT_POINTS: usize = 128;
@@ -108,11 +132,7 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
                 .check_text_tail(text, &mut self.regex)
                 .map_err(|error| NativeInvalidOptionError::new_err(error.to_string()));
         }
-        let read = |index| {
-            // SAFETY: the exact immutable str stays live and the interpreter is
-            // attached. Every index comes from 0..len(), in the Py_ssize_t domain.
-            unsafe { pyo3::ffi::PyUnicode_ReadChar(value.as_ptr(), index as pyo3::ffi::Py_ssize_t) }
-        };
+        let read = |index| read_point(value, index);
         let Some(rules) = rules else {
             for index in 0..count {
                 let point = read(index);

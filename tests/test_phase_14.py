@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import subprocess
+import sys
 from typing import Annotated, Required, TypedDict
 
 import pytest
@@ -729,6 +731,70 @@ def test_native_flat_output_scalar_charges():
     for limit in (header - 1, fit - 1):
         with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
             reader.normalize(model, max_output_bytes=limit)
+
+
+@pytest.mark.parametrize("outcome", ["success", "short_budget", "late_failure"])
+def test_flat_column_normalization_does_not_cache_source_utf8(outcome):
+    class Model(lc.ValidationModel):
+        label: str
+
+    repeats = 100_000
+    texts = [ch * repeats for ch in ("a", "é", "€", "😀")]
+    before = [sys.getsizeof(text) for text in texts]
+    cells = [*texts, None] if outcome == "late_failure" else texts
+    reader = lc.columns.read({"label": cells})
+    header = 64 + 48 + len("label") + 64
+    fit = header + sum(8 + 64 + width * repeats for width in range(1, 5))
+
+    if outcome == "short_budget":
+        with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
+            reader.normalize(Model, max_output_bytes=fit - 1)
+    else:
+        report, output = reader.normalize(Model, max_output_bytes=fit)
+        if outcome == "late_failure":
+            assert output is None
+            assert [(e.row, e.code) for e in report.errors] == [(4, "null_not_allowed")]
+        else:
+            assert report.valid and output == {"label": texts}
+            assert output["label"] is not texts
+
+    assert [sys.getsizeof(text) for text in texts] == before
+
+
+def test_flat_column_conversion_checks_budget_before_boxing_decimal():
+    # The native decimal constructor is cached for the lifetime of the process.
+    script = """
+import decimal
+import licanius as lc
+
+schema = lc.compile_schema((lc.RuntimeField("x", lc.Decimal(precision=5, scale=2)),))
+reader = lc.columns.read({"x": ["1.23"]})
+assert reader.validate(schema, coerce=True).valid
+
+original = decimal.Decimal
+boxed = []
+
+class ObservedDecimal(original):
+    def __new__(cls, value):
+        if value == "1.23":
+            boxed.append(value)
+        return super().__new__(cls, value)
+
+decimal.Decimal = ObservedDecimal
+fit = 64 + 48 + len("x") + 64 + 8 + 128
+try:
+    reader.normalize(schema, coerce=True, max_output_bytes=fit - 1)
+except lc.LimitExceededError as error:
+    assert error.limit_name == "max_output_bytes"
+else:
+    raise AssertionError("one byte short must fail")
+assert boxed == []
+
+report, output = reader.normalize(schema, coerce=True, max_output_bytes=fit)
+assert report.valid and output == {"x": [original("1.23")]}
+assert boxed == ["1.23"]
+"""
+    subprocess.run([sys.executable, "-I", "-c", script], check=True)
 
 
 def test_bound_columns_canonical_predicate_and_nested_aliases():

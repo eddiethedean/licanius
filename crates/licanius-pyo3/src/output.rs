@@ -3,6 +3,7 @@
 //! This is the native form of the Python `Builder` in `licanius_api._output`. Both
 //! apply the same deterministic cost model, so a ceiling trips at the same record.
 
+use licanius_engine::text_conversion::{HostConverted, RichValue};
 use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -315,13 +316,20 @@ fn text_bytes(value: &Bound<'_, PyString>) -> PyResult<u64> {
     }
 }
 
-/// Charge one list slot and its scalar using the same model as record output.
-/// Resolve the built-in types once for the whole scan.
+/// Measure one list slot and its validated scalar before boxing a conversion.
 pub fn scalar_list_item_cost<'py>(
     decimal: &Bound<'py, PyType>,
-) -> impl Fn(&Bound<'py, PyAny>) -> PyResult<u64> + 'py {
+) -> impl Fn(&Bound<'py, PyAny>, Option<&HostConverted>) -> PyResult<u64> + 'py {
     let types = Types::new(decimal.py(), decimal);
-    move |value| Ok(LIST_ITEM + types.scalar_cost(value)?)
+    move |value, replacement| {
+        let bytes = match replacement {
+            Some(HostConverted::Scalar(_)) => SMALL_SCALAR,
+            Some(HostConverted::Rich(RichValue::Decimal { .. })) => DECIMAL,
+            Some(HostConverted::Rich(RichValue::Date(_) | RichValue::Timestamp { .. })) => TEMPORAL,
+            None => types.scalar_cost_with(value, crate::text::validated_utf8_bytes)?,
+        };
+        Ok(LIST_ITEM + bytes)
+    }
 }
 
 /// The exact types the cost model names, compared by identity.
@@ -347,6 +355,14 @@ impl Types {
     }
 
     fn scalar_cost(&self, value: &Bound<'_, PyAny>) -> PyResult<u64> {
+        self.scalar_cost_with(value, text_bytes)
+    }
+
+    fn scalar_cost_with(
+        &self,
+        value: &Bound<'_, PyAny>,
+        text_size: impl FnOnce(&Bound<'_, PyString>) -> PyResult<u64>,
+    ) -> PyResult<u64> {
         if value.is_none() {
             return Ok(SMALL_SCALAR);
         }
@@ -355,7 +371,7 @@ impl Types {
             return Ok(SMALL_SCALAR);
         }
         if kind == self.text {
-            return Ok(TEXT_BASE + text_bytes(value.cast_exact::<PyString>()?)?);
+            return Ok(TEXT_BASE + text_size(value.cast_exact::<PyString>()?)?);
         }
         if kind == self.bytes {
             return Ok(TEXT_BASE + value.cast_exact::<PyBytes>()?.as_bytes().len() as u64);

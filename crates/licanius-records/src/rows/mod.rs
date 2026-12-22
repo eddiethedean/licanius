@@ -251,7 +251,8 @@ fn ordered_fields<const COERCE: bool, const POINTS: usize>(
     })
 }
 
-#[inline]
+// Let the scan discard unused conversion state when it only needs findings.
+#[inline(always)]
 fn check_cell<const COERCE: bool, const POINTS: usize>(
     config: &RowValidationConfig<'_>,
     index: usize,
@@ -1082,7 +1083,11 @@ fn run_with_text<
     }
 
     if let Some((columns, length)) = compact_columns {
-        let report = run_columns::<COERCE, POINTS>(config, columns, length, workspace, emit)?;
+        let report = if emit.is_some() {
+            run_columns::<COERCE, POINTS, true>(config, columns, length, workspace, emit)?
+        } else {
+            run_columns::<COERCE, POINTS, false>(config, columns, length, workspace, None)?
+        };
         return Ok((report, None));
     }
     let mut output = output_source.map(NormalizedRows::new);
@@ -1197,7 +1202,8 @@ fn run_with_text<
 
 /// Scan one pinned sequence at a time. The bounded max-heap keeps the
 /// earliest row-major findings even when a later field fails on an earlier row.
-fn run_columns<'py, const COERCE: bool, const POINTS: usize>(
+/// Specialize validation so output accounting stays out of its cell loop.
+fn run_columns<'py, const COERCE: bool, const POINTS: usize, const EMIT: bool>(
     config: RowValidationConfig<'_>,
     mut columns: Bound<'py, pyo3::types::PyIterator>,
     length: usize,
@@ -1205,9 +1211,12 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize>(
     emit: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyTuple>> {
     let py = columns.py();
-    let mut sink = emit
-        .map(|value| value.extract::<PyRefMut<'_, FlatOutput>>())
-        .transpose()?;
+    let mut sink = if EMIT {
+        emit.map(|value| value.extract::<PyRefMut<'_, FlatOutput>>())
+            .transpose()?
+    } else {
+        None
+    };
     let output = sink.as_ref().map(|sink| sink.targets.bind(py).clone());
     let mut targets = output.as_ref().map(|dict| dict.iter());
     let cost = sink
@@ -1261,12 +1270,12 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize>(
                     *latest = issue;
                 }
             } else if let (Some(list), Some(cost), Some(left)) = (&dest, &cost, remaining) {
-                let item = match replacement {
-                    Some(value) => output::box_scalar(py, value)?,
-                    None => value,
-                };
-                remaining = left.checked_sub(cost(&item)?);
+                remaining = left.checked_sub(cost(&value, replacement.as_ref())?);
                 if remaining.is_some() {
+                    let item = match replacement {
+                        Some(value) => output::box_scalar(py, value)?,
+                        None => value,
+                    };
                     list.append(item)?;
                 }
             }
