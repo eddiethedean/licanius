@@ -645,7 +645,7 @@ def test_flat_column_normalization_budgets_and_atomicity(coerce, names, key):
 @pytest.mark.parametrize("width,cap", [(16, 0), (500, 0), (500, 100)])
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
-def test_columns_workspace_shared_cost_and_bounded_allowance(width, cap, nested, operation):
+def test_columns_workspace_itemized_reservation(width, cap, nested, operation):
     attr = {f"field_{index}": list[int] if nested else int for index in range(width)}
     model = type("Bound", (lc.ValidationModel,), {"__annotations__": attr})
     row = {key: [1] if nested else 1 for key in attr}
