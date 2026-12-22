@@ -31,12 +31,12 @@ def main() -> None:
     cell = "1" if args.coerce else 1
     if args.route == "records":
         data = [dict.fromkeys(fields, cell) for _ in range(args.rows)]
-        expected = [dict.fromkeys(fields, 1)] * args.rows
+        expected_row = dict.fromkeys(fields, 1)
         reader = lc.records.read(data)
         container_bytes = sys.getsizeof(data) + sum(map(sys.getsizeof, data))
     else:
         data = {field: [cell] * args.rows for field in reversed(fields)}
-        expected = {field: [1] * args.rows for field in fields}
+        expected_column = [1] * args.rows
         reader = lc.columns.read(data)
         container_bytes = sys.getsizeof(data) + sum(map(sys.getsizeof, data.values()))
     options = lc.ValidationOptions(max_errors=args.cap)
@@ -51,11 +51,14 @@ def main() -> None:
         report, output = reader.normalize(schema, options=options, coerce=args.coerce)
         elapsed = perf_counter_ns() - start
         assert report.valid and report.rows_examined == args.rows and report.error_count == 0
-        assert output == expected and output is not data
+        assert output is not None and output is not data
         if args.route == "columns":
-            assert list(output) == list(fields) and all(output[field] is not data[field] for field in fields)
+            assert list(output) == list(fields)
+            assert all(output[field] == expected_column and output[field] is not data[field] for field in fields)
         else:
-            assert all(result is not original for result, original in zip(output, data, strict=True))
+            assert all(
+                result == expected_row and result is not original for result, original in zip(output, data, strict=True)
+            )
         managed = report.workspace.managed_bytes
         assert managed == estimate.required_bytes
         if trial >= 2:

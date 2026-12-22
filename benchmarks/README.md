@@ -22,6 +22,8 @@ python -I benchmarks/run_phase_14.py arrow sparse
 
 `records` and `columns` prepare their respective inputs before timing. `transpose` starts with columns and builds row dictionaries inside each timed call. The JSON result records separate export, load and load-through-first-report times, warm scan samples, source size and managed workspace. Choose `--rows 100000` or `--rows 5000000` to measure the reservation at a different row count. For a locally built candidate, follow the contributor wheel build and installation steps. [Contributor setup](../CONTRIBUTING.md#local-setup-and-checks) · [0.14 workload results](../docs/BENCHMARKS.md#0140-contract-and-columns-benchmarks)
 
+For the 500-field normalization workload, run `python -I benchmarks/run_phase_14_column_output.py columns`. Run the same command with `records` for a matched records input and `--coerce` for conversion of integer text. The harness verifies independent output values and container ownership, and records managed and accounted output bytes separately.
+
 The numbered workloads below retain their fixture names. Use the corresponding release revision for historical runners and charts.
 
 ## Adapter competitor charts

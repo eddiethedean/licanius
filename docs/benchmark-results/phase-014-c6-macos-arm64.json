@@ -1,0 +1,3462 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "memory_bytes": 25769803776,
+  "rust": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "maturin": "maturin 1.14.1",
+  "builds": {
+    "before": {
+      "revision": "f1752decfba279018cf9eb38e3d1290df818dddd",
+      "wheels": {
+        "licanius_records-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "a5b22ce2e496515e0b945a9208444ea1b6727df6788335f67a01e4105c85cda0",
+        "licanius-0.14.0-py3-none-any.whl": "a1e0052908878235ff80fe4efb9ca78a362a923a9c535ad029e5af89eaf75079",
+        "licanius_columns-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "64c73e992670285173c6b19ff6bb3b85f0274a324f4c85a0c46ae6dcce5f8938",
+        "licanius_json-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "5e3e467d931713e9d428b448c8155d44fb514d204f2fc695738fd612a60fcfbb",
+        "licanius_arrow-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "2bed9dee87ed458a19c1a9e67531db06a89d7052d440747e5853fc50595e09e0",
+        "licanius_api-0.14.0-py3-none-any.whl": "cc580d1be05864e91df1f6b293cad8d4ea22c092d249719be73b62e563675b00"
+      }
+    },
+    "candidate": {
+      "revision": "d21995264fd656f20212a5d912b8c3d76eebd003",
+      "wheels": {
+        "licanius_records-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "d9c9f108815c8a30abce1297f8f4aa1cd026bacdc5f33b23fd69af542f35f5a1",
+        "licanius-0.14.0-py3-none-any.whl": "07f55a2904cf8abf7b2c7ac4b5dfa0a54dc943f23c429aa9f75058d5e9838614",
+        "licanius_columns-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "32e96c40f4a2dc836bd219cfc3e84943efd772582e4e3fc1d3bd3362dd96a228",
+        "licanius_json-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "6f44bcad38a6109dec012b87d21aca8ae0df410be5ef544f6dfb134ae0ade4de",
+        "licanius_arrow-0.14.0-cp311-abi3-macosx_11_0_arm64.whl": "1ab570171c54722150d40bacad6362bcb67aa8a92c9d9fbf204afe3b52b8d3f1",
+        "licanius_api-0.14.0-py3-none-any.whl": "a47dd989a2dec14e327abef62a2848fc113688d367011d79db9f178038427670"
+      }
+    },
+    "published_013": {
+      "revision": "v0.13.0",
+      "wheels": {
+        "licanius_api-0.13.0-py3-none-any.whl": "10e40bf639979ee49201449551f204c7c1f1c7ea818ecc292290e98444ce934e",
+        "licanius_arrow-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "a00a16c2da4aa0fdd15705b67965043ba69d1c6b712eef59cf168568d8a33152",
+        "licanius_json-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "57ae0bfa8a652accd3b85a3a557520503c71a16485dd46c18a599a5f3314e7ee",
+        "licanius_records-0.13.0-cp311-abi3-macosx_11_0_arm64.whl": "c8ff7cb7fde889a5bdf7a682e933bdb4f76a460e9c6a1846a28f4951ffc77091",
+        "licanius-0.13.0-py3-none-any.whl": "9a52010996bbd63437dabb15af3f172241bda87d41fc7ad99676fe5c929511e0"
+      }
+    }
+  },
+  "benchmark_sha256": {
+    "benchmarks/run_phase_14.py": "74b12935d86a85bc652c08a676535dfe97078b69dafad187b62ab2aa49acb962",
+    "benchmarks/run_phase_14_column_output.py": "8aa872a02a2ca534c2e9f65cc8a34f5746aa7d185787df9db1275fc65fe07141"
+  },
+  "rss_sampling_interval_seconds": 0.001,
+  "runs": [
+    {
+      "version": "0.13.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 84062375,
+      "compile_ns": 82869208,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        159589750,
+        160175083,
+        163858084,
+        160571709,
+        160766334
+      ],
+      "suite": "published_013",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 0,
+      "rss_before_bytes": 230064128,
+      "rss_peak_bytes": 232423424
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 44355125,
+      "compile_ns": 7088208,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        159696500,
+        160174042,
+        160465084,
+        160251334,
+        163696125
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 139834,
+      "load_ns": 297208,
+      "load_first_report_ns": 166135166,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 0,
+      "rss_before_bytes": 230539264,
+      "rss_peak_bytes": 232800256
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 34785167,
+      "compile_ns": 6088417,
+      "source_bytes": 8001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        183459750,
+        181533292,
+        183448458,
+        184031958,
+        183575416
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 117416,
+      "load_ns": 329041,
+      "load_first_report_ns": 188864583,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "sparse"
+      ],
+      "round": 0,
+      "rss_before_bytes": 35422208,
+      "rss_peak_bytes": 38387712
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 3064,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          2816
+        ]
+      ],
+      "samples_ns": [
+        23988667,
+        24004084,
+        24093042,
+        24011042,
+        24709083
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 28655616,
+      "rss_peak_bytes": 36339712
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 792,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          352
+        ],
+        [
+          "column_row_scratch",
+          192
+        ]
+      ],
+      "samples_ns": [
+        22438583,
+        22562458,
+        22502125,
+        22483375,
+        22630459
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 28639232,
+      "rss_peak_bytes": 35160064
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2953080,
+      "accounted_output_bytes": 8687564,
+      "managed_bytes": 760,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        1048166,
+        1071209,
+        1107417,
+        1054916,
+        1052125
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 31080448,
+      "rss_peak_bytes": 34881536
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 80988,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        23170708,
+        23304791,
+        23179917,
+        23257167,
+        23136125
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 29573120,
+      "rss_peak_bytes": 35504128
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 9020,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        21966625,
+        21850958,
+        21755500,
+        21663292,
+        22806292
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 29589504,
+      "rss_peak_bytes": 35569664
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 1244,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        897417,
+        827959,
+        899041,
+        850125,
+        930041
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 0,
+      "rss_before_bytes": 31834112,
+      "rss_peak_bytes": 35831808
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 89856,
+      "managed_categories": [
+        [
+          "column_metadata",
+          89856
+        ]
+      ],
+      "samples_ns": [
+        23331958,
+        23665792,
+        24017584,
+        24662166,
+        23691208
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 0,
+      "rss_before_bytes": 29704192,
+      "rss_peak_bytes": 35635200
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 13824,
+      "managed_categories": [
+        [
+          "column_metadata",
+          13824
+        ]
+      ],
+      "samples_ns": [
+        21853083,
+        22495375,
+        21876000,
+        21872125,
+        21729292
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 0,
+      "rss_before_bytes": 29392896,
+      "rss_peak_bytes": 35323904
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 33444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        819958,
+        882667,
+        812791,
+        877583,
+        826209
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 0,
+      "rss_before_bytes": 31801344,
+      "rss_peak_bytes": 35749888
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 108188,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        26166000,
+        25796792,
+        26179333,
+        26616375,
+        25787250
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 0,
+      "rss_before_bytes": 29589504,
+      "rss_peak_bytes": 35504128
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 36220,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        22505750,
+        22436834,
+        22560625,
+        22434958,
+        22389542
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 0,
+      "rss_before_bytes": 29605888,
+      "rss_peak_bytes": 35553280
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 57444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        3512500,
+        3535542,
+        3539292,
+        3651125,
+        3516209
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 0,
+      "rss_before_bytes": 31604736,
+      "rss_peak_bytes": 35569664
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 30780167,
+      "compile_ns": 3201334,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        158389792,
+        159856958,
+        159911000,
+        158861583,
+        162294375
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 114667,
+      "load_ns": 264958,
+      "load_first_report_ns": 164274167,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 1,
+      "rss_before_bytes": 230735872,
+      "rss_peak_bytes": 232816640
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 33690042,
+      "compile_ns": 5942167,
+      "source_bytes": 8001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        180132417,
+        182307916,
+        180900167,
+        180950292,
+        182479416
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 111375,
+      "load_ns": 264333,
+      "load_first_report_ns": 182462625,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "sparse"
+      ],
+      "round": 1,
+      "rss_before_bytes": 34865152,
+      "rss_peak_bytes": 37863424
+    },
+    {
+      "version": "0.13.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 26710000,
+      "compile_ns": 4566875,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        161507875,
+        160505291,
+        159499750,
+        161889333,
+        161553500
+      ],
+      "suite": "published_013",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 1,
+      "rss_before_bytes": 230031360,
+      "rss_peak_bytes": 232587264
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 792,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          352
+        ],
+        [
+          "column_row_scratch",
+          192
+        ]
+      ],
+      "samples_ns": [
+        22673792,
+        22482917,
+        23099958,
+        25378375,
+        22498750
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 28409856,
+      "rss_peak_bytes": 36159488
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2953080,
+      "accounted_output_bytes": 8687564,
+      "managed_bytes": 760,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        1015250,
+        995417,
+        1036500,
+        1036833,
+        1090541
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 31014912,
+      "rss_peak_bytes": 34799616
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 3064,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          2816
+        ]
+      ],
+      "samples_ns": [
+        23997709,
+        24056875,
+        24930500,
+        23844541,
+        23802250
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 28180480,
+      "rss_peak_bytes": 35930112
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 9020,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        21817208,
+        22087709,
+        21793959,
+        22571292,
+        22210125
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 29458432,
+      "rss_peak_bytes": 35471360
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 1244,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        900292,
+        897208,
+        913500,
+        901125,
+        897042
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 31670272,
+      "rss_peak_bytes": 35635200
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 80988,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        22997333,
+        25194708,
+        23505583,
+        23088667,
+        22964250
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 1,
+      "rss_before_bytes": 29671424,
+      "rss_peak_bytes": 35700736
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 13824,
+      "managed_categories": [
+        [
+          "column_metadata",
+          13824
+        ]
+      ],
+      "samples_ns": [
+        21956000,
+        22091042,
+        21886917,
+        22535458,
+        23472875
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 1,
+      "rss_before_bytes": 29343744,
+      "rss_peak_bytes": 35340288
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 33444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        885875,
+        819958,
+        886500,
+        882125,
+        836042
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 1,
+      "rss_before_bytes": 31506432,
+      "rss_peak_bytes": 35487744
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 89856,
+      "managed_categories": [
+        [
+          "column_metadata",
+          89856
+        ]
+      ],
+      "samples_ns": [
+        23039084,
+        23132000,
+        23235917,
+        23178959,
+        22879083
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 1,
+      "rss_before_bytes": 29474816,
+      "rss_peak_bytes": 35602432
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 36220,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        22311500,
+        22460208,
+        22173875,
+        22248708,
+        22343541
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 1,
+      "rss_before_bytes": 29605888,
+      "rss_peak_bytes": 35602432
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 57444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        3560375,
+        3596833,
+        3579292,
+        3902292,
+        3733875
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 1,
+      "rss_before_bytes": 31522816,
+      "rss_peak_bytes": 35454976
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 108188,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        26127250,
+        25742000,
+        25810500,
+        25925000,
+        25784625
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 1,
+      "rss_before_bytes": 29425664,
+      "rss_peak_bytes": 35618816
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 32445209,
+      "compile_ns": 6105334,
+      "source_bytes": 8001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        178214916,
+        177603209,
+        180135167,
+        178933916,
+        180498791
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 113875,
+      "load_ns": 291375,
+      "load_first_report_ns": 185345125,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "sparse"
+      ],
+      "round": 2,
+      "rss_before_bytes": 35274752,
+      "rss_peak_bytes": 38223872
+    },
+    {
+      "version": "0.13.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 26806916,
+      "compile_ns": 4772625,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        160833708,
+        159469167,
+        160734583,
+        159488625,
+        162772959
+      ],
+      "suite": "published_013",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 2,
+      "rss_before_bytes": 230031360,
+      "rss_peak_bytes": 232472576
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 30893458,
+      "compile_ns": 3051833,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        158067959,
+        157701083,
+        156977958,
+        157369750,
+        157076084
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 120167,
+      "load_ns": 272792,
+      "load_first_report_ns": 161581417,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse"
+      ],
+      "round": 2,
+      "rss_before_bytes": 230719488,
+      "rss_peak_bytes": 232865792
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2953080,
+      "accounted_output_bytes": 8687564,
+      "managed_bytes": 760,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        1005458,
+        1002042,
+        1034500,
+        1068750,
+        1064375
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 30703616,
+      "rss_peak_bytes": 34521088
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 3064,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          2816
+        ]
+      ],
+      "samples_ns": [
+        24735458,
+        24297458,
+        23842583,
+        24025459,
+        23633084
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 28622848,
+      "rss_peak_bytes": 35962880
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 16,
+      "rows": 6250,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 801360,
+      "accounted_output_bytes": 4001894,
+      "managed_bytes": 792,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          16
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          352
+        ],
+        [
+          "column_row_scratch",
+          192
+        ]
+      ],
+      "samples_ns": [
+        23135000,
+        23175167,
+        22887375,
+        22899709,
+        22922291
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        16,
+        "--rows",
+        6250,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 28278784,
+      "rss_peak_bytes": 35913728
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 1244,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        901792,
+        897666,
+        824458,
+        884333,
+        841791
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 31604736,
+      "rss_peak_bytes": 35487744
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 80988,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        23618458,
+        23415667,
+        22994542,
+        23073708,
+        23381416
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 29638656,
+      "rss_peak_bytes": 35487744
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 0,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 9020,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          0
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        21810167,
+        23548458,
+        22717167,
+        21906000,
+        22653666
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        0
+      ],
+      "round": 2,
+      "rss_before_bytes": 29687808,
+      "rss_peak_bytes": 35618816
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 33444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        821250,
+        912042,
+        821041,
+        816125,
+        894791
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 2,
+      "rss_before_bytes": 31391744,
+      "rss_peak_bytes": 35356672
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 89856,
+      "managed_categories": [
+        [
+          "column_metadata",
+          89856
+        ]
+      ],
+      "samples_ns": [
+        24456542,
+        23517209,
+        23202917,
+        23285000,
+        27160125
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 2,
+      "rss_before_bytes": 29540352,
+      "rss_peak_bytes": 35635200
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": false,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 13824,
+      "managed_categories": [
+        [
+          "column_metadata",
+          13824
+        ]
+      ],
+      "samples_ns": [
+        21670583,
+        22072042,
+        22013041,
+        22017750,
+        22234667
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100
+      ],
+      "round": 2,
+      "rss_before_bytes": 29851648,
+      "rss_peak_bytes": 35848192
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 2612856,
+      "accounted_output_bytes": 8392464,
+      "managed_bytes": 57444,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        3577917,
+        3471542,
+        3443583,
+        3467042,
+        3552500
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "records",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 2,
+      "rss_before_bytes": 31752192,
+      "rss_peak_bytes": 35831808
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 108188,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          80256
+        ]
+      ],
+      "samples_ns": [
+        26035958,
+        25737166,
+        26843250,
+        26505583,
+        26678375
+      ],
+      "suite": "before",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 2,
+      "rss_before_bytes": 29294592,
+      "rss_peak_bytes": 35127296
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "operation": "normalize",
+      "width": 500,
+      "rows": 200,
+      "cap": 100,
+      "coerce": true,
+      "input_container_bytes": 841056,
+      "accounted_output_bytes": 4057954,
+      "managed_bytes": 36220,
+      "managed_categories": [
+        [
+          "report",
+          232
+        ],
+        [
+          "row_field_slots",
+          500
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          0
+        ],
+        [
+          "conversion_values",
+          24000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          4224
+        ],
+        [
+          "column_row_scratch",
+          4064
+        ]
+      ],
+      "samples_ns": [
+        22818333,
+        23283459,
+        24331375,
+        23321875,
+        22875542
+      ],
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14_column_output.py",
+        "columns",
+        "--width",
+        500,
+        "--rows",
+        200,
+        "--cap",
+        100,
+        "--coerce"
+      ],
+      "round": 2,
+      "rss_before_bytes": 29622272,
+      "rss_peak_bytes": 35815424
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "findings": 24,
+      "first_finding": 4095,
+      "import_ns": 35733708,
+      "compile_ns": 3697791,
+      "source_bytes": 19202112,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        15841167,
+        15979333,
+        15857333,
+        15808500,
+        15747292
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 119833,
+      "load_ns": 273333,
+      "load_first_report_ns": 18134167,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse",
+        "--rows",
+        100000
+      ],
+      "round": 0,
+      "rss_before_bytes": 47497216,
+      "rss_peak_bytes": 49610752
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "findings": 24,
+      "first_finding": 4095,
+      "import_ns": 36465750,
+      "compile_ns": 3798792,
+      "source_bytes": 801368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        18196291,
+        18018167,
+        18156292,
+        18447708,
+        18184334
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 120083,
+      "load_ns": 282208,
+      "load_first_report_ns": 21679041,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "sparse",
+        "--rows",
+        100000
+      ],
+      "round": 0,
+      "rss_before_bytes": 28082176,
+      "rss_peak_bytes": 31047680
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "findings": 0,
+      "first_finding": null,
+      "import_ns": 36930292,
+      "compile_ns": 3237208,
+      "source_bytes": 19202112,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        15762625,
+        15716791,
+        15605917,
+        15580917,
+        15565625
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 114333,
+      "load_ns": 283917,
+      "load_first_report_ns": 17181125,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "valid",
+        "--rows",
+        100000
+      ],
+      "round": 0,
+      "rss_before_bytes": 46923776,
+      "rss_peak_bytes": 49217536
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "findings": 0,
+      "first_finding": null,
+      "import_ns": 30789167,
+      "compile_ns": 2998792,
+      "source_bytes": 801368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        18690083,
+        17573375,
+        17712625,
+        17991542,
+        17751167
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 107125,
+      "load_ns": 253708,
+      "load_first_report_ns": 20558667,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "valid",
+        "--rows",
+        100000
+      ],
+      "round": 0,
+      "rss_before_bytes": 28033024,
+      "rss_peak_bytes": 30883840
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "findings": 1220,
+      "first_finding": 4095,
+      "import_ns": 32034625,
+      "compile_ns": 3525417,
+      "source_bytes": 963948992,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        802429875,
+        802720500,
+        809935042,
+        804376583,
+        797741750
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 120333,
+      "load_ns": 291750,
+      "load_first_report_ns": 807058041,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "sparse",
+        "--rows",
+        5000000
+      ],
+      "round": 0,
+      "rss_before_bytes": 1035845632,
+      "rss_peak_bytes": 1038204928
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "findings": 1220,
+      "first_finding": 4095,
+      "import_ns": 30829667,
+      "compile_ns": 18102750,
+      "source_bytes": 40001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        897261833,
+        904731333,
+        906666333,
+        904253375,
+        902756291
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 117834,
+      "load_ns": 274917,
+      "load_first_report_ns": 912970042,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "sparse",
+        "--rows",
+        5000000
+      ],
+      "round": 0,
+      "rss_before_bytes": 67158016,
+      "rss_peak_bytes": 70238208
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "findings": 0,
+      "first_finding": null,
+      "import_ns": 32395166,
+      "compile_ns": 3762709,
+      "source_bytes": 963948992,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        800390833,
+        796124083,
+        794180500,
+        799490416,
+        795281000
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 122917,
+      "load_ns": 279250,
+      "load_first_report_ns": 828503291,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "valid",
+        "--rows",
+        5000000
+      ],
+      "round": 0,
+      "rss_before_bytes": 1035878400,
+      "rss_peak_bytes": 1037893632
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "findings": 0,
+      "first_finding": null,
+      "import_ns": 32139958,
+      "compile_ns": 16713542,
+      "source_bytes": 40001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        909939208,
+        914984708,
+        901644584,
+        906898667,
+        896611833
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 114459,
+      "load_ns": 275958,
+      "load_first_report_ns": 909808500,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "valid",
+        "--rows",
+        5000000
+      ],
+      "round": 0,
+      "rss_before_bytes": 67207168,
+      "rss_peak_bytes": 70287360
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "flat",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 31372000,
+      "compile_ns": 2926333,
+      "source_bytes": 192448728,
+      "managed_bytes": 32945,
+      "managed_categories": [
+        [
+          "report",
+          744
+        ],
+        [
+          "row_field_slots",
+          1
+        ],
+        [
+          "sample_records",
+          3200
+        ],
+        [
+          "extra_key_samples",
+          29000
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        4684583,
+        4675708,
+        4585958,
+        4875291,
+        4680125
+      ],
+      "artifact_bytes": 338,
+      "export_ns": 88584,
+      "load_ns": 184084,
+      "load_first_report_ns": 10511834,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "flat"
+      ],
+      "round": 0,
+      "rss_before_bytes": 230752256,
+      "rss_peak_bytes": 232701952
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "flat",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 31546750,
+      "compile_ns": 4519250,
+      "source_bytes": 8000240,
+      "managed_bytes": 9832,
+      "managed_categories": [
+        [
+          "column_metadata",
+          9832
+        ]
+      ],
+      "samples_ns": [
+        13991583,
+        13531541,
+        15859500,
+        14223458,
+        14311000
+      ],
+      "artifact_bytes": 338,
+      "export_ns": 84417,
+      "load_ns": 179042,
+      "load_first_report_ns": 17914875,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "flat"
+      ],
+      "round": 0,
+      "rss_before_bytes": 35176448,
+      "rss_peak_bytes": 38043648
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "records",
+      "case": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 1000000,
+      "first_finding": 0,
+      "import_ns": 31533208,
+      "compile_ns": 2923334,
+      "source_bytes": 192449856,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        166023500,
+        165687166,
+        164994000,
+        166232459,
+        164514000
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 108083,
+      "load_ns": 263417,
+      "load_first_report_ns": 166621334,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "records",
+        "dense"
+      ],
+      "round": 0,
+      "rss_before_bytes": 230768640,
+      "rss_peak_bytes": 232980480
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "columns",
+      "case": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 1000000,
+      "first_finding": 0,
+      "import_ns": 31042166,
+      "compile_ns": 5670583,
+      "source_bytes": 8001368,
+      "managed_bytes": 57568,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          1600
+        ],
+        [
+          "schema_compatibility",
+          0
+        ],
+        [
+          "column_binding",
+          232
+        ],
+        [
+          "column_row_scratch",
+          264
+        ]
+      ],
+      "samples_ns": [
+        184530709,
+        185735000,
+        183620375,
+        188157625,
+        184252125
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 110958,
+      "load_ns": 275750,
+      "load_first_report_ns": 189715542,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "columns",
+        "dense"
+      ],
+      "round": 0,
+      "rss_before_bytes": 34750464,
+      "rss_peak_bytes": 37863424
+    },
+    {
+      "version": "0.14.0",
+      "python": "3.11.14",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "route": "transpose",
+      "case": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "findings": 244,
+      "first_finding": 4095,
+      "import_ns": 33895584,
+      "compile_ns": 5831417,
+      "source_bytes": 8001368,
+      "managed_bytes": 68272,
+      "managed_categories": [
+        [
+          "report",
+          784
+        ],
+        [
+          "row_field_slots",
+          32
+        ],
+        [
+          "sample_records",
+          54656
+        ],
+        [
+          "extra_key_samples",
+          12800
+        ],
+        [
+          "schema_compatibility",
+          0
+        ]
+      ],
+      "samples_ns": [
+        358163791,
+        387638875,
+        348308083,
+        380955542,
+        362706375
+      ],
+      "artifact_bytes": 555,
+      "export_ns": 109084,
+      "load_ns": 267083,
+      "load_first_report_ns": 385456291,
+      "suite": "candidate",
+      "command": [
+        "benchmarks/run_phase_14.py",
+        "transpose",
+        "sparse"
+      ],
+      "round": 0,
+      "rss_before_bytes": 35225600,
+      "rss_peak_bytes": 298532864
+    }
+  ]
+}
