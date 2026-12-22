@@ -118,7 +118,11 @@ class _Binder:
 
         if type(rule) is OneOf and rule._from_enum:
             if rule not in self.enum_rules:
-                self.enum_rules[rule] = OneOf(*cast(tuple[Any, ...], _enum_members(rule)))
+                try:
+                    self.enum_rules[rule] = OneOf(*cast(tuple[Any, ...], _enum_members(rule)))
+                except SchemaError:
+                    # Lowering reports the error if the field is active.
+                    return rule
             return self.enum_rules[rule]
         if type(rule) is Component:
             operand = self.snapshot_rule(rule.rule)

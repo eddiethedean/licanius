@@ -64,7 +64,7 @@ class CompiledSchema:
 
     __slots__ = (
         "_model_name", "_fields", "_binding", "_predicates", "_dataset_rules",
-        "_wires", "_family", "_prepared", "__weakref__",
+        "_wires", "_family", "_excluded_error", "_prepared", "__weakref__",
     )
 
     _model_name: str
@@ -75,6 +75,8 @@ class CompiledSchema:
     _dataset_rules: tuple[DatasetRule, ...]
     _wires: dict[str, _Wire]
     _family: str | None
+    # Why an excluded declaration cannot be stored in a portable contract.
+    _excluded_error: str | None
     # Prepared reader operations, keyed by adapter, settings and request.
     _prepared: dict[object, object]
 
@@ -88,6 +90,7 @@ class CompiledSchema:
     def _create(
         cls, binding: StructBinding, predicates: tuple[RowPredicate | ItemPredicate, ...],
         dataset_rules: tuple[DatasetRule, ...], wires: dict[str, _Wire | SchemaError],
+        excluded_error: str | None = None,
     ) -> CompiledSchema:
         schema = object.__new__(cls)
         setter = object.__setattr__
@@ -98,6 +101,7 @@ class CompiledSchema:
         setter(schema, "_dataset_rules", dataset_rules)
         setter(schema, "_wires", wires)
         setter(schema, "_family", binding.family)
+        setter(schema, "_excluded_error", excluded_error)
         setter(schema, "_prepared", {})
         return schema
 
@@ -240,27 +244,37 @@ def _compile(
     return _compile_resolved(model, predicates, dataset_rules, _Binder(resolver))
 
 
+def _check_excluded(binder: _Binder) -> None:
+    """Check each excluded declaration as a single-field schema."""
+    from ._compiled import _WireFields
+    from ._compiler import compile_model
+
+    for owner, binding in binder.memo.items():
+        for field in binding.fields:
+            if not field.active:
+                compile_model(binder.resolver._resolved[owner].model, _WireFields(
+                    ValidationModel, binder, "canonical", excluded=(owner, field),
+                ))
+
+
 def _compile_resolved(
     model: type, predicates: tuple[RowPredicate | ItemPredicate, ...],
     dataset_rules: tuple[DatasetRule, ...], binder: _Binder,
     *, model_name: str | None = None,
 ) -> CompiledSchema:
-    from ._compiled import _WireFields, check_model_families
-    from ._compiler import compile_model
+    from ._compiled import check_model_families
 
     binding = binder.model(model)
     if model_name is not None:
         binding = dataclasses.replace(binding, model_name=model_name)
     check_model_families(binding)
-    # Exclusions remove a field from execution and leave its declaration in
-    # the snapshot. Validate it as a single-field schema with the same compiler.
-    for owner, struct_binding in binder.memo.items():
-        for field in struct_binding.fields:
-            if not field.active:
-                declared = binder.resolver._resolved[owner].model
-                compile_model(declared, _WireFields(
-                    ValidationModel, binder, "canonical", excluded=(owner, field),
-                ))
+    # A model may exclude a field that Licanius cannot validate. Only portable
+    # contracts carry excluded declarations, so export and load reject them.
+    excluded_error = None
+    try:
+        _check_excluded(binder)
+    except SchemaError as error:
+        excluded_error = str(error)
     # Lower every wire mode now, while the classes are at hand, so the snapshot
     # never re-reads annotations and never keeps a model class alive.
     preferred: WireMode = "direct" if binding.simple else "canonical"
@@ -278,4 +292,4 @@ def _compile_resolved(
             )
         except SchemaError as error:
             wires["direct"] = error
-    return CompiledSchema._create(binding, predicates, dataset_rules, wires)
+    return CompiledSchema._create(binding, predicates, dataset_rules, wires, excluded_error)

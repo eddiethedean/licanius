@@ -470,9 +470,16 @@ class Decoder:
         return model
 
     def compile(self, model: type, name: str, predicates: Any = (), dataset_rules: Any = ()) -> CompiledSchema:
-        return _compile_resolved(
+        schema = _compile_resolved(
             model, predicates, dataset_rules, _Binder(self.resolver), model_name=name,
         )
+        _check_portable(schema)
+        return schema
+
+
+def _check_portable(schema: CompiledSchema) -> None:
+    if schema._excluded_error is not None:
+        raise _bounded(SchemaError(f"unsupported excluded field: {schema._excluded_error}"))
 
 
 def _validate_tree(
@@ -498,6 +505,7 @@ def export_contract(schema: CompiledSchema, *, limits: ContractLimits = _DEFAULT
     budget = Budget(limits)
     if type(schema) is not CompiledSchema:
         raise SchemaError("export_contract requires a CompiledSchema")
+    _check_portable(schema)
     try:
         _preflight_struct(schema._binding, budget)
         codec = Encoder(budget)

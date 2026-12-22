@@ -570,3 +570,38 @@ def test_compact_columns_validate_aliases_and_coerce_exact_cells():
     assert right.error_count == left.error_count == 1
     assert issues(right) == issues(left) == [(1, ("quantity",), "lower_bound", None)]
     assert right.failure_summary == left.failure_summary
+
+
+def _unsupported_declarations():
+    from decimal import Decimal
+    from enum import Flag
+
+    class Bits(Flag):
+        ONE = 1
+
+    class Child(lc.ValidationModel):
+        value: Annotated[int, lc.OneOf.from_enum(Bits)]
+
+    return [
+        dict, object, set[int], int | str, Decimal, list[dict], Annotated[int, lc.Email()],
+        Annotated[str, lc.Pattern("(")], Annotated[int, lc.OneOf.from_enum(Bits)], Child,
+    ]
+
+
+@pytest.mark.parametrize("annotation", _unsupported_declarations(), ids=str)
+@pytest.mark.parametrize("nested", [False, True])
+def test_models_can_exclude_unsupported_fields(annotation, nested):
+    base = type("Base", (lc.ValidationModel,), {"__annotations__": {"drop": annotation, "keep": int}})
+    model = type("Project", (base,), {}, project={"drop": lc.exclude()})
+    rows = [{"keep": 1}, {"keep": "1"}, {"keep": 1, "drop": 0}]
+    if nested:
+        model = type("Parent", (lc.ValidationModel,), {"__annotations__": {"child": model}})
+        rows = [{"child": row} for row in rows]
+    schema = model.compile()
+    report = lc.records.read(rows).validate(schema)
+    assert [(issue.row, issue.code) for issue in report.errors] == [(1, "type_mismatch"), (2, "extra_field")]
+    with pytest.raises(lc.SchemaError, match="unsupported excluded field"):
+        lc.export_contract(schema)
+    active = type("Active", (lc.ValidationModel,), {"__annotations__": {"value": annotation}})
+    with pytest.raises(lc.SchemaError):
+        active.compile()

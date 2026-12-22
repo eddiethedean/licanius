@@ -37,7 +37,7 @@ for report in (records, columns):
     ]
 ```
 
-A standalone consumer can import `load_contract` from `licanius.api` and its reader from the installed adapter. Export a schema with explicit predicates or dataset rules by passing those rules to `Model.compile()` before exporting.
+A standalone consumer can import `load_contract` from `licanius.api` and its reader from the installed adapter. Export a schema with explicit predicates or dataset rules by passing those rules to `Model.compile()` before exporting. An exclusion keeps the inherited declaration in the contract, so export raises `SchemaError` if the excluded field uses a type or rule that Licanius does not support. The model itself still compiles and validates.
 
 ## Compile scalar schemas at runtime
 
