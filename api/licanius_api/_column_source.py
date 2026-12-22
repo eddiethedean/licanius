@@ -69,7 +69,7 @@ def inspect_columns(
     if limit is not None and count > limit:
         raise LimitExceededError("max_rows", limit)
 
-    bound: list[object] | None = None if compact else [None] * len(root.active)
+    bound: list[object] | None = None if compact else [object()] * len(root.active)
     findings: list[ValidationIssue] = []
     total = 0
     summary: list[FailureCount] = []
