@@ -10,6 +10,13 @@ const defaults = Object.freeze({
   maxBatches: 65_536,
   summarize: false,
 });
+const recordDefaults = Object.freeze({
+  maxErrors: defaults.maxErrors,
+  memoryBudgetBytes: defaults.memoryBudgetBytes,
+  maxRows: 0xffff_ffff,
+  summarize: false,
+});
+const jsonDefaults = Object.freeze({ ...recordDefaults, maxJsonBytes: defaults.maxIpcBytes });
 const contractDefaults = Object.freeze({
   maxArtifactBytes: 2 * 1024 ** 2,
   maxDepth: 128,
@@ -33,6 +40,8 @@ const errorNames = {
   limit_exceeded: 'LimitExceededError',
   memory_budget: 'MemoryBudgetError',
   invalid_ipc: 'ArrowInputError',
+  invalid_json: 'JsonInputError',
+  invalid_records: 'RecordInputError',
   unsupported_ipc_transport: 'UnsupportedInputError',
   unsupported_ipc_version: 'UnsupportedInputError',
   unsupported_ipc_layout: 'UnsupportedInputError',
@@ -141,7 +150,7 @@ function native() {
   return addon;
 }
 
-function immutable(report, encodedIpcBytes = 0) {
+function immutable(report, encodedIpcBytes = 0, adapter = 'arrow') {
   const { errorCount = null, stage = null, unsupported = null, failureSummary = null } = report;
   const errors = report.errors.map(issue => Object.freeze({
     row: null, fieldIndex: null, field: null, component: null, ruleId: null,
@@ -160,7 +169,7 @@ function immutable(report, encodedIpcBytes = 0) {
     truncated: errorCount !== null && errorCount > BigInt(errors.length),
     errors: Object.freeze(errors),
     unsupported: unsupported === null ? null : Object.freeze({
-      adapter: 'arrow', operation: 'validate', ...unsupported, path: Object.freeze(unsupported.path),
+      adapter, operation: 'validate', ...unsupported, path: Object.freeze(unsupported.path),
     }),
     failureSummary: groups ? Object.freeze(groups) : null,
     encodedIpcBytes,
@@ -173,8 +182,35 @@ function loadContract(input, configuration) {
   const view = bytes(input);
   const library = native();
   const plan = invoke(() => library.loadNative(limits, ...view));
+  function records(input, configuration, single) {
+    const options = settings(configuration, recordDefaults);
+    const unsupported = invoke(() => plan.preflightRows(options, false));
+    if (unsupported) return immutable(unsupported, 0, 'records');
+    const { validateRecords } = require('./records.cjs');
+    return immutable(validateRecords(plan, options, input, single, bytes, LicaniusError, invoke), 0, 'records');
+  }
   return Object.freeze({
     modelName: plan.modelName,
+    validateRecord(input, configuration) {
+      return records(input, configuration, true);
+    },
+    validateRecords(input, configuration) {
+      return records(input, configuration, false);
+    },
+    validateJson(input, configuration) {
+      const options = settings(configuration, jsonDefaults);
+      const unsupported = invoke(() => plan.preflightRows(options, true));
+      if (unsupported) return immutable(unsupported, 0, 'json');
+      if (typeof input === 'string') {
+        if (!input.isWellFormed()) throw new LicaniusError('invalid_json', 'Malformed JSON text', 'JsonInputError');
+        if (Buffer.byteLength(input) > options.maxJsonBytes) {
+          throw new LicaniusError('limit_exceeded', 'maxJsonBytes exceeds its configured ceiling', 'LimitExceededError');
+        }
+        input = Buffer.from(input, 'utf8');
+      }
+      const view = bytes(input);
+      return immutable(invoke(() => plan.validateJson(options, options.maxJsonBytes, ...view)), 0, 'json');
+    },
     validateIpc(input, configuration) {
       const options = settings(configuration, defaults);
       const unsupported = invoke(() => plan.preflight(options, false));

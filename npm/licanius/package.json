@@ -1,7 +1,7 @@
 {
   "name": "licanius",
   "version": "0.15.0",
-  "description": "Strict native Apache Arrow validation using portable Licanius contracts",
+  "description": "Strict native validation for Apache Arrow, JavaScript records and JSON",
   "license": "MIT",
   "repository": {
     "type": "git",

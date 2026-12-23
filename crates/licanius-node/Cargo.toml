@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license = "MIT"
-description = "Node-API adapter for strict Licanius Arrow validation"
+description = "Node-API adapter for strict Arrow, JavaScript records and JSON validation"
 publish = false
 
 [lib]

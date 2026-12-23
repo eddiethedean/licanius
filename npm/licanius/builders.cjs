@@ -173,6 +173,9 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       };
       schema.validateIpc = (input, options) => schema.compile().validateIpc(input, options);
       schema.validateTable = (input, options) => schema.compile().validateTable(input, options);
+      schema.validateRecord = (input, options) => schema.compile().validateRecord(input, options);
+      schema.validateRecords = (input, options) => schema.compile().validateRecords(input, options);
+      schema.validateJson = (input, options) => schema.compile().validateJson(input, options);
     }
     if (scalar) schema.oneOf = values => add({ kind: 'one_of', values: members(kind, values) });
     if (scalar && !string && !binary) {
@@ -206,7 +209,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     // JavaScript normally discards surplus arguments. Reject them on
     // schema methods so an unsupported constraint cannot vanish silently.
     for (const [key, method] of Object.entries(schema)) {
-      if (key !== 'compile' && key !== 'validateIpc' && key !== 'validateTable') schema[key] = checked(method);
+      if (key !== 'compile' && !key.startsWith('validate')) schema[key] = checked(method);
     }
     nodes.set(schema, state);
     return Object.freeze(schema);

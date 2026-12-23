@@ -349,6 +349,8 @@ The [0.15 Node plan](phases/0.15.md) defines the synchronous contract loader and
 
 Match the published Python strict Arrow rules, metadata checks, logical nulls and deterministic diagnostic order. Exact counts and row coordinates use BigInt in JavaScript. A readable model schema mismatch returns metadata findings. Malformed input and exceeded limits raise. Run the unchanged published 14B fixture through both installed bindings. Require verified IPC coverage of all previously shipped layouts, including exact temporal or decimal parameters for layouts outside the Arrow JS table matrix.
 
+The Node package also validates plain JavaScript records and raw UTF-8 arrays of JSON records. Use `validateRecord`, `validateRecords` and `validateJson` on an object builder or compiled plan. Records use exact JavaScript types including BigInt for 64-bit integers. JSON validates numeric tokens before precision can be lost to a JavaScript Number. Both return bounded, ordered reports. See the [phase plan](phases/0.15.md#javascript-records-and-json) for options and unsupported declarations.
+
 ## Row validation and later explicit extensions
 
 Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7) and typed cross-field rules (0.10) use defined failure scopes, exact counts and stable ordering.

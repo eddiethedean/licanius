@@ -1,6 +1,6 @@
 # Licanius for Node.js
 
-Define models in JavaScript or TypeScript, or load an exported Licanius version 1 contract to validate CPU Arrow data. The Rust addon ships in the npm tarball. The IPC route needs no Apache Arrow JS installation. The table route uses the optional `apache-arrow@21.2.0` peer.
+Define models in JavaScript or TypeScript, or load an exported Licanius version 1 contract to validate CPU Arrow data, JavaScript records and JSON. The Rust addon ships in the npm tarball. The IPC route needs no Apache Arrow JS installation. The table route uses the optional `apache-arrow@21.2.0` peer.
 
 ## Install the candidate
 
@@ -95,3 +95,18 @@ Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or 
 The report is immutable. Row positions and exact counts are BigInts. For JSON, pass a replacer to `JSON.stringify` that converts each BigInt to its decimal string. Invalid data and metadata return reports. Malformed input, exhausted limits and insufficient managed workspace raise a `LicaniusError` with a stable `code`.
 
 The candidate targets Node 22.14+, 24.x and 26.x on Linux x64 and ARM64 with glibc 2.28+, macOS 15+ Apple Silicon and Windows x64. See the [support matrix and evidence gates](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#routes-and-supported-layouts) for layout coverage and qualification status.
+
+
+## Validating records and JSON
+
+```js
+import { lc } from 'licanius';
+
+const Reading = lc.object({ id: lc.uint64(), temperature: lc.float64().ge(-273.15) });
+
+Reading.validateRecord({ id: 9007199254740993n, temperature: 21.5 });
+Reading.validateRecords([{ id: 9007199254740993n, temperature: 21.5 }], { maxRows: 1 });
+Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
+```
+
+Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. Malformed JSON and duplicate keys throw a `LicaniusError`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. See the [input and option limits](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#javascript-records-and-json).

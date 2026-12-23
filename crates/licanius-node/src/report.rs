@@ -85,13 +85,13 @@ impl Report {
         }
     }
 
-    pub(crate) fn data(rows: u64, count: u64, options: Options, managed: usize) -> Self {
+    pub(crate) fn data(rows: u64, count: u64, summarize: bool, managed: usize) -> Self {
         Self {
             rows_examined: rows.into(),
             error_count: Some(count.into()),
             stage: Some("data".to_owned()),
             errors: Vec::new(),
-            failure_summary: options.summarize.then(Vec::new),
+            failure_summary: summarize.then(Vec::new),
             unsupported: None,
             managed_bytes: managed as f64,
             effective_workers: u32::from(rows != 0),
@@ -107,7 +107,7 @@ impl Report {
         options: Options,
         managed: usize,
     ) -> Result<Self> {
-        let mut result = Self::data(0, report.issue_count, options, managed);
+        let mut result = Self::data(0, report.issue_count, options.summarize, managed);
         result.stage = Some("metadata".to_owned());
         if options.summarize {
             result.failure_summary = Some(summary(
@@ -181,7 +181,7 @@ fn display_name(name: &str) -> String {
     BoundedText::<256>::new(name).as_str().to_owned()
 }
 
-fn bounded_path<'a>(
+pub(crate) fn bounded_path<'a>(
     parts: impl Iterator<Item = Either<&'a str, u32>> + Clone,
 ) -> (Vec<PathPart>, bool) {
     fn attempt<'a>(

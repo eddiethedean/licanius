@@ -54,7 +54,8 @@ impl ScalarRules {
             .map_err(CoreError::from_engine)
     }
 
-    pub(crate) fn check_text(
+    #[doc(hidden)]
+    pub fn check_text(
         &self,
         value: &str,
         scratch: &mut PatternScratch,

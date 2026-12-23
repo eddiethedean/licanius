@@ -1,5 +1,5 @@
-//! Synchronous Node-API boundary. The addon accepts ordinary ArrayBuffers
-//! only. No JavaScript callback runs while input bytes are being read.
+//! Synchronous Node-API boundary. Input byte views remain borrowed only
+//! during a native read. The records route snapshots one row at a time.
 #![deny(unsafe_code)]
 
 mod binding;
@@ -8,12 +8,18 @@ mod declaration;
 mod error;
 mod ipc;
 mod json;
+mod json_data;
+mod records;
 mod report;
+mod row;
 
 use licanius_core::{
     ArrowExecution, CoreError, WorkspacePlan, dataset, exact::SCHEMA_PREFLIGHT_BYTES, nested_arrow,
 };
-use napi::bindgen_prelude::ArrayBuffer;
+use napi::{
+    Env,
+    bindgen_prelude::{ArrayBuffer, Function, Unknown},
+};
 use napi_derive::napi;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -22,6 +28,7 @@ use contract::Contract;
 use error::{Result, fail, input, reserve};
 use ipc::Stream;
 use report::{Issue, Report};
+use row::{RowOptions, RowValidationOptions};
 
 #[napi(object, object_to_js = false)]
 pub struct LoadOptions {
@@ -147,6 +154,52 @@ impl NativeContract {
         }
         reservation(&self.0, options)?;
         Ok(None)
+    }
+
+    #[napi]
+    pub fn preflight_rows(
+        &self,
+        options: RowValidationOptions,
+        json: bool,
+    ) -> napi::Result<Option<Report>> {
+        RowOptions::try_from(options)?;
+        Ok(row::unsupported(&self.0, json).map(Report::unsupported))
+    }
+
+    #[napi]
+    pub fn validate_records<'env>(
+        &self,
+        env: Env,
+        options: RowValidationOptions,
+        length: u32,
+        snapshot: Function<'env, u32, Unknown<'env>>,
+    ) -> napi::Result<Report> {
+        let options = RowOptions::try_from(options)?;
+        if let Some(reason) = row::unsupported(&self.0, false) {
+            return Ok(Report::unsupported(reason));
+        }
+        records::validate(&self.0, &options, env, length, snapshot)
+    }
+
+    #[napi]
+    pub fn validate_json(
+        &self,
+        options: RowValidationOptions,
+        max_json_bytes: f64,
+        offset: f64,
+        length: f64,
+        buffer: ArrayBuffer<'_>,
+    ) -> napi::Result<Report> {
+        let options = RowOptions::try_from(options)?;
+        if let Some(reason) = row::unsupported(&self.0, true) {
+            return Ok(Report::unsupported(reason));
+        }
+        let limit = size(max_json_bytes)?;
+        let input = view(&buffer, offset, length)?;
+        if input.len() > limit {
+            return Err(error::limit("maxJsonBytes", limit).into());
+        }
+        json_data::validate(&self.0, &options, input).map_err(Into::into)
     }
 
     #[napi]
@@ -301,7 +354,7 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
             let mut output = Report::data(
                 report.rows_examined,
                 count(report.error_count)?,
-                options,
+                options.summarize,
                 managed,
             );
             if let Some(summary) = report.summary.as_ref() {
@@ -339,7 +392,7 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
             let mut output = Report::data(
                 workspace.rows_examined,
                 count(workspace.error_count)?,
-                options,
+                options.summarize,
                 managed,
             );
             if let Some(summary) = workspace.counts.as_ref() {

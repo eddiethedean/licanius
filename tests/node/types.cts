@@ -18,3 +18,13 @@ const compiled: licanius.CompiledContract = Reading.compile();
 // @ts-expect-error Inferred scalars keep bigint.
 const small: licanius.lc.Infer<typeof Reading> = { ...reading, at: 3 };
 void [reading, compiled, small];
+
+const sources = lc.object({ id: lc.uint64(), label: lc.string() });
+sources.validateRecord({ id: 1n, label: 'example' });
+sources.validateRecords([{ id: 1n, label: 'example' }] as const, { maxRows: 1 });
+sources.compile().validateJson(new TextEncoder().encode('[{"id":1,"label":"example"}]'), { maxJsonBytes: 1024 });
+sources.validateJson('[]');
+// @ts-expect-error JSON accepts only text and byte views.
+sources.validateJson([{ id: 1n }]);
+// @ts-expect-error Records options do not accept an IPC transport limit.
+sources.validateRecords([], { maxIpcBytes: 1 });

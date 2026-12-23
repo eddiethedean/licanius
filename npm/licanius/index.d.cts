@@ -14,6 +14,17 @@ export interface ValidationOptions {
   summarize?: boolean;
 }
 
+export interface RecordValidationOptions {
+  maxErrors?: number;
+  memoryBudgetBytes?: number;
+  maxRows?: number;
+  summarize?: boolean;
+}
+
+export interface JsonValidationOptions extends RecordValidationOptions {
+  maxJsonBytes?: number;
+}
+
 export type DiagnosticPath = readonly (string | number)[];
 
 export interface ValidationIssue {
@@ -40,7 +51,7 @@ export interface FailureCount {
 }
 
 export interface UnsupportedReason {
-  readonly adapter: 'arrow';
+  readonly adapter: 'arrow' | 'records' | 'json';
   readonly operation: 'validate';
   readonly feature: string;
   readonly path: DiagnosticPath;
@@ -77,6 +88,9 @@ export interface CompiledContract {
   readonly modelName: string;
   validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
   validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
+  validateRecord(record: unknown, options?: RecordValidationOptions): ValidationReport;
+  validateRecords(records: readonly unknown[], options?: RecordValidationOptions): ValidationReport;
+  validateJson(input: string | Uint8Array, options?: JsonValidationOptions): ValidationReport;
 }
 
 export class LicaniusError extends Error {
@@ -161,6 +175,9 @@ export namespace lc {
     compile(options?: CompileOptions): CompiledContract & Schema<T>;
     validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
     validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
+    validateRecord(record: unknown, options?: RecordValidationOptions): ValidationReport;
+    validateRecords(records: readonly unknown[], options?: RecordValidationOptions): ValidationReport;
+    validateJson(input: string | Uint8Array, options?: JsonValidationOptions): ValidationReport;
   }
 
   type Builder = Field<unknown> | ObjectSchema<unknown>;

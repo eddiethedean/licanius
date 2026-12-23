@@ -27,6 +27,15 @@ pub struct Contract {
     pub physical_names: Vec<String>,
     pub unsupported: Option<Unsupported>,
     pub table_unsupported: Option<Unsupported>,
+    pub host: HostPlan,
+}
+
+pub struct HostPlan {
+    pub tree: Arc<Node>,
+    pub names: Vec<String>,
+    pub nested_bindings: HashMap<usize, Bindings>,
+    pub unsupported: Option<Unsupported>,
+    pub json_unsupported: Option<Unsupported>,
 }
 
 pub struct Unsupported {
@@ -64,6 +73,9 @@ struct Builder<'a, 'b> {
     nested: bool,
     unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
+    host_bindings: HashMap<usize, Bindings>,
+    host_unsupported: Option<Unsupported>,
+    json_unsupported: Option<Unsupported>,
 }
 
 pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
@@ -120,6 +132,9 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         nested,
         unsupported: None,
         table_unsupported: None,
+        host_bindings: HashMap::new(),
+        host_unsupported: None,
+        json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
     let mut compiled =
@@ -131,7 +146,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
             .map_err(|_| schema("invalid exact rule plan"))?;
     }
     let nested = nested
-        .then(|| NestedSchema::new(tree, builder.names, &compiled))
+        .then(|| NestedSchema::new(Arc::clone(&tree), builder.names.clone(), &compiled))
         .transpose()
         .map_err(|_| schema("invalid nested schema"))?;
 
@@ -147,6 +162,18 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
             .map_err(|_| schema("invalid portable dataset declarations"))?;
         compiled.set_dataset(plan);
     }
+    let host = HostPlan {
+        tree,
+        names: builder.names,
+        nested_bindings: builder.host_bindings,
+        unsupported: builder.host_unsupported.or_else(|| {
+            (compiled.predicates().is_some() || compiled.dataset().is_some()).then(|| Unsupported {
+                feature: "record_predicates_or_dataset_rules",
+                path: Vec::new(),
+            })
+        }),
+        json_unsupported: builder.json_unsupported,
+    };
     Ok(Contract {
         model_name: model_name.to_owned(),
         schema: compiled,
@@ -155,6 +182,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         physical_names: builder.physical_names,
         unsupported: builder.unsupported,
         table_unsupported: builder.table_unsupported,
+        host,
     })
 }
 
@@ -395,6 +423,7 @@ impl Builder<'_, '_> {
                 }
                 if retained && is_active {
                     self.reject("arrow_embedded_format", path);
+                    Self::reject_host(&mut self.host_unsupported, "embedded_format", path);
                 }
             }
             if !root && retained && (ignore_extras || !excluded.is_empty()) {
@@ -449,6 +478,15 @@ impl Builder<'_, '_> {
         }
     }
 
+    fn reject_host(target: &mut Option<Unsupported>, feature: &'static str, path: &[String]) {
+        if target.is_none() {
+            *target = Some(Unsupported {
+                feature,
+                path: path.to_vec(),
+            });
+        }
+    }
+
     fn node(
         &mut self,
         entry: &Object,
@@ -464,7 +502,12 @@ impl Builder<'_, '_> {
                 if !rules.is_empty() {
                     return Err(schema("structs admit no scalar rules"));
                 }
-                self.structure(entry, depth + 1, path, false, retained)?.0
+                let (node, bindings) = self.structure(entry, depth + 1, path, false, retained)?;
+                if retained {
+                    self.host_bindings
+                        .insert(Arc::as_ptr(&node) as usize, bindings);
+                }
+                node
             }
             "list" => {
                 keys(entry, &["kind", "item"], &[])?;
@@ -533,6 +576,18 @@ impl Builder<'_, '_> {
                     (ArrowStorage::Flat, None)
                 };
                 if retained {
+                    if storage != ArrowStorage::Flat
+                        || exact.is_some()
+                        || matches!(
+                            primitive,
+                            PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary
+                        )
+                    {
+                        Self::reject_host(&mut self.host_unsupported, "arrow_only_storage", path);
+                    }
+                    if matches!(primitive, PrimitiveType::Binary) {
+                        Self::reject_host(&mut self.json_unsupported, "json_binary", path);
+                    }
                     if self.nested && storage != ArrowStorage::Flat {
                         self.reject("arrow_nested_storage", path);
                     }

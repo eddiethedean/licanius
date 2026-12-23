@@ -326,9 +326,9 @@ Save and reuse a compiled validation schema across deployments. The [portable co
 
 ## 0.15.0 — Node.js Arrow validation
 
-> **User story** As a Node.js developer, I want to define models in JavaScript or TypeScript, or reuse a Python contract, and validate Arrow IPC data and supported Arrow JS tables.
+> **User story** As a Node.js developer, I want to define models in JavaScript or TypeScript, or reuse a Python contract, and validate Arrow IPC data, supported Arrow JS tables, JavaScript records and JSON.
 
-Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.14 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC route and supported Apache Arrow JS table route together.
+Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.14 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC, supported Apache Arrow JS tables, plain JavaScript records and UTF-8 JSON together.
 
 The [0.15 phase plan](docs/phases/0.15.md) proposes the synchronous API, input and ownership contract, Node support matrix, and release evidence. Verify the unchanged published 14B fixture on the installed IPC path first. Then add Arrow JS tables and measure the complete table path. Rehearse a clean npm candidate install early.
 
@@ -340,6 +340,8 @@ The [0.15 phase plan](docs/phases/0.15.md) proposes the synchronous API, input a
 - **15D — one model in Python and JavaScript.** Exercise the standalone `licanius.arrow` import and the facade on the Python side. Load the unchanged contract artifact exported by the installed 0.14 package through the public APIs of both installed bindings. Validate the same Arrow IPC data in Python and plain JavaScript. Match the oracle on exact type parameters, acceptance, failure counts, and ordered capped row positions, paths and codes. Verify round trips for shared schemas and rules, publish runnable examples and fixtures, and check unknown versions and unsupported declarations.
 - **15E — producer and transport conformance.** For each declared Arrow JS producer version, verify exact layout, metadata, slices, batches, nulls, full-width integers and unsupported input behavior against independent fixtures and the IPC route. Check known reservations before encoding or copying and establish buffer lifetimes before claiming a copy-free route. For the previously shipped Arrow type families, verify a public Node route and matched Python results through the coverage matrix. Record fallback routes and certify the temporal/decimal domains and inherited nested layouts with installed artifacts.
 - **15F — JavaScript and TypeScript model authoring.** Ship [immutable `lc` builders and `lc.Infer`](docs/phases/0.15.md#authoring-models-in-node). Compile strict schema declarations without Python. Check immutable reuse, nested type inference, exact literals, invalid schemas, independent compilation limits and both installed Arrow routes against independent 14B expectations. Cover the logical row type portion of [#100](https://github.com/eddiethedean/licanius/issues/100). Normalized output remains a follow-up.
+- **15G — JavaScript records and JSON.** Validate prepared JavaScript records and raw JSON through the installed Node package using the shared scalar rules. Verify strict types, exact 64-bit values, nested paths, malformed JSON and duplicates, ownership, caps, limits, and unsupported contracts. Benchmark prepared records and UTF-8 JSON independently against pinned Ajv, Typia and Zod with exact counts and matched diagnostic prefixes.
+
 
 ## Scope shared by the Arrow phases
 

@@ -32,9 +32,10 @@ async function importPeer(name) {
   return import(name);
 }
 
-async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
-  const records = JSON.parse(readFileSync(fixture, "utf8"));
-  if (records.length !== expectedRows) throw new Error("unexpected fixture length");
+async function prepareRows({ engine, fixture, cap, rows: expectedRows, parseJson = false }) {
+  const input = readFileSync(fixture);
+  const prepared = parseJson ? null : JSON.parse(input);
+  if (prepared !== null && prepared.length !== expectedRows) throw new Error("unexpected fixture length");
   let getIssues;
   let fieldName;
   if (engine === "ajv") {
@@ -75,6 +76,8 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
   }
 
   return () => {
+    const records = prepared ?? JSON.parse(input);
+    if (records.length !== expectedRows) throw new Error("unexpected fixture length");
     let count = 0;
     const details = [];
     for (let row = 0; row < records.length; row++) {
@@ -93,6 +96,29 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
       }
     }
     return { count, valid: count === 0, details };
+  };
+}
+
+async function prepareNodeRecords({ fixture, rows, cap, parseJson }) {
+  const { lc } = await importPeer("licanius");
+  const plan = lc.object({
+    id: lc.uint32().ge(1),
+    score: lc.float64().between(0, 100),
+    active: lc.boolean(),
+  }).compile();
+  const input = readFileSync(fixture);
+  const prepared = parseJson ? null : JSON.parse(input);
+  const options = { maxErrors: cap };
+  return () => {
+    const report = parseJson ? plan.validateJson(input, options) : plan.validateRecords(prepared, options);
+    if (report.rowsExamined !== BigInt(rows) || report.truncated !== (report.errorCount > cap)) {
+      throw new Error("inconsistent Licanius report");
+    }
+    return {
+      valid: report.valid, count: Number(report.errorCount),
+      details: report.errors.map(({ row, fieldIndex, code }) => [Number(row), fieldIndex, code]),
+      managed_bytes: report.managedBytes,
+    };
   };
 }
 
@@ -265,17 +291,23 @@ function verifyPrototypeReport(report, settings) {
 
 async function main(settings) {
   const isPrototype = Boolean(settings.prototypeAddon);
+  const setupStart = process.hrtime.bigint();
   let call;
-  if (isPrototype) call = await preparePrototype(settings);
+  if (settings.engine === "node-licanius-rows") call = await prepareNodeRecords(settings);
+  else if (isPrototype) call = await preparePrototype(settings);
   else if (settings.layout === "rows") call = await prepareRows(settings);
   else if (settings.engine === "arrow-js") call = await prepareArrowJS(settings);
   else if (settings.engine === "duckdb-wasm") call = await prepareDuckDB(settings);
   else call = await preparePolars(settings);
 
   const callAsync = settings.engine === "frictionless";
+  const setup = Number(process.hrtime.bigint() - setupStart);
+  const warmups = [];
   for (let index = 0; index < settings.warmups; index++) {
+    const start = process.hrtime.bigint();
     if (callAsync) await call();
     else call();
+    warmups.push(Number(process.hrtime.bigint() - start));
   }
   const input = createInterface({ input: process.stdin });
   const started = input[Symbol.asyncIterator]().next();
@@ -292,7 +324,7 @@ async function main(settings) {
     timings.push(Number(process.hrtime.bigint() - start));
     outputs.push(isPrototype ? verifyPrototypeReport(result, settings) : result);
   }
-  console.log(JSON.stringify({ phase: "result", timings_ns: timings, outputs }));
+  console.log(JSON.stringify({ phase: "result", setup_ns: setup, warmups_ns: warmups, timings_ns: timings, outputs }));
 }
 
 await main(JSON.parse(process.argv[2]));

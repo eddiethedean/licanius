@@ -134,6 +134,21 @@ Fixture preparation, decoding, schema setup, and DuckDB import and ordinal const
 
 The runner checks the wheel installation against the supplied artifact and every measured result against the fixture oracle. JSON evidence defaults to `benchmarks/results/cross-language.json` and contains the wheel and fixture hashes, resolved Node package versions by engine, the lockfile hash, all timings, checked results, and RSS samples. This is research evidence for synthetic validation, independent of release gates. Use `--case arrow-u64:1000000:sparse:100` or `--engine ajv` to select a smaller comparison. The case format is `LAYOUT:ROWS:DISTRIBUTION:CAP`.
 
+### Phase 0.15 Node records and JSON
+
+Use the same peer lockfile and compile the Typia validator before timing. Install the
+verified candidate tarball into the peer project, ideally a temporary copy with a
+clean dependency install. Run `benchmarks/node/compare_rows.py` from the candidate
+checkout with `--project`, `--bundle` and `--output`. The project must include
+`peers.mjs`, the lockfile, and `build/typia.js` from `npm run build`.
+
+The prepared-record cases start with decoded JavaScript objects. The raw JSON
+cases include decoding and parsing the same byte views in each call. Keep the
+two groups separate. The peer pipelines use `JSON.parse`. The fixture uses unique
+keys, small integral IDs and explicit fractional scores, and each result is
+checked for exact counts and ordered details before it contributes to the
+comparison.
+
 ### Native Node.js prototype
 
 The isolated Node-API addon calls the same `licanius-core` schema, Arrow execution, and workspace planner as the Python binding. Its synchronous JavaScript wrapper accepts trusted, uncompressed Arrow IPC streams or Apache Arrow JS tables. The prototype supports strict UInt32, UInt64, Float64, and Bool columns, value nullability, and inclusive numeric bounds. Schema bounds are supplied as strings so a UInt64 bound can be declared exactly. The limit is 128 MiB of IPC per input, 4,096 record batches, 64 fields, and a cap of 1,024 diagnostics. The schema and managed scratch are distinct from IPC buffers, decoded input, and JavaScript report objects. This is an experimental benchmark interface. [Node-API addon source](https://github.com/eddiethedean/licanius/tree/75b2c0db877ba3850a1c0cb4f828eba1e2591637/benchmarks/cross_language/node_prototype)
