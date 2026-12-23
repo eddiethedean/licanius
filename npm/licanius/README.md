@@ -110,3 +110,21 @@ Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
 ```
 
 Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. Malformed JSON and duplicate keys throw a `LicaniusError`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. See the [input and option limits](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#javascript-records-and-json).
+
+### Trusted JavaScript records
+
+Use `{ trusted: true }` on `validateRecords` or `validateRecord` only when you control how the objects were created. The default checks descriptors before reading values. Trusted mode can read properties directly, which may run getters or proxy traps. Supply stable, dense arrays of plain records with only own enumerable string data properties. Avoid accessors, proxies, symbols and hidden properties.
+
+```js
+import { lc } from 'licanius';
+
+const Result = lc.object({
+  id: lc.uint32().positive(),
+  score: lc.float64().between(0, 100),
+  active: lc.boolean(),
+});
+const rows = [{ id: 1, score: 91.5, active: true }];
+const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
+```
+
+The fast path specializes small flat Number and Boolean schemas with optional bounds and nullability. It preserves strict value types, exact counts and ordered findings. Other rules, summaries and environments that disable dynamic code generation use the checked validator. JSON and Arrow do not accept this option.

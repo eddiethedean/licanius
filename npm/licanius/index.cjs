@@ -16,6 +16,7 @@ const recordDefaults = Object.freeze({
   maxRows: 0xffff_ffff,
   summarize: false,
 });
+const jsRecordDefaults = Object.freeze({ ...recordDefaults, trusted: false });
 const jsonDefaults = Object.freeze({ ...recordDefaults, maxJsonBytes: defaults.maxIpcBytes });
 const contractDefaults = Object.freeze({
   maxArtifactBytes: 2 * 1024 ** 2,
@@ -183,7 +184,7 @@ function loadContract(input, configuration) {
   const library = native();
   const plan = invoke(() => library.loadNative(limits, ...view));
   function records(input, configuration, single) {
-    const options = settings(configuration, recordDefaults);
+    const options = settings(configuration, jsRecordDefaults);
     const unsupported = invoke(() => plan.preflightRows(options, false));
     if (unsupported) return immutable(unsupported, 0, 'records');
     const { validateRecords } = require('./records.cjs');

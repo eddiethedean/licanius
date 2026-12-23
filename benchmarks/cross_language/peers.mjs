@@ -99,7 +99,7 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows, parseJson
   };
 }
 
-async function prepareNodeRecords({ fixture, rows, cap, parseJson }) {
+async function prepareNodeRecords({ engine, fixture, rows, cap, parseJson }) {
   const { lc } = await importPeer("licanius");
   const plan = lc.object({
     id: lc.uint32().ge(1),
@@ -108,7 +108,9 @@ async function prepareNodeRecords({ fixture, rows, cap, parseJson }) {
   }).compile();
   const input = readFileSync(fixture);
   const prepared = parseJson ? null : JSON.parse(input);
-  const options = { maxErrors: cap };
+  const trusted = engine === "node-licanius-trusted";
+  if (trusted && parseJson) throw new Error("Trusted access is only for prepared records");
+  const options = trusted ? { maxErrors: cap, trusted: true } : { maxErrors: cap };
   return () => {
     const report = parseJson ? plan.validateJson(input, options) : plan.validateRecords(prepared, options);
     if (report.rowsExamined !== BigInt(rows) || report.truncated !== (report.errorCount > cap)) {
@@ -293,8 +295,9 @@ async function main(settings) {
   const isPrototype = Boolean(settings.prototypeAddon);
   const setupStart = process.hrtime.bigint();
   let call;
-  if (settings.engine === "node-licanius-rows") call = await prepareNodeRecords(settings);
-  else if (isPrototype) call = await preparePrototype(settings);
+  if (settings.engine === "node-licanius-rows" || settings.engine === "node-licanius-trusted") {
+    call = await prepareNodeRecords(settings);
+  } else if (isPrototype) call = await preparePrototype(settings);
   else if (settings.layout === "rows") call = await prepareRows(settings);
   else if (settings.engine === "arrow-js") call = await prepareArrowJS(settings);
   else if (settings.engine === "duckdb-wasm") call = await prepareDuckDB(settings);

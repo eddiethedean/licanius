@@ -28,3 +28,12 @@ sources.validateJson('[]');
 sources.validateJson([{ id: 1n }]);
 // @ts-expect-error Records options do not accept an IPC transport limit.
 sources.validateRecords([], { maxIpcBytes: 1 });
+
+const direct: licanius.RecordValidationOptions = { trusted: true, maxErrors: 2 };
+sources.validateRecords([], direct);
+compiled.validateRecord(reading, { trusted: false });
+compiled.validateRecords([], { trusted: true });
+// @ts-expect-error Trusted reads require a boolean.
+sources.validateRecords([], { trusted: 'true' });
+// @ts-expect-error Trusted reads apply to JavaScript records only.
+compiled.validateJson('[]', { trusted: true });

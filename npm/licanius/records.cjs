@@ -110,24 +110,34 @@ function validateRecords(plan, options, input, single, bytes, ErrorType, invoke)
     return true;
   }
 
-  function next(index) {
+  const length = rows.length;
+  let scan;
+  function next(index, countOnly) {
     // The first callback runs after the native count and workspace checks.
-    if (index === 0 && rows.length > 1) {
+    if (index === 0 && (length > 1 || options.trusted)) {
       keys = plan.recordKeys();
-      if (keys) cells = new Float64Array(Math.min(8192, rows.length * keys.length * 2));
+      if (keys && options.trusted && !options.summarize) {
+        scan = require('./trusted.cjs').scanner(plan, keys);
+      }
+      if (keys && !scan) cells = new Float64Array(Math.min(8192, length * keys.length * 2));
+    }
+    if (scan) {
+      const run = scan(rows, index, length, countOnly);
+      // Resume the generated loop immediately after this exceptional row.
+      return run ?? snapshot(slot(rows, index));
     }
     const first = slot(rows, index);
     if (!keys || !pack(first, 0)) return snapshot(first);
     const width = keys.length * 2;
     let used = width;
-    while (++index < rows.length && used + width <= cells.length) {
+    while (++index < length && used + width <= cells.length) {
       if (!pack(slot(rows, index), used)) break;
       used += width;
     }
     return [5, cells.subarray(0, used)];
   }
 
-  return invoke(() => plan.validateRecords(options, rows.length, next));
+  return invoke(() => plan.validateRecords(options, length, options.trusted, next));
 }
 
 module.exports = { validateRecords };

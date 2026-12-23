@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--project", type=Path, required=True, help="Peer project with the candidate tarball installed")
     parser.add_argument("--bundle", type=Path, required=True, help="Verified Node candidate bundle directory")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--records-only", action="store_true", help="Skip raw JSON timings")
     parser.add_argument("--case", type=Case.parse, action="append")
     args = parser.parse_args()
     project = args.project.resolve()
@@ -64,6 +65,7 @@ def main():
             "json": "Existing UTF-8 bytes through parsing, validation and report. Peers use JSON.parse.",
         },
         "notes": [
+            "node-licanius-trusted opts into direct property access on stable plain records.",
             "The JSON corpus uses integer ID tokens, fractional score tokens and unique object keys.",
             "Licanius checks strict token types and duplicate decoded keys. JSON.parse loses those distinctions.",
             "Zod constructs regular parse output per row. Only reports are retained.",
@@ -82,7 +84,12 @@ def main():
         "fixtures": {}, "runs": [], "summary": [],
     }
 
-    jobs = [(case, route, engine) for case in cases for route in ("records", "json") for engine in ENGINES]
+    engines = {"records": (*ENGINES, "node-licanius-trusted")}
+    if args.records_only:
+        del description["input_boundaries"]["json"]
+    else:
+        engines["json"] = ENGINES
+    jobs = [(case, route, engine) for case in cases for route, peers in engines.items() for engine in peers]
     randomizer = random.Random(SEED)
     with tempfile.TemporaryDirectory(prefix="licanius-node-rows-") as tmp:
         paths = {case.fixture_name: write_fixture(case, Path(tmp)) for case in cases}

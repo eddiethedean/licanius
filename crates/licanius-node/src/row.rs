@@ -253,6 +253,22 @@ impl<'a> Scan<'a> {
         Ok(())
     }
 
+    // At a row boundary no subsequent finding can replace a retained
+    // sample from an earlier row. Summaries still require per-field codes.
+    pub fn count_only(&self) -> bool {
+        self.summary.is_none() && self.samples.len() == self.cap
+    }
+
+    pub fn advance_run(&mut self, rows: u32, failures: u64) -> Result<()> {
+        debug_assert!(failures == 0 || self.count_only());
+        self.count = self
+            .count
+            .checked_add(failures)
+            .ok_or(CoreError::CountOverflow("row finding count overflow"))?;
+        self.row += u64::from(rows);
+        Ok(())
+    }
+
     pub fn record(&mut self, location: Location, code: ErrorCode) -> Result<()> {
         self.add(location, code, None)
     }

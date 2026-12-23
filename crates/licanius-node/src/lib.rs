@@ -18,7 +18,7 @@ use licanius_core::{
 };
 use napi::{
     Env,
-    bindgen_prelude::{ArrayBuffer, Function, Unknown},
+    bindgen_prelude::{ArrayBuffer, FnArgs, Function, Unknown},
 };
 use napi_derive::napi;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -172,18 +172,24 @@ impl NativeContract {
     }
 
     #[napi]
+    pub fn trusted_fields(&self) -> Option<Vec<records::TrustedField>> {
+        records::trusted_fields(&self.0)
+    }
+
+    #[napi]
     pub fn validate_records<'env>(
         &self,
         env: Env,
         options: RowValidationOptions,
         length: u32,
-        snapshot: Function<'env, u32, Unknown<'env>>,
+        trusted: bool,
+        snapshot: Function<'env, FnArgs<(u32, bool)>, Unknown<'env>>,
     ) -> napi::Result<Report> {
         let options = RowOptions::try_from(options)?;
         if let Some(reason) = row::unsupported(&self.0, false) {
             return Ok(Report::unsupported(reason));
         }
-        records::validate(&self.0, &options, env, length, snapshot)
+        records::validate(&self.0, &options, env, length, trusted, snapshot)
     }
 
     #[napi]

@@ -1,10 +1,12 @@
 //! Consume a private scalar batch or one general row descriptor. No
 //! borrowed JS storage or local handle survives the callback's scope.
-use licanius_core::{CompiledField, ErrorCode, PrimitiveType, ScalarValue, nested::Node};
+use licanius_core::{
+    BoundValue, CompiledField, ErrorCode, PrimitiveType, ScalarValue, nested::Node,
+};
 use napi::{
     Env, JsString, ValueType,
     bindgen_prelude::{
-        Array, BigInt, Float64ArraySlice, FromNapiValue, Function, Uint8ArraySlice, Unknown,
+        Array, BigInt, Float64ArraySlice, FnArgs, FromNapiValue, Function, Uint8ArraySlice, Unknown,
     },
 };
 
@@ -49,12 +51,70 @@ pub fn batch_keys(contract: &Contract) -> Option<Vec<&str>> {
     })
 }
 
+// Only expose resolved scalar constraints. The JS compiler never receives
+// contract source or expressions, and falls back for every other rule.
+#[napi_derive::napi(object, object_from_js = false)]
+pub struct TrustedField {
+    pub kind: String,
+    pub nullable: bool,
+    pub lower: Option<f64>,
+    pub upper: Option<f64>,
+    pub open_lower: bool,
+    pub open_upper: bool,
+}
+
+pub fn trusted_fields(contract: &Contract) -> Option<Vec<TrustedField>> {
+    use PrimitiveType::*;
+    if !batchable(contract) || contract.bindings.fields.len() > 16 {
+        return None;
+    }
+    contract
+        .schema
+        .compiled_fields()
+        .map(|field| {
+            let spec = field.spec();
+            if field.scalar_rules().is_some() || spec.rules != Default::default() {
+                return None;
+            }
+            let (kind, min, max) = match spec.primitive {
+                Int8 => ("int", Some(i8::MIN as f64), Some(i8::MAX as f64)),
+                Int16 => ("int", Some(i16::MIN as f64), Some(i16::MAX as f64)),
+                Int32 => ("int", Some(i32::MIN as f64), Some(i32::MAX as f64)),
+                UInt8 => ("int", Some(0.), Some(u8::MAX as f64)),
+                UInt16 => ("int", Some(0.), Some(u16::MAX as f64)),
+                UInt32 => ("int", Some(0.), Some(u32::MAX as f64)),
+                Float32 => ("f32", None, None),
+                Float64 => ("f64", None, None),
+                Bool => ("bool", None, None),
+                _ => return None,
+            };
+            // Integer declarations above are at most 32 bits. The contract
+            // compiler has already checked explicit bounds against that width.
+            let number = |bound: licanius_core::Bound| match bound.value {
+                BoundValue::Integer(n) => n as f64,
+                BoundValue::Signed(n) => n as f64,
+                BoundValue::Float(n) => n,
+                BoundValue::Boolean(_) => unreachable!("boolean bounds rejected at load"),
+            };
+            Some(TrustedField {
+                kind: kind.to_owned(),
+                nullable: spec.nullable,
+                lower: spec.lower.map(number).or(min),
+                upper: spec.upper.map(number).or(max),
+                open_lower: spec.lower.is_some_and(|b| !b.inclusive),
+                open_upper: spec.upper.is_some_and(|b| !b.inclusive),
+            })
+        })
+        .collect()
+}
+
 pub fn validate<'env>(
     contract: &Contract,
     options: &RowOptions,
     env: Env,
     length: u32,
-    snapshot: Function<'env, u32, Unknown<'env>>,
+    trusted: bool,
+    snapshot: Function<'env, FnArgs<(u32, bool)>, Unknown<'env>>,
 ) -> napi::Result<Report> {
     row::check_count(length as usize, options.max_rows)?;
     let batch = batchable(contract);
@@ -63,8 +123,24 @@ pub fn validate<'env>(
     while scan.row < u64::from(length) {
         let index = scan.row as u32;
         env.run_in_scope(|| {
-            let input = snapshot.call(index)?;
+            let count_only = scan.count_only();
+            let input = snapshot.call((index, count_only).into())?;
             let container = descriptor(input)?;
+            if let Some((6, run)) = container {
+                let rows = get::<u32>(&run, 1)?;
+                let failures = crate::size(get(&run, 2)?)? as u64;
+                if !trusted
+                    || !batch
+                    || rows == 0
+                    || rows > length - index
+                    || (failures != 0 && !count_only)
+                    || failures > u64::from(rows) * contract.bindings.fields.len() as u64
+                {
+                    return Err(fail("invalid_records", "invalid trusted record run").into());
+                }
+                scan.advance_run(rows, failures)?;
+                return Ok(());
+            }
             if let Some((5, packed)) = container {
                 let cells: Float64ArraySlice<'_> = get(&packed, 1)?;
                 let width = contract.bindings.fields.len() * 2;

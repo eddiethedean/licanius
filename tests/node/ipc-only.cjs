@@ -184,4 +184,91 @@ for (const report of [plan.validateRecords(portableRows), plan.validateJson(port
 const encoded = loadContract(readFileSync(join(process.argv[2], 'encoded.json')));
 assert.equal(encoded.validateRecords(null).unsupported.adapter, 'records');
 assert.equal(encoded.validateJson(null).unsupported.feature, 'arrow_only_storage');
+// Trusted reads share the checked report and may resume after irregular
+// shapes. The first invalid row exceeds a one-issue prefix on its own.
+const trustedModel = lc.object({
+  id: lc.uint32().gt(0), score: lc.float64().between(0, 100), active: lc.boolean(),
+});
+const trustedPlan = trustedModel.compile();
+const good = Object.freeze({ id: 1, score: -0, active: true });
+const failures = Object.freeze({ id: 0, score: 101, active: false });
+const trustedRows = Object.freeze([
+  good, failures, good, { id: 1.5, score: -1, active: 1 },
+  { id: 0, score: 'wrong', active: false }, // discard partial count on fallback
+  { id: 0, active: true }, { ...good, x: 0 }, false, good,
+  Object.assign(Object.create(null), { active: true, score: NaN, id: 2 ** 32 }),
+  { id: 3, score: 0, active: null }, good,
+]);
+const trustedExpected = [
+  [1n, 'id', 'lower_bound'], [1n, 'score', 'upper_bound'],
+  [3n, 'id', 'type_mismatch'], [3n, 'score', 'lower_bound'], [3n, 'active', 'type_mismatch'],
+  [4n, 'id', 'lower_bound'], [4n, 'score', 'type_mismatch'],
+  [5n, 'id', 'lower_bound'], [5n, 'score', 'missing_field'], [6n, 'x', 'extra_field'],
+  [7n, 'invalid_row'], [9n, 'id', 'out_of_range'], [9n, 'score', 'non_finite'],
+  [10n, 'active', 'null_not_allowed'],
+];
+for (const schema of [trustedModel, trustedPlan]) {
+  for (const maxErrors of [0, 1, 2, 5, 100]) {
+    const options = { trusted: true, maxErrors };
+    const result = schema.validateRecords(trustedRows, options);
+    assert.deepEqual(result, schema.validateRecords(trustedRows, { maxErrors }));
+    assert.equal(result.rowsExamined, 12n);
+    assert.equal(result.errorCount, 14n);
+    assert.deepEqual(result.errors.map(e => [e.row, ...e.path, e.code]), trustedExpected.slice(0, maxErrors));
+    assert.deepEqual(schema.validateRecords(trustedRows, { ...options, memoryBudgetBytes: result.managedBytes }), result);
+    assert.throws(() => schema.validateRecords(trustedRows, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
+      { code: 'memory_budget' });
+  }
+  assert.deepEqual(schema.validateRecords(trustedRows, { trusted: true, summarize: true }),
+    schema.validateRecords(trustedRows, { summarize: true }));
+  assert.deepEqual(schema.validateRecord(failures, { trusted: true }), schema.validateRecord(failures));
+  assert.equal(schema.validateRecords([], { trusted: true }).rowsExamined, 0n);
+  assert.throws(() => schema.validateRecords([good, , good], { trusted: true }), { code: 'invalid_records' });
+  assert.throws(() => schema.validateRecords([good], { trusted: 1 }), { code: 'invalid_options' });
+  assert.throws(() => schema.validateJson('[]', { trusted: true }), { code: 'invalid_options' });
+  assert.throws(() => schema.validateRecords([failures, { ...good, score: 'a'.repeat(1048577) }],
+    { trusted: true, maxErrors: 0 }), { code: 'limit_exceeded' });
+}
+let reads = 0;
+const getter = { get id() { reads++; return 1; }, score: 2, active: true };
+assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
+assert.throws(() => trustedPlan.validateRecords([getter], { trusted: false }), { code: 'invalid_records' });
+assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, maxRows: 0 }), { code: 'limit_exceeded' });
+assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, memoryBudgetBytes: 1 }), { code: 'memory_budget' });
+assert.equal(reads, 0);
+assert.equal(trustedPlan.validateRecords([getter], { trusted: true }).valid, true);
+assert.equal(reads, 1);
+assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
+assert.equal(reads, 1);
+
+// Deployments can prohibit dynamic compilation. Trusted calls must still
+// produce the same checked reports in that environment.
+require('node:child_process').execFileSync(process.execPath, ['--disallow-code-generation-from-strings', '-e', `
+  const { lc } = require('licanius');
+  const model = lc.object({ n: lc.uint8().positive() });
+  const rows = [{ n: 2 }, { n: 0 }];
+  require('node:assert/strict').deepEqual(model.validateRecords(rows, { trusted: true }), model.validateRecords(rows));
+`], { cwd: __dirname });
+
+const trickyName = "q']; throw Error('field was executed'); //";
+const bounds = lc.object({
+  a: lc.int8().gt(-5).lt(7).alias(trickyName), b: lc.uint16(), c: lc.float32().nullable(),
+});
+const boundaryRows = [
+  { [trickyName]: -4, b: 65535, c: null }, { [trickyName]: -5, b: 65536, c: 0.1 },
+  { [trickyName]: 7, b: -1, c: Infinity }, { [trickyName]: 6, b: 0, c: -0 },
+];
+for (const maxErrors of [0, 1, 100]) {
+  const result = bounds.validateRecords(boundaryRows, { maxErrors, trusted: true });
+  assert.equal(result.errorCount, 6n);
+  assert.deepEqual(result, bounds.validateRecords(boundaryRows, { maxErrors }));
+  assert.deepEqual(Readings.validateRecords(mixed, { maxErrors, trusted: true }),
+    Readings.validateRecords(mixed, { maxErrors }));
+}
+const custom = lc.object({ x: lc.int32().oneOf([2, 4]) });
+assert.equal(custom.validateRecords([{ x: 3 }], { maxErrors: 0, trusted: true }).errorCount, 1n);
+assert.deepEqual(host.validateRecords(records, { trusted: true }), host.validateRecords(records));
+assert.deepEqual(plan.validateRecords(portableRows, { trusted: true }), plan.validateRecords(portableRows));
+assert.equal(encoded.validateRecords(null, { trusted: true }).unsupported.adapter, 'records');
+
 console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');

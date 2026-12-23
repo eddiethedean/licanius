@@ -14,14 +14,19 @@ export interface ValidationOptions {
   summarize?: boolean;
 }
 
-export interface RecordValidationOptions {
+interface RowValidationOptions {
   maxErrors?: number;
   memoryBudgetBytes?: number;
   maxRows?: number;
   summarize?: boolean;
 }
 
-export interface JsonValidationOptions extends RecordValidationOptions {
+export interface RecordValidationOptions extends RowValidationOptions {
+  /** Only for stable, plain data. Direct reads may execute getters or proxy traps. */
+  trusted?: boolean;
+}
+
+export interface JsonValidationOptions extends RowValidationOptions {
   maxJsonBytes?: number;
 }
 

@@ -142,7 +142,9 @@ clean dependency install. Run `benchmarks/node/compare_rows.py` from the candida
 checkout with `--project`, `--bundle` and `--output`. The project must include
 `peers.mjs`, the lockfile, and `build/typia.js` from `npm run build`.
 
-The prepared-record cases start with decoded JavaScript objects. The raw JSON
+The prepared-record cases start with decoded JavaScript objects. Compare the
+default and `{ trusted: true }` options as separate engines on the same stable
+plain inputs. Use `--records-only` to skip JSON. The raw JSON
 cases include decoding and parsing the same byte views in each call. Keep the
 two groups separate. The peer pipelines use `JSON.parse`. The fixture uses unique
 keys, small integral IDs and explicit fractional scores, and each result is
