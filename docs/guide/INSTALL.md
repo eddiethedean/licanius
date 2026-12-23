@@ -20,9 +20,9 @@ The npm package excludes musl Linux, Intel macOS and native Windows ARM64. The P
 
 ## Python
 
-Use standard GIL-enabled CPython. The base installation includes the shared Python interface and native records and columns adapters. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
+Use standard GIL-enabled CPython. The base install for 0.15.0 contains `licanius`, `licanius.api`, `licanius.records` and `licanius.columns`. Add the JSON or Arrow extra for its native adapter. The Arrow extra also installs PyArrow. Keep all Licanius packages on the same version.
 
-These commands target Licanius 0.15.0 on PyPI. The base install contains `licanius`, `licanius.api`, `licanius.records` and `licanius.columns`. Add the extras for the formats you use and keep the installed Licanius packages on the same version. Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.15.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)
+Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.15.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)
 
 ## Install in a virtual environment
 

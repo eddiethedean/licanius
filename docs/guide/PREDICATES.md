@@ -116,15 +116,21 @@ assert [e.code for e in lc.records.read_one({"floor": 2, "ceiling": 6}).validate
 
 | Input | Predicate behavior |
 |---|---|
-| Python dictionaries and JSON | Strict methods compare canonical values within the route's supported types. Explicit conversion checks compare successfully converted values. A failed predicate prevents normalized output. |
+| Python dictionaries, Python columns and JSON | Strict methods compare canonical values within the route's supported types. Explicit conversion checks compare successfully converted values. A failed predicate prevents normalized output. |
 | Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Nested rules use standard lists of structs. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
-The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow.read(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
+The schema's scalar types and input layouts still determine which routes you can use. With [ordered dataset rules](DATASETS.md), use strict Arrow `validate` or `normalize`. Normalization requires PyArrow. Workspace estimates include predicate evaluation. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
 
 ## Check the same order on every reader
 
-This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, JSON and an Arrow stream report the same findings at every cap.
+Install both extras to run all four Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
+
+```sh
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.15.0" "pyarrow==23.0.1"
+```
+
+This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, Python columns, JSON and an Arrow stream report the same findings at every cap.
 
 ```python
 import json
@@ -182,6 +188,8 @@ def reports(rows, cap):
     options = lc.ValidationOptions(max_errors=cap)
     batches = [pa.RecordBatch.from_pylist([row], schema=arrow_schema) for row in rows]
     yield lc.records.read(iter(rows)).validate(schema, options=options)
+    columns = {name: [row[name] for row in rows] for name in schema.fields}
+    yield lc.columns.read(columns).validate(schema, options=options)
     yield lc.json.read(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
     yield lc.arrow.read(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
 

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 296" role="img" aria-labelledby="title desc">
+  <title id="title">Python validation of 500,000 rows</title>
+  <desc id="desc">Sparse numeric records and JSON took less time on the local 0.15.0 build. Multilingual JSON took longer.</desc>
+  <rect width="740" height="296" rx="12" fill="#f3f8fa"/>
+  <g font-family="system-ui, sans-serif" fill="#123047" font-size="15">
+    <text x="22" y="32" font-size="20" font-weight="700">Python validation · 500,000 rows</text>
+    <text x="22" y="56">Milliseconds per call · lower is faster · Apple M4 Pro · CPython 3.11.15</text>
+    <text x="22" y="106" font-weight="600">Sparse numeric records</text>
+    <text x="222" y="92">0.14.0</text>
+    <rect x="280" y="77" width="91.64" height="19" rx="3" fill="#4c6388"/>
+    <text x="381.64" y="92">10.782 ms</text>
+    <text x="222" y="118">0.15.0</text>
+    <rect x="280" y="103" width="62.24" height="19" rx="3" fill="#007d75"/>
+    <text x="352.24" y="118">7.323 ms</text>
+    <text x="22" y="178" font-weight="600">Sparse numeric JSON</text>
+    <text x="222" y="164">0.14.0</text>
+    <rect x="280" y="149" width="355.95" height="19" rx="3" fill="#4c6388"/>
+    <text x="645.95" y="164">41.877 ms</text>
+    <text x="222" y="190">0.15.0</text>
+    <rect x="280" y="175" width="216.09" height="19" rx="3" fill="#007d75"/>
+    <text x="506.09" y="190">25.422 ms</text>
+    <text x="22" y="250" font-weight="600">Multilingual JSON</text>
+    <text x="222" y="236">0.14.0</text>
+    <rect x="280" y="221" width="223.23" height="19" rx="3" fill="#4c6388"/>
+    <text x="513.23" y="236">26.263 ms</text>
+    <text x="222" y="262">0.15.0</text>
+    <rect x="280" y="247" width="231.04" height="19" rx="3" fill="#007d75"/>
+    <text x="521.04" y="262">27.182 ms</text>
+  </g>
+</svg>

@@ -65,6 +65,7 @@ jobs:
 
           assert lc.records.read_one({"value": 1}).validate(Reading).valid
           PY
+          "$smoke_python" -m pytest -q tests/test_prepare_docs.py::test_homepage_code_example_is_executable
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
             --only-binary=:all: "licanius[json]==$PYTHON_VERSION"
           "$smoke_python" -c 'from importlib.util import find_spec; assert find_spec("pyarrow") is None; assert find_spec("licanius_arrow") is None'

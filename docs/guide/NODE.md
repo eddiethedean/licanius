@@ -71,7 +71,7 @@ const report = Reading.validateJson('[{"id":9007199254740993,"value":21.0}]');
 console.log(report.status, report.rowsExamined); // valid 1n
 ```
 
-A single record in JSON still needs surrounding square brackets. Malformed input throws. For a decoded JavaScript record use `validateRecord({ id: 9007199254740993n, value: 21 })` on the schema.
+A single record in JSON still needs surrounding square brackets. For a decoded JavaScript record use `validateRecord({ id: 9007199254740993n, value: 21 })` on the schema. Check the [fixed input limits](../NODE_API.md#fixed-input-limits) for large records and strings.
 
 ## Arrow tables and IPC
 
@@ -94,16 +94,23 @@ If you already have IPC stream bytes, pass them directly to `validateIpc` withou
 
 Check `status` first. Only `valid` means the batch passed. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
 
-```js
-import { lc } from 'licanius';
+Node checks schema support before it parses JSON. The same incomplete document produces an unsupported report for a binary field and a syntax error for a string field.
 
-const BlobRow = lc.object({ payload: lc.binary() });
-const report = BlobRow.validateJson('[]');
-if (report.status === 'unsupported') {
-  console.log(report.unsupported.feature, report.errorCount); // json_binary null
-} else if (report.status === 'invalid') {
-  console.log(report.stage, report.errorCount);
-}
+```js
+import assert from 'node:assert/strict';
+import { lc, LicaniusError } from 'licanius';
+
+const incomplete = '[{';
+const report = lc.object({ payload: lc.binary() }).validateJson(incomplete);
+assert.equal(report.status, 'unsupported');
+assert.equal(report.rowsExamined, 0n);
+assert.equal(report.unsupported.feature, 'json_binary');
+
+const TextRow = lc.object({ payload: lc.string() });
+assert.throws(
+  () => TextRow.validateJson(incomplete),
+  error => error instanceof LicaniusError && error.code === 'invalid_json',
+);
 ```
 
 [Node API reference](../NODE_API.md) · [Trusted records](../NODE_API.md#trusted-records) · [Troubleshooting](TROUBLESHOOTING.md#nodejs) · [Performance comparisons](../BENCHMARKS.md#nodejs-records-and-json)

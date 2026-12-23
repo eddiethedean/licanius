@@ -28,7 +28,7 @@ Declare shared fields once on a `ValidationModel`. A subclass inherits each fiel
 
 ### Specialize a nested record
 
-In this envelope, the header can have a null sequence number. Each payment must have a sequence number and a nonnegative amount. Both use the literal key `"account.id"`.
+Install the [JSON extra](INSTALL.md#raw-json) to run both the records and JSON checks. In this envelope, the header can have a null sequence number. Each payment must have a sequence number and a nonnegative amount. Both use the literal key `"account.id"`.
 
 <!-- typecheck -->
 ```python

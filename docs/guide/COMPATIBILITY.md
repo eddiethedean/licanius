@@ -1,6 +1,6 @@
 # Compatibility and support
 
-Python, Rust and Node.js target 0.15.0. Licanius for Node.js 0.15.0 consumes version 1 contracts from Python 0.14.0 and 0.15.0. Use the documentation for the version you install.
+This guide covers Python, Rust and Node.js packages at 0.15.0. Licanius for Node.js 0.15.0 consumes version 1 contracts from Python 0.14.0 and 0.15.0. Use the documentation for the version you install.
 
 | Area | Interface and evidence |
 |---|---|

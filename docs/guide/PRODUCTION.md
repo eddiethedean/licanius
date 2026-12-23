@@ -33,6 +33,8 @@ For an incomplete detail sample, keep aggregate counts and treat the retained in
 
 ## Validate a bounded JSON file
 
+Install the [JSON extra](INSTALL.md#raw-json) before running this example.
+
 For a valid byte limit, this example reads at most `max_input_bytes + 1` bytes, then validates one document. It accepts clean files, quarantines complete invalid documents or malformed documents, and handles application and parser limits without retrying the same bytes. Replace the returned decisions with your pipeline's file handling. Reports may contain source-derived field names, so emit counts and stable codes to routine logs.
 
 ~~~python

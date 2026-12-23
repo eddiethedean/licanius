@@ -212,6 +212,8 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 [Node records and JSON comparisons](https://licanius.readthedocs.io/en/v0.15.0/docs/BENCHMARKS/#nodejs-records-and-json) cover Ajv, Typia and Zod. Compare default checks and opt-in trusted reads separately.
 
+In a [Python 0.15.0 reader comparison](https://licanius.readthedocs.io/en/v0.15.0/docs/BENCHMARKS/#python-0150-records-and-json) on Apple M4 Pro, validating 500,000 numeric rows with one failing row per thousand took 7.323 ms for prepared records and 25.422 ms for JSON bytes. The local build took 32.1% and 39.3% less time respectively than 0.14.0. Multilingual JSON took 3.5% longer.
+
 On Apple M4 Pro with CPython 3.11.14 and 0.14.0 wheels built from `971ab344`, Licanius Columns counted 244 failed cells across one million rows in 6.72 ms. Polars expressions took 12.63 ms. Every route started from the same Python lists, and timing included DataFrame construction and other required input conversions. The C6 qualification separately measured flat and nested validation, normalization, and managed workspace. [Python-list comparison](https://licanius.readthedocs.io/en/v0.15.0/docs/benchmark-results/phase-0.14-columns-peers/) · [Optimized C6 results](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.14.0/#rerun-after-the-columns-optimizations) · [Known performance differences](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.14.0/#known-performance-differences) · [Reproduce the Python-list benchmark](https://licanius.readthedocs.io/en/v0.15.0/benchmarks/#phase-014-python-list-competitor-benchmarks)
 
 ## Compatibility

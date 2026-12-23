@@ -25,6 +25,30 @@ For one million rows with sparse failures, Licanius scanned the original bytes. 
 
 [JSON results and sampled RSS](benchmark-results/phase-0.15-node-records-macos-arm64.md#earlier-default-records-and-json-comparison) · [Reproduction instructions](../benchmarks/README.md#phase-015-node-records-and-json) · [Arrow IPC and table measurements](phases/0.15.md#local-candidate-evidence)
 
+## Python 0.15.0 records and JSON
+
+On 500,000 numeric rows with one failing row per thousand, the local 0.15.0 build took **32.1% less time for prepared records** and **39.3% less for JSON bytes** than 0.14.0. Text workloads differed by reader. Prepared text records took 23.1–37.9% less time, while JSON text took 1.9–3.5% longer. At 100,000 rows, the largest slowdown was 4.1% for JSON with distinct ASCII values.
+
+![Sparse numeric records took 10.782 and 7.323 ms, sparse numeric JSON took 41.877 and 25.422 ms, and multilingual JSON took 26.263 and 27.182 ms on 0.14.0 and the local 0.15.0 build respectively.](benchmark-graphics/phase-0.15-python-readers.svg)
+
+Each cell shows milliseconds per call at 500,000 rows, from 0.14.0 to 0.15.0. Lower is faster.
+
+| Input | Python records | UTF-8 JSON |
+|---|---:|---:|
+| Valid numeric | 10.747 → 7.274 | 41.708 → 25.357 |
+| Sparse numeric failures | 10.782 → 7.323 | 41.877 → 25.422 |
+| Dense numeric failures | 11.701 → 9.850 | 40.363 → 24.532 |
+| Repeated ASCII | 24.828 → 16.053 | 19.206 → 19.579 |
+| Distinct ASCII | 29.307 → 18.187 | 18.908 → 19.339 |
+| Multilingual text | 27.215 → 20.921 | 26.263 → 27.182 |
+| Single integer in a list | 20.912 → 20.666 | 22.180 → 16.701 |
+
+The comparison used [verified 0.14.0 wheels](releases/0.14.0.md#publication) and local release wheels from [`66215f8b`](https://github.com/eddiethedean/licanius/commit/66215f8b6e9ae4547736135d69d6bab2dfc4267f) on an Apple M4 Pro running macOS 26.7.3 with CPython 3.11.15. Each result is the median of three fresh process medians with three warmups and nine measured calls per process. The strict, single-worker call includes reader creation and report construction. Schema compilation, input preparation and normalization are outside the timings. JSON starts with compact UTF-8 bytes. Records start with dictionaries.
+
+Each failing numeric row has two violations. At 500,000 rows the sparse case counted 1,000 issues and kept the first 100. The numeric workloads used 32,947 managed bytes for records and 1,480,812 for JSON on both builds and at both sizes. Managed workspace excludes input objects and process RSS. Small timing differences can reflect local variation.
+
+[All 28 comparisons, raw timings, process ranges, p90 and wheel hashes](benchmark-results/phase-0.15-python-readers-macos-arm64.json.gz) · [Reproduce the Python comparison](../benchmarks/README.md#phase-015-python-records-and-json)
+
 ## 0.14.0 contract and columns benchmarks
 
 The Python-list study measures 19 routes from the same three lists, including conversion during each call. On one million rows with 244 failed cells, Licanius Columns returned the exact count in 6.72 ms and Polars expressions took 12.63 ms, including DataFrame construction. [Python-list charts, timings and methodology](benchmark-results/phase-0.14-columns-peers.md)

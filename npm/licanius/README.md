@@ -35,7 +35,7 @@ console.log(report.errors[0].row, report.errors[0].code); // 1n lower_bound
 | `validateIpc` | One Arrow IPC stream | Use this for exact decimals, temporal and encoded layouts. |
 | `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#arrow). |
 
-Check `report.status` before using the count. A `valid` scan has `errorCount === 0n`. An `invalid` report contains a count and capped findings. An `unsupported` report has `errorCount === null` and `stage === null`. Inspect `report.unsupported.feature` to choose another input route. For example, records and JSON cannot execute Arrow-only storage, predicates or dataset rules. Invalid contract bytes and malformed JSON throw `LicaniusError`.
+Check `report.status` before using the count. A `valid` scan has `errorCount === 0n`. An `invalid` report contains a count and capped findings. An `unsupported` report has `errorCount === null` and `stage === null`. Inspect `report.unsupported.feature` to choose another input route. For example, records and JSON cannot execute Arrow-only storage, predicates or dataset rules. Node checks schema support before reading input. For example, a binary field makes `validateJson` return `unsupported` even for malformed JSON. An unsupported report gives no assurance about the syntax of the input.
 
 [Quickstart](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.15.0/)
 
@@ -122,7 +122,7 @@ Use `contract.validateTable(table)` for an existing Apache Arrow JS table. Both 
 
 Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or string view supplied for `lc.string()` produces a `physical_type` finding. To build a plain UTF-8 column, use `arrow.vectorFromArray(['a', 'b'], new arrow.Utf8())`. Readable extra columns produce `extra_field` by default. Compile with `{ extra: 'ignore' }` to skip them, including dictionary and date columns.
 
-The report is immutable. Row positions and exact counts are BigInts. For JSON, pass a replacer to `JSON.stringify` that converts each BigInt to its decimal string. Invalid data and metadata return reports. Malformed input, exhausted limits and insufficient managed workspace raise a `LicaniusError` with a stable `code`.
+The report is immutable. Row positions and exact counts are BigInts. For JSON, pass a replacer to `JSON.stringify` that converts each BigInt to its decimal string. Invalid data and metadata return reports. Invalid contracts, malformed input encountered during parsing, exceeded limits and insufficient managed workspace raise a `LicaniusError` with a stable `code`.
 
 ## Validating records and JSON
 
@@ -136,7 +136,7 @@ Reading.validateRecords([{ id: 9007199254740993n, temperature: 21.5 }], { maxRow
 Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
 ```
 
-Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. Malformed JSON and duplicate keys throw a `LicaniusError`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. See the [input and option limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#options-and-limits).
+Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. With a supported schema, malformed JSON and duplicate decoded keys throw `LicaniusError` with code `invalid_json`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. Both routes enforce fixed per-record limits, including 1 MiB per record and depth 32. JSON string tokens may occupy at most 256 KiB including quotes and escapes. See the [input and option limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#options-and-limits).
 
 ### Trusted JavaScript records
 

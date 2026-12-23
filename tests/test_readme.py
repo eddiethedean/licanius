@@ -43,6 +43,41 @@ def test_adapter_readme_example(adapter):
     exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
 
 
+def test_python_reader_comparison_matches_installed_wheel_samples():
+    import gzip
+    import json
+    from statistics import median
+    from xml.etree import ElementTree
+
+    root = Path(__file__).resolve().parents[1]
+    docs = root / "docs"
+    with gzip.open(docs / "benchmark-results/phase-0.15-python-readers-macos-arm64.json.gz", "rt") as source:
+        evidence = json.load(source)
+    baseline = json.loads((docs / "releases/0.14.0-release-manifest.json").read_text(encoding="utf-8"))
+    for wheel, digest in evidence["builds"]["0.14.0"]["wheels"].items():
+        assert digest == baseline["files"][wheel]["sha256"]
+
+    overview = (docs / "BENCHMARKS.md").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    chart = ElementTree.parse(docs / "benchmark-graphics/phase-0.15-python-readers.svg")
+    labels = [node.text for node in chart.findall(".//{*}text") if node.text.endswith(" ms")]
+    expected_labels = []
+    for route in ("records", "json"):
+        for shape in ("valid", "sparse", "dense", "ascii", "distinct", "unicode", "array"):
+            case = f"500000/{route}/{shape}"
+            times = []
+            for version in ("0.14.0", "0.15.0"):
+                samples = [run["cases"][case]["samples_ns"] for run in evidence["runs"] if run["version"] == version]
+                assert len(samples) == 3 and all(len(group) == 9 for group in samples)
+                times.append(median(map(median, samples)) / 1e6)
+            before, after = times
+            assert f"{before:.3f} → {after:.3f}" in overview
+            if shape == "sparse" or (route == "json" and shape == "unicode"):
+                expected_labels.extend(f"{value:.3f} ms" for value in times)
+                assert f"{abs(after / before - 1):.1%}" in readme
+    assert labels == expected_labels
+
+
 def test_node_benchmark_overview_matches_archived_process_medians():
     import gzip
     import json

@@ -6,7 +6,7 @@ Run `node -p "[process.version, process.platform, process.arch]"` and `npm ls li
 
 - **Installation or addon error.** For `unsupported_runtime` or `unsupported_platform` check the Node major line, CPU architecture and libc. For a missing native binary reinstall the package for the target runtime. Keep bundled `.node` files when deploying.
 - **Table input fails.** Install the exact `apache-arrow@21.2.0` peer. For a `physical_type` finding check the actual vector type, especially dictionary-encoded strings. Use an explicit UTF-8 vector or supply the declared layout through [IPC](../NODE_API.md#arrow).
-- **JSON fails.** Wrap records in one array. Duplicate keys and malformed syntax throw `invalid_json`. For `type_mismatch` check integer versus fractional tokens. Use BigInt for Int64 and UInt64 in JavaScript records.
+- **JSON fails.** Wrap records in one array. If the schema is unsupported, Node returns before parsing. Otherwise duplicate keys and malformed syntax throw `invalid_json`. For `limit_exceeded` check the [fixed input limits](../NODE_API.md#fixed-input-limits). For `type_mismatch` check integer versus fractional tokens. Use BigInt for Int64 and UInt64 in JavaScript records.
 - **No errors but the batch failed.** Inspect `status` before `errors.length`. An unsupported route has a null count. A capped invalid report can have an empty sample. See [report fields](../NODE_API.md#reports).
 
 ## pip reports no matching distribution

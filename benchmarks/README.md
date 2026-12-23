@@ -6,6 +6,33 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Phase 0.15 Python records and JSON
+
+Run [the reader comparison](run_phase_15_readers.py) from the repository root. These commands use the public 0.14.0 baseline and build the measured 0.15.0 revision locally. Use CPython 3.11.15 and Rust 1.96.0 to match the [recorded run](../docs/BENCHMARKS.md#python-0150-records-and-json). Run on an idle machine with the `benchmark_run` directory created above.
+
+```bash
+python3.11 -m venv "$benchmark_run/base"
+python3.11 -m venv "$benchmark_run/new"
+python3.11 -m venv "$benchmark_run/build"
+base="$benchmark_run/base/bin/python"
+new="$benchmark_run/new/bin/python"
+build="$benchmark_run/build/bin/python"
+mkdir "$benchmark_run/source"
+git archive 66215f8b6e9ae4547736135d69d6bab2dfc4267f | tar -x -C "$benchmark_run/source"
+"$build" -m pip install -r "$benchmark_run/source/requirements-build.txt"
+"$build" "$benchmark_run/source/scripts/build_adapter_wheels.py" --out "$benchmark_run/wheels"
+"$base" -m pip install --only-binary=:all: typing_extensions==4.15.0 "licanius[json]==0.14.0"
+"$new" -m pip install typing_extensions==4.15.0
+"$new" -m pip install --no-index --find-links "$benchmark_run/wheels" "licanius[json]==0.15.0"
+python3.11 benchmarks/run_phase_15_readers.py "$base" "$new" "$benchmark_run/readers.json"
+```
+
+The runner prints the baseline and new median times in milliseconds and the percentage change in time. It saves every warmup and sample. Compare wheel hashes with the [archived run](../docs/benchmark-results/phase-0.15-python-readers-macos-arm64.json.gz) when identifying artifacts. Local rebuilds can have different hashes.
+
+Both readers check the same 100,000 and 500,000 rows. Numeric rows contain an integer ID, an age and a floating-point salary. Every thousandth row in the sparse case and every row in the dense case has an age below 18 and a negative salary. The text cases use two fields of 1–32 code points with repeated ASCII, distinct ASCII or repeated multilingual values. The list case ends each compact JSON array with a multi-digit integer. All text and list inputs are valid.
+
+Three pairs of fresh processes run serially with the middle pair reversed. Each process checks counts, ordered paths and codes, truncation, source integrity, exact workspace fit and rejection one byte below the budget. The timed calls use a cap of 100 without summaries. Only compare timings within the same reader and workload.
+
 ## Phase 0.14 contracts and columns
 
 Run from the repository root with 0.14.0 installed in a virtual environment. The first three routes use the base package. The Arrow route uses the Arrow extra and the tested PyArrow pin. Each process checks the exact count and capped findings before reporting timings. Run each command three times to collect separate process samples.

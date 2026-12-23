@@ -30,7 +30,7 @@ Each method takes the input followed by an optional options object and returns a
 |---|---|---|
 | `validateRecord` | One plain object | Use own enumerable string data properties and an ordinary or null prototype. |
 | `validateRecords` | Dense array of records | Nested lists must be dense. Accessors and proxies are rejected by default. |
-| `validateJson` | Well-formed string or UTF-8 byte view containing one array | No binary fields. Use integer tokens for integers and a fraction or exponent for floats. Duplicate decoded keys and trailing documents throw. |
+| `validateJson` | Well-formed string or UTF-8 byte view containing one array | No binary fields. Use integer tokens for integers and a fraction or exponent for floats. |
 | `validateIpc` | Fixed, unshared `Uint8Array` or `Buffer` | One uncompressed little-endian V5 IPC stream with an explicit end marker. |
 | `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked serialization to IPC within the call. |
 
@@ -64,7 +64,9 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 
 `rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
 
-Malformed input, invalid declarations or options and exhausted budgets throw `LicaniusError`. Inspect `error.code`, for example `invalid_contract`, `unsupported_contract_version`, `invalid_json`, `invalid_ipc`, `invalid_options`, `limit_exceeded` or `memory_budget`. [Troubleshooting](guide/TROUBLESHOOTING.md#nodejs)
+Node checks options and whether the schema supports the chosen method before reading input. An `unsupported` report tells you nothing about the input's syntax. For example, a binary field makes `validateJson` return `unsupported` even for malformed JSON. With a supported schema, the parser throws `LicaniusError` with code `invalid_json` for malformed syntax, duplicate decoded keys or trailing documents. [Compare both outcomes](guide/NODE.md#handle-the-result).
+
+Invalid declarations or options, malformed input encountered during a scan and exhausted budgets throw `LicaniusError`. Inspect `error.code`, for example `invalid_contract`, `unsupported_contract_version`, `invalid_ipc`, `invalid_options`, `limit_exceeded` or `memory_budget`. [Troubleshooting](guide/TROUBLESHOOTING.md#nodejs)
 
 ## Options and limits
 
@@ -78,3 +80,15 @@ Malformed input, invalid declarations or options and exhausted budgets throw `Li
 | Compilation and loading, inside `limits` | `maxArtifactBytes: 2097152`, `maxDepth: 128`, `maxFields: 4096`, `maxMetadataBytes: 8388608`, `maxWorkspaceBytes: 268435456` |
 
 Numeric options use nonnegative safe integers within the native range. Unknown options throw. Set `maxErrors: 0` for counts only. `managedBytes` covers managed scratch and bounded diagnostic work. Account separately for caller data, JavaScript allocations, returned objects, serialization and copying. Arrow reports expose `encodedIpcBytes`, `copiedIpcBytes`, `alignmentCopyUpperBoundBytes` and `decoderPeakUpperBoundBytes`. These figures do not measure process RSS.
+
+### Fixed input limits
+
+The limits below apply to each record, including ignored fields. Exceeding one throws `LicaniusError` with code `limit_exceeded`. Raising `maxJsonBytes` or `memoryBudgetBytes` cannot raise these ceilings. The `maxDepth` option under `limits` controls contract compilation and loading only.
+
+| What is counted | JavaScript records | JSON |
+|---|---|---|
+| Size | 1 MiB combined UTF-8 keys, text and binary bytes | 1 MiB per encoded array element, including internal whitespace |
+| Members | 4,096 values, including the root, containers and list items | 4,096 object members across the element's objects |
+| Depth | 32 levels, counting the record as level one and descending for every value | 32 open containers below the outer array |
+| String or key | Counts toward the combined payload | 256 KiB per encoded token, including quotes and escapes |
+| Number | Subject to the declared numeric type | 1,024 bytes per token, including sign, fraction and exponent |
