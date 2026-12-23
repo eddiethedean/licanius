@@ -116,7 +116,37 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 
 1. Review the successful PR CI run, its complete bundle and its candidate 14B fixture. Merge after the candidate gates pass. If the merge creates a new SHA, use the successful push CI run on that SHA to verify the release bundle and replay the candidate fixture again.
 2. Before tagging, confirm publisher access for the six Python distributions, including first publication of `licanius.columns`, and the three Rust crates. The maintainer approves 0.14.0, the exact commit on `main` and the SHA-256 of its verified manifest.
-3. The maintainer creates the protected `v0.14.0` tag on that approved commit. The tag identifies the release and enables versioned documentation. Publish the verified bundle through the separately authorized coordinated procedure, following the dependency order above. Record the [live publication checks](#verify-the-public-install-and-docs) and archive 14B from the verified published wheel.
+3. The maintainer creates the protected `v0.14.0` tag on that approved commit. The tag identifies the release and enables versioned documentation. Use the [coordinated publishing workflow](#publish-the-coordinated-bundle) to upload the verified files. Record the [live publication checks](#verify-the-public-install-and-docs) and archive 14B from the verified published wheel.
+
+### Publish the coordinated bundle
+
+The **Publish coordinated distributions** workflow verifies the tag's commit on
+`main`, the successful CI run, the manifest digest, and the tagged documentation
+before using the registry credentials. Configure `CARGO_REGISTRY_TOKEN` for the
+shared crates and `PYPI_API_TOKEN` for every Python distribution, including first
+publication of a new project. The workflow publishes the exact CI archives and
+checks the files downloaded from both registries. It stops on unexpected files or
+hash mismatches and resumes with only the missing files on a retry.
+
+For a new release, include these two lines in the protected annotated tag.
+Substitute the approved bundle's manifest digest and the successful CI run ID.
+Pushing that tag starts publication.
+
+```text
+Verified release manifest SHA-256 <approved-manifest-sha256>
+Release CI run: <approved-ci-run-id>
+```
+
+For an existing tag without a CI run ID in its annotation, use a manual run
+from `main`. The tag already supplies the approved manifest digest. The following
+command verifies the 0.14.0 bundle and reconciles any public artifacts.
+
+```sh
+gh workflow run coordinated-release.yml --ref main -f tag=v0.14.0 -f ci_run_id=51170013686
+```
+
+An authorized maintainer uses `-F publish=true` to upload after verification.
+Use the same tag, CI run and manifest when resuming a partial publication.
 
 ## Planned npm release gates
 

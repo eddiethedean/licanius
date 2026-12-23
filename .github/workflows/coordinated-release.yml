@@ -1,0 +1,137 @@
+name: Publish coordinated distributions
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing annotated release tag
+        required: true
+        type: string
+      ci_run_id:
+        description: Approved CI run ID if the tag annotation omits it
+        required: false
+        type: string
+      publish:
+        description: Upload verified files to crates.io and PyPI
+        type: boolean
+        default: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: coordinated-release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: pypi
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve the approved tag, commit, and CI run
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MAINTAINERS: ${{ vars.RELEASE_MAINTAINERS || github.repository_owner }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          REQUESTED_RUN: ${{ inputs.ci_run_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          python scripts/release_artifacts.py check-maintainer "$GITHUB_ACTOR" "$RELEASE_MAINTAINERS"
+          python scripts/release_artifacts.py check-maintainer "$TRIGGERING_ACTOR" "$RELEASE_MAINTAINERS"
+
+          tag="$REQUESTED_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]
+          (( BASH_REMATCH[1] > 0 || BASH_REMATCH[2] >= 14 ))
+
+          tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type=="tag") | .object.sha')"
+          [[ "$tag_object" =~ ^[0-9a-f]{40}$ ]]
+          tag_data="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object")"
+          commit="$(jq -er --arg tag "$tag" 'select(.tag==$tag and .object.type=="commit") | .object.sha' <<< "$tag_data")"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" --jq .merge_base_commit.sha)" = "$commit"
+
+          message="$(jq -er .message <<< "$tag_data")"
+          manifest_sha="$(sed -n 's/^Verified release manifest SHA-256 //p' <<< "$message")"
+          [[ "$manifest_sha" =~ ^[0-9a-f]{64}$ ]]
+          tag_run="$(sed -n 's/^Release CI run: //p' <<< "$message")"
+          if [[ -n "$tag_run" && -n "$REQUESTED_RUN" ]]; then
+            test "$tag_run" = "$REQUESTED_RUN"
+          fi
+          run_id="${tag_run:-$REQUESTED_RUN}"
+          [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" --arg commit "$commit" '
+              .head_repository.full_name == $repo and .head_sha == $commit and .conclusion == "success"
+              and .path == ".github/workflows/ci.yml" and (.event | IN("push", "pull_request", "workflow_dispatch"))
+            ' > /dev/null
+          printf 'tag=%s\ncommit=%s\nmanifest_sha=%s\nrun_id=%s\n' "$tag" "$commit" "$manifest_sha" "$run_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.commit }}
+          path: release-source
+          persist-credentials: false
+      - name: Download the approved CI bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.release.outputs.run_id }}
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-distributions --dir approved-bundle
+      - name: Install release tools
+        run: python -m pip install packaging==26.4 twine==6.1.0
+      - name: Verify the tagged source, artifacts and public registries
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.release.outputs.commit }}
+          MANIFEST_SHA: ${{ steps.release.outputs.manifest_sha }}
+        run: |
+          printf '%s  approved-bundle/manifest.json\n' "$MANIFEST_SHA" | sha256sum -c
+          (
+            cd release-source
+            python scripts/release_artifacts.py check-tag "$RELEASE_TAG"
+            python scripts/adapter_release.py check ../approved-bundle --expected-commit "$RELEASE_COMMIT"
+            for attempt in {1..8}; do
+              if python scripts/check_published_docs.py --verify-navigation; then
+                break
+              fi
+              if (( attempt == 8 )); then
+                exit 1
+              fi
+              sleep 30
+            done
+          )
+          python -m twine check --strict approved-bundle/*.whl approved-bundle/*.tar.gz
+          python scripts/publish_distributions.py approved-bundle --tag "$RELEASE_TAG" \
+            --commit "$RELEASE_COMMIT" --manifest-sha256 "$MANIFEST_SHA"
+      - name: Publish and verify crates and Python packages
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.release.outputs.commit }}
+          MANIFEST_SHA: ${{ steps.release.outputs.manifest_sha }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$RELEASE_COMMIT"
+          python scripts/publish_distributions.py approved-bundle --tag "$RELEASE_TAG" \
+            --commit "$RELEASE_COMMIT" --manifest-sha256 "$MANIFEST_SHA" --publish
