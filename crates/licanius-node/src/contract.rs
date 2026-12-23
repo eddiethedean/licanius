@@ -166,6 +166,25 @@ fn family(value: &Value) -> Result<&str> {
     Ok(family)
 }
 
+// Mirror the v1 decoder's family inference for Arrow-specific declarations.
+// Decimal128/256 use base storage when the width follows from precision.
+fn requires_arrow(kind: &Object, rules: &[Value]) -> Result<bool> {
+    if rules.iter().any(|rule| {
+        matches!(
+            rule.get("kind").and_then(Value::as_str),
+            Some("dictionary" | "run_end")
+        )
+    }) {
+        return Ok(true);
+    }
+    Ok(match tag(kind)? {
+        "largeutf8" | "largebinary" | "decimal32" | "decimal64" => true,
+        "decimal128" => narrow::<u8>(&kind["precision"])? > 38,
+        "decimal256" => narrow::<u8>(&kind["precision"])? <= 38,
+        _ => false,
+    })
+}
+
 fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) -> Result<()> {
     if depth > 16 {
         return Err(schema("contract exceeds the expanded schema limit"));
@@ -176,7 +195,8 @@ fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) ->
             .ok_or_else(|| schema("missing struct field table"))?;
         for field in array(fields)? {
             let field = object(field)?;
-            if let Some(declared) = field.get("family").map(family).transpose()?
+            let declared = field.get("family").map(family).transpose()?;
+            if let Some(declared) = declared
                 && declared != "base"
                 && declared != context
                 && !(in_json && declared == "json")
@@ -188,14 +208,22 @@ fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) ->
                     .get("type")
                     .ok_or_else(|| schema("missing field type"))?,
             )?;
+            let mut rules = array(&field["rules"])?;
             let mut levels = depth + 1;
+            let mut inferred_arrow = requires_arrow(child, rules)?;
             while tag(child)? == "list" {
                 levels += 1;
-                child = object(
-                    &child
-                        .get("item")
-                        .ok_or_else(|| schema("missing list item"))?["type"],
-                )?;
+                let item = object(&child["item"])?;
+                child = object(&item["type"])?;
+                rules = array(&item["rules"])?;
+                inferred_arrow |= requires_arrow(child, rules)?;
+            }
+            if inferred_arrow
+                && (context != "arrow" || declared.is_some_and(|name| name != "arrow"))
+            {
+                return Err(schema(
+                    "portable field family does not match its declaration",
+                ));
             }
             if tag(child)? == "struct" {
                 let json = in_json || field.get("format").and_then(Value::as_str) == Some("json");

@@ -225,6 +225,53 @@ const unsafeExtra = new arrow.Table(new arrow.RecordBatch({
 }));
 assert.throws(() => projectedScore.validateTable(unsafeExtra), error => code(error, 'unsupported_backing'));
 
+// Projecting away an unsupported layout still requires enough storage.
+const shortDate = new arrow.Table(new arrow.RecordBatch({
+  day: arrow.makeData({ type: new arrow.DateDay(), length: 2, data: new Int32Array(0) }),
+  score: arrow.makeData({ type: new arrow.Int32(), data: Int32Array.of(1, 2) }),
+}));
+assert.throws(() => projectedScore.validateTable(shortDate), error => code(error, 'invalid_table'));
+assert.throws(() => projectedScore.validateIpc(arrow.tableToIPC(shortDate, 'stream')),
+  error => code(error, 'invalid_ipc'));
+
+// The writer retains the full boolean or validity bitmap of a sliced vector.
+for (const [type, values, field, issue] of [
+  [new arrow.Bool(), Array(65_536).fill(false), lc.boolean().eq(true), 'not_equal'],
+  [new arrow.Int32(), Array(65_536).fill(null), lc.int32(), 'null_not_allowed'],
+]) {
+  const plan = lc.object({ value: field });
+  const full = new arrow.Table({ value: arrow.vectorFromArray(values, type) });
+  for (const start of [0, 31]) {
+    const table = full.slice(start, start + 1);
+    const data = table.batches[0].data.children[0];
+    const before = [data._nullCount, hash(data.nullBitmap ?? data.values), hash(data.values)];
+    const report = plan.validateTable(table);
+    assert.equal(report.rowsExamined, 1n);
+    assert.deepEqual(coordinates(report), [[0n, ['value'], issue]]);
+    assert.deepEqual([data._nullCount, hash(data.nullBitmap ?? data.values), hash(data.values)], before);
+    assert.deepEqual(coordinates(plan.validateIpc(arrow.tableToIPC(table, 'stream'))), coordinates(report));
+  }
+}
+
+// A batch-level metadata value must be charged before the writer can run.
+const plainScore = arrow.makeTable({ score: Int32Array.of(1) }).batches[0];
+const customMetadata = new Map([['description', '🧪'.repeat(4096)]]);
+const annotatedBatch = new arrow.RecordBatch(plainScore.schema, plainScore.data, customMetadata);
+const annotatedTable = new arrow.Table(annotatedBatch);
+const writer = arrow.RecordBatchStreamWriter.prototype;
+const write = writer.write;
+try {
+  writer.write = () => assert.fail('writer called above the byte ceiling');
+  assert.throws(() => projectedScore.validateTable(annotatedTable, { maxIpcBytes: 2048 }),
+    error => code(error, 'limit_exceeded'));
+} finally {
+  writer.write = write;
+}
+const annotatedReport = projectedScore.validateTable(annotatedTable);
+assert.equal(annotatedReport.rowsExamined, 1n);
+assert.equal(annotatedReport.encodedIpcBytes, arrow.tableToIPC(annotatedTable, 'stream').byteLength);
+assert.deepEqual(annotatedBatch.metadata, customMetadata);
+
 for (const [type, schema, value] of [
   [new arrow.Utf8(), lc.string(), 'x'],
   [new arrow.Binary(), lc.binary(), Uint8Array.of(1)],
@@ -253,6 +300,11 @@ for (const index of [0, 1]) {
   const rules = encoded.root.fields[index].rules;
   rules.push(rules[0]);
   assert.throws(() => loadContract(Buffer.from(JSON.stringify(encoded))), error => code(error, 'invalid_contract'));
+}
+
+for (const invalid of JSON.parse(fixture('invalid-families.json'))) {
+  assert.throws(() => loadContract(Buffer.from(JSON.stringify(invalid))),
+    error => code(error, 'invalid_contract'), invalid.model_name);
 }
 
 const rules = loadContract(fixture('rules.json')).validateIpc(fixture('rules.arrow'));
@@ -403,6 +455,35 @@ for (const [start, length] of [[1n, 12n], [0n, 13n]]) {
   `], { cwd: new URL('.', import.meta.url), input: corrupted, encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stderr, '');
+}
+
+// The descriptor remains valid, but the ignored offsets point past its
+// storage and then descend. Test both widths and bounds on a nested child.
+for (const discard of [
+  arrow.vectorFromArray(['a', 'b'], new arrow.Utf8()),
+  arrow.vectorFromArray(['a', 'b'], new arrow.LargeUtf8()),
+  arrow.vectorFromArray([[1], [2]], new arrow.List(new arrow.Field('item', new arrow.Int32()))),
+]) {
+  const table = new arrow.Table({ discard, score: arrow.vectorFromArray([1, 2], new arrow.Int32()) });
+  const ipc = Buffer.from(arrow.tableToIPC(table, 'stream'));
+  assert.equal(projectedScore.validateIpc(ipc).rowsExamined, 2n);
+  const batchPrefix = 8 + ipc.readInt32LE(4);
+  const body = batchPrefix + 8 + ipc.readInt32LE(batchPrefix + 4);
+  const view = new ByteBuffer(ipc);
+  view.setPosition(batchPrefix + 8);
+  const range = Message.getRootAsMessage(view).header(new WireBatch()).buffers(1);
+  const start = body + Number(range.offset());
+  for (const [middle, end] of [[2, 1], [55, 55], [-1, 2]]) {
+    const changed = Buffer.from(ipc);
+    if (discard.type.typeId === arrow.Type.LargeUtf8) {
+      changed.writeBigInt64LE(BigInt(middle), start + 8);
+      changed.writeBigInt64LE(BigInt(end), start + 16);
+    } else {
+      changed.writeInt32LE(middle, start + 4);
+      changed.writeInt32LE(end, start + 8);
+    }
+    assert.throws(() => projectedScore.validateIpc(changed), error => code(error, 'invalid_ipc'));
+  }
 }
 
 // Fixed-seed truncation coverage exercises frame, schema and late-body exits.

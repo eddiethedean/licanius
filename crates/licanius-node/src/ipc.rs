@@ -226,7 +226,23 @@ impl Stream {
             } else {
                 self.decode_schema.fields().as_ref()
             };
-            let (alignment, descriptors) = check_batch(batch, &frame.body, layout)?;
+            // Only flat dictionary columns are executable. A dictionary
+            // referenced solely by skipped columns needs no materialization.
+            #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+            let skip_dictionary = dictionary.is_some_and(|dictionary| {
+                projection.is_some_and(|indices| {
+                    !indices
+                        .iter()
+                        .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
+                })
+            });
+            let (alignment, descriptors) = check_batch(batch, &frame.body, layout, |index| {
+                if dictionary.is_some() {
+                    skip_dictionary
+                } else {
+                    projection.is_some_and(|indices| indices.binary_search(&index).is_err())
+                }
+            })?;
             let temp = checked_sum(frame.metadata_bytes, descriptors)?;
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
@@ -237,14 +253,7 @@ impl Stream {
                 .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
             let mut peak = checked_sum(retained, checked_sum(temp, alignment)?)?;
             if let Some(dictionary) = dictionary {
-                // Only flat dictionary columns are executable. A dictionary
-                // referenced solely by skipped columns needs no materialization.
-                #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
-                if projection.is_some_and(|indices| {
-                    !indices
-                        .iter()
-                        .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
-                }) {
+                if skip_dictionary {
                     continue;
                 }
                 // Delta concatenation can coexist with both inputs. Bound the
@@ -300,7 +309,7 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_batch(batch, &frame.body, self.decode_schema.fields())?;
+                check_batch(batch, &frame.body, self.decode_schema.fields(), |_| false)?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
@@ -315,6 +324,7 @@ impl Stream {
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
                     &frame.body,
                     std::slice::from_ref(field),
+                    |_| false,
                 )?;
             } else {
                 return Err(input("unexpected IPC message in the record stream"));
@@ -655,8 +665,8 @@ struct BatchLayout<'a> {
     alignment_bytes: usize,
 }
 
-impl BatchLayout<'_> {
-    fn buffer(&mut self, minimum: usize, width: usize) -> Result<()> {
+impl<'a> BatchLayout<'a> {
+    fn buffer(&mut self, minimum: usize, width: usize) -> Result<&'a [u8]> {
         let range = self
             .buffers
             .next()
@@ -678,10 +688,10 @@ impl BatchLayout<'_> {
         if !(self.body.as_ptr() as usize + offset).is_multiple_of(8) {
             self.alignment_bytes = checked_sum(self.alignment_bytes, length)?;
         }
-        Ok(())
+        Ok(&self.body[offset..self.end])
     }
 
-    fn field(&mut self, kind: &DataType, expected: Option<usize>) -> Result<()> {
+    fn field(&mut self, kind: &DataType, expected: Option<usize>, skipped: bool) -> Result<usize> {
         use DataType::*;
         let node = self
             .nodes
@@ -712,15 +722,20 @@ impl BatchLayout<'_> {
                     return Err(input("invalid IPC null count"));
                 }
             }
-            Boolean => self.buffer(len.div_ceil(8), 1)?,
+            Boolean => {
+                self.buffer(len.div_ceil(8), 1)?;
+            }
             Binary | Utf8 | LargeBinary | LargeUtf8 => {
                 let width = if matches!(kind, LargeBinary | LargeUtf8) {
                     8
                 } else {
                     4
                 };
-                self.buffer(offsets * width, width)?;
-                self.buffer(0, 1)?;
+                let offsets = self.buffer(offsets * width, width)?;
+                let values = self.buffer(0, 1)?;
+                if skipped {
+                    check_offsets(offsets, width, len, values.len())?;
+                }
             }
             BinaryView | Utf8View => {
                 let count = self
@@ -743,13 +758,16 @@ impl BatchLayout<'_> {
             }
             Struct(children) => {
                 for child in children {
-                    self.field(child.data_type(), Some(len))?;
+                    self.field(child.data_type(), Some(len), skipped)?;
                 }
             }
             List(child) | LargeList(child) | Map(child, _) => {
                 let width = if matches!(kind, LargeList(_)) { 8 } else { 4 };
-                self.buffer(offsets * width, width)?;
-                self.field(child.data_type(), None)?;
+                let offsets = self.buffer(offsets * width, width)?;
+                let child_len = self.field(child.data_type(), None, skipped)?;
+                if skipped {
+                    check_offsets(offsets, width, len, child_len)?;
+                }
             }
             ListView(child) | LargeListView(child) => {
                 let width = if matches!(kind, LargeListView(_)) {
@@ -759,17 +777,17 @@ impl BatchLayout<'_> {
                 };
                 self.buffer(len * width, width)?;
                 self.buffer(len * width, width)?;
-                self.field(child.data_type(), None)?;
+                self.field(child.data_type(), None, skipped)?;
             }
             FixedSizeList(child, size) => {
                 let count = len
                     .checked_mul(*size as usize)
                     .ok_or_else(|| input("IPC list size overflow"))?;
-                self.field(child.data_type(), Some(count))?;
+                self.field(child.data_type(), Some(count), skipped)?;
             }
             RunEndEncoded(ends, values) => {
-                self.field(ends.data_type(), None)?;
-                self.field(values.data_type(), None)?;
+                self.field(ends.data_type(), None, skipped)?;
+                self.field(values.data_type(), None, skipped)?;
             }
             Union(children, mode) => {
                 self.buffer(len, 1)?;
@@ -780,6 +798,7 @@ impl BatchLayout<'_> {
                     self.field(
                         child.data_type(),
                         (*mode == UnionMode::Sparse).then_some(len),
+                        skipped,
                     )?;
                 }
             }
@@ -794,14 +813,34 @@ impl BatchLayout<'_> {
                 self.buffer(len * width, width)?;
             }
         }
-        Ok(())
+        Ok(len)
     }
+}
+
+// The reader checks these offsets only when it decodes a column. Check
+// projected-out offsets directly without allocating an Arrow array.
+fn check_offsets(bytes: &[u8], width: usize, len: usize, limit: usize) -> Result<()> {
+    let mut previous = 0;
+    for offset in bytes.chunks_exact(width).take(len + 1) {
+        let offset = if width == 4 {
+            i64::from(i32::from_le_bytes(offset.try_into().unwrap()))
+        } else {
+            i64::from_le_bytes(offset.try_into().unwrap())
+        };
+        let offset = usize::try_from(offset).map_err(|_| input("negative IPC value offset"))?;
+        if offset < previous || offset > limit {
+            return Err(input("non-monotonic or out-of-bounds IPC value offsets"));
+        }
+        previous = offset;
+    }
+    Ok(())
 }
 
 fn check_batch(
     batch: ipc::RecordBatch<'_>,
     body: &Buffer,
     layout: &[Arc<Field>],
+    skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
         return Err(fail(
@@ -827,8 +866,8 @@ fn check_batch(
     // Descriptor counts are bounded by FlatBuffers' 32-bit vector lengths
     // on the supported 64-bit targets.
     let descriptors = checked_sum(check.nodes.len() * 512, check.buffers.len() * 64)?;
-    for field in layout {
-        check.field(field.data_type(), Some(rows))?;
+    for (index, field) in layout.iter().enumerate() {
+        check.field(field.data_type(), Some(rows), skipped(index))?;
     }
     if check.nodes.len() != 0 || check.buffers.len() != 0 || check.variadic.len() != 0 {
         return Err(input("IPC record descriptors do not match the schema"));

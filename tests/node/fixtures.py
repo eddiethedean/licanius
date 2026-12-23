@@ -191,6 +191,28 @@ def extra(target: Path) -> None:
     save("encoded_widths", EncodedWidths, encoded_columns,
          [[1, [name], "not_equal" if name.startswith("runs_") else "lower_bound"] for name in physical])
 
+    wrong_families = []
+    for fixture, field_name in (
+        ("encoded", "dictionary"), ("encoded", "runs"), ("exact", "d32"), ("primitive", "large"),
+    ):
+        for scope in ("root", "field"):
+            artifact = json.loads((target / f"{fixture}.json").read_bytes())
+            artifact["model_name"] = f"{fixture}-{field_name}-{scope}"
+            field = next(field for field in artifact["root"]["fields"] if field["name"] == field_name)
+            artifact["root"]["fields"] = [field]
+            if scope == "root":
+                artifact["family"] = "base"
+                del field["family"]
+            else:
+                field["family"] = "base"
+            try:
+                lc.load_contract(json.dumps(artifact).encode())
+            except lc.SchemaError:
+                wrong_families.append(artifact)
+            else:
+                raise AssertionError("Python accepted an Arrow declaration outside its family")
+    (target / "invalid-families.json").write_text(json.dumps(wrong_families) + "\n", encoding="utf-8")
+
     # The middle fields only participate in source binding. Reaching the
     # trailing field in both batches checks the node and buffer cursors.
     class Projected(lc.ValidationModel, extra="ignore"):

@@ -30,7 +30,7 @@ const align8 = (size) => Math.ceil(size / 8) * 8;
 
 function validateTable(table, options, bytes, ErrorType, validateIpc) {
   const arrow = arrowFor(table, ErrorType);
-  const { Type, Precision } = arrow;
+  const { Type, Precision, IntervalUnit, UnionMode } = arrow;
   const malformed = () => new ErrorType('invalid_table', 'Malformed Apache Arrow JS table', 'ArrowInputError');
   const unsupported = () => new ErrorType('unsupported_table_layout', 'Unsupported Arrow JS table layout or metadata', 'UnsupportedInputError');
   const exceeds = name => new ErrorType('limit_exceeded', `${name} exceeds its configured ceiling`, 'LimitExceededError');
@@ -85,12 +85,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   const sameField = (a, b) => a === b || (a.name === b.name && a.nullable === b.nullable
     && sameMetadata(a.metadata, b.metadata) && sameType(a.type, b.type));
 
-  const metadata = entries => {
+  const metadata = (entries, schema = true) => {
     if (!(entries instanceof Map)) throw malformed();
     for (const [key, value] of entries) {
       if (typeof key !== 'string' || typeof value !== 'string'
         || !key.isWellFormed() || !value.isWellFormed()) throw malformed();
-      if (key === 'ARROW:extension:name' || key === 'ARROW:extension:metadata') throw unsupported();
+      if (schema && (key === 'ARROW:extension:name' || key === 'ARROW:extension:metadata')) throw unsupported();
       charge(96 + align8(Buffer.byteLength(key) + 5) + align8(Buffer.byteLength(value) + 5));
     }
   };
@@ -149,93 +149,109 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     bytes(byteView);
   }
 
-  // Omitted data never reaches the producer writer. Still check the source
-  // descriptors and backing stores, including dictionary chunks.
-  function inspectSkipped(data, type, length, depth = 1) {
+  function inspectOffsets(data, OffsetArray, end, write) {
+    const offsets = data.valueOffsets;
+    const { length } = data;
+    if (!(offsets instanceof OffsetArray) || (length > 0 && offsets.length < length + 1)) throw malformed();
+    const start = offsets[0] ?? 0;
+    let previous = start;
+    if (previous < 0) throw malformed();
+    for (let index = 1; index <= length; index++) {
+      if (offsets[index] < previous) throw malformed();
+      previous = offsets[index];
+    }
+    if (previous > end) throw malformed();
+    if (write) charge(align8((length + 1) * OffsetArray.BYTES_PER_ELEMENT));
+    return previous - start;
+  }
+
+  function inspectData(data, type, length, write, depth = 1) {
     if (depth > 32 || !(data instanceof arrow.Data) || !sameType(data.type, type)
       || !boundedInteger(length) || data.length !== length || !boundedInteger(data.offset)
       || !boundedInteger(data.offset + length)) throw malformed();
-    for (const view of data.buffers) if (view != null) checkView(view);
-    for (const view of data.variadicBuffers) checkView(view);
-    if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1 || data._nullCount > length) throw malformed();
-    if (type.typeId !== Type.Null && type.typeId !== Type.Union && data._nullCount > 0
-      && (data.nullBitmap?.byteLength ?? 0) < Math.ceil((data.offset + length) / 8)) throw malformed();
-    if (type.typeId === Type.Dictionary) {
-      if (!(data.dictionary instanceof arrow.Vector) || data.children.length
-        || !(data.values instanceof type.indices.ArrayType) || data.values.length < length) throw malformed();
-      for (const chunk of data.dictionary.data) inspectSkipped(chunk, type.dictionary, chunk.length, depth + 1);
-    } else {
-      if (data.children.length !== (type.children?.length ?? 0)) throw malformed();
-      for (const [i, child] of data.children.entries()) {
-        const expected = type.typeId === Type.Struct ? length
-          : type.typeId === Type.FixedSizeList ? length * type.listSize : child.length;
-        inspectSkipped(child, type.children[i].type, expected, depth + 1);
-      }
-    }
-  }
 
-  function inspectData(data, field, length) {
-    if (!(data instanceof arrow.Data) || !sameType(data.type, field.type)
-      || !boundedInteger(data.length) || data.length !== length
-      || !boundedInteger(data.offset) || !boundedInteger(data.offset + length)
-      || data.dictionary || data.typeIds?.length || data.variadicBuffers.length) throw malformed();
-    const { type } = field;
-    // Each field can contribute one node and at most three buffer
-    // descriptors. This charge includes the framing for these descriptors.
-    charge(128);
-    if (data.nullBitmap) checkView(data.nullBitmap);
+    for (const view of data.buffers) if (view != null) checkView(view);
+    const kind = type.typeId;
+    const viewType = kind === Type.BinaryView || kind === Type.Utf8View;
+    if (viewType) {
+      for (const view of data.variadicBuffers) checkView(view);
+    } else if (data.variadicBuffers.length) throw malformed();
+    if (kind !== Type.Union && data.typeIds?.length) throw malformed();
+    if (kind !== Type.Dictionary && data.dictionary) throw malformed();
+
     if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1
       || data._nullCount > length) throw malformed();
-    if (data._nullCount !== 0 && data.nullBitmap?.length
-      && data.nullBitmap.byteLength < Math.ceil((data.offset + length) / 8)) throw malformed();
-    // Reading nullCount can cache it on Data. Ask a private view so the
-    // caller's sliced Data and its property cache stay intact.
-    const nulls = data._nullCount === -1
-      ? new arrow.Data(data.type, data.offset, length, -1, data).nullCount
-      : data._nullCount;
-    if (!boundedInteger(nulls) || nulls > length
-      || (nulls > 0 && (data.nullBitmap?.byteLength ?? 0) < Math.ceil((data.offset + length) / 8))) throw malformed();
-    charge(nulls ? align8(Math.ceil(length / 8)) : 0);
+    const bitmapBytes = Math.ceil((data.offset + length) / 8);
+    if (kind !== Type.Null && kind !== Type.Union
+      && (data._nullCount > 0 || (data._nullCount === -1 && data.nullBitmap?.length))
+      && (!types.isUint8Array(data.nullBitmap) || data.nullBitmap.byteLength < bitmapBytes)) throw malformed();
 
-    if (type.typeId === Type.Struct) {
-      if (data.children.length !== type.children.length) throw malformed();
-      for (let i = 0; i < type.children.length; i++) inspectData(data.children[i], type.children[i], length);
-      return;
+    let nulls = 0;
+    if (write) {
+      // Each field can contribute one node and at most three buffer descriptors.
+      charge(128);
+      // Arrow JS caches null counts on Data. Compute them on a private view.
+      nulls = data._nullCount === -1
+        ? new arrow.Data(data.type, data.offset, length, -1, data).nullCount
+        : data._nullCount;
+      if (!boundedInteger(nulls) || nulls > length) throw malformed();
+      // The writer pads the entire bitmap view, even for a one-row slice.
+      if (nulls) charge(align8(data.nullBitmap.byteLength));
     }
-    if (type.typeId === Type.List || type.typeId === Type.Binary || type.typeId === Type.Utf8) {
-      const offsets = data.valueOffsets;
-      if (!(offsets instanceof Int32Array) || (length > 0 && offsets.length < length + 1)) throw malformed();
-      checkView(offsets);
-      charge(align8((length + 1) * 4));
-      const start = offsets[0] ?? 0;
-      let previous = start;
-      if (previous < 0) throw malformed();
-      for (let index = 1; index <= length; index++) {
-        if (offsets[index] < previous) throw malformed();
-        previous = offsets[index];
-      }
-      if (type.typeId === Type.List) {
-        if (data.children.length !== 1 || previous > data.children[0].length) throw malformed();
-        // The writer slices this range. Charge the entire source child,
-        // including grandchildren, before invoking it.
-        inspectData(data.children[0], type.children[0], data.children[0].length);
-      } else {
-        if (!types.isUint8Array(data.values) || previous > data.values.length || data.children.length !== 0) throw malformed();
-        checkView(data.values);
-        charge(align8(previous - start));
+
+    const children = type.children ?? [];
+    if (kind === Type.Dictionary) {
+      if (!(data.dictionary instanceof arrow.Vector) || data.children.length
+        || !(data.values instanceof type.indices.ArrayType) || data.values.length < length) throw malformed();
+      for (const chunk of data.dictionary.data) {
+        inspectData(chunk, type.dictionary, chunk.length, false, depth + 1);
       }
       return;
     }
-    if (data.children.length !== 0 || !(data.values instanceof type.ArrayType)) throw malformed();
-    checkView(data.values);
-    if (type.typeId === Type.Bool) {
-      if (data.values.byteLength < Math.ceil((data.offset + length) / 8)) throw malformed();
-      charge(align8(Math.ceil(length / 8)));
-    } else {
-      const width = type.typeId === Type.Int ? type.bitWidth / 8 : type.precision === Precision.SINGLE ? 4 : 8;
-      if (data.stride !== 1 || data.values.byteLength < length * width) throw malformed();
-      charge(align8(length * width));
+    if (data.children.length !== children.length) throw malformed();
+    if (kind === Type.Null) return;
+
+    if (kind === Type.List || kind === Type.LargeList || kind === Type.Map) {
+      const child = data.children[0];
+      inspectOffsets(data, kind === Type.LargeList ? BigInt64Array : Int32Array, child.length, write);
+      // The writer can slice the child again. Charge its whole original view.
+      inspectData(child, children[0].type, child.length, write, depth + 1);
+      return;
     }
+    if (kind === Type.Struct || kind === Type.FixedSizeList || kind === Type.Union) {
+      const sparse = kind === Type.Union && type.mode === UnionMode.Sparse;
+      if (kind === Type.Union && (!(data.typeIds instanceof Int8Array) || data.typeIds.length < length
+        || (!sparse && (!(data.valueOffsets instanceof Int32Array) || data.valueOffsets.length < length)))) throw malformed();
+      for (const [i, child] of data.children.entries()) {
+        let expected = length;
+        if (kind === Type.FixedSizeList) expected *= type.listSize;
+        else if (kind === Type.Union && !sparse) expected = child.length;
+        inspectData(child, children[i].type, expected, write, depth + 1);
+      }
+      return;
+    }
+    const values = data.values;
+    if (!(values instanceof type.ArrayType)) throw malformed();
+    if (kind === Type.Binary || kind === Type.Utf8 || kind === Type.LargeBinary || kind === Type.LargeUtf8) {
+      const large = kind === Type.LargeBinary || kind === Type.LargeUtf8;
+      const size = inspectOffsets(data, large ? BigInt64Array : Int32Array, values.length, write);
+      if (write) charge(align8(size));
+      return;
+    }
+    if (kind === Type.Bool) {
+      if (values.byteLength < bitmapBytes) throw malformed();
+      if (write) charge(align8(nulls >= length ? Math.ceil(length / 8) : values.byteLength));
+      return;
+    }
+
+    // Widths for metadata-only fixed layouts follow the pinned producer.
+    let stride = 1;
+    if (kind === Type.Decimal) stride = type.bitWidth / 32;
+    else if (kind === Type.Interval) stride = type.unit === IntervalUnit.MONTH_DAY_NANO ? 4 : 1 + type.unit;
+    else if (kind === Type.FixedSizeBinary) stride = type.byteWidth;
+    else if (viewType) stride = 16;
+    if (!boundedInteger(stride) || data.stride !== stride || values.length < length * stride) throw malformed();
+    if (write) charge(align8(length * values.BYTES_PER_ELEMENT));
   }
 
   for (const batch of table.batches) {
@@ -244,6 +260,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       || batch.schema.fields.length !== table.schema.fields.length
       || !sameMetadata(batch.schema.metadata, table.schema.metadata)
       || batch.data.children.length !== table.schema.fields.length) throw malformed();
+    if (batch.numRows !== 0) metadata(batch.metadata, false);
     for (let index = 0; index < table.schema.fields.length; index++) {
       const field = table.schema.fields[index];
       if (!sameField(batch.schema.fields[index], field)) throw malformed();
@@ -255,8 +272,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       // Arrow JS can retain a zero-length Vector in place of its Data.
       const chunks = batch.numRows === 0 && child instanceof arrow.Vector ? child.data : [child];
       for (const data of chunks) {
-        if (supported[index]) inspectData(data, field, batch.numRows);
-        else inspectSkipped(data, field.type, batch.numRows);
+        inspectData(data, field.type, batch.numRows, supported[index]);
       }
     }
   }
