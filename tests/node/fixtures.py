@@ -191,6 +191,45 @@ def extra(target: Path) -> None:
     save("encoded_widths", EncodedWidths, encoded_columns,
          [[1, [name], "not_equal" if name.startswith("runs_") else "lower_bound"] for name in physical])
 
+    # The middle fields only participate in source binding. Reaching the
+    # trailing field in both batches checks the node and buffer cursors.
+    class Projected(lc.ValidationModel, extra="ignore"):
+        first: Annotated[lc.Int32, lc.Gt(0)]
+        last: Annotated[lc.Int32, lc.Gt(0)]
+
+    class Strict(lc.ValidationModel):
+        first: Annotated[lc.Int32, lc.Gt(0)]
+        last: Annotated[lc.Int32, lc.Gt(0)]
+
+    class Text(lc.ValidationModel):
+        name: str
+
+    opaque = {
+        "dictionary": pa.array(["a", "b", None, "b"]).dictionary_encode(),
+        "view": pa.array(["a", "a long string outside a view", None, "b"], type=pa.string_view()),
+        "map": pa.array([[("x", 1)], [], None, [("y", 2)]], type=pa.map_(pa.string(), pa.int32())),
+        "half": pa.array([0.5, 1.0, None, 2.0], type=pa.float16()),
+        "nothing": pa.nulls(4),
+        "fixed_list": pa.array([[1, 2], [2, 3], [4, 5], [6, 7]], type=pa.list_(pa.int32(), 2)),
+        "fixed_binary": pa.array([b"abc", None, b"def", b"ghi"], type=pa.binary(3)),
+        "large_list": pa.array([[1], [], None, [3, 4]], type=pa.large_list(pa.int32())),
+    }
+    save("projected", Projected, [
+        pa.array([1, 2, 0, 4], type=pa.int32()), *opaque.values(),
+        pa.array([1, 0, 3, -1], type=pa.int32()),
+    ], [[1, ["last"], "lower_bound"], [2, ["first"], "lower_bound"], [3, ["last"], "lower_bound"]],
+        names=("first", *opaque, "last"))
+    with pa.ipc.open_stream((target / "projected.arrow").read_bytes()) as source:
+        report = lc.arrow.read(source).validate(Strict)
+        assert report.stage == "metadata" and report.rows_examined == 0
+        assert [issue.code for issue in report.errors] == ["extra_field"] * len(opaque)
+    for key in ("dictionary", "view"):
+        table = pa.table({"name": opaque[key]})
+        report = lc.arrow.read(table).validate(Text)
+        assert report.stage == "metadata" and [issue.code for issue in report.errors] == ["physical_type"]
+        with pa.ipc.new_stream(str(target / f"mismatch-{key}.arrow"), table.schema) as writer:
+            writer.write_table(table)
+
     class Rules(lc.ValidationModel):
         left: Annotated[int, lc.Alias("l", accept=("alternative",))]
         right: int

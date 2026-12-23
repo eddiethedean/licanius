@@ -66,6 +66,7 @@ function settings(value, defaultValues) {
       throw new LicaniusError('invalid_options', 'Unknown or computed option', 'InvalidOptionError');
     }
     const option = property.value;
+    if (option === undefined) continue;
     if (key === 'name') {
       if (typeof option !== 'string' || !option.length || !option.isWellFormed()) {
         throw new LicaniusError('invalid_options', 'Expected a nonempty model name', 'InvalidOptionError');
@@ -83,7 +84,7 @@ function settings(value, defaultValues) {
     const valid = typeof defaultValues[key] === 'boolean'
       ? typeof option === 'boolean'
       : typeof defaultValues[key] === 'object'
-        ? option === undefined || (option !== null && typeof option === 'object')
+        ? option !== null && typeof option === 'object'
         : Number.isSafeInteger(option) && option >= 0;
     if (!valid) {
       throw new LicaniusError('invalid_options', 'Options require booleans or nonnegative safe integers', 'InvalidOptionError');
@@ -185,10 +186,12 @@ function loadContract(input, configuration) {
       const options = settings(configuration, defaults);
       const unsupported = invoke(() => plan.preflight(options, true));
       if (unsupported) return immutable(unsupported);
-      const { encodeTable } = require('./table.cjs');
-      const encoded = encodeTable(input, options, bytes, LicaniusError);
-      const view = bytes(encoded);
-      return immutable(invoke(() => plan.validateIpc(options, ...view)), encoded.byteLength);
+      const { validateTable } = require('./table.cjs');
+      const report = validateTable(input, options, bytes, LicaniusError, encoded => {
+        const view = bytes(encoded);
+        return invoke(() => plan.validateIpc(options, ...view));
+      });
+      return immutable(report, report.copiedIpcBytes);
     },
   });
 }

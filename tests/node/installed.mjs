@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import * as arrow from 'apache-arrow';
+import { Message } from 'apache-arrow/fb/message';
+import { RecordBatch as WireBatch } from 'apache-arrow/fb/record-batch';
+import { ByteBuffer } from 'flatbuffers';
 import { lc, loadContract, LicaniusError } from 'licanius';
 
 const fixtureDirectory = process.argv[2];
@@ -168,6 +172,89 @@ for (const key of ['maxArtifactBytes', 'maxDepth', 'maxMetadataBytes', 'maxWorks
   assert.equal(compile(high).modelName, 'Pair');
 }
 
+// Bind every original field before projecting. The retained last column
+// follows dictionaries, variable buffer counts, nested layouts and Null.
+const projectedInput = fixture('projected.arrow');
+const projectedTable = arrow.tableFromIPC(projectedInput);
+const selected = lc.object({ first: lc.int32().positive(), last: lc.int32().positive() });
+const ignored = selected.compile({ extra: 'ignore' });
+const extraFindings = extra.find(sample => sample.name === 'projected').findings;
+for (const report of [ignored.validateIpc(projectedInput), ignored.validateTable(projectedTable)]) {
+  assert.equal(report.stage, 'data');
+  assert.equal(report.rowsExamined, 4n);
+  assert.deepEqual(coordinates(report), expected(extraFindings));
+}
+for (const report of [selected.validateIpc(projectedInput), selected.validateTable(projectedTable)]) {
+  assert.equal(report.stage, 'metadata');
+  assert.equal(report.rowsExamined, 0n);
+  assert.equal(report.errorCount, 8n);
+  assert.deepEqual(report.errors.map(issue => [issue.sourceIndex, issue.code]),
+    Array.from({ length: 8 }, (_, i) => [i + 1, 'extra_field']));
+}
+const capped = selected.validateTable(projectedTable, { maxErrors: 0, summarize: true });
+assert.equal(capped.errorCount, 8n);
+assert.deepEqual(capped.errors, []);
+assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
+
+const textPlan = lc.object({ name: lc.string() });
+for (const type of ['dictionary', 'view']) {
+  const input = fixture('mismatch-' + type + '.arrow');
+  for (const report of [textPlan.validateIpc(input), textPlan.validateTable(arrow.tableFromIPC(input))]) {
+    assert.equal(report.stage, 'metadata');
+    assert.deepEqual(report.errors.map(e => [e.sourceIndex, e.code]), [[0, 'physical_type']]);
+  }
+}
+const names = arrow.tableFromArrays({ name: ['a', 'b'] });
+assert.equal(textPlan.validateTable(names).errors[0].code, 'physical_type');
+const mixed = new arrow.Table({
+  name: names.getChild('name'),
+  score: arrow.vectorFromArray([2, 0], new arrow.Int32()),
+  day: arrow.vectorFromArray([new Date(0), new Date(0)], new arrow.DateDay()),
+});
+const projectedScore = lc.object({ score: lc.int32().positive() }).compile({ extra: 'ignore' });
+const batchKeysBefore = Reflect.ownKeys(mixed.batches[0]);
+const mixedReport = projectedScore.validateTable(mixed);
+assert.deepEqual(coordinates(mixedReport), [[1n, ['score'], 'lower_bound']]);
+assert.equal(mixedReport.copiedIpcBytes, mixedReport.encodedIpcBytes);
+assert.deepEqual(Reflect.ownKeys(mixed.batches[0]), batchKeysBefore);
+assert.throws(() => projectedScore.validateTable(mixed, { maxIpcBytes: 1 }), error => code(error, 'limit_exceeded'));
+
+const unsafeExtra = new arrow.Table(new arrow.RecordBatch({
+  day: arrow.makeData({ type: new arrow.DateDay(), length: 2, data: new Int32Array(new SharedArrayBuffer(8)) }),
+  score: arrow.makeData({ type: new arrow.Int32(), data: Int32Array.of(1, 2) }),
+}));
+assert.throws(() => projectedScore.validateTable(unsafeExtra), error => code(error, 'unsupported_backing'));
+
+for (const [type, schema, value] of [
+  [new arrow.Utf8(), lc.string(), 'x'],
+  [new arrow.Binary(), lc.binary(), Uint8Array.of(1)],
+  [new arrow.List(new arrow.Field('item', new arrow.Utf8(), true)), lc.list(lc.string()), ['a']],
+]) {
+  const plan = lc.object({ name: schema });
+  const empty = new arrow.Table({ name: arrow.vectorFromArray([], type) });
+  const populated = new arrow.Table({ name: arrow.vectorFromArray([value], type) });
+  assert.throws(() => plan.validateTable(empty.concat(populated), { maxBatches: 1 }),
+    error => code(error, 'limit_exceeded'));
+  for (const table of [empty, populated.concat(empty), empty.concat(populated)]) {
+    const report = plan.validateTable(table);
+    assert.equal(report.stage, 'data');
+    assert.equal(report.valid, true);
+    assert.equal(report.rowsExamined, BigInt(table.numRows));
+    assert.equal(plan.validateIpc(arrow.tableToIPC(table, 'stream')).rowsExamined, report.rowsExamined);
+  }
+}
+const emptyOffsets = arrow.makeData({ type: new arrow.Utf8(), length: 0, valueOffsets: new Int32Array(), data: new Uint8Array() });
+const offsetsTable = new arrow.Table(new arrow.RecordBatch({ name: emptyOffsets }));
+assert.equal(textPlan.validateTable(offsetsTable).valid, true);
+assert.equal(emptyOffsets.valueOffsets.length, 0);
+
+for (const index of [0, 1]) {
+  const encoded = JSON.parse(fixture('encoded.json'));
+  const rules = encoded.root.fields[index].rules;
+  rules.push(rules[0]);
+  assert.throws(() => loadContract(Buffer.from(JSON.stringify(encoded))), error => code(error, 'invalid_contract'));
+}
+
 const rules = loadContract(fixture('rules.json')).validateIpc(fixture('rules.arrow'));
 assert.deepEqual(rules.errors.map(({ scope, ruleId }) => [scope, ruleId]), [['row', 'less'], ['dataset', 'ordered']]);
 const decimal = loadContract(fixture('exact.json'));
@@ -175,6 +262,11 @@ assert.equal(decimal.validateTable(null).unsupported.feature, 'arrow_js_layout')
 
 const invalid = fixture('invalid.arrow');
 const measured = contract.validateIpc(invalid);
+assert.deepEqual(contract.validateIpc(invalid, { maxErrors: undefined, summarize: undefined }), measured);
+assert.deepEqual(loadContract(artifact, { limits: { maxFields: undefined } }).validateIpc(invalid), measured);
+assert.deepEqual(Order.compile({ name: undefined, extra: undefined }).validateIpc(invalid), Order.validateIpc(invalid));
+assert.throws(() => contract.validateIpc(invalid, { unknown: undefined }), error => code(error, 'invalid_options'));
+assert.throws(() => contract.validateIpc(invalid, { maxErrors: null }), error => code(error, 'invalid_options'));
 assert.equal(contract.validateIpc(invalid, { memoryBudgetBytes: measured.managedBytes }).errorCount, 3n);
 assert.throws(() => contract.validateIpc(invalid, { memoryBudgetBytes: measured.managedBytes - 1 }), error => code(error, 'memory_budget'));
 assert.equal(contract.validateIpc(invalid, { maxIpcBytes: invalid.length }).errorCount, 3n);
@@ -283,6 +375,35 @@ assert.equal(projection.validateTable(arrow.makeTable({
   order_id: BigUint64Array.of(9007199254740993n),
   unused: Uint32Array.of(42),
 })).valid, true);
+
+// A partial typed element used to reach arrow-buffer's panic hook. Both
+// corrupt ranges fit in the body, so a bounds check alone is insufficient.
+const strings = new arrow.Table({
+  name: arrow.vectorFromArray(['a', 'b'], new arrow.Utf8()),
+  score: arrow.vectorFromArray([1, 2], new arrow.Int32()),
+});
+const originalStream = Buffer.from(arrow.tableToIPC(strings, 'stream'));
+assert.equal(projectedScore.validateIpc(originalStream).valid, true);
+const wire = new ByteBuffer(originalStream);
+wire.setPosition(8 + originalStream.readInt32LE(4) + 8); // schema frame, then batch prefix
+const offsets = Message.getRootAsMessage(wire).header(new WireBatch()).buffers(1);
+assert.equal(offsets.length(), 16n);
+for (const [start, length] of [[1n, 12n], [0n, 13n]]) {
+  const corrupted = Buffer.from(originalStream);
+  corrupted.writeBigInt64LE(start, offsets.bb_pos);
+  corrupted.writeBigInt64LE(length, offsets.bb_pos + 8);
+  assert.throws(() => projectedScore.validateIpc(corrupted), error => code(error, 'invalid_ipc'));
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import { lc } from 'licanius';
+    const data = readFileSync(0);
+    const schema = lc.object({ name: lc.string(), score: lc.int32() });
+    assert.throws(() => schema.validateIpc(data), { code: 'invalid_ipc' });
+  `], { cwd: new URL('.', import.meta.url), input: corrupted, encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+}
 
 // Fixed-seed truncation coverage exercises frame, schema and late-body exits.
 let seed = 150015;

@@ -176,13 +176,18 @@ impl<'a> Binding<'a> {
         }
     }
 
+    pub fn projection(&self) -> Option<&[usize]> {
+        (self.kept.len() != self.source.len()).then_some(self.kept.as_slice())
+    }
+
     pub fn project(&self, batch: &RecordBatch) -> Result<RecordBatch> {
         let mut fields = Vec::with_capacity(self.kept.len());
         let mut arrays = Vec::with_capacity(self.kept.len());
-        for (index, &source) in self.kept.iter().enumerate() {
-            let array = batch.column(source);
+        // The IPC reader has already projected the source into kept order.
+        for index in 0..self.kept.len() {
+            let array = batch.column(index);
             let (field, needs_view) =
-                imported_field(self.expected.field(index), batch.schema_ref().field(source));
+                imported_field(self.expected.field(index), batch.schema_ref().field(index));
             fields.push(field);
             arrays.push(if needs_view {
                 byte_view(array, fields.last().unwrap().data_type())?

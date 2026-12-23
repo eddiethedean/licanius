@@ -6,7 +6,9 @@ use std::{collections::HashMap, sync::Arc};
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_ipc::{self as ipc, MessageHeader, MetadataVersion, Type, reader};
-use arrow_schema::{DataType, Field, Schema, extension::EXTENSION_TYPE_NAME_KEY};
+use arrow_schema::{
+    DataType, Field, Schema, UnionFields, UnionMode, extension::EXTENSION_TYPE_NAME_KEY,
+};
 use flatbuffers::VerifierOptions;
 use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 
@@ -24,7 +26,7 @@ pub struct Stream {
     offset: usize,
     fields: Arc<Schema>,
     decode_schema: Arc<Schema>,
-    dictionary_fields: HashMap<i64, Field>,
+    dictionary_fields: HashMap<i64, Arc<Field>>,
     dictionaries: HashMap<i64, ArrayRef>,
     dictionary_bytes: HashMap<i64, usize>,
     options: Options,
@@ -187,7 +189,11 @@ impl Stream {
         Arc::clone(&self.fields)
     }
 
-    pub fn next_batch(&mut self, scan_reservation: usize) -> Result<Option<RecordBatch>> {
+    pub fn next_batch(
+        &mut self,
+        scan_reservation: usize,
+        projection: Option<&[usize]>,
+    ) -> Result<Option<RecordBatch>> {
         loop {
             let Some(frame) = next_frame(&self.snapshot, &mut self.offset)? else {
                 return Ok(None);
@@ -211,21 +217,17 @@ impl Stream {
             };
             // Account for the maximum Arrow decoder allocation and charge
             // alignment copies separately from its temporary array metadata.
-            let mut node_count = 0;
-            let mut buffer_count = 0;
-            if let Some(dictionary) = dictionary {
+            let layout = if let Some(dictionary) = dictionary {
                 let field = self
                     .dictionary_fields
                     .get(&dictionary.id())
                     .ok_or_else(|| input("undeclared IPC dictionary"))?;
-                count_layout(field.data_type(), &mut node_count, &mut buffer_count);
+                std::slice::from_ref(field)
             } else {
-                for field in self.decode_schema.fields() {
-                    count_layout(field.data_type(), &mut node_count, &mut buffer_count);
-                }
-            }
-            let body_layout = check_batch(batch, &frame.body, node_count, buffer_count)?;
-            let temp = checked_sum(frame.metadata_bytes, node_count * 512 + buffer_count * 64)?;
+                self.decode_schema.fields().as_ref()
+            };
+            let (alignment, descriptors) = check_batch(batch, &frame.body, layout)?;
+            let temp = checked_sum(frame.metadata_bytes, descriptors)?;
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
             self.peak_managed_bytes = self.peak_managed_bytes.max(required);
@@ -233,8 +235,18 @@ impl Stream {
                 .dictionary_bytes
                 .values()
                 .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
-            let mut peak = checked_sum(retained, checked_sum(temp, body_layout)?)?;
+            let mut peak = checked_sum(retained, checked_sum(temp, alignment)?)?;
             if let Some(dictionary) = dictionary {
+                // Only flat dictionary columns are executable. A dictionary
+                // referenced solely by skipped columns needs no materialization.
+                #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+                if projection.is_some_and(|indices| {
+                    !indices
+                        .iter()
+                        .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
+                }) {
+                    continue;
+                }
                 // Delta concatenation can coexist with both inputs. Bound the
                 // complete dictionary and the overlap before invoking Arrow.
                 let old = self
@@ -267,17 +279,17 @@ impl Stream {
                     batch,
                     Arc::clone(&self.decode_schema),
                     &self.dictionaries,
-                    None,
+                    projection,
                     &MetadataVersion::V5,
                 )
                 .map_err(|_| input("invalid IPC record batch data"))?;
                 self.peak_decoder_bytes = self.peak_decoder_bytes.max(peak);
-                self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, body_layout)?;
+                self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, alignment)?;
                 self.batches += 1;
                 return Ok(Some(decoded));
             }
             self.peak_decoder_bytes = self.peak_decoder_bytes.max(peak);
-            self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, body_layout)?;
+            self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, alignment)?;
         }
     }
 
@@ -288,15 +300,21 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_transport(batch)?;
+                check_batch(batch, &frame.body, self.decode_schema.fields())?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
                 }
             } else if let Some(dict) = frame.message.header_as_dictionary_batch() {
-                check_transport(
+                let field = self
+                    .dictionary_fields
+                    .get(&dict.id())
+                    .ok_or_else(|| input("undeclared IPC dictionary"))?;
+                check_batch(
                     dict.data()
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
+                    &frame.body,
+                    std::slice::from_ref(field),
                 )?;
             } else {
                 return Err(input("unexpected IPC message in the record stream"));
@@ -410,7 +428,10 @@ fn exact_format(raw: ipc::Field<'_>) -> Result<Option<String>> {
     }))
 }
 
-fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>) -> Result<Field> {
+fn decode_field(
+    raw: ipc::Field<'_>,
+    dictionary_fields: &mut HashMap<i64, Arc<Field>>,
+) -> Result<Field> {
     let kind = raw.type_type();
     let child_count = raw.children().map_or(0, |children| children.len());
     let mut metadata = HashMap::new();
@@ -422,9 +443,6 @@ fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>
         }
     }
     let exact = exact_format(raw)?;
-    if !matches!(kind, Type::List | Type::Struct_ | Type::RunEndEncoded) && child_count != 0 {
-        return Err(input("unexpected child fields for an IPC scalar"));
-    }
     let data_type = if let Some(format) = exact {
         let layout = ExactLayout::parse(&format)
             .map_err(|_| input("invalid IPC exact type parameters"))?
@@ -445,6 +463,7 @@ fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>
                 .ok_or_else(|| input("missing IPC floating-point metadata"))?
                 .precision()
             {
+                ipc::Precision::HALF => DataType::Float16,
                 ipc::Precision::SINGLE => DataType::Float32,
                 ipc::Precision::DOUBLE => DataType::Float64,
                 _ => {
@@ -454,12 +473,35 @@ fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>
                     ));
                 }
             },
+            // Preserve readable layouts for metadata comparison and IPC
+            // projection even when no contract can validate their values.
+            Type::Null => DataType::Null,
+            Type::Utf8View => DataType::Utf8View,
+            Type::BinaryView => DataType::BinaryView,
+            Type::FixedSizeBinary => {
+                let width = raw
+                    .type_as_fixed_size_binary()
+                    .ok_or_else(|| input("missing fixed binary metadata"))?
+                    .byteWidth();
+                if width < 0 {
+                    return Err(input("invalid fixed binary width"));
+                }
+                DataType::FixedSizeBinary(width)
+            }
             Type::Bool => DataType::Boolean,
             Type::Binary => DataType::Binary,
             Type::LargeBinary => DataType::LargeBinary,
             Type::Utf8 => DataType::Utf8,
             Type::LargeUtf8 => DataType::LargeUtf8,
-            Type::Struct_ | Type::List | Type::RunEndEncoded => {
+            Type::Struct_
+            | Type::List
+            | Type::RunEndEncoded
+            | Type::LargeList
+            | Type::Map
+            | Type::ListView
+            | Type::LargeListView
+            | Type::FixedSizeList
+            | Type::Union => {
                 let children = raw
                     .children()
                     .ok_or_else(|| input("missing IPC child fields"))?;
@@ -471,6 +513,59 @@ fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>
                     Type::Struct_ => DataType::Struct(children.into()),
                     Type::List if children.len() == 1 => {
                         DataType::List(Arc::new(children.remove(0)))
+                    }
+                    Type::LargeList if children.len() == 1 => {
+                        DataType::LargeList(Arc::new(children.remove(0)))
+                    }
+                    Type::ListView if children.len() == 1 => {
+                        DataType::ListView(Arc::new(children.remove(0)))
+                    }
+                    Type::LargeListView if children.len() == 1 => {
+                        DataType::LargeListView(Arc::new(children.remove(0)))
+                    }
+                    Type::FixedSizeList if children.len() == 1 => {
+                        let size = raw
+                            .type_as_fixed_size_list()
+                            .ok_or_else(|| input("missing fixed list metadata"))?
+                            .listSize();
+                        if size < 0 {
+                            return Err(input("invalid fixed list size"));
+                        }
+                        DataType::FixedSizeList(Arc::new(children.remove(0)), size)
+                    }
+                    Type::Map if children.len() == 1 => {
+                        let sorted = raw
+                            .type_as_map()
+                            .ok_or_else(|| input("missing map metadata"))?
+                            .keysSorted();
+                        let entries = children.remove(0);
+                        if entries.is_nullable()
+                            || !matches!(entries.data_type(), DataType::Struct(pair)
+                            if pair.len() == 2 && !pair[0].is_nullable())
+                        {
+                            return Err(input("invalid map entries"));
+                        }
+                        DataType::Map(Arc::new(entries), sorted)
+                    }
+                    Type::Union => {
+                        let union = raw
+                            .type_as_union()
+                            .ok_or_else(|| input("missing union metadata"))?;
+                        let mode = match union.mode() {
+                            ipc::UnionMode::Dense => UnionMode::Dense,
+                            ipc::UnionMode::Sparse => UnionMode::Sparse,
+                            _ => return Err(input("invalid union mode")),
+                        };
+                        let ids = union.typeIds();
+                        if ids.is_some_and(|ids| ids.len() != children.len()) {
+                            return Err(input("invalid union id count"));
+                        }
+                        let ids = (0..children.len()).map(|i| {
+                            i8::try_from(ids.map_or(i as i32, |ids| ids.get(i))).unwrap_or(-1)
+                        });
+                        let fields = UnionFields::try_new(ids, children)
+                            .map_err(|_| input("invalid union ids"))?;
+                        DataType::Union(fields, mode)
                     }
                     Type::RunEndEncoded if children.len() == 2 => {
                         let values = children.pop().unwrap();
@@ -496,31 +591,17 @@ fn decode_field(raw: ipc::Field<'_>, dictionary_fields: &mut HashMap<i64, Field>
             }
         }
     };
+    // Classify the layout before rejecting children. Run-end encoding is
+    // physically nested even when Arrow considers its logical type scalar.
+    if child_count != 0 && !data_type.is_nested() && kind != Type::RunEndEncoded {
+        return Err(input("unexpected child fields for an IPC scalar"));
+    }
     let name = raw.name().unwrap_or_default();
     if name.contains('\0') {
         return Err(input("invalid IPC field name"));
     }
     let field = if let Some(dictionary) = raw.dictionary() {
-        if !matches!(
-            data_type,
-            DataType::Int8
-                | DataType::Int16
-                | DataType::Int32
-                | DataType::Int64
-                | DataType::UInt8
-                | DataType::UInt16
-                | DataType::UInt32
-                | DataType::UInt64
-                | DataType::Float32
-                | DataType::Float64
-                | DataType::Boolean
-        ) {
-            return Err(fail(
-                "unsupported_ipc_layout",
-                "unsupported IPC dictionary value type",
-            ));
-        }
-        let value = Field::new("", data_type.clone(), true);
+        let value = Arc::new(Field::new("", data_type.clone(), true));
         if let Some(previous) = dictionary_fields.insert(dictionary.id(), value)
             && previous.data_type() != &data_type
         {
@@ -562,89 +643,195 @@ fn decoder_field(field: &Field) -> Field {
     field.clone().with_data_type(data_type).with_nullable(true)
 }
 
-fn count_layout(kind: &DataType, nodes: &mut usize, buffers: &mut usize) {
-    *nodes += 1;
-    *buffers += match kind {
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => 3,
-        DataType::Struct(children) => {
-            for child in children {
-                count_layout(child.data_type(), nodes, buffers);
-            }
-            1
-        }
-        DataType::List(child) => {
-            count_layout(child.data_type(), nodes, buffers);
-            2
-        }
-        DataType::RunEndEncoded(ends, values) => {
-            count_layout(ends.data_type(), nodes, buffers);
-            count_layout(values.data_type(), nodes, buffers);
-            0
-        }
-        _ => 2,
-    };
+// Walk the complete wire layout, including columns the Arrow reader will
+// skip. Check typed buffer lengths as well as offsets: a partial trailing
+// element can otherwise reach Buffer::typed_data's alignment assertion.
+struct BatchLayout<'a> {
+    nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
+    buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
+    variadic: flatbuffers::VectorIter<'a, i64>,
+    body: &'a Buffer,
+    end: usize,
+    alignment_bytes: usize,
 }
 
-fn check_transport(batch: ipc::RecordBatch<'_>) -> Result<()> {
+impl BatchLayout<'_> {
+    fn buffer(&mut self, minimum: usize, width: usize) -> Result<()> {
+        let range = self
+            .buffers
+            .next()
+            .ok_or_else(|| input("missing IPC buffer"))?;
+        let offset =
+            usize::try_from(range.offset()).map_err(|_| input("negative IPC buffer offset"))?;
+        let length =
+            usize::try_from(range.length()).map_err(|_| input("negative IPC buffer length"))?;
+        if offset < self.end
+            || !offset.is_multiple_of(8)
+            || offset > self.body.len()
+            || length > self.body.len() - offset
+            || length < minimum
+            || !length.is_multiple_of(width)
+        {
+            return Err(input("invalid IPC buffer range or alignment"));
+        }
+        self.end = offset + length;
+        if !(self.body.as_ptr() as usize + offset).is_multiple_of(8) {
+            self.alignment_bytes = checked_sum(self.alignment_bytes, length)?;
+        }
+        Ok(())
+    }
+
+    fn field(&mut self, kind: &DataType, expected: Option<usize>) -> Result<()> {
+        use DataType::*;
+        let node = self
+            .nodes
+            .next()
+            .ok_or_else(|| input("missing IPC field node"))?;
+        let len = usize::try_from(node.length()).map_err(|_| input("negative IPC field length"))?;
+        if len > i64::MAX as usize / 64
+            || expected.is_some_and(|size| size != len)
+            || node.null_count() < 0
+            || node.null_count() > node.length()
+        {
+            return Err(input("invalid IPC field node length or null count"));
+        }
+        if !matches!(kind, Null | Union(_, _) | RunEndEncoded(_, _)) {
+            self.buffer(
+                if node.null_count() > 0 {
+                    len.div_ceil(8)
+                } else {
+                    0
+                },
+                1,
+            )?;
+        }
+        let offsets = if len == 0 { 0 } else { len + 1 };
+        match kind {
+            Null => {
+                if node.null_count() != node.length() {
+                    return Err(input("invalid IPC null count"));
+                }
+            }
+            Boolean => self.buffer(len.div_ceil(8), 1)?,
+            Binary | Utf8 | LargeBinary | LargeUtf8 => {
+                let width = if matches!(kind, LargeBinary | LargeUtf8) {
+                    8
+                } else {
+                    4
+                };
+                self.buffer(offsets * width, width)?;
+                self.buffer(0, 1)?;
+            }
+            BinaryView | Utf8View => {
+                let count = self
+                    .variadic
+                    .next()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| *n < self.buffers.len())
+                    .ok_or_else(|| input("invalid IPC variadic buffer count"))?;
+                self.buffer(len * 16, 1)?;
+                for _ in 0..count {
+                    self.buffer(0, 1)?;
+                }
+            }
+            FixedSizeBinary(width) => {
+                self.buffer(
+                    len.checked_mul(*width as usize)
+                        .ok_or_else(|| input("IPC binary size overflow"))?,
+                    1,
+                )?;
+            }
+            Struct(children) => {
+                for child in children {
+                    self.field(child.data_type(), Some(len))?;
+                }
+            }
+            List(child) | LargeList(child) | Map(child, _) => {
+                let width = if matches!(kind, LargeList(_)) { 8 } else { 4 };
+                self.buffer(offsets * width, width)?;
+                self.field(child.data_type(), None)?;
+            }
+            ListView(child) | LargeListView(child) => {
+                let width = if matches!(kind, LargeListView(_)) {
+                    8
+                } else {
+                    4
+                };
+                self.buffer(len * width, width)?;
+                self.buffer(len * width, width)?;
+                self.field(child.data_type(), None)?;
+            }
+            FixedSizeList(child, size) => {
+                let count = len
+                    .checked_mul(*size as usize)
+                    .ok_or_else(|| input("IPC list size overflow"))?;
+                self.field(child.data_type(), Some(count))?;
+            }
+            RunEndEncoded(ends, values) => {
+                self.field(ends.data_type(), None)?;
+                self.field(values.data_type(), None)?;
+            }
+            Union(children, mode) => {
+                self.buffer(len, 1)?;
+                if *mode == UnionMode::Dense {
+                    self.buffer(len * 4, 4)?;
+                }
+                for (_, child) in children.iter() {
+                    self.field(
+                        child.data_type(),
+                        (*mode == UnionMode::Sparse).then_some(len),
+                    )?;
+                }
+            }
+            _ => {
+                let scalar = match kind {
+                    Dictionary(keys, _) => keys.as_ref(),
+                    _ => kind,
+                };
+                let width = scalar
+                    .primitive_width()
+                    .ok_or_else(|| input("invalid IPC scalar layout"))?;
+                self.buffer(len * width, width)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_batch(
+    batch: ipc::RecordBatch<'_>,
+    body: &Buffer,
+    layout: &[Arc<Field>],
+) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
         return Err(fail(
             "unsupported_ipc_transport",
             "compressed IPC is outside the supported stream format",
         ));
     }
-    if batch
-        .variadicBufferCounts()
-        .is_some_and(|values| !values.is_empty())
-    {
-        return Err(fail(
-            "unsupported_ipc_layout",
-            "variadic IPC buffers are unsupported",
-        ));
+    let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
+    let mut check = BatchLayout {
+        nodes: batch
+            .nodes()
+            .ok_or_else(|| input("missing IPC field nodes"))?
+            .iter(),
+        buffers: batch
+            .buffers()
+            .ok_or_else(|| input("missing IPC buffer ranges"))?
+            .iter(),
+        variadic: batch.variadicBufferCounts().unwrap_or_default().iter(),
+        body,
+        end: 0,
+        alignment_bytes: 0,
+    };
+    // Descriptor counts are bounded by FlatBuffers' 32-bit vector lengths
+    // on the supported 64-bit targets.
+    let descriptors = checked_sum(check.nodes.len() * 512, check.buffers.len() * 64)?;
+    for field in layout {
+        check.field(field.data_type(), Some(rows))?;
     }
-    Ok(())
-}
-
-fn check_batch(
-    batch: ipc::RecordBatch<'_>,
-    body: &Buffer,
-    nodes: usize,
-    buffers: usize,
-) -> Result<usize> {
-    check_transport(batch)?;
-    let fields = batch
-        .nodes()
-        .ok_or_else(|| input("missing IPC field nodes"))?;
-    let ranges = batch
-        .buffers()
-        .ok_or_else(|| input("missing IPC buffer ranges"))?;
-    if batch.length() < 0 || fields.len() != nodes || ranges.len() != buffers {
+    if check.nodes.len() != 0 || check.buffers.len() != 0 || check.variadic.len() != 0 {
         return Err(input("IPC record descriptors do not match the schema"));
     }
-    for field in fields {
-        if field.length() < 0
-            || field.null_count() < 0
-            || field.null_count() > field.length()
-            || field.length() as u64 > i64::MAX as u64 / 64
-        {
-            return Err(input("invalid IPC field node length or null count"));
-        }
-    }
-    let mut end = 0;
-    let mut maybe_unaligned = 0;
-    for range in ranges {
-        let offset =
-            usize::try_from(range.offset()).map_err(|_| input("negative IPC buffer offset"))?;
-        let length =
-            usize::try_from(range.length()).map_err(|_| input("negative IPC buffer length"))?;
-        if offset < end || offset > body.len() || length > body.len() - offset {
-            return Err(input("overlapping or out-of-bounds IPC buffer range"));
-        }
-        end = offset + length;
-        // All decoded scalar types are at most 8-byte aligned. The exact
-        // layouts use byte views. This is an upper bound on actual copies.
-        if !(body.as_ptr() as usize + offset).is_multiple_of(8) {
-            maybe_unaligned = checked_sum(maybe_unaligned, length)?;
-        }
-    }
-    Ok(maybe_unaligned)
+    Ok((check.alignment_bytes, descriptors))
 }

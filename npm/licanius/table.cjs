@@ -28,7 +28,7 @@ const viewOffset = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Ar
 const viewLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength').get;
 const align8 = (size) => Math.ceil(size / 8) * 8;
 
-function encodeTable(table, options, bytes, ErrorType) {
+function validateTable(table, options, bytes, ErrorType, validateIpc) {
   const arrow = arrowFor(table, ErrorType);
   const { Type, Precision } = arrow;
   const malformed = () => new ErrorType('invalid_table', 'Malformed Apache Arrow JS table', 'ArrowInputError');
@@ -46,14 +46,37 @@ function encodeTable(table, options, bytes, ErrorType) {
   };
   const boundedInteger = value => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff;
   const known = new Set([Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.Struct, Type.List]);
+  // These producer types can be described by the IPC schema writer.
+  // They cannot supply values to the initial JS table validation route.
+  const metadataOnly = new Set([Type.Null, Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
+    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList, Type.FixedSizeBinary,
+    Type.LargeList, Type.LargeBinary, Type.LargeUtf8, Type.BinaryView, Type.Utf8View, Type.Union]);
   const sameType = (actual, expected) => {
     if (actual === expected) return true;
     if (actual.typeId !== expected.typeId) return false;
     switch (actual.typeId) {
       case Type.Int: return actual.bitWidth === expected.bitWidth && actual.isSigned === expected.isSigned;
       case Type.Float: return actual.precision === expected.precision;
+      case Type.Dictionary: return actual.id === expected.id && actual.isOrdered === expected.isOrdered
+        && sameType(actual.indices, expected.indices) && sameType(actual.dictionary, expected.dictionary);
+      case Type.Date:
+      case Type.Interval:
+      case Type.Duration: return actual.unit === expected.unit;
+      case Type.Timestamp: return actual.unit === expected.unit && actual.timezone === expected.timezone;
+      case Type.Time: return actual.unit === expected.unit && actual.bitWidth === expected.bitWidth;
+      case Type.Decimal: return actual.scale === expected.scale && actual.precision === expected.precision
+        && actual.bitWidth === expected.bitWidth;
+      case Type.FixedSizeBinary: return actual.byteWidth === expected.byteWidth;
+      case Type.FixedSizeList:
+      case Type.Map:
+      case Type.Union:
+      case Type.LargeList:
       case Type.Struct:
-      case Type.List: return actual.children.length === expected.children.length
+      case Type.List: return actual.listSize === expected.listSize && actual.keysSorted === expected.keysSorted
+        && actual.mode === expected.mode
+        && (actual.typeId !== Type.Union || (actual.typeIds.length === expected.typeIds.length
+          && actual.typeIds.every((id, index) => id === expected.typeIds[index])))
+        && actual.children.length === expected.children.length
         && actual.children.every((field, index) => sameField(field, expected.children[index]));
       default: return true;
     }
@@ -77,24 +100,41 @@ function encodeTable(table, options, bytes, ErrorType) {
     if (!(field instanceof arrow.Field) || typeof field.name !== 'string'
       || !field.name.isWellFormed() || field.name.includes('\0') || typeof field.nullable !== 'boolean') throw malformed();
     const type = field.type;
-    if (!known.has(type.typeId)) throw unsupported();
+    if (!known.has(type.typeId) && !metadataOnly.has(type.typeId)) throw unsupported();
+    let readable = known.has(type.typeId);
+    if (type.typeId === Type.Dictionary) {
+      if (type.indices?.typeId !== Type.Int || type.dictionary?.typeId === Type.Dictionary) throw malformed();
+      inspectField(new arrow.Field('', type.dictionary, true), depth + 1);
+    }
+    if (type.typeId === Type.Timestamp && type.timezone != null) {
+      if (typeof type.timezone !== 'string' || !type.timezone.isWellFormed()) throw malformed();
+      charge(align8(Buffer.byteLength(type.timezone) + 5));
+    }
+    if (type.typeId === Type.Union) charge(align8(type.typeIds.length * 4));
     if (type.typeId === Type.Int && (![8, 16, 32, 64].includes(type.bitWidth) || typeof type.isSigned !== 'boolean')) {
       throw unsupported();
     }
     if (type.typeId === Type.Float && type.precision !== Precision.SINGLE && type.precision !== Precision.DOUBLE) {
-      throw unsupported();
+      if (type.precision !== Precision.HALF) throw unsupported();
+      readable = false;
     }
     charge(256 + align8(Buffer.byteLength(field.name) + 5));
     metadata(field.metadata);
     if (type.typeId === Type.List && type.children.length !== 1) throw malformed();
-    if (type.typeId === Type.Struct || type.typeId === Type.List) {
-      for (const child of type.children) inspectField(child, depth + 1);
+    if (type.typeId !== Type.Dictionary) {
+      for (const child of type.children ?? []) {
+        if (!inspectField(child, depth + 1)) readable = false;
+      }
     }
+    return readable;
   };
   if (!(table.schema instanceof arrow.Schema) || !Array.isArray(table.batches)) throw malformed();
   if (table.batches.length > options.maxBatches) throw exceeds('maxBatches');
   metadata(table.schema.metadata);
-  for (const field of table.schema.fields) inspectField(field, 1);
+  const supported = table.schema.fields.map(field => inspectField(field, 1));
+  const projection = supported.includes(false)
+    ? supported.flatMap((keep, index) => keep ? [index] : []) : null;
+  const schemaBudget = budget;
 
   function checkView(view) {
     if (!types.isTypedArray(view)) throw malformed();
@@ -107,6 +147,31 @@ function encodeTable(table, options, bytes, ErrorType) {
       throw malformed();
     }
     bytes(byteView);
+  }
+
+  // Omitted data never reaches the producer writer. Still check the source
+  // descriptors and backing stores, including dictionary chunks.
+  function inspectSkipped(data, type, length, depth = 1) {
+    if (depth > 32 || !(data instanceof arrow.Data) || !sameType(data.type, type)
+      || !boundedInteger(length) || data.length !== length || !boundedInteger(data.offset)
+      || !boundedInteger(data.offset + length)) throw malformed();
+    for (const view of data.buffers) if (view != null) checkView(view);
+    for (const view of data.variadicBuffers) checkView(view);
+    if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1 || data._nullCount > length) throw malformed();
+    if (type.typeId !== Type.Null && type.typeId !== Type.Union && data._nullCount > 0
+      && (data.nullBitmap?.byteLength ?? 0) < Math.ceil((data.offset + length) / 8)) throw malformed();
+    if (type.typeId === Type.Dictionary) {
+      if (!(data.dictionary instanceof arrow.Vector) || data.children.length
+        || !(data.values instanceof type.indices.ArrayType) || data.values.length < length) throw malformed();
+      for (const chunk of data.dictionary.data) inspectSkipped(chunk, type.dictionary, chunk.length, depth + 1);
+    } else {
+      if (data.children.length !== (type.children?.length ?? 0)) throw malformed();
+      for (const [i, child] of data.children.entries()) {
+        const expected = type.typeId === Type.Struct ? length
+          : type.typeId === Type.FixedSizeList ? length * type.listSize : child.length;
+        inspectSkipped(child, type.children[i].type, expected, depth + 1);
+      }
+    }
   }
 
   function inspectData(data, field, length) {
@@ -139,10 +204,11 @@ function encodeTable(table, options, bytes, ErrorType) {
     }
     if (type.typeId === Type.List || type.typeId === Type.Binary || type.typeId === Type.Utf8) {
       const offsets = data.valueOffsets;
-      if (!(offsets instanceof Int32Array) || offsets.length < length + 1) throw malformed();
+      if (!(offsets instanceof Int32Array) || (length > 0 && offsets.length < length + 1)) throw malformed();
       checkView(offsets);
       charge(align8((length + 1) * 4));
-      let previous = offsets[0];
+      const start = offsets[0] ?? 0;
+      let previous = start;
       if (previous < 0) throw malformed();
       for (let index = 1; index <= length; index++) {
         if (offsets[index] < previous) throw malformed();
@@ -156,7 +222,7 @@ function encodeTable(table, options, bytes, ErrorType) {
       } else {
         if (!types.isUint8Array(data.values) || previous > data.values.length || data.children.length !== 0) throw malformed();
         checkView(data.values);
-        charge(align8(previous - offsets[0]));
+        charge(align8(previous - start));
       }
       return;
     }
@@ -185,7 +251,13 @@ function encodeTable(table, options, bytes, ErrorType) {
         // Arrow JS represents its own schema-only placeholder with Null children.
         continue;
       }
-      inspectData(batch.data.children[index], field, batch.numRows);
+      const child = batch.data.children[index];
+      // Arrow JS can retain a zero-length Vector in place of its Data.
+      const chunks = batch.numRows === 0 && child instanceof arrow.Vector ? child.data : [child];
+      for (const data of chunks) {
+        if (supported[index]) inspectData(data, field, batch.numRows);
+        else inspectSkipped(data, field.type, batch.numRows);
+      }
     }
   }
 
@@ -193,24 +265,40 @@ function encodeTable(table, options, bytes, ErrorType) {
     return new arrow.Data(data.type, data.offset, data.length, data._nullCount, data,
       data.children.map(copyData));
   }
-  let output;
-  try {
-    // The pinned writer caches dictionaries on RecordBatch and null counts
-    // on Data. Use per-batch descriptors over the same read-only buffers.
-    const writer = new arrow.RecordBatchStreamWriter();
-    writer.reset(undefined, table.schema);
-    for (const batch of table.batches) {
-      if (batch.numRows === 0 && batch.data.children.length > 0
-        && batch.data.children.every(child => child.typeId === Type.Null)) continue;
-      writer.write(new arrow.RecordBatch(batch.schema, copyData(batch.data), batch.metadata));
+  function write(schema, includeData, ceiling) {
+    let output;
+    try {
+      const writer = new arrow.RecordBatchStreamWriter();
+      writer.reset(undefined, schema);
+      if (includeData) {
+        for (const batch of table.batches) {
+          if (batch.numRows === 0) continue;
+          const selected = projection ? batch.selectAt(projection) : batch;
+          writer.write(new arrow.RecordBatch(schema, copyData(selected.data), selected.metadata));
+        }
+      }
+      output = writer.finish().toUint8Array(true);
+    } catch {
+      throw malformed();
     }
-    output = writer.finish().toUint8Array(true);
-  } catch {
-    throw malformed();
+    if (output.byteLength > options.maxIpcBytes) throw exceeds('maxIpcBytes');
+    if (output.byteLength > ceiling) throw malformed();
+    return output;
   }
-  if (output.byteLength > options.maxIpcBytes) throw exceeds('maxIpcBytes');
-  if (output.byteLength > budget) throw malformed();
-  return output;
+
+  if (!projection) return validateIpc(write(table.schema, true, budget));
+
+  // Bind the original schema first, preserving column indices, aliases,
+  // duplicate checks and extra-field policy. A successful match proves the
+  // metadata-only columns are ignored. Serialize only the remaining data.
+  const check = validateIpc(write(table.schema, false, schemaBudget));
+  if (check.stage !== 'data') return check;
+  const dataBudget = budget;
+  charge(check.copiedIpcBytes);
+  const report = validateIpc(write(table.schema.selectAt(projection), true, dataBudget));
+  report.copiedIpcBytes += check.copiedIpcBytes;
+  report.managedBytes = Math.max(check.managedBytes, report.managedBytes);
+  return report;
 }
 
-module.exports = { encodeTable };
+module.exports = { validateTable };

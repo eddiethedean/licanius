@@ -269,7 +269,7 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
             )
         })
         .transpose()?;
-    while let Some(batch) = stream.next_batch(total)? {
+    while let Some(batch) = stream.next_batch(total, binding.projection())? {
         let batch = binding.project(&batch)?;
         if let (Some(dataset), Some(plan)) = (&mut dataset, dataset_plan) {
             dataset.scan(plan, &contract.schema, &batch, &mut || true)?;

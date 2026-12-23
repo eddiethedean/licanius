@@ -367,7 +367,9 @@ pub fn scalar_rules(
                 } else {
                     ArrowStorage::RunEndEncoded(width)
                 };
-                remember(&mut storage, mode)?;
+                if storage.replace(mode).is_some() {
+                    return Err(schema("multiple storage markers on one field"));
+                }
             }
             "gt" | "ge" | "min" | "lt" | "le" | "max" | "range" => {
                 if ty == PrimitiveType::Bool {
