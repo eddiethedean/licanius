@@ -64,8 +64,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 | ADR-051 | implemented in candidate; release evidence pending | Define portable contract version 1 and the scalar runtime compiler. |
 | ADR-052 | implemented in candidate, release evidence pending | Ship synchronous Node validation for Arrow IPC streams and supported Arrow JS tables in one prebuilt npm package. |
+| ADR-053 | implemented in candidate, release evidence pending | Include JavaScript and TypeScript model authoring and class definitions in 0.15. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-053 — 2026-12-22 — Author models directly in Node
+
+- **Context.** Node applications need to declare an Arrow schema without a Python build step. TypeScript erases property types and cannot distinguish Arrow widths from a `number` annotation.
+- **Options.** Generate declarations from decorators, introduce a second schema compiler, or lower explicit runtime fields into the existing version 1 compiler.
+- **Decision.** Accept plain fields through `defineModel` and static fields on `ValidationModel` subclasses. Both produce immutable plans. Derive logical TypeScript row types with `Infer`. Schedule this part of [#100](https://github.com/eddiethedean/licanius/issues/100) in 0.15.
+- **Consequences.** Class definitions need no decorators, reflection metadata or instance construction. Authoring covers primitive fields, lists and structs. Keep the portable loader for the full catalog. Node normalization and export remain outside this phase.
+- **Owner and evidence.** Package maintainer. [Gate 15F](phases/0.15.md#work-packages-and-acceptance) adds installed type checks and runtime parity to the 14B handoff.
 
 ### ADR-052 — 2026-12-22 — Node Arrow routes and npm package
 

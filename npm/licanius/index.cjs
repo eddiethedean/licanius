@@ -66,6 +66,13 @@ function settings(value, defaultValues) {
       throw new LicaniusError('invalid_options', 'Unknown or computed option', 'InvalidOptionError');
     }
     const option = property.value;
+    if (key === 'extra') {
+      if (option !== 'forbid' && option !== 'ignore') {
+        throw new LicaniusError('invalid_options', 'Expected extra to be forbid or ignore', 'InvalidOptionError');
+      }
+      result[key] = option;
+      continue;
+    }
     const valid = typeof defaultValues[key] === 'boolean'
       ? typeof option === 'boolean'
       : typeof defaultValues[key] === 'object'
@@ -179,4 +186,27 @@ function loadContract(input, configuration) {
   });
 }
 
-module.exports = { loadContract, LicaniusError };
+function defineModel(name, fields, configuration) {
+  const { encodeModel } = require('./model.cjs');
+  const options = settings(configuration, { limits: contractDefaults, extra: 'forbid' });
+  const limits = settings(options.limits, contractDefaults);
+  const artifact = encodeModel(name, fields, options.extra, limits, bytes, LicaniusError);
+  return loadContract(artifact, { limits });
+}
+
+class ValidationModel {
+  static compile(options) {
+    // Resolve static data properties without constructing an instance or
+    // evaluating accessors. An explicit fields declaration replaces the base.
+    let name;
+    for (let current = this; current !== ValidationModel; current = Object.getPrototypeOf(current)) {
+      if (typeof current !== 'function' || types.isProxy(current)) break;
+      if (current === this) name = Object.getOwnPropertyDescriptor(current, 'name')?.value;
+      const fields = Object.getOwnPropertyDescriptor(current, 'fields');
+      if (fields) return defineModel(name, fields.value, options);
+    }
+    throw new LicaniusError('invalid_contract', 'Expected static model fields', 'SchemaError');
+  }
+}
+
+module.exports = { defineModel, ValidationModel, loadContract, LicaniusError };

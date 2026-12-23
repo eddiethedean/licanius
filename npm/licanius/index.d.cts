@@ -85,3 +85,74 @@ export class LicaniusError extends Error {
 }
 
 export function loadContract(bytes: Uint8Array, options?: { limits?: ContractLimits }): CompiledContract;
+
+type SmallInteger = 'int8' | 'int16' | 'int32' | 'uint8' | 'uint16' | 'uint32';
+type WideInteger = 'int64' | 'uint64';
+type Numeric = SmallInteger | 'float32' | 'float64';
+type TextType = 'utf8' | 'largeutf8';
+type BinaryType = 'binary' | 'largebinary';
+type Scalar = Numeric | WideInteger | TextType | BinaryType | 'bool';
+type Lengths = { minLength?: number; maxLength?: number; exactLength?: number };
+type Equality<T> = { eq?: T; ne?: T; oneOf?: readonly T[] };
+type Bounds<T> = Equality<T> & { gt?: T; ge?: T; lt?: T; le?: T; multipleOf?: T };
+
+type Declaration =
+  | ({ type: Numeric } & Bounds<number>)
+  | ({ type: WideInteger } & Bounds<bigint>)
+  | ({ type: 'bool' } & Equality<boolean>)
+  | ({ type: TextType; minByteLength?: number; maxByteLength?: number; exactByteLength?: number;
+       startsWith?: string; endsWith?: string; contains?: string; pattern?: string;
+       notBlank?: true; oneOf?: readonly string[] } & Lengths)
+  | ({ type: BinaryType; oneOf?: readonly Uint8Array[] } & Lengths)
+  | ({ type: 'list'; item: Item } & Lengths)
+  | { type: 'struct'; fields: ModelFields };
+
+type Item = Scalar | (Declaration & { nullable?: boolean; alias?: never });
+export type Field = Scalar | (Declaration & { nullable?: boolean; alias?: string });
+export interface ModelFields { readonly [name: string]: Field }
+
+type ValueOf<D> =
+  D extends { type: 'list'; item: infer I } ? readonly FieldValue<I>[] :
+  D extends { type: 'struct'; fields: infer F } ? Row<F> :
+  D extends { type: infer T } ? ValueOf<T> :
+  D extends WideInteger ? bigint :
+  D extends Numeric ? number :
+  D extends TextType ? string :
+  D extends BinaryType ? Uint8Array :
+  D extends 'bool' ? boolean : never;
+type FieldValue<D> = ValueOf<D> | (D extends { nullable?: infer N } ? true extends N ? null : never : never);
+type Row<F> = { readonly [K in keyof F]-?: FieldValue<F[K]> };
+
+declare const modelFields: unique symbol;
+export interface Model<F extends ModelFields> extends CompiledContract {
+  readonly [modelFields]: F;
+}
+
+export interface ModelOptions {
+  extra?: 'forbid' | 'ignore';
+  limits?: ContractLimits;
+}
+
+type ModelClass<F extends ModelFields> = typeof ValidationModel & { readonly fields: F };
+
+export abstract class ValidationModel {
+  static compile<F extends ModelFields>(this: ModelClass<F>, options?: ModelOptions): Model<F>;
+}
+
+/** Logical values under the declared field names. Validation returns a report. */
+export type Infer<M extends Model<ModelFields> | ModelClass<ModelFields>> =
+  M extends Model<infer F> ? Row<F> : M extends ModelClass<infer F> ? Row<F> : never;
+
+// Generic inference preserves literal names but normally permits excess
+// properties. Check each descriptor against its own physical type.
+type RuleKeys<T, D = Declaration> = D extends { type: infer K } ? T extends K ? keyof D : never : never;
+type CheckedField<D> = D extends { type: infer T }
+  ? Record<Exclude<keyof D, RuleKeys<T> | 'alias' | 'nullable'>, never> &
+    (D extends { fields: infer F } ? { fields: CheckedFields<F> } :
+     D extends { item: infer I } ? { item: CheckedField<I> } : unknown)
+  : unknown;
+type CheckedFields<F> = { [K in keyof F]: CheckedField<F[K]> };
+
+export function defineModel<const F extends ModelFields>(
+  name: string, fields: F & CheckedFields<F>, options?: ModelOptions,
+): Model<F>;

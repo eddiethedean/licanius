@@ -18,7 +18,7 @@ The [0.13 reader API](docs/READERS.md) is the baseline for 0.14. For later phase
 | Release and gates | What ships together | Depends on | Outside this release |
 |---|---|---|---|
 | [0.14 · 14A–E](#0140--portable-validation-contracts) | Python contract export and loading, scalar runtime compiler, required columns reader and standalone dotted Python imports | 0.13 resolved models and readers | Node, schema evolution tools, new validation rules |
-| [0.15 · 15A–E](#0150--nodejs-arrow-validation) | Typed Node package for strict Arrow IPC and supported Arrow JS tables | Original 14B artifact and existing Python Arrow fixtures | JS model authoring, JS object rows, new layouts |
+| [0.15 · 15A–F](#0150--nodejs-arrow-validation) | JavaScript and TypeScript models, class declarations and strict Arrow IPC and table validation | Original 14B artifact and existing Python Arrow fixtures | Node contract export, JS object rows, new layouts |
 | [0.16 · 16A–C](#0160--remaining-arrow-scalar-and-byte-layouts) | Five scalar and byte layouts plus explicit text-view conversion | 15E routes and 0.9 conversion rules | Collection layouts and new conversion grammars |
 | [0.17 · 17A–B](#0170--arrow-collections-and-unions) | List variants, maps and both union layouts | Nested traversal and 0.16 leaf types | Host-language maps and discriminated unions |
 | [0.18 · 18A–C](#0180--composable-dictionary-and-run-end-encoding) | Dictionary and run-end combinations over built-in layouts | Value and path semantics through 0.17 | Extension storage combinations and decoded output |
@@ -185,7 +185,7 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 | 0.12 | Compile an order model and check capabilities before validating records, Arrow and JSON. | Internal schema examples, adapter conformance cases, migration guide and installation matrix. | First and repeated reports for the same 1M orders on each route against 0.11. |
 | 0.13 | Pass an order model to multiple readers and reuse a locked source for validation and normalization. | Lifecycle traces, independent cross-format reports, projected output, typed examples and migration cases. | First and repeated reports for 1M orders against 0.12.2, with reopening and normalization timed separately. |
 | 0.14 | Export and reload an order contract, then validate records and equivalent columns. | Original installed export, hash, adapter matrix, Arrow IPC fixtures and independent expectations for 15D. | Artifact bytes to first report, separating load and preparation. Also measure columns against caller transposition under C6. |
-| 0.15 | Run the same contract and Arrow fixtures in Python and Node, then validate a supported Arrow JS table. | Verified native route inventory and matched reports for later Arrow layouts. | Caller-owned Arrow JS table to report, including preparation and copies. |
+| 0.15 | Validate the same orders using a Python contract, a JavaScript declaration and a TypeScript class. | Verified native route inventory and matched reports for later Arrow layouts. | Caller-owned Arrow JS table to report, including preparation and copies. |
 | 0.16 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
 | 0.17 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
 | 0.18 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
@@ -326,7 +326,7 @@ Save and reuse a compiled validation schema across deployments. The [portable co
 
 ## 0.15.0 — Node.js Arrow validation
 
-> **User story** As a Node.js developer, I want to load a contract exported from Python and validate Arrow IPC data or a supported Arrow JS table so I can apply the same checks across both runtimes.
+> **User story** As a Node.js developer, I want to define models in JavaScript or TypeScript, or reuse a Python contract, and validate Arrow IPC data and supported Arrow JS tables.
 
 Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.14 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC route and supported Apache Arrow JS table route together.
 
@@ -339,6 +339,7 @@ The [0.15 phase plan](docs/phases/0.15.md) proposes the synchronous API, input a
 - **15C — packaging and publication.** Apply U1–U6 and the [npm equivalents of U7–U9](docs/RELEASING.md#planned-npm-release-gates). Install the exact candidate npm tarball and verify the addon, TypeScript declarations and public examples across the declared matrix. Record hashes and dependencies, complete versioned npm documentation, and rehearse the approved tag-to-npm publication and clean-install verification.
 - **15D — one model in Python and JavaScript.** Exercise the standalone `licanius.arrow` import and the facade on the Python side. Load the unchanged contract artifact exported by the installed 0.14 package through the public APIs of both installed bindings. Validate the same Arrow IPC data in Python and plain JavaScript. Match the oracle on exact type parameters, acceptance, failure counts, and ordered capped row positions, paths and codes. Verify round trips for shared schemas and rules, publish runnable examples and fixtures, and check unknown versions and unsupported declarations.
 - **15E — producer and transport conformance.** For each declared Arrow JS producer version, verify exact layout, metadata, slices, batches, nulls, full-width integers and unsupported input behavior against independent fixtures and the IPC route. Check known reservations before encoding or copying and establish buffer lifetimes before claiming a copy-free route. For the previously shipped Arrow type families, verify a public Node route and matched Python results through the coverage matrix. Record fallback routes and certify the temporal/decimal domains and inherited nested layouts with installed artifacts.
+- **15F — JavaScript and TypeScript model authoring.** Ship [`defineModel`, class-based `ValidationModel` and `Infer`](docs/phases/0.15.md#authoring-models-in-node). Compile strict schema declarations without Python. Check the installed declarations, class and function APIs, exact literals, invalid schemas, limits and both Arrow routes against independent 14B expectations. Cover the logical row type portion of [#100](https://github.com/eddiethedean/licanius/issues/100). Normalized output remains a follow-up.
 
 ## Scope shared by the Arrow phases
 
@@ -464,4 +465,4 @@ Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet
 
 ## Next work
 
-Phase 0.14 introduces Python portable validation contracts, a columns reader and standalone dotted imports. Its publication and qualification status are recorded in the release notes. Phase 0.15 plans to load the same contract in Python and Node.js. [0.14.0 release notes](docs/releases/0.14.0.md) · [0.15 scope](#0150--nodejs-arrow-validation)
+Phase 0.14 introduces Python portable validation contracts, a columns reader and standalone dotted imports. Its publication and qualification status are recorded in the release notes. Phase 0.15 adds JavaScript and TypeScript model declarations alongside shared contract loading. [0.14.0 release notes](docs/releases/0.14.0.md) · [0.15 scope](#0150--nodejs-arrow-validation)

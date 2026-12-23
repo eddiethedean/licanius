@@ -1,1 +1,1 @@
-export { loadContract, LicaniusError } from './index.cjs';
+export { defineModel, ValidationModel, loadContract, LicaniusError } from './index.cjs';

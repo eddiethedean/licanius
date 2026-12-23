@@ -343,6 +343,8 @@ The [14E packaging contract](phases/0.14.md#14e--dotted-distributions-and-standa
 
 ### Node.js Arrow ingestion (0.15)
 
+Use [`defineModel` or a `ValidationModel` subclass](phases/0.15.md#authoring-models-in-node) to compile a reusable plan directly in Node. Snapshot explicit runtime field declarations in JavaScript property order. A static `fields` declaration replaces any inherited declaration. Resolve data properties without calling accessors or constructing model instances. Require exact physical widths, BigInt for 64-bit integer literals and explicit nullability for required fields and list items. TypeScript `Infer` describes the logical row using declared names. Both APIs use the same version 1 compiler, resource checks and report semantics as a loaded contract.
+
 The [0.15 Node plan](phases/0.15.md) defines the synchronous contract loader and strict validation routes. A compiled version 1 contract validates an uncompressed Arrow IPC stream or a supported CPU Arrow JS table. The table route performs checked IPC serialization. The native call snapshots IPC input and releases per-call storage on return or failure. Document producer versions, allocations and buffer lifetimes for both routes.
 
 Match the published Python strict Arrow rules, metadata checks, logical nulls and deterministic diagnostic order. Exact counts and row coordinates use BigInt in JavaScript. A readable model schema mismatch returns metadata findings. Malformed input and exceeded limits raise. Run the unchanged published 14B fixture through both installed bindings. Require verified IPC coverage of all previously shipped layouts, including exact temporal or decimal parameters for layouts outside the Arrow JS table matrix.
