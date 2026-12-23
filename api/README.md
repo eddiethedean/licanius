@@ -5,7 +5,7 @@ Shared Python model definitions, settings, reader protocols, and validation repo
 Install `licanius.api` on its own to define models without a native runtime. Import `licanius.api as lc` for shared declarations, readers and report types. Install a native adapter to compile schemas, load portable contracts or run reader operations.
 
 ```sh
-python -m pip install --only-binary=:all: "licanius.api==0.14.0"
+python -m pip install --only-binary=:all: "licanius.api==0.15.0"
 ```
 
 ```python
@@ -18,4 +18,4 @@ class Reading(ValidationModel):
 
 Install a standalone adapter such as `licanius.records` or `licanius.columns`, or use `licanius` for both. The facade extras `licanius[json]` and `licanius[arrow]` add their corresponding adapters.
 
-[Installation guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/) · [API reference](https://licanius.readthedocs.io/en/v0.14.0/docs/API/)
+[Installation guide](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/) · [API reference](https://licanius.readthedocs.io/en/v0.15.0/docs/API/)

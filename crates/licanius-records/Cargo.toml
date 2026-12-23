@@ -14,8 +14,8 @@ name = "_records_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.14.0" }
-licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.14.0" }
+licanius-engine = { path = "../licanius-engine", version = "=0.15.0" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.15.0" }
 pyo3 = "=0.29.0"
 
 [build-dependencies]

@@ -55,9 +55,11 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert f"[Known performance differences](docs/releases/{package_version}.md#known-performance-differences)" in home
+    assert f'"licanius=={package_version}"' in home
+    # The C6 measurements belong to the release that produced them.
+    assert "[Known performance differences](docs/releases/0.14.0.md#known-performance-differences)" in home
     assert "[Python-list comparison](docs/benchmark-results/phase-0.14-columns-peers.md)" in home
-    assert f"[Optimized C6 results](docs/releases/{package_version}.md#rerun-after-the-columns-optimizations)" in home
+    assert "[Optimized C6 results](docs/releases/0.14.0.md#rerun-after-the-columns-optimizations)" in home
     assert "[Reproduce the Python-list benchmark](benchmarks/README.md#phase-014-python-list-competitor-benchmarks)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home

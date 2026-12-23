@@ -41,7 +41,7 @@ from ._types import (
     Time64, Timestamp, UInt8, UInt16, UInt32, UInt64, Url, Utf8, Uuid, extend,
 )
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 
 __all__ = [
     "ColumnLengthError", "columns",

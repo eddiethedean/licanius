@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.14.0. For JavaScript and TypeScript, see the [Node.js 0.15.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.15.0. For JavaScript and TypeScript, see the [Node.js 0.15.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.14.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.14.0 release notes](releases/0.14.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-014) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.15.0 release notes](releases/0.15.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-015) for changes.
 
 ## Models and descriptors
 
@@ -610,4 +610,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.14.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.15.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

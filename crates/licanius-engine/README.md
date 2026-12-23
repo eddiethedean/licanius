@@ -8,4 +8,4 @@ Run the example from the repository root to compile a scalar schema, check a val
 cargo run --locked -p licanius-engine --example check_values
 ```
 
-Use [licanius-core](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/RUST/) for Rust Arrow batches. See the [example source](https://github.com/eddiethedean/licanius/blob/v0.14.0/crates/licanius-engine/examples/check_values.rs) and the [Licanius architecture](https://licanius.readthedocs.io/en/v0.14.0/docs/ARCHITECTURE/) for the adapter split.
+Use [licanius-core](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/RUST/) for Rust Arrow batches. See the [example source](https://github.com/eddiethedean/licanius/blob/v0.15.0/crates/licanius-engine/examples/check_values.rs) and the [Licanius architecture](https://licanius.readthedocs.io/en/v0.15.0/docs/ARCHITECTURE/) for the adapter split.

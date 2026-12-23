@@ -1,16 +1,21 @@
 # Changelog
 
-## 0.15.0 — Node.js
+## 0.15.0 — Python, Rust and Node.js
 
 Add a typed npm package for strict Arrow IPC streams, supported
 Apache Arrow JS tables, JavaScript records and UTF-8 JSON. Define models with
-immutable builders or load portable contracts exported by Licanius 0.14.
+immutable builders or load portable contracts exported by Licanius 0.14 or 0.15.
 Record validation checks descriptors by default. Opt into direct reads with
 `{ trusted: true }` for stable plain JavaScript records. Specialized JavaScript
 checks support numbers, BigInt, strings, Booleans, nested objects and lists.
 Counts and row positions use BigInt.
 
-Python and Rust stay at 0.14.0. [Release notes and publication status](docs/releases/0.15.0.md#publication) · [Quickstart](docs/guide/NODE.md) · [Node API](docs/NODE_API.md)
+The Python readers reuse prepared checks for ordered records and share JSON
+number parsing with Node.js. Mixed record schemas avoid repeating text checks,
+and compact arrays use the same integer scanner as JSON objects. Update the
+Python facade and installed adapters together. Version 1 contracts remain compatible.
+
+[Release notes and publication status](docs/releases/0.15.0.md#publication) · [Quickstart](docs/guide/NODE.md) · [Node API](docs/NODE_API.md)
 
 ## 0.14.0
 

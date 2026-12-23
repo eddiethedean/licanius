@@ -57,7 +57,7 @@ For local addon changes, build `cargo build --release --locked -p licanius-node`
 ~~~bash
 python -m pip install -r requirements-build.txt "pytest==9.1.1" "typing_extensions==4.15.0; python_version < '3.13'"
 python scripts/build_adapter_wheels.py --out dist
-python -m pip install --no-index --find-links dist "licanius[json]==0.14.0"
+python -m pip install --no-index --find-links dist "licanius[json]==0.15.0"
 python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
 ~~~
 
@@ -68,7 +68,7 @@ This selection works without PyArrow. Success ends with passing tests for the in
 ~~~bash
 python -m pip install -r requirements-build.txt -r requirements-test.txt
 python scripts/build_adapter_wheels.py --out dist
-python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.14.0"
+python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.15.0"
 python -m pytest -q tests/test_arrow_schema_matching.py tests/test_phase_04.py tests/test_phase_05.py tests/test_prepare_docs.py
 ~~~
 

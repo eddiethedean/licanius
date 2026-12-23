@@ -2,12 +2,12 @@
 
 Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
 
-For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.14.0"`. Use this route on Windows ARM64.
+For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.15.0"`. Use this route on Windows ARM64.
 
-The example below uses PyArrow 23.0.1. On macOS, its wheels require version 12 or later. On Windows, the pinned wheels target x86-64. Check wheel availability for your Python and platform before running the example. [Platform matrix](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#tested-compatibility)
+The example below uses PyArrow 23.0.1. On macOS, its wheels require version 12 or later. On Windows, the pinned wheels target x86-64. Check wheel availability for your Python and platform before running the example. [Platform matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```sh
-python -m pip install --only-binary=:all: "licanius.arrow==0.14.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius.arrow==0.15.0" "pyarrow==23.0.1"
 ```
 
 ```python
@@ -23,7 +23,7 @@ class Reading(lc.ValidationModel):
 assert arrow.read(pa.table({"value": [1, 2]})).validate(Reading).valid
 ```
 
-Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.14.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
 
 ## Historical benchmarks from 0.12.2
 

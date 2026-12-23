@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from hashlib import file_digest
-from importlib.metadata import distribution
 import inspect
 import json
+import tomllib
+from hashlib import file_digest
+from importlib.metadata import distribution
 from pathlib import Path
 from typing import Annotated
 
@@ -40,7 +41,8 @@ def main() -> None:
     parser.add_argument("--wheel-dir", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    expected_version = "0.14.0"
+    project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    expected_version = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
     if lc.__version__ != expected_version:
         raise SystemExit(f"expected installed {expected_version}, got {lc.__version__}")
     installed = {}

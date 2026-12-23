@@ -17,7 +17,7 @@ The [generated inventory](../LICENSES/THIRD-PARTY-NOTICES.md) lists every locked
 
 ## Node package
 
-`licanius-node` is a private Node-API addon in the public npm tarball. It depends on the 0.14.0 core and engine. The npm package includes prebuilt native binaries and has one optional peer, `apache-arrow@21.2.0`, for table validation. Records, JSON and IPC need no runtime JavaScript dependency.
+`licanius-node` is a private Node-API addon in the public npm tarball. It depends on the 0.15.0 core and engine. The npm package includes prebuilt native binaries and has one optional peer, `apache-arrow@21.2.0`, for table validation. Records, JSON and IPC need no runtime JavaScript dependency.
 
 | Native component | Pinned crates |
 |---|---|

@@ -1,6 +1,6 @@
 # Save and load a validation contract
 
-Export a compiled model as version 1 JSON bytes. Load the bytes in another Python 0.14.0 job with a native adapter or [in Node.js](#load-in-nodejs) with npm 0.15.0. Neither consumer needs the original Python class. The contract preserves field order, aliases, supported constraints and exact type parameters. The reader still determines which declarations it can execute. [Install options](INSTALL.md) · [Supported declarations](../phases/0.14.md#support-matrix)
+Export a compiled model as version 1 JSON bytes. Load the bytes in another Python 0.15.0 job with a native adapter or [in Node.js](#load-in-nodejs) with npm 0.15.0. Neither consumer needs the original Python class. The contract preserves field order, aliases, supported constraints and exact type parameters. The reader still determines which declarations it can execute. [Install options](INSTALL.md) · [Supported declarations](../phases/0.14.md#support-matrix)
 
 ## Reuse a model across records and columns
 

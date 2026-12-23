@@ -4,7 +4,8 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
-| Adding Node.js 0.15.0 | Keep Python and Rust at 0.14.0. [Define a Node schema](NODE.md) or [reuse a Python export](CONTRACTS.md#load-in-nodejs). |
+| 0.14.0 to 0.15.0 | [Upgrade Python packages together](#upgrade-to-015). |
+| Adding Node.js 0.15.0 | [Define a Node schema](NODE.md) or [reuse a Python export](CONTRACTS.md#load-in-nodejs). |
 | 0.13.0 to 0.14.0 | [Upgrade the package set and adopt dotted imports](#upgrade-to-014). |
 | 0.12.2 to 0.13.0 | [Move schema-first calls to readers](#upgrade-to-013). |
 | Partial 0.12.0 publication to 0.12.2 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |
@@ -19,6 +20,17 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.15
+
+Keep your existing imports, reader calls and version 1 contracts. Upgrade the facade and any optional adapters in one install. Include only the extras you use.
+
+```bash
+python -m pip install --upgrade --only-binary=:all: "licanius[arrow,json]==0.15.0"
+python -m pip check
+```
+
+For [standalone installs](INSTALL.md), pin every installed Licanius adapter to 0.15.0 so they resolve the same `licanius.api`. Node.js can load existing 0.14.0 exports without regenerating them.
 
 ## Upgrade to 0.14
 

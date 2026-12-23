@@ -24,7 +24,7 @@ npm install licanius@0.15.0
 Use Node.js 22.14 or later in the 22.x line, 24.x or 26.x. Only `validateTable` needs `apache-arrow@21.2.0`. [Node platforms and installation](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#nodejs)
 
 ```bash
-python -m pip install --only-binary=:all: "licanius==0.14.0"
+python -m pip install --only-binary=:all: "licanius==0.15.0"
 ```
 
 Use standard CPython 3.11–3.14. The base install includes the native records and columns adapters, including on native Windows ARM64. Add `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius Python distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#tested-compatibility)
