@@ -40,21 +40,23 @@ def fixed(data_type, values, width):
 def extra(target: Path) -> None:
     manifest = []
 
-    def save(name, model, columns, findings, *, predicates=(), dataset_rules=(), names=None, batches=None):
+    def save(name, model, columns, findings, *, predicates=(), dataset_rules=(), names=None):
         plan = model.compile(predicates=predicates, dataset_rules=dataset_rules)
         artifact = lc.export_contract(plan)
         if names is None:
             names = tuple(model.__annotations__)
         table = pa.Table.from_arrays(columns, names=names)
-        if batches is None:
-            batches = table.to_batches(max_chunksize=2)
+        batches = table.to_batches(max_chunksize=2)
         output = pa.BufferOutputStream()
         with pa.ipc.new_stream(output, table.schema) as writer:
             for batch in batches:
                 writer.write_batch(batch)
         stream = output.getvalue().to_pybytes()
         for cap in (0, 1, 100, 101):
-            with pa.ipc.open_stream(stream) as source:
+            # The published C Data reader requires aligned exact buffers.
+            # IPC itself permits the weaker alignment handled by the Node path.
+            alignment = pa.ipc.IpcReadOptions(ensure_alignment=pa.ipc.Alignment.At64Byte)
+            with pa.ipc.open_stream(stream, options=alignment) as source:
                 report = lc.arrow.read(source).validate(lc.load_contract(artifact), options=lc.ValidationOptions(max_errors=cap))
             assert (report.rows_examined, report.error_count) == (table.num_rows, len(findings)), (name, report)
             actual = [[e.row, list(e.path), e.code] for e in report.errors]
@@ -129,6 +131,31 @@ def extra(target: Path) -> None:
     save("exact", Exact, exact_columns,
          [[1, [name], code] for name, code in zip(Exact.__annotations__, exact_codes, strict=True)])
 
+    temporal = {}
+    temporal_columns = []
+    for unit in ("s", "ms", "us", "ns"):
+        for name, marker, dtype, host in (
+            ("time", lc.Time32(unit) if unit in ("s", "ms") else lc.Time64(unit),
+             pa.time32(unit) if unit in ("s", "ms") else pa.time64(unit), time),
+            ("stamp", lc.Timestamp(unit, "UTC"), pa.timestamp(unit, "UTC"), datetime),
+            ("span", lc.Duration(unit), pa.duration(unit), timedelta),
+        ):
+            temporal[f"{name}_{unit}"] = Annotated[host, marker, lc.Eq(lc.Ticks(1))]
+            temporal_columns.append(pa.array([1, 2], type=dtype))
+    TemporalUnits = type("TemporalUnits", (lc.arrow.Model,), {"__annotations__": temporal})
+    save("temporal_units", TemporalUnits, temporal_columns,
+         [[1, [name], "not_equal"] for name in temporal])
+
+    limits = {}
+    extreme_columns = []
+    precision = 7
+    for name, scale in (("minimum_scale", -(2**31)), ("maximum_scale", 2**31 - 1)):
+        limits[name] = Annotated[Decimal, lc.arrow.Decimal128(precision, scale), lc.Eq(lc.Coefficient(1))]
+        extreme_columns.append(fixed(pa.decimal128(precision, scale), [1, 2], 16))
+    ExtremeScales = type("ExtremeScales", (lc.arrow.Model,), {"__annotations__": limits})
+    save("extreme_decimal_scales", ExtremeScales, extreme_columns,
+         [[1, [name], "not_equal"] for name in limits])
+
     class Encoded(lc.arrow.Model):
         dictionary: Annotated[lc.Int64, lc.arrow.Dictionary(lc.Int16), lc.Ge(1)]
         runs: Annotated[lc.Int64, lc.arrow.RunEndEncoded(lc.Int32), lc.Ge(1)]
@@ -142,6 +169,28 @@ def extra(target: Path) -> None:
         [2, ["dictionary"], "null_not_allowed"],
     ])
 
+    physical = {}
+    encoded_columns = []
+    widths = (
+        ("int8", lc.Int8, pa.int8), ("int16", lc.Int16, pa.int16),
+        ("int32", lc.Int32, pa.int32), ("int64", lc.Int64, pa.int64),
+        ("uint8", lc.UInt8, pa.uint8), ("uint16", lc.UInt16, pa.uint16),
+        ("uint32", lc.UInt32, pa.uint32), ("uint64", lc.UInt64, pa.uint64),
+    )
+    for name, width, dtype in widths:
+        physical[f"dict_{name}"] = Annotated[lc.Float32, lc.arrow.Dictionary(width), lc.Ge(1.0)]
+        encoded_columns.append(pa.DictionaryArray.from_arrays(
+            pa.array([0, 1, 0, 0], type=dtype()), pa.array([1.0, 0.0], type=pa.float32()),
+        ))
+    for name, width, dtype in widths[1:4]:
+        physical[f"runs_{name}"] = Annotated[bool, lc.arrow.RunEndEncoded(width), lc.Eq(True)]
+        encoded_columns.append(pa.RunEndEncodedArray.from_arrays(
+            pa.array([1, 2, 4], type=dtype()), pa.array([True, False, True]),
+        ))
+    EncodedWidths = type("EncodedWidths", (lc.arrow.Model,), {"__annotations__": physical})
+    save("encoded_widths", EncodedWidths, encoded_columns,
+         [[1, [name], "not_equal" if name.startswith("runs_") else "lower_bound"] for name in physical])
+
     class Rules(lc.ValidationModel):
         left: Annotated[int, lc.Alias("l", accept=("alternative",))]
         right: int
@@ -153,6 +202,10 @@ def extra(target: Path) -> None:
     ], names=("alternative", "right"),
         predicates=(lc.RowPredicate("less", lc.Compare(left, "<", right)),),
         dataset_rules=(lc.Monotonic("ordered", left),))
+    with pa.ipc.open_stream((target / "valid.arrow").read_bytes()) as source:
+        model = lc.load_contract((target / "order.contract.json").read_bytes())
+        report = lc.arrow.read(source).validate(model)
+        assert report.valid and report.rows_examined == 1
     (target / "extra.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 

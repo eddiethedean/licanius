@@ -1,0 +1,2424 @@
+{
+  "artifact": {
+    "binaries": {
+      "darwin-arm64": "d093b9d68db51d49072f67d69d2e480863804a92dd4bf86617b5ba8ab3da1629"
+    },
+    "cargo_lock": "6259e55a002f88371158ebfaa097586ceaee61e414d8d592ea4bde8fc65d6021",
+    "commit": "28d70f846e4d88e62f4e18cd05643241a33568db",
+    "integrity": "sha512-yszIjCkv6EOzSalL0FmiDyfe74+OiTKQBPhcMsfA+9KNbs+XPwMbrbV22JUtbMDTG5wY/uzYTIFpvV32AIPv0Q==",
+    "name": "licanius",
+    "npm_test_lock": "e323b8ee4ce9bc85e4a99cec586b1fcf9607be684b84f83c71b813ce0a26c29e",
+    "sha256": "c7c1aa2c057a5bc5f348580137ac011f968e199c580c1657c6e735c2821f4dbd",
+    "size": 1543486,
+    "tarball": "licanius-0.15.0.tgz",
+    "version": "0.15.0"
+  },
+  "node": "v26.7.0",
+  "producer": "apache-arrow@21.2.0",
+  "benchmarkSha256": "a6d8ba960ca21578417fbfc6092a3e89ef647ef102acf281b6e8a247524fe789",
+  "contractSha256": "46038892f384f3d080be29af382c180d3c53555fde9b9556e2be74da1d86f2bd",
+  "host": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "release": "25.6.0",
+    "cpu": "Apple M4 Pro"
+  },
+  "samples": [
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.888958,
+      "timingsMs": [
+        6.940333,
+        6.450208,
+        6.571458,
+        6.627791
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 101384192,
+        "peak": 106708992,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.884792,
+      "timingsMs": [
+        6.715833,
+        6.579125,
+        6.635958,
+        6.606709
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 101498880,
+        "peak": 106872832,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.633625,
+      "timingsMs": [
+        6.866667,
+        6.550375,
+        6.410042,
+        6.512875
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 101498880,
+        "peak": 106856448,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.209666,
+      "timingsMs": [
+        33.772416,
+        7.880959,
+        7.646166,
+        7.4815
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 95715328,
+        "peak": 130531328,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.179958,
+      "timingsMs": [
+        33.403875,
+        7.958875,
+        7.790125,
+        7.459125
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 95436800,
+        "peak": 130121728,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.222625,
+      "timingsMs": [
+        33.916,
+        7.918416,
+        7.898333,
+        7.520208
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 95633408,
+        "peak": 130564096,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.16375,
+      "timingsMs": [
+        6.846292,
+        6.689875,
+        6.791542,
+        6.659458
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102547456,
+        "peak": 107986944,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.487375,
+      "timingsMs": [
+        6.925083,
+        6.580041,
+        6.626375,
+        6.617084
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102891520,
+        "peak": 108380160,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.807125,
+      "timingsMs": [
+        7.086375,
+        6.801291,
+        6.792625,
+        6.788375
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102580224,
+        "peak": 108118016,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.253625,
+      "timingsMs": [
+        35.109625,
+        7.860542,
+        7.542208,
+        7.40175
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97026048,
+        "peak": 128516096,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.2835,
+      "timingsMs": [
+        34.081625,
+        7.969875,
+        7.581916,
+        7.367958
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97566720,
+        "peak": 129024000,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.263875,
+      "timingsMs": [
+        33.937167,
+        8.013,
+        7.774834,
+        7.468834
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97239040,
+        "peak": 130973696,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.509667,
+      "timingsMs": [
+        6.986375,
+        6.775167,
+        6.623875,
+        6.750958
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 101498880,
+        "peak": 106840064,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.525625,
+      "timingsMs": [
+        7.03,
+        6.8435,
+        6.667959,
+        6.765583
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102989824,
+        "peak": 108314624,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.7485,
+      "timingsMs": [
+        7.010459,
+        6.57675,
+        6.728,
+        6.6645
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102662144,
+        "peak": 107986944,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.403,
+      "timingsMs": [
+        7.168084,
+        6.907667,
+        6.818833,
+        6.874792
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 101318656,
+        "peak": 106807296,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.264792,
+      "timingsMs": [
+        7.243542,
+        6.918584,
+        6.953708,
+        6.59225
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102531072,
+        "peak": 108019712,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.562667,
+      "timingsMs": [
+        7.118958,
+        6.894875,
+        6.808042,
+        6.89
+      ],
+      "inputBytes": 4814288,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 102645760,
+        "peak": 108085248,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.309708,
+      "timingsMs": [
+        33.946291,
+        7.966083,
+        7.682292,
+        7.613208
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97386496,
+        "peak": 128614400,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.25025,
+      "timingsMs": [
+        34.611584,
+        7.917416,
+        7.472917,
+        7.241458
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97189888,
+        "peak": 128647168,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.346208,
+      "timingsMs": [
+        34.599375,
+        7.877,
+        7.475583,
+        7.589625
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 98353152,
+        "peak": 129662976,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.212291,
+      "timingsMs": [
+        34.307667,
+        7.790375,
+        7.747041,
+        7.660292
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 96911360,
+        "peak": 128614400,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.256542,
+      "timingsMs": [
+        33.9215,
+        7.981,
+        7.768125,
+        7.655875
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 97419264,
+        "peak": 129204224,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.247791,
+      "timingsMs": [
+        34.252583,
+        8.216125,
+        7.875667,
+        7.816167
+      ],
+      "inputBytes": 4812532,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 4814288,
+        "encodedIpcBytes": 4814288,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 98287616,
+        "peak": 131432448,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.423583,
+      "timingsMs": [
+        70.570709,
+        66.264167,
+        66.0595,
+        65.066542
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194232320,
+        "peak": 243023872,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.404416,
+      "timingsMs": [
+        68.9535,
+        65.713333,
+        65.383166,
+        65.610417
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194396160,
+        "peak": 243089408,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.38475,
+      "timingsMs": [
+        68.739167,
+        65.424959,
+        66.344041,
+        65.147375
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194527232,
+        "peak": 243253248,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.455208,
+      "timingsMs": [
+        102.890667,
+        72.617375,
+        71.775459,
+        71.49825
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 136904704,
+        "peak": 300908544,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.732625,
+      "timingsMs": [
+        102.418166,
+        80.313583,
+        69.5785,
+        70.1045
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 136888320,
+        "peak": 302104576,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.679833,
+      "timingsMs": [
+        104.184958,
+        81.384125,
+        70.320083,
+        71.27925
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 136921088,
+        "peak": 301236224,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.452084,
+      "timingsMs": [
+        69.036708,
+        65.36175,
+        65.197292,
+        64.812
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195051520,
+        "peak": 243908608,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.556292,
+      "timingsMs": [
+        68.998584,
+        65.966791,
+        67.103875,
+        67.25125
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195624960,
+        "peak": 244465664,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.569083,
+      "timingsMs": [
+        68.3895,
+        66.257709,
+        65.958917,
+        65.477792
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195248128,
+        "peak": 244187136,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.741292,
+      "timingsMs": [
+        105.616167,
+        73.788667,
+        70.619208,
+        69.536958
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139837440,
+        "peak": 301613056,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.74275,
+      "timingsMs": [
+        106.772375,
+        77.509708,
+        73.075583,
+        69.611209
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 140263424,
+        "peak": 301137920,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.698375,
+      "timingsMs": [
+        103.852709,
+        75.860167,
+        70.441875,
+        69.83725
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139935744,
+        "peak": 301350912,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 2.589584,
+      "timingsMs": [
+        71.427625,
+        66.47975,
+        67.388083,
+        66.929375
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195117056,
+        "peak": 243810304,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.992,
+      "timingsMs": [
+        69.713083,
+        68.033792,
+        67.527375,
+        66.262583
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194265088,
+        "peak": 242974720,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.440792,
+      "timingsMs": [
+        70.160042,
+        68.550084,
+        67.260625,
+        66.73975
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194658304,
+        "peak": 243351552,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.103334,
+      "timingsMs": [
+        71.42125,
+        67.538917,
+        67.718042,
+        67.348209
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 194658304,
+        "peak": 243597312,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.619792,
+      "timingsMs": [
+        69.5825,
+        67.752584,
+        67.380375,
+        67.753958
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195084288,
+        "peak": 243941376,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.115042,
+      "timingsMs": [
+        70.427166,
+        67.804333,
+        67.815209,
+        67.889375
+      ],
+      "inputBytes": 48139568,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 195035136,
+        "peak": 243810304,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 2.483875,
+      "timingsMs": [
+        105.026875,
+        80.929792,
+        71.279709,
+        70.112584
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139804672,
+        "peak": 302546944,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.381542,
+      "timingsMs": [
+        104.309167,
+        76.144625,
+        70.987875,
+        70.079791
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139952128,
+        "peak": 302088192,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.451459,
+      "timingsMs": [
+        105.161542,
+        74.155,
+        71.967417,
+        71.437833
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 140509184,
+        "peak": 301678592,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.428875,
+      "timingsMs": [
+        104.963584,
+        81.160083,
+        76.134167,
+        72.022375
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139706368,
+        "peak": 300990464,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.68,
+      "timingsMs": [
+        109.216208,
+        78.616375,
+        73.1935,
+        71.151209
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 140410880,
+        "peak": 301989888,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 1000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.489042,
+      "timingsMs": [
+        107.921291,
+        77.045,
+        71.792542,
+        70.651583
+      ],
+      "inputBytes": 48125320,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 48139568,
+        "encodedIpcBytes": 48139568,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 139902976,
+        "peak": 300695552,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.214042,
+      "timingsMs": [
+        345.106459,
+        328.284875,
+        331.422583,
+        330.005125
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591806464,
+        "peak": 833126400,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.747584,
+      "timingsMs": [
+        351.273333,
+        324.782042,
+        328.17575,
+        330.838458
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591642624,
+        "peak": 832897024,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.71725,
+      "timingsMs": [
+        347.438625,
+        331.755292,
+        328.199292,
+        333.280958
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591593472,
+        "peak": 832962560,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.748708,
+      "timingsMs": [
+        404.680042,
+        357.736166,
+        364.662917,
+        343.66425
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 323878912,
+        "peak": 849035264,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.545,
+      "timingsMs": [
+        405.707625,
+        358.773125,
+        347.976792,
+        339.884042
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 323780608,
+        "peak": 849084416,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "valid",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.949625,
+      "timingsMs": [
+        406.996791,
+        363.670667,
+        344.664208,
+        342.183417
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 323993600,
+        "peak": 849510400,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.699167,
+      "timingsMs": [
+        343.926583,
+        326.622333,
+        327.609084,
+        328.166125
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591986688,
+        "peak": 833404928,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.662,
+      "timingsMs": [
+        349.868458,
+        332.899666,
+        332.049042,
+        328.59575
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 592379904,
+        "peak": 833830912,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.742458,
+      "timingsMs": [
+        344.365,
+        327.891334,
+        330.129,
+        333.785083
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 592543744,
+        "peak": 833912832,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.653291,
+      "timingsMs": [
+        404.32975,
+        361.309167,
+        344.8,
+        341.983542
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 325550080,
+        "peak": 850788352,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.019667,
+      "timingsMs": [
+        437.462458,
+        357.348583,
+        353.462292,
+        346.034375
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 325369856,
+        "peak": 851394560,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "sparse",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.553875,
+      "timingsMs": [
+        411.976459,
+        360.035042,
+        347.351125,
+        346.67425
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 325124096,
+        "peak": 851345408,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.652583,
+      "timingsMs": [
+        357.409291,
+        338.855709,
+        335.459958,
+        337.38575
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591577088,
+        "peak": 832847872,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.7015,
+      "timingsMs": [
+        361.041166,
+        338.014125,
+        338.527333,
+        334.827833
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 592003072,
+        "peak": 833273856,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.676583,
+      "timingsMs": [
+        358.336833,
+        342.140667,
+        338.578417,
+        341.861208
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591822848,
+        "peak": 833093632,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.762833,
+      "timingsMs": [
+        355.245084,
+        342.464292,
+        335.521208,
+        339.255875
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591986688,
+        "peak": 833372160,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 2.298334,
+      "timingsMs": [
+        367.279875,
+        351.596375,
+        350.73625,
+        339.978042
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 592297984,
+        "peak": 833683456,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "ipc",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.814542,
+      "timingsMs": [
+        357.326166,
+        337.352917,
+        341.145,
+        340.357375
+      ],
+      "inputBytes": 240696368,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 591839232,
+        "peak": 833273856,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.635459,
+      "timingsMs": [
+        414.353,
+        373.744083,
+        354.357417,
+        349.207042
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 324419584,
+        "peak": 849559552,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.667792,
+      "timingsMs": [
+        409.506333,
+        366.971542,
+        350.729209,
+        356.471833
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 325124096,
+        "peak": 850001920,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 0,
+      "batchSize": 25000,
+      "loadMs": 1.698458,
+      "timingsMs": [
+        411.010375,
+        361.172416,
+        348.512375,
+        350.413083
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 8372,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 325615616,
+        "peak": 850313216,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.495792,
+      "timingsMs": [
+        410.414416,
+        363.697959,
+        357.9705,
+        351.31925
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 324730880,
+        "peak": 849805312,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.665166,
+      "timingsMs": [
+        410.950417,
+        364.830042,
+        358.712416,
+        352.024875
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 324698112,
+        "peak": 850001920,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "orders",
+      "route": "table",
+      "density": "dense",
+      "rows": 5000000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.676042,
+      "timingsMs": [
+        463.907875,
+        400.458917,
+        358.045208,
+        361.736417
+      ],
+      "inputBytes": 240626600,
+      "transport": {
+        "managedBytes": 294500,
+        "copiedIpcBytes": 240696368,
+        "encodedIpcBytes": 240696368,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 3528
+      },
+      "rss": {
+        "baseline": 324943872,
+        "peak": 851230720,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "uint64",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.261708,
+      "timingsMs": [
+        0.319542,
+        0.140792,
+        0.149375,
+        0.132458
+      ],
+      "inputBytes": 800728,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92405760,
+        "peak": 93732864,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "uint64",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.180542,
+      "timingsMs": [
+        0.330166,
+        0.132,
+        0.142125,
+        0.13725
+      ],
+      "inputBytes": 800728,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92471296,
+        "peak": 93732864,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "uint64",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.179375,
+      "timingsMs": [
+        0.324625,
+        0.133875,
+        0.127166,
+        0.124125
+      ],
+      "inputBytes": 800728,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92618752,
+        "peak": 93863936,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "uint64",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.163041,
+      "timingsMs": [
+        27.037167,
+        0.486083,
+        0.622583,
+        0.376459
+      ],
+      "inputBytes": 800000,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 800728,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 91439104,
+        "peak": 105037824,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "uint64",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.229458,
+      "timingsMs": [
+        27.982667,
+        0.467208,
+        0.545041,
+        0.387875
+      ],
+      "inputBytes": 800000,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 800728,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 91439104,
+        "peak": 105381888,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "uint64",
+      "route": "table",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.173292,
+      "timingsMs": [
+        29.167458,
+        0.597625,
+        1.033375,
+        0.413709
+      ],
+      "inputBytes": 800000,
+      "transport": {
+        "managedBytes": 265080,
+        "copiedIpcBytes": 800728,
+        "encodedIpcBytes": 800728,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 91209728,
+        "peak": 105693184,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 0,
+      "workload": "timestamp",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.468708,
+      "timingsMs": [
+        0.700708,
+        0.456167,
+        0.441083,
+        0.42225
+      ],
+      "inputBytes": 800736,
+      "transport": {
+        "managedBytes": 265636,
+        "copiedIpcBytes": 800736,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92356608,
+        "peak": 93437952,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 1,
+      "workload": "timestamp",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.446084,
+      "timingsMs": [
+        0.688042,
+        0.381333,
+        0.386166,
+        0.38525
+      ],
+      "inputBytes": 800736,
+      "transport": {
+        "managedBytes": 265636,
+        "copiedIpcBytes": 800736,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92520448,
+        "peak": 93536256,
+        "intervalMs": 4
+      }
+    },
+    {
+      "repetition": 2,
+      "workload": "timestamp",
+      "route": "ipc",
+      "density": "sparse",
+      "rows": 100000,
+      "cap": 100,
+      "batchSize": 25000,
+      "loadMs": 1.240875,
+      "timingsMs": [
+        0.638791,
+        0.418417,
+        0.482833,
+        0.509333
+      ],
+      "inputBytes": 800736,
+      "transport": {
+        "managedBytes": 265636,
+        "copiedIpcBytes": 800736,
+        "encodedIpcBytes": 0,
+        "alignmentCopyUpperBoundBytes": 0,
+        "decoderPeakUpperBoundBytes": 776
+      },
+      "rss": {
+        "baseline": 92667904,
+        "peak": 93863936,
+        "intervalMs": 4
+      }
+    }
+  ],
+  "pythonControl": [
+    {
+      "repetition": 0,
+      "python": "3.11.14",
+      "licaniusArrow": "0.14.0",
+      "pyarrow": "23.0.1",
+      "timingsMs": [
+        69.6365,
+        68.737084,
+        67.958416,
+        67.267083
+      ],
+      "loadMs": 3.163,
+      "inputBytes": 48139568,
+      "managedBytes": 82760
+    },
+    {
+      "repetition": 1,
+      "python": "3.11.14",
+      "licaniusArrow": "0.14.0",
+      "pyarrow": "23.0.1",
+      "timingsMs": [
+        67.774459,
+        66.675667,
+        65.776541,
+        73.016334
+      ],
+      "loadMs": 3.101083,
+      "inputBytes": 48139568,
+      "managedBytes": 82760
+    },
+    {
+      "repetition": 2,
+      "python": "3.11.14",
+      "licaniusArrow": "0.14.0",
+      "pyarrow": "23.0.1",
+      "timingsMs": [
+        68.60175,
+        66.391042,
+        67.988167,
+        66.97675
+      ],
+      "loadMs": 3.351459,
+      "inputBytes": 48139568,
+      "managedBytes": 82760
+    }
+  ]
+}

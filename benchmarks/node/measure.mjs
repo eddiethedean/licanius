@@ -1,6 +1,7 @@
 // Run from a clean project with the candidate tarball and pinned Arrow peer installed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,7 +107,9 @@ if (!isMainThread) {
       rmSync(temp, { recursive: true });
     }
   }
+  const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   console.log(JSON.stringify({ artifact, node: process.version, producer: 'apache-arrow@21.2.0',
+    benchmarkSha256: sha(filename), contractSha256: sha(join(fixtures, 'order.contract.json')),
     host: { platform: platform(), arch: arch(), release: release(), cpu: cpus()[0]?.model }, samples, pythonControl }, null, 2));
 }
 
@@ -163,7 +166,12 @@ function scalar(workload, fixture, rows) {
     field.rules = [{ kind: 'eq', value: { kind: 'ticks', value: { kind: 'i64', value: '-1' } } }];
   }
   order.root.fields = [field];
-  const table = new arrow.Table({ order_id: arrow.makeVector(arrow.makeData({ type, data: values, length: rows })) });
+  const chunks = [];
+  for (let start = 0; start < rows; start += 25_000) {
+    const data = values.subarray(start, start + 25_000);
+    chunks.push(arrow.makeData({ type, data, length: data.length }));
+  }
+  const table = new arrow.Table({ order_id: arrow.makeVector(chunks) });
   return { table, artifact: Buffer.from(JSON.stringify(order)) };
 }
 
