@@ -18,7 +18,7 @@ The [0.13 reader API](docs/READERS.md) is the baseline for 0.14. For later phase
 | Release and gates | What ships together | Depends on | Outside this release |
 |---|---|---|---|
 | [0.14 · 14A–E](#0140--portable-validation-contracts) | Python contract export and loading, scalar runtime compiler, required columns reader and standalone dotted Python imports | 0.13 resolved models and readers | Node, schema evolution tools, new validation rules |
-| [0.15 · 15A–F](#0150--nodejs-arrow-validation) | Immutable JavaScript and TypeScript builders and strict Arrow IPC and table validation | Original 14B artifact and existing Python Arrow fixtures | Node contract export, JS object rows, new layouts |
+| [0.15 · 15A–G](#0150--nodejs-arrow-validation) | Immutable JavaScript and TypeScript builders and strict Arrow IPC, Arrow JS table, JavaScript records and JSON validation | Original 14B artifact and existing Python fixtures | Node contract export, normalization, new Arrow layouts |
 | [0.16 · 16A–C](#0160--remaining-arrow-scalar-and-byte-layouts) | Five scalar and byte layouts plus explicit text-view conversion | 15E routes and 0.9 conversion rules | Collection layouts and new conversion grammars |
 | [0.17 · 17A–B](#0170--arrow-collections-and-unions) | List variants, maps and both union layouts | Nested traversal and 0.16 leaf types | Host-language maps and discriminated unions |
 | [0.18 · 18A–C](#0180--composable-dictionary-and-run-end-encoding) | Dictionary and run-end combinations over built-in layouts | Value and path semantics through 0.17 | Extension storage combinations and decoded output |
