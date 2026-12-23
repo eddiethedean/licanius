@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 0.15.0
+
+Add a typed Node.js package candidate for strict Arrow IPC streams and supported
+Apache Arrow JS tables. Load portable contracts exported by Licanius 0.14 and
+validate with the shared Rust rules. Counts and row positions use BigInt.
+[Phase plan and qualification](docs/phases/0.15.md)
+
 ## 0.14.0
 
 Add portable validation contracts, scalar runtime compilation, native Python

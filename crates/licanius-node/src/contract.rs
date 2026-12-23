@@ -1,0 +1,733 @@
+//! Compile bounded, resolved version 1 declarations into the native Arrow plan.
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use licanius_core::{
+    ArrowStorage, CompiledSchema, FieldSpec, PrimitiveType, ScalarRuleDeclaration, dataset,
+    exact::ExactRules,
+    nested::{Field, NestedSchema, Node},
+    predicate,
+};
+use serde_json::Value;
+
+use crate::{
+    ContractLimits,
+    declaration::{self, Object, array, flag, integer, keys, narrow, object, tag, text, wrapped},
+    error::{Result, fail, schema},
+    json::Budget,
+};
+
+pub struct Contract {
+    pub model_name: String,
+    pub schema: CompiledSchema,
+    pub nested: Option<NestedSchema>,
+    pub bindings: Bindings,
+    pub physical_names: Vec<String>,
+    pub unsupported: Option<Unsupported>,
+    pub table_unsupported: Option<Unsupported>,
+}
+
+pub struct Unsupported {
+    pub feature: &'static str,
+    pub path: Vec<String>,
+}
+
+pub struct Bindings {
+    pub fields: Vec<FieldBinding>,
+    pub aliases: HashMap<String, NameBinding>,
+    pub ignore_extras: bool,
+}
+
+pub struct FieldBinding {
+    pub name: String,
+    pub primary: String,
+}
+
+#[derive(Clone, Copy)]
+pub enum NameBinding {
+    Active(usize),
+    Forbidden(usize),
+    Ignore,
+    Extra,
+}
+
+struct Builder<'a, 'b> {
+    budget: &'a mut Budget<'b>,
+    fields: Vec<FieldSpec>,
+    storage: Vec<ArrowStorage>,
+    scalar: Vec<Option<ScalarRuleDeclaration>>,
+    exact: Vec<Option<Box<ExactRules>>>,
+    names: Vec<String>,
+    physical_names: Vec<String>,
+    nested: bool,
+    unsupported: Option<Unsupported>,
+    table_unsupported: Option<Unsupported>,
+}
+
+pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
+    let mut budget = Budget::new(limits);
+    let parsed = budget.parse(input)?;
+    budget.check_metadata(&parsed)?;
+    let envelope = object(&parsed)?;
+    keys(
+        envelope,
+        &[
+            "format",
+            "version",
+            "model_name",
+            "family",
+            "root",
+            "predicates",
+            "dataset_rules",
+        ],
+        &[],
+    )?;
+    if text(&envelope["format"])? != "licanius" {
+        return Err(schema("invalid portable contract format"));
+    }
+    if envelope["version"].as_u64() != Some(1) {
+        return Err(fail(
+            "unsupported_contract_version",
+            "unsupported portable contract version",
+        ));
+    }
+    let model_name = text(&envelope["model_name"])?;
+    if model_name.is_empty() {
+        return Err(schema("contract model name must be nonempty"));
+    }
+    let root_family = family(&envelope["family"])?;
+    let root = object(&envelope["root"])?;
+    if tag(root)? != "struct" {
+        return Err(schema("contract root must be a struct"));
+    }
+    check_families(root, root_family, false, 1)?;
+    let active = root
+        .get("fields")
+        .ok_or_else(|| schema("missing root fields"))?;
+    let nested = array(active)?
+        .iter()
+        .any(|field| matches!(field["type"]["kind"].as_str(), Some("list" | "struct")));
+    let mut builder = Builder {
+        budget: &mut budget,
+        fields: Vec::new(),
+        storage: Vec::new(),
+        scalar: Vec::new(),
+        exact: Vec::new(),
+        names: Vec::new(),
+        physical_names: Vec::new(),
+        nested,
+        unsupported: None,
+        table_unsupported: None,
+    };
+    let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
+    let mut compiled =
+        CompiledSchema::with_scalar_rules(builder.fields, builder.storage, builder.scalar)
+            .map_err(|_| schema("invalid or conflicting portable scalar rules"))?;
+    if builder.exact.iter().any(Option::is_some) {
+        compiled = compiled
+            .with_exact_rules(builder.exact)
+            .map_err(|_| schema("invalid exact rule plan"))?;
+    }
+    let nested = nested
+        .then(|| NestedSchema::new(tree, builder.names, &compiled))
+        .transpose()
+        .map_err(|_| schema("invalid nested schema"))?;
+
+    let predicates = predicates(&envelope["predicates"])?;
+    if !predicates.is_empty() {
+        let plan = predicate::Plan::compile(&compiled, nested.as_ref(), predicates)
+            .map_err(|_| schema("invalid portable predicate declarations"))?;
+        compiled.set_predicates(plan);
+    }
+    let dataset = dataset_rules(&envelope["dataset_rules"])?;
+    if !dataset.is_empty() {
+        let plan = dataset::Plan::compile(&compiled, nested.as_ref(), dataset)
+            .map_err(|_| schema("invalid portable dataset declarations"))?;
+        compiled.set_dataset(plan);
+    }
+    Ok(Contract {
+        model_name: model_name.to_owned(),
+        schema: compiled,
+        nested,
+        bindings,
+        physical_names: builder.physical_names,
+        unsupported: builder.unsupported,
+        table_unsupported: builder.table_unsupported,
+    })
+}
+
+fn family(value: &Value) -> Result<&str> {
+    let family = text(value)?;
+    if !matches!(family, "base" | "records" | "columns" | "json" | "arrow") {
+        return Err(schema("unknown portable model family"));
+    }
+    Ok(family)
+}
+
+fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) -> Result<()> {
+    if depth > 16 {
+        return Err(schema("contract exceeds the expanded schema limit"));
+    }
+    for key in ["fields", "excluded"] {
+        let fields = entry
+            .get(key)
+            .ok_or_else(|| schema("missing struct field table"))?;
+        for field in array(fields)? {
+            let field = object(field)?;
+            if let Some(declared) = field.get("family").map(family).transpose()?
+                && declared != "base"
+                && declared != context
+                && !(in_json && declared == "json")
+            {
+                return Err(schema("field is outside its declared model family"));
+            }
+            let mut child = object(
+                field
+                    .get("type")
+                    .ok_or_else(|| schema("missing field type"))?,
+            )?;
+            let mut levels = depth + 1;
+            while tag(child)? == "list" {
+                levels += 1;
+                child = object(
+                    &child
+                        .get("item")
+                        .ok_or_else(|| schema("missing list item"))?["type"],
+                )?;
+            }
+            if tag(child)? == "struct" {
+                let json = in_json || field.get("format").and_then(Value::as_str) == Some("json");
+                let family = child
+                    .get("family")
+                    .map(family)
+                    .transpose()?
+                    .filter(|name| *name != "base");
+                if family.is_some_and(|name| name != context && !(json && name == "json")) {
+                    return Err(schema("nested struct is outside its declared model family"));
+                }
+                check_families(
+                    child,
+                    family.unwrap_or(context),
+                    json && family.is_none(),
+                    levels,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extra(value: &Value) -> Result<bool> {
+    match text(value)? {
+        "ignore" => Ok(true),
+        "forbid" => Ok(false),
+        _ => Err(schema("invalid extra field policy")),
+    }
+}
+
+impl Builder<'_, '_> {
+    fn structure(
+        &mut self,
+        entry: &Object,
+        depth: usize,
+        path: &mut Vec<String>,
+        root: bool,
+        retained: bool,
+    ) -> Result<(Arc<Node>, Bindings)> {
+        let optional = if root {
+            &["typed_dict"][..]
+        } else {
+            &["family", "typed_dict"][..]
+        };
+        keys(entry, &["kind", "fields", "excluded", "extra"], optional)?;
+        if let Some(value) = entry.get("family") {
+            family(value)?;
+        }
+        let typed = entry
+            .get("typed_dict")
+            .map(flag)
+            .transpose()?
+            .unwrap_or(false);
+        let ignore_extras = extra(&entry["extra"])?;
+        let active = array(&entry["fields"])?;
+        let excluded = array(&entry["excluded"])?;
+        if active.is_empty()
+            || (typed && (ignore_extras || !excluded.is_empty() || entry.contains_key("family")))
+        {
+            return Err(schema("invalid portable struct declaration"));
+        }
+        self.budget.node(depth, 1)?;
+        let mut binding = Bindings {
+            fields: Vec::with_capacity(active.len()),
+            aliases: HashMap::new(),
+            ignore_extras,
+        };
+        let mut fields = Vec::with_capacity(active.len());
+        let mut lookup = HashMap::new();
+        let mut max_key_chars = 0;
+        let mut previous_position = None;
+        let mut names = HashSet::new();
+        for (index, value) in active.iter().chain(excluded).enumerate() {
+            let is_active = index < active.len();
+            let field = object(value)?;
+            let common = [
+                "name",
+                "alias",
+                "accept",
+                "allow_name",
+                "nullable",
+                "type",
+                "rules",
+                "position",
+                "if_present",
+            ];
+            keys(
+                field,
+                &common[..if is_active { 7 } else { 9 }],
+                &["family", "format"],
+            )?;
+            if let Some(value) = field.get("family") {
+                family(value)?;
+            }
+            let name = text(&field["name"])?;
+            if name.is_empty() || (!typed && name.starts_with("__")) || !names.insert(name) {
+                return Err(schema("invalid or duplicate portable field name"));
+            }
+            let alias = if field["alias"].is_null() {
+                None
+            } else {
+                Some(text(&field["alias"])?)
+            };
+            let alternatives = array(&field["accept"])?;
+            let allow_name = flag(&field["allow_name"])?;
+            if (alias.is_none() && (!alternatives.is_empty() || allow_name))
+                || (typed && (alias.is_some() || field.contains_key("format")))
+                || alias == Some(name)
+            {
+                return Err(schema("invalid portable field alias"));
+            }
+            let primary = alias.unwrap_or(name);
+            let ignored = if is_active {
+                false
+            } else {
+                let position: usize = narrow(&field["position"])?;
+                if previous_position.is_some_and(|previous| position <= previous)
+                    || position > index
+                {
+                    return Err(schema("invalid portable exclusion position"));
+                }
+                previous_position = Some(position);
+                if field["if_present"].is_null() {
+                    ignore_extras
+                } else {
+                    extra(&field["if_present"])?
+                }
+            };
+            path.push(name.to_owned());
+            for spelling in std::iter::once(Ok((name, alias.is_some())))
+                .chain(alias.map(|alias| Ok((alias, false))))
+                .chain(
+                    alternatives
+                        .iter()
+                        .map(|item| text(item).map(|name| (name, false))),
+                )
+            {
+                let (spelling, is_python) = spelling?;
+                let decision = if is_active {
+                    if is_python && !allow_name {
+                        NameBinding::Forbidden(index)
+                    } else {
+                        NameBinding::Active(index)
+                    }
+                } else if ignored {
+                    NameBinding::Ignore
+                } else {
+                    NameBinding::Extra
+                };
+                self.budget.charge(256 + 4 * spelling.len())?;
+                if spelling.is_empty()
+                    || binding
+                        .aliases
+                        .insert(spelling.to_owned(), decision)
+                        .is_some()
+                {
+                    return Err(schema("conflicting field spellings"));
+                }
+                if retained && is_active && spelling.contains('\0') && (!is_python || allow_name) {
+                    self.reject("arrow_field_name", path);
+                }
+            }
+            let data_type = object(&field["type"])?;
+            if let Some(format) = field.get("format").filter(|format| !format.is_null()) {
+                if format.as_str() != Some("json") || !matches!(tag(data_type)?, "struct" | "list")
+                {
+                    return Err(schema("invalid portable field format"));
+                }
+                if retained && is_active {
+                    self.reject("arrow_embedded_format", path);
+                }
+            }
+            if !root && retained && (ignore_extras || !excluded.is_empty()) {
+                self.reject("arrow_nested_alias", &path[..path.len() - 1]);
+            }
+            if !root && retained && (!alternatives.is_empty() || allow_name) {
+                self.reject("arrow_nested_alias", &path[..path.len() - 1]);
+            }
+
+            self.budget.node(depth, 1)?;
+            let field_node = self.node(
+                data_type,
+                array(&field["rules"])?,
+                flag(&field["nullable"])?,
+                depth,
+                path,
+                retained && is_active,
+            )?;
+            path.pop();
+            if is_active {
+                let name_id = self.names.len() as u32;
+                self.names.push(name.to_owned());
+                self.physical_names.push(primary.to_owned());
+                lookup.insert(name.to_owned(), index);
+                max_key_chars = max_key_chars.max(name.chars().count());
+                fields.push(Field {
+                    name_id,
+                    node: field_node,
+                });
+                binding.fields.push(FieldBinding {
+                    name: name.to_owned(),
+                    primary: primary.to_owned(),
+                });
+            }
+        }
+        Ok((
+            Arc::new(Node::Struct {
+                fields,
+                lookup,
+                max_key_chars,
+            }),
+            binding,
+        ))
+    }
+
+    fn reject(&mut self, feature: &'static str, path: &[String]) {
+        if self.unsupported.is_none() {
+            self.unsupported = Some(Unsupported {
+                feature,
+                path: path.to_vec(),
+            });
+        }
+    }
+
+    fn node(
+        &mut self,
+        entry: &Object,
+        rules: &[Value],
+        nullable: bool,
+        depth: usize,
+        path: &mut Vec<String>,
+        retained: bool,
+    ) -> Result<Arc<Node>> {
+        let kind = tag(entry)?;
+        let inner = match kind {
+            "struct" => {
+                if !rules.is_empty() {
+                    return Err(schema("structs admit no scalar rules"));
+                }
+                self.structure(entry, depth + 1, path, false, retained)?.0
+            }
+            "list" => {
+                keys(entry, &["kind", "item"], &[])?;
+                self.budget.node(depth + 1, 2)?;
+                let item = object(&entry["item"])?;
+                keys(item, &["type", "nullable", "rules"], &[])?;
+                let bounds = declaration::list_rules(rules)?;
+                let child = self.node(
+                    object(&item["type"])?,
+                    array(&item["rules"])?,
+                    flag(&item["nullable"])?,
+                    depth + 1,
+                    path,
+                    retained,
+                )?;
+                Arc::new(Node::List {
+                    minimum: bounds.min.map(|n| n as usize),
+                    maximum: bounds.max.map(|n| n as usize),
+                    item: child,
+                })
+            }
+            _ => {
+                self.budget.node(depth, 1)?;
+                let exact = declaration::exact_format(entry)?
+                    .map(|format| declaration::exact_rules(format, rules))
+                    .transpose()?;
+                let primitive = if exact.is_some() {
+                    // The shared compiler reserves Int32 slots for its exact kernels.
+                    PrimitiveType::Int32
+                } else {
+                    keys(entry, &["kind"], &["annotation"])?;
+                    if let Some(label) = entry.get("annotation") {
+                        let expected = match text(label)? {
+                            "int" => "int64",
+                            "float" => "float64",
+                            "bool" => "bool",
+                            "str" => "utf8",
+                            "bytes" => "binary",
+                            _ => return Err(schema("unknown annotation label")),
+                        };
+                        if kind != expected {
+                            return Err(schema("incompatible annotation label"));
+                        }
+                    }
+                    declaration::primitive(kind)?
+                };
+                let index = self.fields.len();
+                let name = if self.nested {
+                    format!("leaf{index}")
+                } else {
+                    path.last()
+                        .ok_or_else(|| schema("scalar root requires a field name"))?
+                        .clone()
+                };
+                let mut spec = FieldSpec {
+                    name,
+                    primitive,
+                    nullable,
+                    lower: None,
+                    upper: None,
+                    rules: Default::default(),
+                };
+                let (storage, scalar) = if exact.is_none() {
+                    declaration::scalar_rules(&mut spec, rules, self.budget)?
+                } else {
+                    (ArrowStorage::Flat, None)
+                };
+                if retained {
+                    if self.nested && storage != ArrowStorage::Flat {
+                        self.reject("arrow_nested_storage", path);
+                    }
+                    if self.table_unsupported.is_none()
+                        && (storage != ArrowStorage::Flat
+                            || exact.is_some()
+                            || matches!(
+                                primitive,
+                                PrimitiveType::LargeBinary | PrimitiveType::LargeUtf8
+                            ))
+                    {
+                        self.table_unsupported = Some(Unsupported {
+                            feature: "arrow_js_layout",
+                            path: path.to_vec(),
+                        });
+                    }
+                    self.fields.push(spec);
+                    self.storage.push(storage);
+                    self.scalar.push(scalar);
+                    self.exact.push(exact.map(Box::new));
+                } else {
+                    // Exclusion changes binding, but does not legitimize invalid rules.
+                    CompiledSchema::with_scalar_rules(vec![spec], vec![storage], vec![scalar])
+                        .map_err(|_| schema("invalid excluded field declaration"))?;
+                }
+                Arc::new(Node::Scalar { index })
+            }
+        };
+        Ok(Arc::new(Node::Nullable { nullable, inner }))
+    }
+}
+
+fn field_path(value: &Value) -> Result<Vec<&str>> {
+    let entry = object(value)?;
+    keys(entry, &["kind", "path"], &[])?;
+    let segments = array(&entry["path"])?;
+    if tag(entry)? != "field" || !(1..=16).contains(&segments.len()) {
+        return Err(schema("invalid field reference"));
+    }
+    segments.iter().map(text).collect()
+}
+
+fn dataset_field(value: &Value) -> Result<&str> {
+    let path = field_path(value)?;
+    if path.len() != 1 {
+        return Err(schema("dataset fields must be top-level"));
+    }
+    Ok(path[0])
+}
+
+fn rule_id(value: &Value) -> Result<&str> {
+    let id = text(value)?;
+    if id.is_empty() || id.len() > 64 || !id.is_ascii() {
+        return Err(schema("invalid rule identifier"));
+    }
+    Ok(id)
+}
+
+fn fail_null(value: &Value) -> Result<bool> {
+    match text(value)? {
+        "skip" => Ok(false),
+        "fail" => Ok(true),
+        _ => Err(schema("invalid null policy")),
+    }
+}
+
+fn predicates(value: &Value) -> Result<Vec<predicate::Declaration<'_>>> {
+    let declarations = array(value)?;
+    if declarations.len() > 128 {
+        return Err(schema("too many predicates"));
+    }
+    let mut left = 1024;
+    declarations
+        .iter()
+        .map(|value| {
+            let entry = object(value)?;
+            let members = ["kind", "rule_id", "expression", "on_null", "scope"];
+            let scope = match tag(entry)? {
+                "row" => {
+                    keys(entry, &members[..4], &[])?;
+                    Vec::new()
+                }
+                "item" => {
+                    keys(entry, &members, &[])?;
+                    field_path(&entry["scope"])?
+                }
+                _ => return Err(schema("unknown predicate declaration")),
+            };
+            let mut instructions = Vec::new();
+            expression(&entry["expression"], 1, &mut left, &mut instructions)?;
+            Ok((
+                rule_id(&entry["rule_id"])?,
+                scope,
+                fail_null(&entry["on_null"])?,
+                instructions,
+            ))
+        })
+        .collect()
+}
+
+fn expression<'a>(
+    value: &'a Value,
+    depth: usize,
+    remaining: &mut usize,
+    out: &mut Vec<predicate::Instruction<'a>>,
+) -> Result<()> {
+    if depth > 16 || *remaining == 0 {
+        return Err(schema("predicate expression exceeds its limits"));
+    }
+    *remaining -= 1;
+    let entry = object(value)?;
+    let kind = tag(entry)?;
+    let (opcode, count, left, right) = match kind {
+        "compare" => {
+            keys(entry, &["kind", "left", "right", "op"], &[])?;
+            let op = text(&entry["op"])?;
+            let index = ["==", "!=", "<", "<=", ">", ">="]
+                .iter()
+                .position(|name| *name == op)
+                .ok_or_else(|| schema("unknown predicate operator"))?;
+            (
+                index as u8,
+                0,
+                field_path(&entry["left"])?,
+                field_path(&entry["right"])?,
+            )
+        }
+        "all" | "any" => {
+            keys(entry, &["kind", "expressions"], &[])?;
+            let children = array(&entry["expressions"])?;
+            if !(2..=*remaining).contains(&children.len()) {
+                return Err(schema("invalid compound predicate"));
+            }
+            for child in children {
+                expression(child, depth + 1, remaining, out)?;
+            }
+            (
+                if kind == "all" { 6 } else { 7 },
+                children.len(),
+                Vec::new(),
+                Vec::new(),
+            )
+        }
+        "not" => {
+            keys(entry, &["kind", "expression"], &[])?;
+            expression(&entry["expression"], depth + 1, remaining, out)?;
+            (8, 1, Vec::new(), Vec::new())
+        }
+        _ => return Err(schema("unknown predicate expression")),
+    };
+    out.push((opcode, count, left, right));
+    Ok(())
+}
+
+fn dataset_rules(value: &Value) -> Result<Vec<dataset::Declaration<'_>>> {
+    let entries = array(value)?;
+    if entries.len() > 128 {
+        return Err(schema("too many dataset rules"));
+    }
+    entries
+        .iter()
+        .map(|value| {
+            let entry = object(value)?;
+            let kind = tag(entry)?;
+            let members: &[&str] = match kind {
+                "monotonic" => &["kind", "rule_id", "field", "strict", "on_null"],
+                "sequence_step" => &["kind", "rule_id", "field", "step", "on_null"],
+                "group_count" => &["kind", "rule_id", "by", "lower", "upper"],
+                "group_sum" => &[
+                    "kind", "rule_id", "field", "by", "lower", "upper", "on_null",
+                ],
+                _ => return Err(schema("unknown dataset rule")),
+            };
+            keys(entry, members, &[])?;
+            let bound = |value: &Value| -> Result<Option<(bool, [u8; 40])>> {
+                if value.is_null() {
+                    return Ok(None);
+                }
+                let decimal = value["kind"].as_str() == Some("coefficient");
+                let value = if decimal {
+                    wrapped(value, "coefficient")?
+                } else {
+                    value
+                };
+                Ok(Some((decimal, declaration::wide_integer(integer(value)?)?)))
+            };
+            let mut keys = Vec::new();
+            if let Some(by) = entry.get("by") {
+                let paths = array(by)?;
+                if !(1..=8).contains(&paths.len()) {
+                    return Err(schema("invalid group key count"));
+                }
+                keys = paths.iter().map(dataset_field).collect::<Result<_>>()?;
+            }
+            let kind = match kind {
+                "monotonic" => "Monotonic",
+                "sequence_step" => "SequenceStep",
+                "group_count" => "GroupCount",
+                _ => "GroupSum",
+            };
+            let step = entry
+                .get("step")
+                .map(narrow::<i128>)
+                .transpose()?
+                .unwrap_or(0);
+            if step.unsigned_abs() > u128::from(u64::MAX) {
+                return Err(schema("invalid sequence step"));
+            }
+            Ok(dataset::Declaration {
+                kind,
+                id: rule_id(&entry["rule_id"])?,
+                field: entry.get("field").map(dataset_field).transpose()?,
+                keys,
+                fail_null: entry
+                    .get("on_null")
+                    .map(fail_null)
+                    .transpose()?
+                    .unwrap_or(false),
+                strict: entry.get("strict").map(flag).transpose()?.unwrap_or(false),
+                step,
+                lower: entry.get("lower").map(bound).transpose()?.flatten(),
+                upper: entry.get("upper").map(bound).transpose()?.flatten(),
+            })
+        })
+        .collect()
+}

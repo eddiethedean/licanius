@@ -23,3 +23,7 @@ benchmarks/results/
 api/build/
 api/*.egg-info/
 api/LICENSES/
+
+/tests/node/node_modules/
+/tests/node/measure.mjs
+/tests/node/python_control.py

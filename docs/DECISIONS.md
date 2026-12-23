@@ -63,7 +63,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-049 | planning | Resolve column aliases once per field and budget normalization by output shape. |
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 | ADR-051 | implemented in candidate; release evidence pending | Define portable contract version 1 and the scalar runtime compiler. |
-| ADR-052 | proposed for review | Ship synchronous Node validation for Arrow IPC streams and supported Arrow JS tables in one prebuilt npm package. |
+| ADR-052 | implemented in candidate, release evidence pending | Ship synchronous Node validation for Arrow IPC streams and supported Arrow JS tables in one prebuilt npm package. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
@@ -71,9 +71,9 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 - **Context.** The first Node release needs to validate the published 14B artifact and accept an existing Arrow JS table. Table producers and IPC decoders expose different layout and parameter domains.
 - **Options.** Use direct table-buffer interop or serialize through Arrow JS. Ship one tarball with all prebuilds or separate platform packages.
-- **Proposal.** Ship synchronous strict IPC stream validation and a checked Arrow JS table-to-IPC path. Require exact IPC coverage for every shipped Python strict Arrow layout. Use BigInt for Node report totals and row positions. Bundle the four native targets in one npm tarball with an optional Arrow JS peer.
+- **Decision.** Ship synchronous strict IPC stream validation and a checked Arrow JS table-to-IPC path. Require exact IPC coverage for every shipped Python strict Arrow layout. Use BigInt for Node report totals and row positions. Bundle the four native targets in one npm tarball with an optional Arrow JS peer.
 - **Consequences.** Record encoder and decoder allocation and input copies separately from managed scratch. Qualify the exact tarball on the declared Node and platform matrix. A single publish covers all binaries, and IPC callers can install without Arrow JS. Record package size before approving the bundle.
-- **Review and evidence.** The npm identity, support matrix and [15A–15E evidence](phases/0.15.md#work-packages-and-acceptance) need maintainer review. The published 14B artifact is the compatibility baseline. Implementation and publication require separate approval.
+- **Review and evidence.** The published 14B artifact is the compatibility baseline. Verify the npm identity, support matrix and [15A–15E evidence](phases/0.15.md#work-packages-and-acceptance) before release approval.
 
 ### ADR-051 — 2026-12-21 — Portable contract format and runtime compiler
 

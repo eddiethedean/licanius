@@ -1,0 +1,196 @@
+name: Node candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/node-candidate.yml'
+      - 'Cargo.*'
+      - 'crates/**'
+      - 'LICENSE*'
+      - 'LICENSES/**'
+      - 'npm/**'
+      - 'scripts/package_node.py'
+      - 'tests/node/**'
+      - 'benchmarks/node/**'
+  workflow_dispatch:
+    inputs:
+      benchmarks:
+        description: Run the installed route benchmark matrix
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: node-candidate-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  build:
+    name: Build ${{ matrix.target.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - {os: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, platform: linux-x64-gnu, library: liblicanius_node.so, compatibility: '.2.28'}
+          - {os: ubuntu-24.04-arm, triple: aarch64-unknown-linux-gnu, platform: linux-arm64-gnu, library: liblicanius_node.so, compatibility: '.2.28'}
+          - {os: macos-15, triple: aarch64-apple-darwin, platform: darwin-arm64, library: liblicanius_node.dylib}
+          - {os: windows-2022, triple: x86_64-pc-windows-msvc, platform: win32-x64, library: licanius_node.dll}
+    runs-on: ${{ matrix.target.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Build the native addon
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.target.triple }}
+          PLATFORM: ${{ matrix.target.platform }}
+          LIBRARY: ${{ matrix.target.library }}
+          COMPATIBILITY: ${{ matrix.target.compatibility }}
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          rustup target add "$TRIPLE"
+          if [[ -n "$COMPATIBILITY" ]]; then
+            python -m pip install 'cargo-zigbuild==0.25.1' 'ziglang==0.15.2'
+            cargo zigbuild --release --locked -p licanius-node --target "$TRIPLE$COMPATIBILITY"
+          else
+            cargo build --release --locked -p licanius-node --target "$TRIPLE"
+          fi
+          mkdir -p node-binary
+          cp "target/$TRIPLE/release/$LIBRARY" "node-binary/$PLATFORM.node"
+          git rev-parse HEAD > "node-binary/$PLATFORM.commit"
+          rustc --version --verbose > "node-binary/$PLATFORM.toolchain"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-binary-${{ matrix.target.platform }}
+          path: node-binary
+          if-no-files-found: error
+  fixtures:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay published Python fixtures and independently verify generated cases
+        run: |
+          python -m pip install --only-binary=:all: 'licanius[arrow]==0.14.0' 'pyarrow==23.0.1'
+          curl --fail --location --retry 3 https://github.com/eddiethedean/licanius/releases/download/v0.14.0/phase-014-14b-fixture.zip --output phase-014-14b-fixture.zip
+          python -I tests/node/fixtures.py --archive phase-014-14b-fixture.zip --out node-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-conformance-fixtures
+          path: node-fixtures
+          if-no-files-found: error
+  pack:
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.7.0'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: node-binary-*
+          path: node-binaries
+          merge-multiple: true
+      - name: Assemble and verify the exact candidate tarball
+        run: |
+          for platform in linux-x64-gnu linux-arm64-gnu darwin-arm64 win32-x64; do
+            test "$(<"node-binaries/$platform.commit")" = "$CANDIDATE"
+          done
+          python scripts/package_node.py --binaries node-binaries --bundle node-dist --commit "$CANDIDATE"
+          cp node-binaries/*.toolchain node-dist/
+          python scripts/package_node.py --bundle node-dist --commit "$CANDIDATE"
+          sha256sum node-dist/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-release-candidate
+          path: node-dist
+          if-no-files-found: error
+          retention-days: 30
+  installed:
+    name: Install on ${{ matrix.os }} with Node ${{ matrix.node }}
+    needs: [pack, fixtures]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2022]
+        node: ['22.14.0', '22.24.0', '24.0.0', '24.22.0', '26.0.0', '26.7.0']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-release-candidate
+          path: node-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-conformance-fixtures
+          path: node-fixtures
+      - name: Verify an IPC-only installation and a locked Arrow JS installation
+        shell: bash
+        run: |
+          mkdir ipc-only
+          cp tests/node/ipc-only.cjs tests/node/types.cts ipc-only/
+          npm install --offline --ignore-scripts --no-fund --no-audit --omit=optional --prefix ipc-only ./node-dist/licanius-0.15.0.tgz
+          node ipc-only/ipc-only.cjs node-fixtures
+          npm ci --ignore-scripts --no-fund --no-audit --prefix tests/node
+          npm install --offline --ignore-scripts --no-fund --no-audit --no-save --package-lock=false --prefix tests/node ./node-dist/licanius-0.15.0.tgz
+          node tests/node/installed.mjs node-fixtures
+          node tests/node/node_modules/typescript/bin/tsc --strict --noEmit --target ES2022 --module NodeNext             tests/node/types.cts tests/node/types.mts ipc-only/types.cts
+  performance:
+    if: github.event_name == 'workflow_dispatch' && inputs.benchmarks
+    needs: [pack, fixtures, installed]
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.7.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-release-candidate
+          path: node-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-conformance-fixtures
+          path: node-fixtures
+      - name: Measure both installed public routes
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit --prefix tests/node
+          npm install --offline --ignore-scripts --no-fund --no-audit --no-save --package-lock=false --prefix tests/node ./node-dist/licanius-0.15.0.tgz
+          python -m pip install --only-binary=:all: 'licanius.arrow==0.14.0' 'pyarrow==23.0.1'
+          cp benchmarks/node/measure.mjs benchmarks/node/python_control.py tests/node/
+          node tests/node/measure.mjs node-fixtures node-dist/manifest.json "$(command -v python)" > node-observations.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-performance-${{ matrix.os }}
+          path: node-observations.json
+          if-no-files-found: error

@@ -1,0 +1,9 @@
+{
+  "name": "licanius-node-verification",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "apache-arrow": "21.2.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -343,7 +343,7 @@ The [14E packaging contract](phases/0.14.md#14e--dotted-distributions-and-standa
 
 ### Node.js Arrow ingestion (0.15)
 
-The [0.15 Node plan](phases/0.15.md) defines the planned synchronous contract loader and strict validation routes. A compiled version 1 contract validates an uncompressed Arrow IPC stream or a supported CPU Arrow JS table. The table route performs checked IPC serialization. The native call snapshots IPC input and releases per-call storage on return or failure. Document producer versions, allocations and buffer lifetimes for both routes.
+The [0.15 Node plan](phases/0.15.md) defines the synchronous contract loader and strict validation routes. A compiled version 1 contract validates an uncompressed Arrow IPC stream or a supported CPU Arrow JS table. The table route performs checked IPC serialization. The native call snapshots IPC input and releases per-call storage on return or failure. Document producer versions, allocations and buffer lifetimes for both routes.
 
 Match the published Python strict Arrow rules, metadata checks, logical nulls and deterministic diagnostic order. Exact counts and row coordinates use BigInt in JavaScript. A readable model schema mismatch returns metadata findings. Malformed input and exceeded limits raise. Run the unchanged published 14B fixture through both installed bindings. Require verified IPC coverage of all previously shipped layouts, including exact temporal or decimal parameters for layouts outside the Arrow JS table matrix.
 

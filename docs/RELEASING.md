@@ -150,7 +150,7 @@ Use the same tag, CI run and manifest when resuming a partial publication.
 
 ## Planned npm release gates
 
-The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) proposes the npm name, native artifacts and support matrix. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) defines the candidate npm name, native artifacts and support matrix. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
 
 | Gate | npm evidence |
 |---|---|
@@ -159,6 +159,13 @@ The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) proposes the 
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
 ### First npm release in 0.15
+
+Download `node-release-candidate` from the **Node candidate** workflow for the approved source revision. Run the verifier in that revision's checkout. Verify the complete installed matrix before approving its manifest.
+
+```sh
+python scripts/package_node.py --bundle node-dist --commit "$candidate_commit"
+shasum -a 256 node-dist/manifest.json
+```
 
 1. Build one candidate tarball on non-publishing CI from the proposed release commit. Record the full source SHA, package name, version, toolchain, dependency locks, tarball digest and each bundled binary digest in the manifest. Use that tarball for installed matrix checks, source-rebuild comparison and the credential-free publication rehearsal. Keep the unchanged [published 14B export](releases/0.14.0.md#public-verification) with the matched Python and Node evidence.
 2. Confirm npm name availability and the authorized maintainer account. After gate review, authorize the exact release commit, package version and manifest digest. The protected release tag identifies that commit. The tag handoff verifies the previously tested tarball and passes those bytes to the authorized publisher. A new merge commit needs a fresh candidate and review.

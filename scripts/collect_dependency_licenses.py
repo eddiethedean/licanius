@@ -17,6 +17,18 @@ LICENSE_DIR = ROOT / "LICENSES" / "third_party"
 NOTICE_FILE = ROOT / "LICENSES" / "THIRD-PARTY-NOTICES.md"
 
 
+# These exact Cargo archives omit the license from the upstream repository.
+# See dependency_licenses/README.md for the source revisions.
+UPSTREAM_LICENSES = {
+    ("flatbuffers", "25.12.19"): "flatbuffers-25.12.19-LICENSE",
+    ("napi", "3.16.3"): "napi-rs-7c3a649-LICENSE",
+    ("napi-build", "2.7.0"): "napi-rs-7c3a649-LICENSE",
+    ("napi-derive", "3.7.2"): "napi-rs-7c3a649-LICENSE",
+    ("napi-derive-backend", "8.0.0"): "napi-rs-7c3a649-LICENSE",
+    ("napi-sys", "3.4.1"): "napi-rs-7c3a649-LICENSE",
+}
+
+
 def selected_license(expression: str) -> str:
     """Choose a compatible SPDX option for each locked dependency."""
     if "Unicode-3.0" in expression:
@@ -110,9 +122,13 @@ def _write_bundle(registry_packages: list[dict], license_dir: Path, notice_file:
             )
         )
         if not package_files:
-            raise SystemExit(
-                f"No upstream license or notice file found for {package['name']} {package['version']}"
-            )
+            upstream = UPSTREAM_LICENSES.get((package["name"], package["version"]))
+            if upstream is not None:
+                package_files = [Path(__file__).with_name("dependency_licenses") / upstream]
+            else:
+                raise SystemExit(
+                    f"No upstream license or notice file found for {package['name']} {package['version']}"
+                )
 
         copied: list[str] = []
         for source in package_files:
