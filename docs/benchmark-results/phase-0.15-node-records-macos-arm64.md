@@ -1,5 +1,114 @@
 # Phase 0.15 Node records and JSON benchmarks
 
+## Four-row Unicode checks
+
+Trusted Licanius had the lowest median on all ten cases with matched Unicode checks. The installed four-row build took **0.737 ms per 100K valid short-string records** in a separate nine-round comparison, down 1.3% from 0.747 ms. The median for valid distinct strings fell 2.0%. The process ranges overlapped. The earlier 7.7% short-string gain from the temporary prototype did not reproduce at that magnitude.
+
+For trusted records with one to eight required strings constrained only by `minLength(1)`, the [scanner](../phases/0.15.md#trusted-record-access) combines the UTF-16 units of four records with bitwise OR. Every surrogate has all the bits in `0xd800` set. Ordinary characters may set those bits together, even across different records. On a possible match, unexpected shape, empty string or value longer than four units, the scanner restarts from the first row of the group and checks individual rows. It advances past a group only after every guard passes. It handles a final one to three rows in the same individual loop.
+
+### Matched Unicode with four-row batching
+
+Each time is milliseconds per 100K prepared records through report extraction. We took the median of five fresh process medians with 50 warmups and 15 measured calls per process. Parentheses show the process range for trusted Licanius and Typia. Default and Trusted are the two Licanius access modes. Ajv used a custom format, Typia a tag and Zod a refinement with the [same predicate](https://github.com/eddiethedean/licanius/blob/c80d93f0a11345d8996f2c7f38adc29022d1565e/benchmarks/cross_language/unicode.ts). All five routes required nonempty, well-formed strings. Matched workers ran additional Unicode probes after timing.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Short strings, valid | 82.920 | 0.740 (0.721–0.761) | 3.134 | 0.921 (0.908–0.999) | 7.558 |
+| Short strings, sparse | 83.783 | 0.772 (0.757–0.815) | 3.299 | 1.165 (1.118–1.197) | 8.165 |
+| Short strings, dense | 79.230 | 0.542 (0.532–0.561) | 3.707 | 7.470 (7.439–7.559) | 111.057 |
+| Distinct strings, valid | 80.753 | 0.910 (0.902–0.945) | 3.644 | 1.373 (1.253–1.389) | 7.586 |
+| Distinct strings, sparse | 81.008 | 0.938 (0.910–0.951) | 4.024 | 1.337 (1.291–1.378) | 7.875 |
+| Multilingual, valid | 87.092 | 1.659 (1.609–1.699) | 5.930 | 2.252 (2.156–2.306) | 9.595 |
+| Multilingual, sparse | 86.291 | 1.800 (1.737–1.826) | 6.082 | 2.449 (2.430–2.471) | 10.162 |
+| Nested objects, valid | 109.932 | 0.965 (0.936–1.012) | 4.803 | 1.190 (1.167–1.209) | 10.320 |
+| Nested objects, sparse | 109.816 | 1.129 (1.109–1.165) | 5.151 | 1.431 (1.401–1.440) | 10.801 |
+| Unpaired surrogates, sparse | 83.186 | 1.193 (1.167–1.265) | 4.030 | 2.089 (1.928–2.133) | 9.551 |
+
+Typia’s matched median for valid distinct strings was 1.373 ms, up 18.4% from 1.160 ms in the [previous comparison](#dense-short-string-counting) with the same peer validator and inputs. We repeated that case in 25 fresh processes with unchanged settings. Typia measured 1.234 ms and trusted Licanius measured 0.883 ms. The repeat narrowed the gap and preserved the ranking. We retained the original measurements above.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Distinct strings, valid | 82.238 | 0.883 (0.855–0.941) | 3.722 | 1.234 (1.155–1.415) | 7.575 |
+
+### Original peer rules with four-row batching
+
+The peers checked nonempty length without the extra Unicode predicate. Licanius still required well-formed Unicode. Nine cases had byte-identical inputs across configurations. Unpaired surrogates ran only with matched checks.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Short strings, valid | 83.644 | 0.743 (0.730–0.775) | 2.803 | 0.637 (0.616–0.666) | 5.160 |
+| Short strings, sparse | 83.368 | 0.776 (0.751–0.798) | 2.790 | 0.806 (0.802–0.855) | 5.966 |
+| Short strings, dense | 79.722 | 0.560 (0.542–0.572) | 3.708 | 7.380 (7.333–7.446) | 110.210 |
+| Distinct strings, valid | 81.673 | 0.883 (0.866–0.951) | 3.057 | 0.651 (0.639–0.685) | 5.007 |
+| Distinct strings, sparse | 81.347 | 0.933 (0.921–0.985) | 2.998 | 0.827 (0.793–0.841) | 5.430 |
+| Multilingual, valid | 87.298 | 1.681 (1.651–1.703) | 4.304 | 0.629 (0.617–0.641) | 5.227 |
+| Multilingual, sparse | 87.272 | 1.767 (1.748–1.784) | 4.381 | 0.809 (0.798–0.811) | 5.854 |
+| Nested objects, valid | 109.666 | 0.973 (0.949–1.033) | 4.634 | 1.081 (1.055–1.105) | 9.197 |
+| Nested objects, sparse | 109.869 | 1.114 (1.093–1.118) | 4.581 | 1.277 (1.261–1.334) | 9.651 |
+
+With the original peer rules, Typia led on valid short strings, both distinct-string cases and both multilingual cases. Trusted Licanius led on dense short strings and both nested cases. It also had a lower sparse short-string median at 0.776 ms versus 0.806 ms for Typia.
+
+### Interleaved package comparison
+
+We randomized the order of the previous installed package at `6286cf46` and the four-row build at `c80d93f0` within each of nine rounds using seed 4158. Each process used the same 50 warmups, 15 measured calls, matched Unicode configuration, fixtures and cap of 100. Changes compare unrounded group medians. The last column counts rounds in which the new package took less time. Parentheses give the range of process medians.
+
+| 100K records | Previous | Four rows | Change | Faster rounds |
+|---|---:|---:|---:|---:|
+| Short strings, valid | 0.747 (0.718–0.788) | 0.737 (0.730–0.764) | -1.3% | 6/9 |
+| Short strings, sparse | 0.791 (0.772–0.853) | 0.793 (0.771–0.817) | +0.3% | 5/9 |
+| Short strings, dense | 0.542 (0.535–0.560) | 0.547 (0.535–0.563) | +1.1% | 2/9 |
+| Distinct strings, valid | 0.909 (0.881–0.958) | 0.891 (0.854–0.927) | -2.0% | 6/9 |
+| Distinct strings, sparse | 0.963 (0.937–1.037) | 0.947 (0.925–0.988) | -1.6% | 5/9 |
+| Multilingual, valid | 1.663 (1.606–1.721) | 1.667 (1.645–1.711) | +0.2% | 2/9 |
+| Multilingual, sparse | 1.797 (1.789–1.860) | 1.782 (1.745–1.867) | -0.8% | 6/9 |
+| Nested objects, valid | 0.969 (0.942–1.001) | 0.963 (0.957–1.023) | -0.6% | 5/9 |
+| Nested objects, sparse | 1.112 (1.107–1.144) | 1.119 (1.105–1.167) | +0.6% | 6/9 |
+| Unpaired surrogates, sparse | 1.183 (1.158–1.247) | 1.190 (1.179–1.214) | +0.6% | 3/9 |
+
+The four-row package was faster in six of nine rounds on valid short strings and six of nine on valid distinct strings. Sparse short input took 0.3% longer by median, dense input took 1.1% longer and the unpaired-surrogate case took 0.6% longer. None of these changes exceeded the observed run-to-run variation. The nested cases use a separate scanner.
+
+### Native SIMD investigation
+
+This separate macOS ARM64 experiment measures only UTF-16 well-formedness on the two strings of each valid record. The probe returns one Boolean for the batch. It omits shape, minimum length, workspace admission and reporting. These microbenchmarks cannot establish an end-to-end validation speedup. They use the same 100K-row valid inputs, 50 warmups, 15 timed calls and five fresh processes per cell. Times are milliseconds with ranges of process medians.
+
+- The first two columns start with a contiguous UInt16 buffer prepared before timing. Each string ends with an extra zero code unit so a surrogate cannot pair across fields. Both include one Node-API call.
+- The NEON kernel checks eight units at a time. It compares low-surrogate positions with high-surrogate positions shifted by one lane, carries the last high flag across vectors and checks the remainder in scalar code.
+- JS pack copies strings using `charCodeAt` into a reusable buffer in blocks of 1,024 rows and calls the same NEON kernel for each block. Node-API reads starts with one call, reads the two properties and copies UTF-16 into native scratch in blocks of 128 rows. The JS built-in calls `isWellFormed()` directly on the two properties.
+
+| 100K valid records | Packed scalar | Packed NEON | JS pack + NEON | Node-API reads + NEON | JS built-in |
+|---|---:|---:|---:|---:|---:|
+| Short strings | 0.258 (0.257–0.258) | 0.041 (0.040–0.041) | 0.694 (0.669–0.705) | 11.597 (11.481–11.818) | 1.816 (1.785–1.818) |
+| Distinct strings | 0.387 (0.372–0.387) | 0.062 (0.056–0.062) | 1.033 (1.033–1.037) | 10.655 (10.582–10.681) | 1.562 (1.557–1.596) |
+| Multilingual | 0.547 (0.527–0.547) | 0.088 (0.087–0.088) | 1.708 (1.679–1.726) | 12.998 (12.954–13.082) | 1.787 (1.752–1.808) |
+
+On the prepared short-string buffer NEON took 0.041 ms versus 0.258 ms for scalar code. Starting from JS records, packing plus NEON took 0.694 ms on short strings, 1.033 ms on distinct strings and 1.708 ms on multilingual strings before shape checks or reporting. Reading the properties and copying through Node-API took over 10 ms in each case. The packed-buffer results show that data preparation dominates these two approaches. They provide no evidence of a faster complete JavaScript record validator, so the native package remains unchanged.
+
+The isolated C++ probe was compiled with Apple Clang 17.0.0 at `-O3`. Its tests compared scalar, NEON and Node-API results against Node on 81,636 string pairs including every single UTF-16 unit at a vector boundary. They also covered split pairs, adjacent fields, embedded zeros, incomplete tails, block boundaries and out-of-bounds requests. The probe stays outside the npm package.
+
+### Verification and memory for four-row batching
+
+The independent oracle checked validity, exact counts and the first 100 ordered details in 3,750 matched calls, 3,375 original-rule calls, 375 repeat calls and 2,700 interleaved controls. Sparse inputs contained 101 failing rows with 202 findings. Dense input had 200,000 findings. Peer adapters normalize paths and map injected failures to common codes. Zod constructs parsed output. Parsing, compilation and warmup preceded timing. The main comparisons used seed 20261223 with one benchmark process at a time.
+
+Both Licanius modes reserved 4,417,696 managed bytes at cap 100. The table gives median input-ready RSS after warmup and median sampled peak RSS in MiB for the matched dense and sparse cases. Process RSS includes prepared input, VM overhead and possibly post-timing probes. Sampling at a target interval of 1 ms may miss short peaks.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Short strings, sparse | 141.6 → 141.8 | 88.5 → 88.8 | 94.4 → 94.5 | 93.7 → 93.9 | 119.8 → 142.8 |
+| Short strings, dense | 132.5 → 133.3 | 70.6 → 70.9 | 85.7 → 88.9 | 85.0 → 86.3 | 225.1 → 225.5 |
+| Distinct strings, sparse | 139.9 → 141.2 | 88.5 → 88.8 | 93.4 → 94.4 | 92.8 → 93.8 | 117.1 → 119.2 |
+| Multilingual, sparse | 144.1 → 144.4 | 96.1 → 97.5 | 97.8 → 114.0 | 96.6 → 96.8 | 123.0 → 157.5 |
+| Nested objects, sparse | 145.7 → 146.0 | 86.1 → 86.8 | 97.9 → 114.2 | 97.5 → 97.8 | 125.4 → 160.4 |
+| Unpaired surrogates, sparse | 137.0 → 137.3 | 85.1 → 85.1 | 91.5 → 91.8 | 88.7 → 88.8 | 113.9 → 115.3 |
+
+These are local synthetic results on an Apple M4 Pro Mac mini with 24 GiB RAM, macOS 26.7.3, Node 26.7.0, Rust 1.96.0, Ajv 8.20.0, Typia 12.2.1 and Zod 4.6.7. The installed release-profile tarball from `c80d93f0a11345d8996f2c7f38adc29022d1565e` had SHA-256 `a9acf782c6c97874a57e40d2bff1ef3e5ef05aa21a9aaf79a53053193d24b69a`. Its native binary matched the previous package. The [reproduction commands](../../benchmarks/README.md#phase-015-node-records-and-json) use `--long-warmup --warmups 50`. The main archives include commands, versions, hashes, timings and reports. The controls include the driver. The SIMD archive includes the prototype source, compiler settings, checks and timings.
+
+| Run | Compressed SHA-256 |
+|---|---|
+| [Matched Unicode](phase-0.15-node-four-unicode-macos-arm64.json.gz) | `07eb39eb7275c11a8135602969e07a908cbda8ab5bd1f4c967319d6ca8cfff13` |
+| [Original peer rules](phase-0.15-node-four-original-macos-arm64.json.gz) | `d36ba9554c87b3e36139eb19ed6b59d3128e704a66e2fb213add4f2a3e3b5c2f` |
+| [Interleaved packages](phase-0.15-node-four-paired-macos-arm64.json.gz) | `145a20de13b3b617293d8a0c80a8b5eb905db67ab6f5d7d5f27b8bcb7d912147` |
+| [ARM64 SIMD experiment](phase-0.15-node-four-simd-macos-arm64.json.gz) | `43ef06cdf48dcac3408e714debdc6e1a54b95e0cb4c871bcd12bd3b5c5a761ad` |
+| [Distinct strings repeat](phase-0.15-node-four-unicode-repeat-macos-arm64.json.gz) | `3016f2a7ee9a85b4a8b0349ddac65fef16a01fc4a480b71b0d36da5fdab6fb29` |
+
 ## Dense short-string counting
 
 The dense counting loop reduced trusted validation time by **17.0%** on 100K records with two empty strings per row. The median fell from 0.656 to 0.545 ms in seven interleaved rounds with 50 warmups. With one empty field per row, the median fell 7.1%. The new build was faster in every round on both inputs. In the main comparison, trusted Licanius had the lowest median on all ten matched Unicode cases.
