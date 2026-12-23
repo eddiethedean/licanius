@@ -1,6 +1,74 @@
 # Phase 0.15 Node records and JSON benchmarks
 
+## Batched sparse diagnostics
+
+With matched Unicode checks, trusted Licanius took **0.865 ms for 100K short-string records with sparse errors**, down 15.7% from 1.027 ms. Valid input was nearly unchanged at 0.820 ms. Typia took 1.156 ms for sparse input and 0.997 ms for valid input. The ranges of process medians for the two validators did not overlap on either fixture. On the unpaired-surrogate fixture the ranges overlapped.
+
+The [trusted scanner](../phases/0.15.md#trusted-record-access) checks for possible surrogates within each row. It sends Rust up to 64 failing rows at once using row numbers and field masks for empty strings and unpaired surrogates. Rust produces ordered details. Once the detail cap is full, the scanner can count isolated failures and resume at the next row. Long strings and irregular rows retain the existing fallback. The two optimizations were measured together.
+
+### Matched Unicode checks for sparse diagnostics
+
+All engines required nonempty, well-formed strings. Ajv used a custom format, Typia used a tag and Zod used a refinement with the [same predicate](https://github.com/eddiethedean/licanius/blob/be1ec8226fd96f643f3f03afd701d697641484af/benchmarks/cross_language/unicode.ts). The [earlier experiment](#effect-of-probe-order) showed that presenting other inputs before warmup could change the ranking. We kept those probes after timing in each matched worker.
+
+Times are milliseconds per 100K prepared records through report extraction. Each cell shows the median of five process medians, with ten warmups and fifteen timed calls per process. Parentheses show the range of process medians for trusted Licanius and Typia. Default and Trusted refer to checked and trusted Licanius access. The prior trusted column uses the [installed package at `505e474c`](#short-string-batches) with the corresponding Unicode configuration.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, valid | 0.821 | 80.757 | 0.820 (0.730–0.837) | 3.103 | 0.997 (0.917–1.026) | 7.631 |
+| Short strings, sparse | 1.027 | 81.137 | 0.865 (0.848–0.880) | 3.251 | 1.156 (1.103–1.171) | 8.042 |
+| Short strings, dense | 0.780 | 76.362 | 0.732 (0.726–0.823) | 3.599 | 7.442 (7.399–7.509) | 111.648 |
+| Unique strings, valid | 0.988 | 79.542 | 1.004 (0.932–1.034) | 3.742 | 1.237 (1.173–1.389) | 7.597 |
+| Unique strings, sparse | 1.222 | 79.804 | 1.048 (1.015–1.089) | 3.896 | 1.323 (1.284–1.424) | 7.863 |
+| Multilingual, valid | 2.201 | 85.319 | 2.136 (2.106–2.140) | 5.939 | 2.241 (2.219–2.349) | 9.812 |
+| Multilingual, sparse | 2.385 | 85.011 | 2.360 (2.342–2.453) | 6.116 | 2.464 (2.312–2.505) | 10.028 |
+| Nested control, valid | 1.037 | 107.011 | 1.033 (0.941–1.124) | 4.773 | 1.237 (1.165–1.251) | 10.225 |
+| Nested control, sparse | 1.408 | 108.430 | 1.399 (1.370–1.404) | 4.877 | 1.458 (1.433–1.488) | 10.637 |
+| Surrogates, sparse | 2.119 | 80.343 | 1.975 (1.945–2.012) | 4.162 | 2.066 (1.972–2.085) | 9.437 |
+
+### Original peer rules for sparse diagnostics
+
+Ajv, Typia and Zod required nonempty text without the extra Unicode predicate. Licanius still checked well-formedness. These nine shared cases used byte-identical inputs in both configurations. The unpaired-surrogate case only ran with matched checks.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, valid | 0.845 | 82.015 | 0.805 (0.741–0.866) | 2.743 | 0.700 (0.652–0.724) | 5.214 |
+| Short strings, sparse | 1.041 | 82.588 | 0.882 (0.871–0.917) | 2.837 | 0.821 (0.806–0.859) | 5.921 |
+| Short strings, dense | 0.776 | 79.068 | 0.742 (0.717–0.846) | 3.617 | 7.360 (7.349–7.376) | 110.788 |
+| Unique strings, valid | 1.015 | 80.946 | 0.907 (0.858–1.080) | 3.030 | 0.660 (0.638–0.915) | 5.065 |
+| Unique strings, sparse | 1.231 | 81.215 | 1.039 (0.987–1.114) | 3.017 | 0.826 (0.806–0.852) | 5.527 |
+| Multilingual, valid | 2.183 | 85.302 | 2.154 (2.139–2.305) | 4.247 | 0.658 (0.628–0.699) | 5.308 |
+| Multilingual, sparse | 2.430 | 87.855 | 2.353 (2.338–2.430) | 4.323 | 0.841 (0.823–0.860) | 5.788 |
+| Nested control, valid | 1.007 | 108.732 | 1.006 (0.939–1.174) | 4.757 | 1.131 (1.062–1.183) | 9.177 |
+| Nested control, sparse | 1.406 | 109.301 | 1.407 (1.376–1.424) | 4.776 | 1.290 (1.272–1.317) | 9.521 |
+
+With the original peer rules, the trusted short-string median fell from 1.041 to 0.882 ms for sparse input and from 0.845 to 0.805 ms for valid input. These are reductions of 15.3% and 4.8% using unrounded times. Typia still led at 0.821 and 0.700 ms, respectively. Licanius performed the same Unicode validation in both configurations. The timings reflect separate process runs.
+
+### Verification and memory
+
+We repeated the [same fixtures](#inputs-and-verification) with seed 20261223 and a detail cap of 100. The sparse inputs had 101 failing rows and 202 findings. Every timed call included report extraction. Parsing, schema compilation and warmup preceded timing. Zod also constructed parsed output. The peer adapters normalized paths and assigned the rule codes for the injected failures. The oracle checked validity, exact counts and the ordered prefix for all 3,750 matched calls and 3,375 calls under the original rules.
+
+An untimed check counted calls to the JavaScript scanner on the 100K sparse short-string fixture at cap 100. The previous package made 102 callbacks and the new package made two. The first batch contained 64 failing rows and the second call counted the remaining 74 findings. Both packages reported 202 findings and retained 100 details.
+
+Both Licanius modes reserved 4,417,696 managed bytes at cap 100. The 512-byte diagnostic buffer fits in the existing record staging allowance. The table shows median process RSS after warmup and median sampled peak RSS in MiB for matched sparse cases. Process RSS includes prepared input, VM overhead and potentially the final probes. Sampling at a target interval of 1 ms can miss short peaks.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Short strings, sparse | 108.6 → 141.6 | 81.2 → 81.3 | 94.3 → 94.3 | 93.9 → 94.1 | 114.5 → 116.6 |
+| Unique strings, sparse | 107.2 → 140.9 | 77.7 → 78.6 | 93.4 → 120.7 | 92.2 → 119.4 | 97.3 → 114.9 |
+| Multilingual, sparse | 111.5 → 144.3 | 84.7 → 85.8 | 97.7 → 97.7 | 96.3 → 96.5 | 117.6 → 119.6 |
+| Nested control, sparse | 112.9 → 146.0 | 85.2 → 87.5 | 97.8 → 97.9 | 97.3 → 97.5 | 119.1 → 121.6 |
+| Surrogates, sparse | 104.1 → 137.1 | 77.2 → 80.6 | 91.6 → 91.9 | 89.2 → 89.4 | 94.1 → 111.8 |
+
+These are local synthetic measurements on an Apple M4 Pro Mac mini with 24 GiB RAM, macOS 26.7.3, Node 26.7.0, Rust 1.96.0, Ajv 8.20.0, Typia 12.2.1 and Zod 4.6.7. The installed release-profile tarball from `be1ec8226fd96f643f3f03afd701d697641484af` had SHA-256 `df403af3e37f0c9fe56910dfa39eaf5e564c954732c9ba6da9d72c7156cdbf20`. The [reproduction commands](../../benchmarks/README.md#phase-015-node-records-and-json) use the same harness, peer lockfile and compiled TypeScript validators as the prior comparison. The archives contain commands, hashes, per-call timings, reports and memory samples.
+
+| Run | Compressed SHA-256 |
+|---|---|
+| [Matched Unicode](phase-0.15-node-sparse-unicode-macos-arm64.json.gz) | `a27d796d5c4847c07c508cf63c100a23104ae165b5ef58f27196b007de7d14ce` |
+| [Original peer rules](phase-0.15-node-sparse-original-macos-arm64.json.gz) | `e5bef399960769ecc015bc9ed3414a05140ade290e47295c0b72f1c466414c54` |
+
 ## Short string batches
+
+This earlier comparison used the installed package at `505e474c`.
 
 With all engines checking for well-formed Unicode, trusted Licanius validated **100K short-string records in 0.821 ms on valid input and 1.027 ms with sparse errors**. Typia took 1.007 and 1.154 ms. Their process ranges did not overlap on these two fixtures. Both measured about 2.119 ms on the sparse unpaired-surrogate fixture. Typia led on valid and sparse strings with its original nonempty check. The sparse result also depended on [when we ran the Unicode probes](#effect-of-probe-order).
 
