@@ -36,6 +36,33 @@ function fixedTextWellFormed(text) {
   return (bits & 0xd800) !== 0xd800 || text.isWellFormed();
 }
 
+// For flat schemas, check up to eight UTF-16 units inline and leave
+// longer values to Node's built-in scanner.
+function flatTextWellFormed(text) {
+  if (text.length > 8) return text.isWellFormed();
+  let bits = 0;
+  // Intentional fallthrough. Read exactly the code units present.
+  switch (text.length) {
+    case 8: bits |= text.charCodeAt(7);
+    case 7: bits |= text.charCodeAt(6);
+    case 6: bits |= text.charCodeAt(5);
+    case 5: bits |= text.charCodeAt(4);
+    case 4: bits |= text.charCodeAt(3);
+    case 3: bits |= text.charCodeAt(2);
+    case 2: bits |= text.charCodeAt(1);
+    case 1: bits |= text.charCodeAt(0);
+  }
+  if ((bits & 0xd800) !== 0xd800) return true;
+  // Several ordinary characters can set the mask together. Require
+  // each actual high surrogate to be followed by exactly one low one.
+  for (let j = 0; j < text.length; j++) {
+    const unit = text.charCodeAt(j);
+    if ((unit & 0xf800) !== 0xd800) continue;
+    if (unit >= 0xdc00 || ++j >= text.length || (text.charCodeAt(j) & 0xfc00) !== 0xdc00) return false;
+  }
+  return true;
+}
+
 // With no lists, counting the full tree (including nullable subtrees)
 // bounds both members and key bytes. Divide the remaining payload among
 // text fields at three UTF-8 bytes per UTF-16 unit. Crossing this estimate
@@ -158,11 +185,34 @@ function shortTextScanner(keys, scan) {
   };
 }
 
+function hasList(field) {
+  return field.kind === 'array' || (field.kind === 'object' && field.fields.some(hasList));
+}
+
+// Only keep small, inert scalar descriptors. Use the same markers as
+// snapshot() for unpaired surrogates and BigInts outside one word.
+function stage(details, row, leaf, value) {
+  if (typeof value === 'string') {
+    if (value.length > 32) return false;
+    if (!value.isWellFormed()) value = [2];
+  } else if (typeof value === 'bigint' && (value < domains.i64[0] || value > domains.u64[1])) {
+    value = [3];
+  } else if (value === null) {
+    return false; // nullability belongs to the enclosing native node
+  }
+  details.push(row, leaf, value);
+  return true;
+}
+
 // Only template syntax and compiler-owned indices enter the generated source.
 // Names, bounds, BigInts, membership sets and string literals are closure data.
 function compile(root, { maxDepth, maxMembers, maxPayload }) {
   const textLimit = fixedTextLimit(root, maxMembers, maxPayload);
   const fixed = textLimit !== null;
+  const nested = root.fields.some(field => field.kind === 'object');
+  const batch = nested && !hasList(root);
+  const checkText = !fixed ? wellFormed : nested ? fixedTextWellFormed : flatTextWellFormed;
+  let leaves = 0;
   const names = [];
   const values = [];
   const constants = [];
@@ -180,8 +230,15 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
   function fallback(condition) {
     lines.push(`if (${condition}) break scanRows;`);
   }
-  function finding(condition) {
-    lines.push(`if (${condition}) { if (!countOnly) break scanRows; failed++; }`);
+  function finding(condition, value, guard) {
+    const detail = batch
+      ? `if (!stage(details ??= [8, 0], i, ${leaves++}, ${value})) break scanRows;`
+      : 'break scanRows;';
+    lines.push(`if (${condition}) {
+      ${guard ? `if (${guard}) break scanRows;` : ''}
+      if (!countOnly) { ${detail} }
+      failed++;
+    }`);
   }
   function lengthChecks(expr, min, max) {
     const checks = [];
@@ -246,13 +303,10 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
     // the checked reader even after the report's detail prefix is full.
     const invalid = `!(${checks.join(' && ')})`;
     if (kind === 'text') {
-      finding(invalid);
+      finding(invalid, v);
     } else {
-      lines.push(`if (${invalid}) {
-        if (!countOnly || (${v} !== null && typeof ${v} !== 'number' &&
-            typeof ${v} !== 'boolean' && typeof ${v} !== 'bigint')) break scanRows;
-        failed++;
-      }`);
+      finding(invalid, v, `${v} !== null && typeof ${v} !== 'number' &&
+        typeof ${v} !== 'boolean' && typeof ${v} !== 'bigint'`);
     }
   }
 
@@ -304,20 +358,37 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
   }
 
   if (!emit(root, 'rows[i]', 1)) return null;
+  // Ordinals follow declaration order, even across skipped nullable objects.
+  // Commit only whole rows. Stop when another complete row of failures
+  // might exceed the 128-triple native staging limit.
+  const commit = batch ? `
+    if (failed && !countOnly) {
+      committed = details.length;
+      if (committed > ${2 + (128 - leaves) * 3}) { i++; break; }
+    }` : '';
+  const finish = batch ? `
+    if (committed) {
+      details.length = committed;
+      details[1] = i - start;
+      return details;
+    }` : '';
   try {
-    const scan = new Function('data', 'points', 'bytes', 'nonBlank', 'wellFormed', `
+    const scan = new Function('data', 'points', 'bytes', 'nonBlank', 'wellFormed', 'stage', `
       "use strict";
       ${constants.join('\n')}
       return function scan(rows, start, end, countOnly) {
         let count = 0, i = start;
+        ${batch ? 'let details, committed = 0;' : ''}
         scanRows: for (; i < end; i++) {
           let failed = 0, remaining = ${maxMembers - 1}, payload = ${maxPayload};
           ${lines.join('\n')}
           count += failed;
+          ${commit}
         }
+        ${finish}
         return i === start ? null : [6, i - start, count];
       };
-    `)(values, points, Buffer.byteLength, nonBlank, fixed ? fixedTextWellFormed : wellFormed);
+    `)(values, points, Buffer.byteLength, nonBlank, checkText, stage);
     if (fixed && textLimit >= 4 && names.length <= 8 && root.fields.every(nonemptyTextOnly)) {
       return { scan: shortTextScanner(names, scan), names };
     }

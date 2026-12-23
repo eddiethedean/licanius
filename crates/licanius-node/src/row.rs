@@ -98,26 +98,18 @@ struct Sample {
 }
 
 impl Sample {
-    // A flat text finding is fully described by its field, code and row.
-    // Anything requiring a distinct path or extra name uses normal issues.
-    fn text_slot(&self) -> Option<usize> {
-        let field = self.location.field? as usize;
-        if self.location.depth != 1 || field >= 8 || self.extra_name.is_some() {
-            return None;
-        }
-        match self.code {
-            ErrorCode::MinLength => Some(field),
-            ErrorCode::InvalidUnicode => Some(8 + field),
-            _ => None,
-        }
+    fn path_order(&self) -> &[u32] {
+        &self.location.order[..self.location.depth]
     }
 }
 
 impl Ord for Sample {
     fn cmp(&self, other: &Self) -> Ordering {
-        let path = &self.location.order[..self.location.depth];
-        let other_path = &other.location.order[..other.location.depth];
-        (self.row, path, self.sequence).cmp(&(other.row, other_path, other.sequence))
+        (self.row, self.path_order(), self.sequence).cmp(&(
+            other.row,
+            other.path_order(),
+            other.sequence,
+        ))
     }
 }
 impl PartialOrd for Sample {
@@ -346,7 +338,7 @@ impl<'a> Scan<'a> {
         self.finish_records(false)
     }
 
-    pub fn finish_records(self, used_text_batch: bool) -> Result<Report> {
+    pub fn finish_records(self, used_issue_batch: bool) -> Result<Report> {
         let mut report = Report::data(self.row, self.count, self.summary.is_some(), self.managed);
         if let Some(summary) = self.summary {
             report.failure_summary = Some(report::summary(
@@ -356,37 +348,50 @@ impl<'a> Scan<'a> {
                     .map(|(field, code, n)| (field, code.as_str(), n)),
             )?);
         }
-        // Compact only the final, ordered prefix. A fallback row anywhere
-        // in the scan can introduce findings outside the text protocol.
-        let compact = used_text_batch
-            && self.samples.len() >= 8
-            && self.samples.iter().all(|s| s.text_slot().is_some());
-        let mut templates = [None; 16];
+        // Only fixed field paths can share templates. Match the full
+        // declaration path before any name truncation. A fallback row
+        // with an extra name or a non-field path disables compaction.
+        let samples = self.samples.into_sorted_vec();
+        let compact = used_issue_batch
+            && samples.len() >= 8
+            && samples.iter().all(|sample| {
+                sample.location.field.is_some()
+                    && sample.extra_name.is_none()
+                    && sample.location.parts[..sample.location.depth]
+                        .iter()
+                        .all(|part| matches!(part, Segment::Field(_)))
+            });
+        let mut templates = [0usize; 16];
         let mut refs = Vec::<u32>::new();
         if compact {
-            // Two words per retained sample fit in the existing 1536-byte
-            // per-issue staging allowance, alongside the bounded templates.
-            let words = self
-                .samples
+            // Two words per retained sample fit in the per-issue staging
+            // allowance. Only search the first 16 templates, even for a
+            // large detail cap. Further distinct issues travel individually.
+            let words = samples
                 .len()
                 .checked_mul(2)
                 .ok_or(CoreError::WorkspaceOverflow)?;
             refs.try_reserve_exact(words)
                 .map_err(|_| allocation_error())?;
         }
-        for sample in self.samples.into_sorted_vec() {
+        for (position, sample) in samples.iter().enumerate() {
             if compact {
-                // Record indices come from a u32-length JS array. There are
-                // at most 16 templates, one per field and supported code.
-                let slot = sample.text_slot().expect("checked text prefix");
                 refs.push(sample.row as u32);
-                if let Some(index) = templates[slot] {
-                    refs.push(index);
+                let next = report.errors.len();
+                if let Some(index) = templates[..next.min(templates.len())]
+                    .iter()
+                    .position(|&i| {
+                        samples[i].code == sample.code
+                            && samples[i].path_order() == sample.path_order()
+                    })
+                {
+                    refs.push(index as u32);
                     continue;
                 }
-                let index = report.errors.len() as u32;
-                templates[slot] = Some(index);
-                refs.push(index);
+                if next < templates.len() {
+                    templates[next] = position;
+                }
+                refs.push(next as u32);
             }
             let scope = if sample.location.depth == 0 {
                 "row"
@@ -414,11 +419,14 @@ impl<'a> Scan<'a> {
                     Segment::Empty => None,
                 });
             (issue.path, issue.path_truncated) = report::bounded_path(parts);
-            issue.path_truncated |= sample.extra_name.is_some_and(|name| name.truncated());
+            issue.path_truncated |= sample
+                .extra_name
+                .as_ref()
+                .is_some_and(|name| name.truncated());
             report.errors.push(issue);
         }
         if compact {
-            report.text_refs = Some(refs.into());
+            report.issue_refs = Some(refs.into());
         }
         Ok(report)
     }

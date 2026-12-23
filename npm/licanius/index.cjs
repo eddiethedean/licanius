@@ -151,9 +151,9 @@ function native() {
   return addon;
 }
 
-// Rust has already ordered and capped these flat text findings. Expand
+// Rust has already ordered and capped these field findings. Expand
 // only their row and template references, keeping every public path private.
-function expandTextIssues(templates, refs) {
+function expandIssues(templates, refs) {
   const errors = new Array(refs.length / 2);
   for (let i = 0; i < refs.length; i += 2) {
     const issue = templates[refs[i + 1]];
@@ -170,9 +170,9 @@ function expandTextIssues(templates, refs) {
 function immutable(report, encodedIpcBytes = 0, adapter = 'arrow') {
   const { errorCount = null, stage = null, unsupported = null, failureSummary = null } = report;
   let errors;
-  if (Object.hasOwn(report, 'textRefs')) {
-    const { textRefs, ...rest } = report;
-    errors = expandTextIssues(report.errors, textRefs);
+  if (Object.hasOwn(report, 'issueRefs')) {
+    const { issueRefs, ...rest } = report;
+    errors = expandIssues(report.errors, issueRefs);
     report = rest;
   } else {
     errors = report.errors.map(issue => Object.freeze({

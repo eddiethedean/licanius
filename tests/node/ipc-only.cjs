@@ -350,6 +350,25 @@ for (const enumerable of [false, true]) {
 trustedParity(lc.object({ toString: lc.string() }), [{ toString: 'ok' }, { other: 'x' }], 2);
 trustedParity(lc.object({ entry: lc.object({ '0': lc.uint8() }) }),
   [{ entry: { 0: 3 } }, { entry: new Uint8Array([3]) }], 1);
+// Check every position around the flat scanner's inline/builtin cutoff.
+// Include both valid surrogate endpoints and unrelated units that set the mask.
+const flatStrings = [];
+for (const size of [4, 5, 7, 8, 9, 10]) {
+  for (const pair of ['\ud800\udc00', '\udbff\udfff', '\u8000\u5800',
+    '\ud800x', 'x\udfff', '\udc00\ud800', '\ud800\udbff']) {
+    for (let pos = 0; pos <= size - 2; pos++) {
+      flatStrings.push(Object.freeze({ text: 'a'.repeat(pos) + pair + '李'.repeat(size - 2 - pos) }));
+    }
+  }
+}
+const invalidRows = flatStrings.flatMap(({ text }, i) => text.isWellFormed() ? [] : [BigInt(i)]);
+for (const text of [lc.string(), lc.string().minLength(1)]) {
+  const schema = lc.object({ text });
+  trustedParity(schema, flatStrings, invalidRows.length);
+  const report = schema.validateRecords(flatStrings, { trusted: true, maxErrors: flatStrings.length });
+  assert.deepEqual(report.errors.map(issue => issue.row), invalidRows);
+  assert(report.errors.every(issue => issue.code === 'invalid_unicode'));
+}
 // Straddle the short-string cutoff with valid pairs and lone surrogates.
 trustedParity(lc.object({ text: lc.string() }), [
   { text: '' }, { text: '\ud7ff\ue000' }, { text: '李'.repeat(32) },
@@ -443,7 +462,7 @@ const repeatedText = Array.from({ length: 20 }, (_, i) => Object.freeze({
 }));
 const compactReport = aliasedText.validateRecords(repeatedText, { trusted: true });
 assert.deepEqual(compactReport, aliasedText.validateRecords(repeatedText));
-assert.equal(Object.hasOwn(compactReport, 'textRefs'), false);
+assert.equal(Object.hasOwn(compactReport, 'issueRefs'), false);
 assert.equal(compactReport.errorCount, 40n);
 assert(Object.isFrozen(compactReport) && Object.isFrozen(compactReport.errors));
 for (const issue of compactReport.errors) {
@@ -464,6 +483,48 @@ assert.deepEqual(labels.validateRecords(interrupted, { trusted: true, summarize:
   labels.validateRecords(interrupted, { summarize: true }));
 for (const maxErrors of [0, 100]) {
   assert.throws(() => labels.validateRecords([emptyLabel, label, { name: '', city: 'x'.repeat(1048576) }],
+    { trusted: true, maxErrors }), { code: 'limit_exceeded' });
+}
+
+// Two nested paths share both a root and leaf name. A skipped nullable
+// object must not shift the second leaf's declaration ordinal.
+const part = lc.object({ id: lc.uint32().positive(), name: nonempty.alias(trickyName) });
+const branches = lc.object({ order: lc.object({ left: part.nullable(), right: part }) }).compile();
+const badPart = Object.freeze({ [trickyName]: '', id: 0 });
+const makeOrder = (left, right) => Object.freeze({ order: Object.freeze({ right, left }) });
+const bothBad = makeOrder(badPart, badPart);
+const badRight = makeOrder(null, Object.freeze({ id: 0, [trickyName]: '\ud800' }));
+const repeatedOrders = Object.freeze(Array(60).fill([bothBad, badRight]).flat());
+trustedParity(branches, repeatedOrders, 360);
+for (const maxErrors of [7, 8, 97, 98, 99, 128, 360, 361]) {
+  const opts = { trusted: true, maxErrors };
+  const report = branches.validateRecords(repeatedOrders, opts);
+  assert.deepEqual(report, branches.validateRecords(repeatedOrders, { maxErrors }));
+  assert.equal(Object.hasOwn(report, 'issueRefs'), false);
+  assert.equal(new Set(report.errors.map(e => e.path)).size, report.errors.length);
+  assert(report.errors.every(e => Object.isFrozen(e) && Object.isFrozen(e.path)));
+  assert.deepEqual(report.errors.slice(0, 6).map(e => [e.row, e.path.join('.'), e.code]), [
+    [0n, 'order.left.id', 'lower_bound'], [0n, 'order.left.name', 'min_length'],
+    [0n, 'order.right.id', 'lower_bound'], [0n, 'order.right.name', 'min_length'],
+    [1n, 'order.right.id', 'lower_bound'], [1n, 'order.right.name', 'invalid_unicode'],
+  ]);
+  assert.deepEqual(branches.validateRecords(repeatedOrders,
+    { ...opts, memoryBudgetBytes: report.managedBytes }), report);
+  assert.throws(() => branches.validateRecords(repeatedOrders,
+    { ...opts, memoryBudgetBytes: report.managedBytes - 1 }), { code: 'memory_budget' });
+}
+// Later fields force whole-row replay after provisional findings.
+const replay = [bothBad, makeOrder(badPart, { id: 0, other: '' }),
+  makeOrder(badPart, { id: null, [trickyName]: 0 }), badRight];
+trustedParity(branches, replay, 15);
+assert.deepEqual(branches.validateRecords(replay, { trusted: true, summarize: true }),
+  branches.validateRecords(replay, { summarize: true }));
+const nestedNumbers = lc.object({ child: lc.object({ id: lc.uint64().positive(), ok: lc.boolean() }) });
+trustedParity(nestedNumbers, [0n, -1n, 1n << 100n, 1n, 42].map(id => ({ child: { id, ok: 1 } })), 9);
+const nestedText = lc.object({ child: lc.object({ x: nonempty, y: lc.string().maxLength(1) }) });
+trustedParity(nestedText, [32, 33, 1, 2].map(n => ({ child: { x: '', y: 'a'.repeat(n) } })), 7);
+for (const maxErrors of [0, 100]) {
+  assert.throws(() => nestedText.validateRecords([{ child: { x: '', y: 'a'.repeat(1048576) } }],
     { trusted: true, maxErrors }), { code: 'limit_exceeded' });
 }
 

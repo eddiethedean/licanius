@@ -55,7 +55,7 @@ pub struct Report {
     pub errors: Vec<Issue>,
     // Private record transport. When present, errors holds templates and
     // each pair here identifies a row and its template in report order.
-    pub text_refs: Option<Uint32Array>,
+    pub issue_refs: Option<Uint32Array>,
     pub failure_summary: Option<Vec<FailureCount>>,
     pub unsupported: Option<UnsupportedReason>,
     pub managed_bytes: f64,
@@ -74,7 +74,7 @@ impl Report {
             error_count: None,
             stage: None,
             errors: Vec::new(),
-            text_refs: None,
+            issue_refs: None,
             failure_summary: None,
             unsupported: Some(UnsupportedReason {
                 feature: reason.feature.to_owned(),
@@ -95,7 +95,7 @@ impl Report {
             error_count: Some(count.into()),
             stage: Some("data".to_owned()),
             errors: Vec::new(),
-            text_refs: None,
+            issue_refs: None,
             failure_summary: summarize.then(Vec::new),
             unsupported: None,
             managed_bytes: managed as f64,

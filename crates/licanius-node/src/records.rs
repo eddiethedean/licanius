@@ -62,14 +62,14 @@ pub fn validate<'env>(
     let batch = batchable(contract);
     let workspace = RECORD_WORKSPACE + if batch { BATCH_WORKSPACE } else { 0 };
     let mut scan = Scan::new(contract, options, workspace)?;
-    let mut used_text_batch = false;
+    let mut used_issue_batch = false;
     while scan.row < u64::from(length) {
         let index = scan.row as u32;
         env.run_in_scope(|| {
             let count_only = scan.count_only();
             let input = snapshot.call((index, count_only).into())?;
             let container = descriptor(input)?;
-            if let Some((7, run)) = container {
+            if let Some((tag @ (7 | 8), run)) = container {
                 let rows = get::<u32>(&run, 1)?;
                 if !trusted
                     || contract.host.trusted.is_none()
@@ -78,10 +78,13 @@ pub fn validate<'env>(
                     || rows == 0
                     || rows > length - index
                 {
-                    return Err(fail("invalid_records", "invalid trusted text run").into());
+                    return Err(fail("invalid_records", "invalid trusted diagnostic run").into());
+                }
+                used_issue_batch = true;
+                if tag == 8 {
+                    return nested_run(&mut scan, index + rows, &run);
                 }
                 let issues: Uint32ArraySlice<'_> = get(&run, 2)?;
-                used_text_batch = true;
                 return text_run(&mut scan, index + rows, &issues);
             }
             if let Some((6, run)) = container {
@@ -134,7 +137,7 @@ pub fn validate<'env>(
             Ok(())
         })?;
     }
-    Ok(scan.finish_records(used_text_batch)?)
+    Ok(scan.finish_records(used_issue_batch)?)
 }
 
 // The private text scanner emits at most 64 (absolute row, field masks)
@@ -185,6 +188,59 @@ fn text_run(scan: &mut Scan<'_>, end: u32, issues: &[u32]) -> napi::Result<()> {
             )?;
         }
         scan.row += 1;
+    }
+    scan.row = u64::from(end);
+    Ok(())
+}
+
+// The projection has at most 32 nodes. Resolve a scalar ordinal using the
+// same declaration traversal as the generator. A nullable subtree always
+// occupies its full range, independent of any particular row's values.
+fn leaf_at(node: &Node, location: Location, ordinal: &mut u32) -> Option<(usize, Location)> {
+    match node {
+        Node::Nullable { inner, .. } => leaf_at(inner, location, ordinal),
+        Node::Struct { fields, .. } => fields
+            .iter()
+            .enumerate()
+            .find_map(|(i, child)| leaf_at(&child.node, location.field(child.name_id, i), ordinal)),
+        Node::Scalar { index } if *ordinal == 0 => Some((*index, location)),
+        Node::Scalar { .. } => {
+            *ordinal -= 1;
+            None
+        }
+        Node::List { .. } => None,
+    }
+}
+
+// A nested run stages at most 128 (row, leaf ordinal, scalar descriptor)
+// triples in place of a general row. Recheck the values with the native
+// rules so constraint precedence and diagnostic paths stay native.
+fn nested_run(scan: &mut Scan<'_>, end: u32, run: &Array<'_>) -> napi::Result<()> {
+    let invalid = || fail("invalid_records", "invalid trusted nested diagnostics");
+    if scan.contract.nested.is_none()
+        || !(5..=2 + 3 * 128).contains(&run.len())
+        || !(run.len() - 2).is_multiple_of(3)
+    {
+        return Err(invalid().into());
+    }
+    let mut previous = None;
+    for offset in (2..run.len()).step_by(3) {
+        let row = u64::from(get::<u32>(run, offset)?);
+        let mut ordinal = get::<u32>(run, offset + 1)?;
+        if row < scan.row
+            || row >= u64::from(end)
+            || previous.is_some_and(|last| (row, ordinal) <= last)
+        {
+            return Err(invalid().into());
+        }
+        previous = Some((row, ordinal));
+        let (index, location) =
+            leaf_at(&scan.contract.host.tree, Location::default(), &mut ordinal)
+                .ok_or_else(invalid)?;
+        let value = get(run, offset + 2)?;
+        let code = scalar(scan, index, value, descriptor(value)?)?.ok_or_else(invalid)?;
+        scan.row = row;
+        scan.record(location, code)?;
     }
     scan.row = u64::from(end);
     Ok(())
