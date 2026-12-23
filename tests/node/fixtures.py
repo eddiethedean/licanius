@@ -37,6 +37,46 @@ def fixed(data_type, values, width):
     return pa.Array.from_buffers(data_type, len(values), [None, pa.py_buffer(content)])
 
 
+def loader_cases(target: Path) -> None:
+    order = (target / "order.contract.json").read_bytes()
+    unnamed = json.loads(order)
+    unnamed["model_name"] = ""
+    plan = lc.load_contract(json.dumps(unnamed).encode())
+    assert plan.model_name == ""
+    (target / "unnamed.json").write_bytes(lc.export_contract(plan))
+
+    # Keep the original spellings since export can omit explicit base families.
+    accepted, rejected = [], []
+    for name in ("root-true", "root-false", "nested-base", "nested-arrow", "field-arrow", "decimal-arrow"):
+        artifact = json.loads(order)
+        artifact["model_name"] = name
+        artifact["family"] = "arrow"
+        root = artifact["root"]
+        if name.startswith("root-"):
+            root["typed_dict"] = name == "root-true"
+        else:
+            nested = root["fields"][2]["type"]["item"]["type"]
+            nested["typed_dict"] = True
+            field = nested["fields"][0]
+            if name == "nested-base":
+                nested["family"] = field["family"] = "base"
+            elif name == "nested-arrow":
+                nested["family"] = "arrow"
+            elif name == "field-arrow":
+                field["family"] = "arrow"
+            else:
+                exact = json.loads((target / "exact.json").read_bytes())
+                nested["fields"] = [f for f in exact["root"]["fields"] if f["name"] in ("d128", "d256")]
+        try:
+            lc.load_contract(json.dumps(artifact).encode())
+        except lc.SchemaError:
+            rejected.append(artifact)
+        else:
+            accepted.append(artifact)
+    assert [case["model_name"] for case in accepted] == ["nested-base", "decimal-arrow"]
+    (target / "typed-dict.json").write_text(json.dumps({"accepted": accepted, "rejected": rejected}), encoding="utf-8")
+
+
 def extra(target: Path) -> None:
     manifest = []
 
@@ -278,3 +318,4 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=True)
     original(args.archive, args.out)
     extra(args.out)
+    loader_cases(args.out)

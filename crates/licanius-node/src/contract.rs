@@ -80,11 +80,23 @@ struct Builder<'a, 'b> {
     json_unsupported: Option<Unsupported>,
 }
 
+// Version and family checks run before the full member lists are validated.
+fn required<'a>(entry: &'a Object, key: &str) -> Result<&'a Value> {
+    entry
+        .get(key)
+        .ok_or_else(|| schema("missing required contract member"))
+}
+
 pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     let mut budget = Budget::new(limits);
     let parsed = budget.parse(input)?;
-    budget.check_metadata(&parsed)?;
     let envelope = object(&parsed)?;
+    if required(envelope, "version")?.as_u64() != Some(1) {
+        return Err(fail(
+            "unsupported_contract_version",
+            "unsupported portable contract version",
+        ));
+    }
     keys(
         envelope,
         &[
@@ -101,25 +113,15 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     if text(&envelope["format"])? != "licanius" {
         return Err(schema("invalid portable contract format"));
     }
-    if envelope["version"].as_u64() != Some(1) {
-        return Err(fail(
-            "unsupported_contract_version",
-            "unsupported portable contract version",
-        ));
-    }
+    budget.check_metadata(&parsed)?;
     let model_name = text(&envelope["model_name"])?;
-    if model_name.is_empty() {
-        return Err(schema("contract model name must be nonempty"));
-    }
     let root_family = family(&envelope["family"])?;
     let root = object(&envelope["root"])?;
     if tag(root)? != "struct" {
         return Err(schema("contract root must be a struct"));
     }
     check_families(root, root_family, false, 1)?;
-    let active = root
-        .get("fields")
-        .ok_or_else(|| schema("missing root fields"))?;
+    let active = required(root, "fields")?;
     let nested = array(active)?
         .iter()
         .any(|field| matches!(field["type"]["kind"].as_str(), Some("list" | "struct")));
@@ -206,8 +208,8 @@ fn family(value: &Value) -> Result<&str> {
 }
 
 // Mirror the v1 decoder's family inference for Arrow-specific declarations.
-// Decimal128/256 use base storage when the width follows from precision.
-fn requires_arrow(kind: &Object, rules: &[Value]) -> Result<bool> {
+// Decimal128/256 infer base storage from precision unless explicitly Arrow.
+fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result<bool> {
     if rules.iter().any(|rule| {
         matches!(
             rule.get("kind").and_then(Value::as_str),
@@ -218,8 +220,8 @@ fn requires_arrow(kind: &Object, rules: &[Value]) -> Result<bool> {
     }
     Ok(match tag(kind)? {
         "largeutf8" | "largebinary" | "decimal32" | "decimal64" => true,
-        "decimal128" => narrow::<u8>(&kind["precision"])? > 38,
-        "decimal256" => narrow::<u8>(&kind["precision"])? <= 38,
+        "decimal128" => narrow::<u8>(required(kind, "precision")?)? > 38 || arrow_decimal,
+        "decimal256" => narrow::<u8>(required(kind, "precision")?)? <= 38 || arrow_decimal,
         _ => false,
     })
 }
@@ -228,11 +230,9 @@ fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) ->
     if depth > 16 {
         return Err(schema("contract exceeds the expanded schema limit"));
     }
+    let typed = entry.get("typed_dict").and_then(Value::as_bool) == Some(true);
     for key in ["fields", "excluded"] {
-        let fields = entry
-            .get(key)
-            .ok_or_else(|| schema("missing struct field table"))?;
-        for field in array(fields)? {
+        for field in array(required(entry, key)?)? {
             let field = object(field)?;
             let declared = field.get("family").map(family).transpose()?;
             if let Some(declared) = declared
@@ -242,23 +242,21 @@ fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) ->
             {
                 return Err(schema("field is outside its declared model family"));
             }
-            let mut child = object(
-                field
-                    .get("type")
-                    .ok_or_else(|| schema("missing field type"))?,
-            )?;
-            let mut rules = array(&field["rules"])?;
+            let arrow_decimal = declared == Some("arrow");
+            let mut child = object(required(field, "type")?)?;
+            let mut rules = array(required(field, "rules")?)?;
             let mut levels = depth + 1;
-            let mut inferred_arrow = requires_arrow(child, rules)?;
+            let mut inferred_arrow = requires_arrow(child, rules, arrow_decimal)?;
             while tag(child)? == "list" {
                 levels += 1;
-                let item = object(&child["item"])?;
-                child = object(&item["type"])?;
-                rules = array(&item["rules"])?;
-                inferred_arrow |= requires_arrow(child, rules)?;
+                let item = object(required(child, "item")?)?;
+                child = object(required(item, "type")?)?;
+                rules = array(required(item, "rules")?)?;
+                inferred_arrow |= requires_arrow(child, rules, arrow_decimal)?;
             }
-            if inferred_arrow
-                && (context != "arrow" || declared.is_some_and(|name| name != "arrow"))
+            let inferred = if inferred_arrow { "arrow" } else { "base" };
+            if (inferred_arrow && context != "arrow")
+                || ((typed || inferred_arrow) && declared.is_some_and(|name| name != inferred))
             {
                 return Err(schema(
                     "portable field family does not match its declaration",
@@ -304,14 +302,16 @@ impl Builder<'_, '_> {
         retained: bool,
     ) -> Result<(Arc<Node>, Bindings)> {
         let optional = if root {
-            &["typed_dict"][..]
+            &[][..]
         } else {
             &["family", "typed_dict"][..]
         };
         keys(entry, &["kind", "fields", "excluded", "extra"], optional)?;
-        if let Some(value) = entry.get("family") {
-            family(value)?;
-        }
+        let declared_family = entry
+            .get("family")
+            .map(family)
+            .transpose()?
+            .unwrap_or("base");
         let typed = entry
             .get("typed_dict")
             .map(flag)
@@ -321,7 +321,7 @@ impl Builder<'_, '_> {
         let active = array(&entry["fields"])?;
         let excluded = array(&entry["excluded"])?;
         if active.is_empty()
-            || (typed && (ignore_extras || !excluded.is_empty() || entry.contains_key("family")))
+            || (typed && (ignore_extras || !excluded.is_empty() || declared_family != "base"))
         {
             return Err(schema("invalid portable struct declaration"));
         }

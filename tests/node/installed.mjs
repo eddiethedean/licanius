@@ -314,6 +314,17 @@ assert.equal(decimal.validateTable(null).unsupported.feature, 'arrow_js_layout')
 
 const invalid = fixture('invalid.arrow');
 const measured = contract.validateIpc(invalid);
+const unnamed = loadContract(fixture('unnamed.json'));
+assert.equal(unnamed.modelName, '');
+assert.deepEqual(unnamed.validateIpc(invalid), measured);
+const typedDict = JSON.parse(fixture('typed-dict.json'));
+for (const value of typedDict.accepted) {
+  assert.equal(loadContract(Buffer.from(JSON.stringify(value))).modelName, value.model_name);
+}
+for (const value of typedDict.rejected) {
+  assert.throws(() => loadContract(Buffer.from(JSON.stringify(value))),
+    error => code(error, 'invalid_contract'), value.model_name);
+}
 assert.deepEqual(contract.validateIpc(invalid, { maxErrors: undefined, summarize: undefined }), measured);
 assert.deepEqual(loadContract(artifact, { limits: { maxFields: undefined } }).validateIpc(invalid), measured);
 assert.deepEqual(Order.compile({ name: undefined, extra: undefined }).validateIpc(invalid), Order.validateIpc(invalid));
@@ -354,10 +365,54 @@ const updateContract = mutator => {
   mutator(parsed);
   return Buffer.from(JSON.stringify(parsed));
 };
-assert.throws(() => loadContract(updateContract(value => { value.version = 2; })),
+const future = updateContract(value => { value.version = 2; });
+assert.throws(() => loadContract(future), error => code(error, 'unsupported_contract_version'));
+assert.throws(() => loadContract(future, { limits: { maxMetadataBytes: 1 } }),
   error => code(error, 'unsupported_contract_version'));
+assert.throws(() => loadContract(artifact, { limits: { maxMetadataBytes: 1 } }),
+  error => code(error, 'limit_exceeded'));
+for (const change of [value => { value.newMember = true; }, value => { delete value.root; }]) {
+  assert.throws(() => loadContract(updateContract(change)), error => code(error, 'invalid_contract'));
+  assert.throws(() => loadContract(updateContract(value => { value.version = 2; change(value); })),
+    error => code(error, 'unsupported_contract_version'));
+}
+assert.throws(() => loadContract(updateContract(value => { delete value.version; })),
+  error => code(error, 'invalid_contract'));
 assert.throws(() => loadContract(updateContract(value => { value.root.fields[0].rules[0].kind = 'unknown'; })),
   error => code(error, 'invalid_contract'));
+
+// A missing member during family inference used to abort the entire Node process.
+const loaderChild = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  import assert from 'node:assert/strict';
+  import { readFileSync } from 'node:fs';
+  import { LicaniusError, loadContract } from 'licanius';
+  const [order, exact] = JSON.parse(readFileSync(0));
+  function missing(contract, entry, key) {
+    assert(Object.hasOwn(entry, key));
+    const saved = entry[key];
+    delete entry[key];
+    assert.throws(() => loadContract(Buffer.from(JSON.stringify(contract))),
+      error => error instanceof LicaniusError && error.code === 'invalid_contract', key);
+    entry[key] = saved;
+  }
+  const fields = order.root.fields;
+  missing(order, fields[0], 'rules');
+  const list = fields[2].type;
+  missing(order, list, 'item');
+  missing(order, list.item, 'type');
+  missing(order, list.item, 'rules');
+  missing(order, list.item.type.fields[0], 'rules');
+  for (const kind of ['decimal128', 'decimal256']) {
+    missing(exact, exact.root.fields.find(field => field.type.kind === kind).type, 'precision');
+  }
+  assert.equal(loadContract(Buffer.from(JSON.stringify(order))).modelName, 'Order');
+`], {
+  cwd: new URL('.', import.meta.url),
+  input: JSON.stringify([JSON.parse(artifact), JSON.parse(fixture('exact.json'))]),
+  encoding: 'utf8',
+});
+assert.equal(loaderChild.status, 0, loaderChild.stderr || loaderChild.signal);
+assert.equal(loaderChild.stderr, '');
 
 const flat = loadContract(updateContract(value => { value.root.fields = [value.root.fields[0]]; }));
 const original = arrow.makeTable({ order_id: BigUint64Array.of(0n, 9007199254740993n, 9007199254740994n) });
