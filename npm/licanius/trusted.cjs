@@ -17,9 +17,20 @@ function points(text) {
   return length;
 }
 
+// A short string without UTF-16 surrogates is always well formed. Let the
+// builtin handle pairs, isolated surrogates and longer strings.
+function wellFormed(text) {
+  if (text.length > 32) return text.isWellFormed();
+  for (let i = 0; i < text.length; i++) {
+    if ((text.charCodeAt(i) & 0xf800) === 0xd800) return text.isWellFormed();
+  }
+  return true;
+}
+
 // Only template syntax and compiler-owned indices enter the generated source.
 // Names, bounds, BigInts, membership sets and string literals are closure data.
 function compile(root, { maxDepth, maxMembers, maxPayload }) {
+  const names = [];
   const values = [];
   const constants = [];
   const lines = [];
@@ -55,7 +66,7 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
       // Three bytes per UTF-16 unit is an upper bound. Near the limit
       // delegate to the snapshot for exact UTF-8 payload accounting.
       fallback(`(payload -= 3 * ${v}.length) < 0`);
-      checks.push(`${v}.isWellFormed()`);
+      checks.push(`wellFormed(${v})`);
       if (field.min === 1 && field.max == null) {
         checks.push(`${v}.length !== 0`);
       } else if (field.min != null || field.max != null) {
@@ -114,15 +125,16 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
     lines.push(`const ${v} = ${expression};`);
     if (field.nullable) lines.push(`if (${v} !== null) {`);
     if (field.kind === 'object') {
-      fallback(`${v} === null || typeof ${v} !== 'object' || Array.isArray(${v})`);
+      fallback(`${v} === null || typeof ${v} !== 'object' || Array.isArray(${v}) || ArrayBuffer.isView(${v})`);
       const keys = field.fields.map(child => constant(child.key));
       const keyBytes = field.fields.reduce((n, child) => n + Buffer.byteLength(child.key), 0);
-      const own = 'own' + id;
-      lines.push(`const ${own} = Object.keys(${v});`);
-      fallback(`${own}.length !== ${keys.length}`);
-      const changed = keys.map((key, i) => `${own}[${i}] !== ${key}`);
-      const missing = keys.map(key => `!${own}.includes(${key})`);
-      fallback(`(${changed.join(' || ')}) && (${missing.join(' || ')})`);
+      // All fields are required, even nullable ones. After the prototype
+      // guard, a missing key reads as undefined and forces a full row
+      // recheck, even in count-only mode. Equal width then rules out extras.
+      for (const child of field.fields) names.push(child.key);
+      const size = 'size' + id;
+      lines.push(`let ${size} = 0; for (const key in ${v}) ++${size};`);
+      fallback(`${size} !== ${keys.length}`);
       fallback(`(remaining -= ${keys.length}) < 0 || (payload -= ${keyBytes}) < 0`);
       for (const [i, child] of field.fields.entries()) {
         if (!emit(child, `${v}[${keys[i]}]`, depth + 1)) return false;
@@ -144,7 +156,7 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
 
   if (!emit(root, 'rows[i]', 1)) return null;
   try {
-    return new Function('data', 'points', 'bytes', 'nonBlank', `
+    const scan = new Function('data', 'points', 'bytes', 'nonBlank', 'wellFormed', `
       "use strict";
       ${constants.join('\n')}
       return function scan(rows, start, end, countOnly) {
@@ -156,7 +168,8 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
         }
         return i === start ? null : [6, i - start, count];
       };
-    `)(values, points, Buffer.byteLength, nonBlank);
+    `)(values, points, Buffer.byteLength, nonBlank, wellFormed);
+    return { scan, names };
   } catch (error) {
     if (error instanceof EvalError) return null;
     throw error;
@@ -168,7 +181,15 @@ function scanner(plan, limits) {
     const data = plan.trustedPlan();
     scanners.set(plan, data ? compile(JSON.parse(data), limits) : null);
   }
-  return scanners.get(plan);
+  const compiled = scanners.get(plan);
+  if (!compiled) return null;
+  // Trusted records have an ordinary or null prototype. Recheck once per
+  // call because Object.prototype can change between uses of a cached plan.
+  if (Object.keys(Object.prototype).length) return null;
+  for (const name of compiled.names) {
+    if (name in Object.prototype) return null;
+  }
+  return compiled.scan;
 }
 
 module.exports = { scanner };

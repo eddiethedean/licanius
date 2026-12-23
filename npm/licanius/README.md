@@ -148,4 +148,4 @@ const orders = [{
 const report = Order.validateRecords(orders, { trusted: true });
 ```
 
-The checked validator handles summaries, oversized plans, binary fields, patterns, formats, floating-point divisibility and runtimes that disable dynamic compilation. Both modes preserve strict value types, exact counts and ordered findings. JSON and Arrow do not accept this option.
+The checked validator handles field names inherited from `Object.prototype`, enumerable properties on that prototype, summaries, oversized plans, binary fields, patterns, formats, floating-point divisibility and runtimes that disable dynamic compilation. Both modes preserve strict value types, exact counts and ordered findings. JSON and Arrow do not accept this option.

@@ -322,6 +322,40 @@ function trustedParity(schema, rows, count) {
     assert.deepEqual(result, schema.validateRecords(rows, { maxErrors }));
   }
 }
+
+// A substituted key keeps the same width. Even after the cap, discard
+// partial counts and diagnose both the missing field and the extra key.
+const keyed = lc.object({
+  entry: lc.object({ ordinal: lc.uint32().positive(), probeCode: lc.string().nullable() }),
+}).compile();
+const keyedRows = [
+  { entry: Object.assign(Object.create(null), { probeCode: null, ordinal: 1 }) },
+  { entry: { ordinal: 1, other: 'ok' } },
+  { entry: { ordinal: 0, other: 'x' } },
+  { entry: { probeCode: 'ok', ordinal: 2 } },
+];
+trustedParity(keyed, keyedRows, 5);
+// Change the prototype *after* the scanner is cached. A missing key must
+// never resolve to an inherited value, even through a non-enumerable getter.
+for (const enumerable of [false, true]) {
+  Object.defineProperty(Object.prototype, 'probeCode', {
+    configurable: true, enumerable, get() { throw new Error('read inherited field'); },
+  });
+  try {
+    trustedParity(keyed, keyedRows, 5);
+  } finally {
+    delete Object.prototype.probeCode;
+  }
+}
+trustedParity(lc.object({ toString: lc.string() }), [{ toString: 'ok' }, { other: 'x' }], 2);
+trustedParity(lc.object({ entry: lc.object({ '0': lc.uint8() }) }),
+  [{ entry: { 0: 3 } }, { entry: new Uint8Array([3]) }], 1);
+// Straddle the short-string cutoff with valid pairs and lone surrogates.
+trustedParity(lc.object({ text: lc.string() }), [
+  { text: '' }, { text: '\ud7ff\ue000' }, { text: '李'.repeat(32) },
+  { text: 'a'.repeat(30) + '🧪' }, { text: 'a'.repeat(31) + '🧪' },
+  { text: '\ud800a' }, { text: 'a'.repeat(31) + '\udfff' }, { text: 'a'.repeat(32) + '\ud800' },
+], 3);
 trustedParity(lc.object({
   a: lc.string().exactLength(2).exactByteLength(5),
   b: lc.string().notBlank(),
