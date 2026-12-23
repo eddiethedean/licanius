@@ -150,15 +150,22 @@ Use the same tag, CI run and manifest when resuming a partial publication.
 
 ## Planned npm release gates
 
-[Phase 0.15](../ROADMAP.md#0150--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) proposes the npm name, native artifacts and support matrix. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
 
 | Gate | npm evidence |
 |---|---|
-| U7 — packaging | Build the candidate tarballs and native addon artifacts from the approved commit. Record hashes, dependency lock and toolchain. Install the exact tarballs in clean environments on each declared platform and runtime. Verify native addon loading, TypeScript declarations and public examples. |
+| U7 — packaging | Build the candidate tarball and bundled native addons from the approved commit. Record hashes, dependency lock and toolchain. Install the exact tarball in clean environments on each declared platform and runtime. Verify native addon loading, TypeScript declarations and public examples. |
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
-For 0.15, retain the contract exported by the installed Python 0.14 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.16–0.19 and [0.21](../ROADMAP.md#0210--parquet-variant), satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+### First npm release in 0.15
+
+1. Build one candidate tarball on non-publishing CI from the proposed release commit. Record the full source SHA, package name, version, toolchain, dependency locks, tarball digest and each bundled binary digest in the manifest. Use that tarball for installed matrix checks, source-rebuild comparison and the credential-free publication rehearsal. Keep the unchanged [published 14B export](releases/0.14.0.md#public-verification) with the matched Python and Node evidence.
+2. Confirm npm name availability and the authorized maintainer account. After gate review, authorize the exact release commit, package version and manifest digest. The protected release tag identifies that commit. The tag handoff verifies the previously tested tarball and passes those bytes to the authorized publisher. A new merge commit needs a fresh candidate and review.
+3. Plan for an authorized maintainer to bootstrap the public npm package from the reviewed tarball with npm's interactive two-factor publishing flow. Rehearse with a local registry and simulate an interrupted upload. Check the public version before retrying. If it exists, compare its tarball digest with the approved bundle. A digest mismatch stops the release. Phase 0.15 publishes to npm only. [npm first-time public package publishing](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/) · [npm two-factor publishing](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)
+4. Download the public version, verify its package metadata and tarball and binary digests, and rerun installed examples from the public package in clean environments. Record results and links to versioned npm documentation and the release record before marking U9 passed.
+
+For the combined releases in 0.16–0.19 and [0.21](../ROADMAP.md#0210--parquet-variant), satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
