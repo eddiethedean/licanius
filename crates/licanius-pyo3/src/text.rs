@@ -109,15 +109,21 @@ impl<const POINTS: usize> UnicodeScratch<POINTS> {
             {
                 return Err(PyErr::fetch(value.py()));
             }
-            let mut bytes = 0u64;
-            for &point in points.iter() {
-                let Some(ch) = char::from_u32(point) else {
-                    return Ok(Some(ErrorCode::InvalidUnicode));
-                };
-                bytes = bytes.checked_add(ch.len_utf8() as u64).ok_or_else(|| {
-                    pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
-                })?;
-            }
+            // Reduce the bounded UCS-4 block before taking the full Unicode path.
+            let bytes = if points.iter().fold(0u32, |bits, &point| bits | point) < 128 {
+                count as u64
+            } else {
+                let mut bytes = 0u64;
+                for &point in points.iter() {
+                    let Some(ch) = char::from_u32(point) else {
+                        return Ok(Some(ErrorCode::InvalidUnicode));
+                    };
+                    bytes = bytes.checked_add(ch.len_utf8() as u64).ok_or_else(|| {
+                        pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
+                    })?;
+                }
+                bytes
+            };
             if let Some(slot) = size {
                 *slot = Some(bytes);
             }

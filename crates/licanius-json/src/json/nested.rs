@@ -4,8 +4,8 @@ use crate::row_engine as licanius_core;
 use std::{convert::Infallible, mem::size_of};
 
 use licanius_core::{
-    CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch, PrimitiveType,
-    ScalarValue, checked_count_add,
+    CompiledSchema, CoreError, ErrorCode, PatternScratch, PrimitiveType, ScalarValue,
+    checked_count_add,
 };
 
 use super::schema::{JsonPrefixValue, JsonTextRule, NestedJsonFields};
@@ -14,7 +14,7 @@ use licanius_core::nested::{
     Segment as PathSegment,
 };
 use licanius_core::predicate::Capture;
-use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
+use licanius_engine::json_number;
 
 use super::predicate::Captured;
 use super::reader::{JsonReader, ObjectKeys, ReadError, ReaderWorkspace};
@@ -1249,16 +1249,30 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         if self.reader.peek() == Some(b'"')
             && let Node::Nullable { inner, .. } = node
             && let Node::Scalar { index } = inner.as_ref()
-            && self.json_fields.text_rule(*index) != JsonTextRule::General
         {
-            // Preserve the checkpoints for both the nullability wrapper and its leaf.
+            // A quoted scalar cannot be null. Preserve the checkpoints for
+            // the wrapper and leaf without recursively dispatching both.
             self.reader.checkpoint()?;
             self.reader.checkpoint()?;
-            let nonempty = self.json_fields.text_rule(*index) == JsonTextRule::NonEmpty;
+            return self.scan_scalar(*index, self.json_fields.text_rule(*index), location);
+        }
+        self.scan_node(node, location)
+    }
+
+    #[inline]
+    fn scan_scalar(
+        &mut self,
+        index: usize,
+        rule: JsonTextRule,
+        location: Location,
+    ) -> Result<Option<O::Value>, JsonError<O::Error>> {
+        let plain = rule != JsonTextRule::General && self.reader.peek() == Some(b'"');
+        let nonempty = rule == JsonTextRule::NonEmpty;
+        if plain {
             if self.output.is_some() {
                 if let Some(value) = self
                     .builder
-                    .plain_text(*index, &mut self.reader, nonempty)
+                    .plain_text(index, &mut self.reader, nonempty)
                     .map_err(JsonError::Output)?
                 {
                     return Ok(Some(value));
@@ -1269,30 +1283,8 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 }
                 return Ok(None);
             }
-            return self.scan_scalar_fallback(*index, location, nonempty, true);
         }
-        self.scan_node(node, location)
-    }
-
-    fn scan_scalar(
-        &mut self,
-        index: usize,
-        json_text_rule: JsonTextRule,
-        location: Location,
-    ) -> Result<Option<O::Value>, JsonError<O::Error>> {
-        let token = self.reader.peek();
-        let plain_output =
-            json_text_rule != JsonTextRule::General && self.output.is_some() && token == Some(b'"');
-        let nonempty = json_text_rule == JsonTextRule::NonEmpty;
-        if plain_output
-            && let Some(text) = self
-                .builder
-                .plain_text(index, &mut self.reader, nonempty)
-                .map_err(JsonError::Output)?
-        {
-            return Ok(Some(text));
-        }
-        self.scan_scalar_fallback(index, location, nonempty, plain_output)
+        self.scan_scalar_fallback(index, location, nonempty, plain)
     }
 
     fn scan_scalar_fallback(
@@ -1358,33 +1350,15 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                         })?;
                     (text, parsed.invalid_unicode.is_some())
                 };
-                let leaf = if let Some(exact) = exact {
-                    if !self.coerce
-                        || !licanius_core::text_conversion::supports_rich(exact.layout())
-                    {
-                        Err(ErrorCode::TypeMismatch)
-                    } else if invalid_unicode {
-                        Err(ErrorCode::InvalidToken)
-                    } else {
-                        licanius_core::text_conversion::parse_host(text, exact)
-                            .map(OutputValue::Rich)
-                    }
-                } else if nonempty && !invalid_unicode {
-                    if text.is_empty() {
-                        Err(ErrorCode::MinLength)
-                    } else {
-                        Ok(OutputValue::Text(text))
-                    }
-                } else {
-                    parse_string_leaf(
-                        field,
-                        text,
-                        invalid_unicode,
-                        self.coerce,
-                        &mut self.workspace.pattern,
-                    )
-                    .map_err(JsonError::Core)?
-                };
+                let leaf = super::text::validate(
+                    field,
+                    exact,
+                    text,
+                    invalid_unicode,
+                    self.coerce,
+                    &mut self.workspace.pattern,
+                )
+                .map_err(JsonError::Core)?;
                 match leaf {
                     Ok(leaf) => self.box_leaf(index, leaf),
                     Err(code) => {
@@ -1419,55 +1393,29 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
-                if matches!(
-                    primitive,
-                    PrimitiveType::UInt8
-                        | PrimitiveType::UInt16
-                        | PrimitiveType::UInt32
-                        | PrimitiveType::UInt64
-                ) && let Some(value) = self.reader.try_unsigned_integer()
-                {
-                    return self.store_scalar(field, ScalarValue::Unsigned(value), location);
-                }
-                let fast_value = match primitive {
-                    PrimitiveType::Float64 => {
-                        self.reader.try_short_decimal().map(ScalarValue::Float)
-                    }
-                    PrimitiveType::Int8
-                    | PrimitiveType::Int16
-                    | PrimitiveType::Int32
-                    | PrimitiveType::Int64 => self
-                        .reader
-                        .try_single_digit_integer()
-                        .map(ScalarValue::Signed),
-                    _ => None,
-                };
-                if let Some(value) = fast_value {
-                    // Include the proven delimiter in the prefix so a longer token
-                    // with the same leading digits can never reuse this result.
-                    let width = self.reader.cursor() - start;
-                    let output = self.store_scalar(field, value, location)?;
-                    if let Some(prefix) = prefix
-                        && width < prefix.len()
-                        && self.workspace.error_count == 0
-                    {
-                        self.workspace.validated[slot] = Some(ValidNumber {
-                            index,
-                            prefix,
-                            width,
-                            value,
-                        });
-                    }
-                    return Ok(output);
-                }
-                let (token, kind) = self.reader.read_number()?;
-                match parse_json_number(token, kind, primitive, self.coerce) {
-                    Ok(value) => self.store_scalar(field, value, location),
+                let value = match json_number::read(&mut self.reader, primitive, self.coerce)? {
+                    Ok(value) => value,
                     Err(code) => {
                         self.record(location, code)?;
-                        Ok(None)
+                        return Ok(None);
                     }
+                };
+                // Include the proven delimiter in the prefix so a longer token
+                // with the same leading digits can never reuse this result.
+                let width = self.reader.cursor() - start;
+                let output = self.store_scalar(field, value, location)?;
+                if let Some(prefix) = prefix
+                    && width < prefix.len()
+                    && self.workspace.error_count == 0
+                {
+                    self.workspace.validated[slot] = Some(ValidNumber {
+                        index,
+                        prefix,
+                        width,
+                        value,
+                    });
                 }
+                Ok(output)
             }
             Some(b'{' | b'[') => {
                 self.reader
@@ -1505,45 +1453,4 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             .transpose()
             .map_err(JsonError::Output)
     }
-}
-
-fn parse_string_leaf<'a>(
-    field: CompiledField<'_>,
-    text: &'a str,
-    invalid_unicode: bool,
-    coerce: bool,
-    pattern: &mut PatternScratch,
-) -> Result<Result<OutputValue<'a>, ErrorCode>, CoreError> {
-    let primitive = field.spec().primitive;
-    if invalid_unicode {
-        let code = if primitive.is_text() {
-            ErrorCode::InvalidUnicode
-        } else if coerce && is_numeric_or_bool(primitive) {
-            ErrorCode::InvalidToken
-        } else {
-            ErrorCode::TypeMismatch
-        };
-        return Ok(Err(code));
-    }
-    if primitive.is_text() {
-        if let Some(rules) = field.scalar_rules() {
-            let char_count = text.chars().count();
-            if let Some(code) = rules.check_text_prefix(text.chars(), char_count, text.len() as u64)
-            {
-                return Ok(Err(code));
-            }
-            if let Some(code) = rules.check_text_tail(text, pattern)? {
-                return Ok(Err(code));
-            }
-        }
-        return Ok(Ok(OutputValue::Text(text)));
-    }
-    if !coerce || !is_numeric_or_bool(primitive) {
-        return Ok(Err(ErrorCode::TypeMismatch));
-    }
-    Ok(parse_text_value(text, primitive).and_then(|scalar| {
-        field
-            .check_scalar(scalar)
-            .map_or(Ok(OutputValue::Scalar(scalar)), Err)
-    }))
 }

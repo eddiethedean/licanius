@@ -209,46 +209,83 @@ fn emit_fields<const SUMMARY: bool, const POINTS: usize>(
 }
 
 /// Exact keys in declaration order prove presence, uniqueness and absence
-/// of extras. Stage only the findings until every slot has been checked.
-/// A miss leaves no counters, samples or output to roll back: scan_row
-/// resets the scratch and handles conversions and all other shapes.
+/// of extras. A probe stops at the first failure and lets the caller replay
+/// that row for diagnostics. Only a complete scan can commit staged findings.
 #[inline]
-fn ordered_fields<const COERCE: bool, const POINTS: usize>(
+fn ordered_fields<const COERCE: bool, const PROBE: bool, const POINTS: usize>(
     config: &RowValidationConfig<'_>,
     row: &Bound<'_, PyAny>,
     workspace: &mut RowWorkspace<POINTS>,
-) -> Option<u64> {
-    let dictionary = row.cast_exact::<PyDict>().ok()?;
+    text: bool,
+) -> PyResult<Option<u64>> {
+    let Ok(dictionary) = row.cast_exact::<PyDict>() else {
+        return Ok(None);
+    };
     with_critical_section(dictionary, || {
         if dictionary.len() != config.field_keys.len() {
-            return None;
+            return Ok(None);
         }
         let mut errors = 0;
         let mut position = 0;
         for (index, expected) in config.field_keys.iter().enumerate() {
             let mut key = std::ptr::null_mut();
             let mut value = std::ptr::null_mut();
-            // SAFETY: Python is attached and this exact dict is live and
-            // locked. Compare the borrowed key by address only. Take a
-            // strong reference to the value before doing any extraction.
+            // SAFETY: Python is attached and the exact dict is live and
+            // locked. Keep the borrowed entries inside this critical section.
             if unsafe { ffi::PyDict_Next(dictionary.as_ptr(), &mut position, &mut key, &mut value) }
                 == 0
-                || key != expected.as_ptr()
             {
-                return None;
+                return Ok(None);
             }
-            // SAFETY: PyDict_Next succeeded, with no intervening Python call
-            // or mutation since it supplied this borrowed reference.
-            let value = unsafe { Bound::from_borrowed_ptr(row.py(), value) };
-            let code = if value.is_none() {
-                (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
+            // SAFETY: PyDict_Next succeeded and the dictionary is still locked.
+            let borrowed = unsafe { pyo3::Borrowed::from_ptr(row.py(), value) };
+            let rule = config.row_rules[index];
+            let code = if !COERCE
+                && key == expected.as_ptr()
+                && let Some(range) = scalar::NumericRange::from_rule(rule)
+                && !borrowed.is_none()
+            {
+                // Exact numeric checks need neither allocation nor callbacks.
+                range.check(&borrowed)
             } else {
-                config.row_rules[index].check_prepared::<COERCE>(&value)?
+                // Retain the value before any other extraction or comparison.
+                let value = borrowed.to_owned();
+                if key != expected.as_ptr() {
+                    if !text {
+                        return Ok(None);
+                    }
+                    // SAFETY: Only an incref intervened since PyDict_Next.
+                    // Exact strings cannot dispatch user-defined equality.
+                    let key = unsafe { Bound::from_borrowed_ptr(row.py(), key) };
+                    if !key.is_exact_instance_of::<PyString>() || !key.eq(expected.bind(row.py()))?
+                    {
+                        return Ok(None);
+                    }
+                }
+                if value.is_none() {
+                    (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
+                } else if text && matches!(rule, RowRule::Variable) {
+                    let field = config
+                        .schema
+                        .field(index)
+                        .ok_or_else(|| internal_error("invalid compiled row field index"))?;
+                    workspace.text.validate(&value, field)?
+                } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
+                    code
+                } else {
+                    return Ok(None);
+                }
             };
-            errors += u64::from(code.is_some());
-            workspace.codes[index] = workspace::FieldFinding::new(code.map(Into::into));
+            if PROBE {
+                if code.is_some() {
+                    return Ok(None);
+                }
+            } else {
+                errors += u64::from(code.is_some());
+                workspace.codes[index] = workspace::FieldFinding::new(code.map(Into::into));
+            }
         }
-        Some(errors)
+        Ok(Some(errors))
     })
 }
 
@@ -906,7 +943,7 @@ fn valid_run<'py, const POINTS: usize>(
         }
         let Some((key, rule, nullable)) = single else {
             let row = source.get_item(index)?;
-            if ordered_fields::<false, POINTS>(config, &row, workspace) != Some(0) {
+            if ordered_fields::<false, true, POINTS>(config, &row, workspace, false)?.is_none() {
                 return Ok((index, Some(row)));
             }
             if let Some(list) = staging {
@@ -942,14 +979,11 @@ fn valid_run<'py, const POINTS: usize>(
             }
             if second.is_some()
                 && let Some((lo, hi)) = signed
-                // SAFETY: the locked dictionary keeps this entry alive.
-                && unsafe { ffi::PyLong_CheckExact(value) } != 0
             {
-                let mut overflow = 0;
-                // SAFETY: the entry is still locked and an exact int, so
-                // __index__ cannot run. Overflow sets a flag without raising.
-                let n = unsafe { ffi::PyLong_AsLongLongAndOverflow(value, &mut overflow) };
-                return if overflow == 0 && (lo..=hi).contains(&n) {
+                // SAFETY: The locked dictionary keeps the value live for
+                // the exact integer check, which cannot call Python.
+                let item = unsafe { pyo3::Borrowed::from_ptr(py, value) };
+                return if scalar::check_i64(&item, lo, hi).is_none() {
                     SingleField::Valid
                 } else {
                     SingleField::Other
@@ -1105,7 +1139,17 @@ fn run_with_text<
     // Avoid probing every row of a stream that needs the general path.
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
-    let mut probe_list = ordered && list.is_some() && emit.is_none();
+    // Text already needs the Unicode scratch. Validate it once, bypassing
+    // the numeric list probe, and periodically retry after irregular rows.
+    let ordered_text = ordered
+        && !COERCE
+        && !OUTPUT
+        && emit.is_none()
+        && config
+            .row_rules
+            .iter()
+            .any(|r| matches!(r, RowRule::Variable));
+    let mut probe_list = ordered && !ordered_text && list.is_some() && emit.is_none();
     let mut uniform = UniformOutput {
         limit: repeat_limit,
         rows: None,
@@ -1145,9 +1189,15 @@ fn run_with_text<
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
         if emit.is_none()
-            && ordered
-            && let Some(errors) = ordered_fields::<COERCE, POINTS>(&config, &row, &mut workspace)
+            && (ordered || (ordered_text && row_number.is_multiple_of(16)))
+            && let Some(errors) = ordered_fields::<COERCE, false, POINTS>(
+                &config,
+                &row,
+                &mut workspace,
+                ordered_text,
+            )?
         {
+            ordered = true;
             if errors != 0 {
                 workspace.counters.error_count =
                     checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
@@ -1249,7 +1299,7 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize, const EMIT: bool>(
             && length >= column_scan::MIN_ROWS
             && !matches!(config.exact_rows.get(index), Some(Some(_)))
         {
-            column_scan::NumericRange::from_rule(config.row_rules[index])
+            scalar::NumericRange::from_rule(config.row_rules[index])
         } else {
             None
         };

@@ -1,11 +1,11 @@
 //! Flat-record schema validation over scalar tokens from the byte reader.
 use crate::row_engine as licanius_core;
 
-use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
 use licanius_core::{
     BoundedText, CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch,
     PrimitiveType, ScalarValue, checked_count_add, prefix_has_room,
 };
+use licanius_engine::json_number;
 
 use super::is_numeric_or_bool;
 use super::reader::{JsonReader, ReadError, ReaderWorkspace, RecordKind};
@@ -27,6 +27,7 @@ pub(super) struct JsonScanner<'a, F> {
     reader: JsonReader<'a>,
     key_byte: Option<usize>,
     tried_key_lookup: bool,
+    ordered_keys: bool,
     schema: &'a CompiledSchema,
     workspace: &'a mut JsonWorkspace,
     coerce: bool,
@@ -56,6 +57,13 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
             reader: JsonReader::new(source),
             key_byte: None,
             tried_key_lookup: false,
+            ordered_keys: !options.coerce
+                && output.is_none()
+                && schema.fields().len() <= PRESENCE_MASK_FIELDS
+                && schema
+                    .fields()
+                    .iter()
+                    .all(|field| unescaped_name(&field.name)),
             schema,
             workspace,
             coerce: options.coerce,
@@ -109,16 +117,31 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
     fn parse_record_object(&mut self, row: u64) -> Result<(), JsonError<E>> {
         let narrow = self.schema.fields().len() <= PRESENCE_MASK_FIELDS;
         let mut seen = 0u64;
-        let (keys, empty) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
-        if empty {
-            return self
-                .workspace
-                .finish_object_row(row, narrow.then_some(0))
-                .map_err(|_| JsonError::CountOverflow);
-        }
+        let (keys, mut closed) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
         let mut position = 0;
         let mut valid = true;
-        loop {
+        if self.ordered_keys && !closed {
+            // Distinct primary names prove presence until the first miss.
+            // Seed duplicate detection for that prefix, even when a later
+            // key uses escapes or follows all 64 declared fields.
+            for field in self.schema.fields() {
+                if self.reader.match_key(&field.name)?.is_none() {
+                    break;
+                }
+                valid &= self.read_field(position)?;
+                position += 1;
+                closed = self
+                    .reader
+                    .finish_object_member(&mut self.workspace.reader)?;
+                if closed {
+                    break;
+                }
+            }
+            if position != 0 {
+                seen = u64::MAX >> (PRESENCE_MASK_FIELDS - position);
+            }
+        }
+        while !closed {
             let matched = self.match_predicted_key(position)?;
             let (field_index, offset) = if let Some((index, offset)) = matched {
                 (Some(index), offset)
@@ -152,16 +175,12 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                 if matched.is_none() && self.key_byte.is_none() {
                     self.remember_key(position, index);
                 }
-                self.reader.require_colon()?;
                 if !valid && self.workspace.field_codes[index] == Some(ErrorCode::ForbiddenName) {
+                    self.reader.require_colon()?;
                     self.reader.skip_value(&mut self.workspace.reader, 2)?;
-                } else {
-                    let code = self.parse_declared_value(index, 2)?;
-                    self.workspace.field_codes[index] = code;
-                    if code.is_some() {
-                        valid = false;
-                        self.discard_output()?;
-                    }
+                } else if !self.read_field(index)? {
+                    valid = false;
+                    self.discard_output()?;
                 }
             } else {
                 self.reader
@@ -184,19 +203,24 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
             position += 1;
-            if self
+            closed = self
                 .reader
-                .finish_object_member(&mut self.workspace.reader)?
-            {
-                if valid && position == self.schema.fields().len() {
-                    return Ok(());
-                }
-                return self
-                    .workspace
-                    .finish_object_row(row, narrow.then_some(seen))
-                    .map_err(|_| JsonError::CountOverflow);
-            }
+                .finish_object_member(&mut self.workspace.reader)?;
         }
+        if valid && position == self.schema.fields().len() {
+            return Ok(());
+        }
+        self.workspace
+            .finish_object_row(row, narrow.then_some(seen))
+            .map_err(|_| JsonError::CountOverflow)
+    }
+
+    #[inline]
+    fn read_field(&mut self, index: usize) -> Result<bool, JsonError<E>> {
+        self.reader.require_colon()?;
+        let code = self.parse_declared_value(index, 2)?;
+        self.workspace.field_codes[index] = code;
+        Ok(code.is_none())
     }
 
     fn remember_key(&mut self, position: usize, index: usize) {
@@ -284,69 +308,24 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                         (text, parsed.invalid_unicode.is_some())
                     }
                 };
-                if let Some(exact) = exact {
-                    if !self.coerce
-                        || !licanius_core::text_conversion::supports_rich(exact.layout())
-                    {
-                        return Ok(Some(ErrorCode::TypeMismatch));
-                    }
-                    let value = if invalid_unicode {
-                        Err(ErrorCode::InvalidToken)
-                    } else {
-                        licanius_core::text_conversion::parse_host(text, exact)
-                    };
-                    return match value {
-                        Err(code) => Ok(Some(code)),
-                        Ok(value) => {
-                            if let Some(output) = &mut self.output {
-                                output(FlatOutput::Value(index, OutputValue::Rich(value)))
-                                    .map_err(JsonError::Output)?;
-                            }
-                            Ok(None)
+                let value = super::text::validate(
+                    field,
+                    exact,
+                    text,
+                    invalid_unicode,
+                    self.coerce,
+                    &mut self.workspace.pattern,
+                )
+                .map_err(JsonError::Core)?;
+                match value {
+                    Err(code) => Ok(Some(code)),
+                    Ok(value) => {
+                        if let Some(output) = &mut self.output {
+                            output(FlatOutput::Value(index, value)).map_err(JsonError::Output)?;
                         }
-                    };
-                }
-                if invalid_unicode {
-                    let code = if primitive.is_text() {
-                        ErrorCode::InvalidUnicode
-                    } else if self.coerce && is_numeric_or_bool(primitive) {
-                        ErrorCode::InvalidToken
-                    } else {
-                        ErrorCode::TypeMismatch
-                    };
-                    return Ok(Some(code));
-                }
-                if primitive.is_text() {
-                    let rules = field.scalar_rules();
-                    let pattern = &mut self.workspace.pattern;
-                    if let Some(rules) = rules {
-                        let count = text.chars().count();
-                        if let Some(code) =
-                            rules.check_text_prefix(text.chars(), count, text.len() as u64)
-                        {
-                            return Ok(Some(code));
-                        }
-                        if let Some(code) = rules
-                            .check_text_tail(text, pattern)
-                            .map_err(JsonError::Core)?
-                        {
-                            return Ok(Some(code));
-                        }
+                        Ok(None)
                     }
-                    if let Some(output) = &mut self.output {
-                        output(FlatOutput::Value(index, OutputValue::Text(text)))
-                            .map_err(JsonError::Output)?;
-                    }
-                    return Ok(None);
                 }
-                if !self.coerce || !is_numeric_or_bool(primitive) {
-                    return Ok(Some(ErrorCode::TypeMismatch));
-                }
-                let scalar = match parse_text_value(text, primitive) {
-                    Ok(scalar) => scalar,
-                    Err(code) => return Ok(Some(code)),
-                };
-                self.store_scalar(index, field, scalar)
             }
             Some(b't' | b'f') => {
                 let value = self.reader.peek() == Some(b't');
@@ -362,35 +341,10 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                     self.reader.parse_number()?;
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
-                if matches!(
-                    primitive,
-                    PrimitiveType::UInt8
-                        | PrimitiveType::UInt16
-                        | PrimitiveType::UInt32
-                        | PrimitiveType::UInt64
-                ) && let Some(value) = self.reader.try_unsigned_integer()
-                {
-                    return self.store_scalar(index, field, ScalarValue::Unsigned(value));
+                match json_number::read(&mut self.reader, primitive, self.coerce)? {
+                    Ok(value) => self.store_scalar(index, field, value),
+                    Err(code) => Ok(Some(code)),
                 }
-                // As in the nested scanner, consume only a signed integer
-                // with a proven token boundary. The reader leaves longer
-                // numbers, exponents and ambiguous delimiters untouched.
-                if matches!(
-                    primitive,
-                    PrimitiveType::Int8
-                        | PrimitiveType::Int16
-                        | PrimitiveType::Int32
-                        | PrimitiveType::Int64
-                ) && let Some(value) = self.reader.try_single_digit_integer()
-                {
-                    return self.store_scalar(index, field, ScalarValue::Signed(value));
-                }
-                let (token, kind) = self.reader.read_number()?;
-                let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
-                    Ok(scalar) => scalar,
-                    Err(code) => return Ok(Some(code)),
-                };
-                self.store_scalar(index, field, scalar)
             }
             Some(b'{' | b'[') => {
                 self.reader.skip_value(&mut self.workspace.reader, depth)?;

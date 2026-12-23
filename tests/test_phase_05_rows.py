@@ -25,6 +25,29 @@ def code(schema, value, **options):
     return errors[0].code if errors else None
 
 
+def test_equal_text_keys_and_irregular_rows_preserve_diagnostics():
+    class Place(ValidationModel):
+        name: Annotated[str, MinLength(1)]
+        city: Annotated[str, MaxByteLength(128)]
+
+    # Distinct key objects are common after decoding records from JSON.
+    name, city = (key.encode().decode() for key in ("name", "city"))
+    good = {name: "name", city: "a" * 128}
+    rows = [good] * 35
+    rows[1] = {name: "", "other": "extra"}
+    rows[2] = {city: "a" * 127 + "é", name: ""}
+    rows[16] = {name: "ok", city: "a" * 127 + "\ud800"}
+    rows[32] = {name: "", city: "💡" * 33}
+    report = lc.records.read(rows).validate(Place.compile())
+    assert [(e.row, e.code) for e in report.errors] == [
+        (1, "min_length"), (1, "missing_field"), (1, "extra_field"),
+        (2, "min_length"), (2, "max_byte_length"),
+        (16, "invalid_unicode"),
+        (32, "min_length"), (32, "max_byte_length"),
+    ]
+    assert report.error_count == 8
+
+
 def test_reuse_text_scratch_across_fields_and_bulk_read_boundary():
     class Record(ValidationModel):
         token: Annotated[str, Pattern(r"(?:a|é|💡|\x00)+", mode="full")]

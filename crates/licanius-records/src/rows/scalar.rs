@@ -40,6 +40,59 @@ pub(super) fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorC
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum NumericRange {
+    I64(i64, i64),
+    F64(f64, f64),
+}
+
+impl NumericRange {
+    pub(super) fn from_rule(rule: RowRule) -> Option<Self> {
+        match rule {
+            RowRule::I64(lo, hi) => Some(Self::I64(lo, hi)),
+            RowRule::F64(lo, hi) => Some(Self::F64(lo, hi)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub(super) fn check(self, item: &Bound<'_, PyAny>) -> Option<ErrorCode> {
+        match self {
+            Self::I64(lo, hi) => check_i64(item, lo, hi),
+            Self::F64(lo, hi) => check_f64(item, lo, hi),
+        }
+    }
+}
+
+/// These checks may run on borrowed entries under a container lock. They
+/// inspect only exact built-ins and never allocate exceptions or call Python.
+#[inline]
+pub(super) fn check_i64(item: &Bound<'_, PyAny>, lo: i64, hi: i64) -> Option<ErrorCode> {
+    if !item.is_exact_instance_of::<PyInt>() {
+        return Some(ErrorCode::TypeMismatch);
+    }
+    let mut overflow = 0;
+    // SAFETY: The exact int stays live. No __index__ can run and overflow
+    // is reported via the flag without raising a Python exception.
+    let n = unsafe { pyo3::ffi::PyLong_AsLongLongAndOverflow(item.as_ptr(), &mut overflow) };
+    if overflow != 0 {
+        return Some(ErrorCode::OutOfRange);
+    }
+    range_code(n, lo, hi)
+}
+
+#[inline]
+pub(super) fn check_f64(item: &Bound<'_, PyAny>, lo: f64, hi: f64) -> Option<ErrorCode> {
+    let Ok(number) = item.cast_exact::<PyFloat>() else {
+        return Some(ErrorCode::TypeMismatch);
+    };
+    let n = number.value();
+    if !n.is_finite() {
+        return Some(ErrorCode::NonFinite);
+    }
+    range_code(n, lo, hi)
+}
+
 impl RowRule {
     /// The full accepted range, including the storage type's limits.
     pub(super) fn signed_bounds(self) -> Option<(i64, i64)> {
@@ -93,7 +146,7 @@ impl RowRule {
             Self::I8(lo, hi) => integer!(i8, lo, hi),
             Self::I16(lo, hi) => integer!(i16, lo, hi),
             Self::I32(lo, hi) => integer!(i32, lo, hi),
-            Self::I64(lo, hi) => integer!(i64, lo, hi),
+            Self::I64(lo, hi) => check_i64(value, lo, hi),
             Self::F32(lo, hi) => match value.cast_exact::<PyFloat>() {
                 Err(_) => Some(ErrorCode::TypeMismatch),
                 Ok(v) => {
@@ -109,17 +162,7 @@ impl RowRule {
                     }
                 }
             },
-            Self::F64(lo, hi) => match value.cast_exact::<PyFloat>() {
-                Err(_) => Some(ErrorCode::TypeMismatch),
-                Ok(v) => {
-                    let v = v.value();
-                    if !v.is_finite() {
-                        Some(ErrorCode::NonFinite)
-                    } else {
-                        range_code(v, lo, hi)
-                    }
-                }
-            },
+            Self::F64(lo, hi) => check_f64(value, lo, hi),
             Self::Bool(f, t) => match value.cast_exact::<PyBool>() {
                 Err(_) => Some(ErrorCode::TypeMismatch),
                 Ok(v) => {

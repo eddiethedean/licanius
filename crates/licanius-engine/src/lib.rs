@@ -17,6 +17,7 @@ pub mod workspace;
 
 mod scalar_type;
 pub use scalar_type::ScalarType;
+pub mod json_number;
 pub mod json_reader;
 pub mod scalar_conversion;
 

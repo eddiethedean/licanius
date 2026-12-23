@@ -534,6 +534,43 @@ def test_unsupported_descriptors_fail_before_parsing(descriptor):
         )
 
 
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "nested"])
+def test_json_number_token_boundaries_and_lossless_narrowing(nested):
+    class Values(ValidationModel):
+        whole: int
+        amount: float
+        narrow: Float32
+
+    class Wrapper(ValidationModel):
+        values: Values
+
+    def payload(*objects):
+        records = [b'{"values":' + obj + b'}' if nested else obj for obj in objects]
+        return b"[" + b",".join(records) + b"]"
+
+    schema = (Wrapper if nested else Values).compile()
+    valid = b'{"whole":9223372036854775807,"amount":-0.0000,"narrow":0.125}'
+    exponent = b'{"whole":123,"amount":12345678.1234e-2,"narrow":1.5}'
+    data = payload(valid, exponent)
+    report, output = lc.json.read(data).normalize(schema)
+    assert report.valid and output == json.loads(data)
+    first = output[0]["values"] if nested else output[0]
+    assert math.copysign(1.0, first["amount"]) == -1.0
+
+    invalid = b'{"whole":9223372036854775808,"amount":123,"narrow":0.1}'
+    report = lc.json.read(payload(valid, invalid, exponent)).validate(schema)
+    prefix = ("values",) if nested else ()
+    assert [(e.row, e.path, e.code) for e in report.errors] == [
+        (1, prefix + ("whole",), "out_of_range"),
+        (1, prefix + ("amount",), "type_mismatch"),
+        (1, prefix + ("narrow",), "precision_loss"),
+    ]
+    with pytest.raises(JsonDocumentError):
+        lc.json.read(payload(invalid, exponent.replace(b"e-2", b"e-"))).validate(
+            schema, options=lc.ValidationOptions(max_errors=0)
+        )
+
+
 def test_json_numeric_boundaries_and_float_bits():
     class Numbers(ValidationModel):
         unsigned: UInt64
@@ -994,9 +1031,16 @@ def test_json_presence_tracks_last_field_and_resets_between_rows(width):
     bad = dict(values, field_0=256)
     del bad[last]
     bad["extra"] = True
-    report, rows = lc.json.read(json.dumps([values, bad, {}, values]).encode()).normalize(
-        schema, coerce=True, names="alias", options=lc.ValidationOptions(max_errors=4)
-    )
+    data = json.dumps([values, bad, {}, values]).encode()
+    options = lc.ValidationOptions(max_errors=4)
+    strict = lc.json.read(data).validate(schema, options=options)
+    report, rows = lc.json.read(data).normalize(schema, coerce=True, names="alias", options=options)
+    assert (strict.error_count, strict.errors) == (report.error_count, report.errors)
+
+    prefix = b"[" + json.dumps(values).encode()[:-1] + b","
+    with pytest.raises(JsonDocumentError) as error:
+        lc.json.read(prefix + br'"field_\u0030":7}]').validate(schema)
+    assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(prefix))
     assert rows is None
     assert report.rows_examined == 4
     assert report.error_count == width + 3

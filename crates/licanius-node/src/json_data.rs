@@ -4,8 +4,8 @@ use licanius_core::{
     nested::{Field, Node},
 };
 use licanius_engine::{
+    json_number,
     json_reader::{JsonReader, ReadError, ReaderWorkspace, RecordKind},
-    scalar_conversion::parse_json_number,
 };
 
 use crate::{
@@ -254,33 +254,8 @@ impl Parser<'_, '_> {
             && primitive != PrimitiveType::Bool
             && matches!(token, Some(b'-' | b'0'..=b'9'))
         {
-            // These readers commit only complete, bounded tokens. Exponents,
-            // long integers and ambiguous delimiters take the general path.
-            use PrimitiveType::*;
-            match primitive {
-                UInt8 | UInt16 | UInt32 | UInt64 => {
-                    if let Some(n) = self.reader.try_unsigned_integer() {
-                        return Ok(field.check_scalar(ScalarValue::Unsigned(n)));
-                    }
-                }
-                Int8 | Int16 | Int32 | Int64 => {
-                    if let Some(n) = self.reader.try_unsigned_integer() {
-                        return Ok(match i64::try_from(n) {
-                            Ok(n) => field.check_scalar(ScalarValue::Signed(n)),
-                            Err(_) => Some(ErrorCode::OutOfRange),
-                        });
-                    }
-                }
-                Float32 | Float64 => {
-                    if let Some(n) = self.reader.try_short_decimal() {
-                        return Ok(field.check_scalar(ScalarValue::Float(n)));
-                    }
-                }
-                _ => {}
-            }
-            let (text, kind) = self.reader.read_number()?;
             return Ok(
-                match parse_json_number(text, kind, primitive.into(), false) {
+                match json_number::read(&mut self.reader, primitive.into(), false)? {
                     Ok(value) => field.check_scalar(value),
                     Err(code) => Some(code),
                 },

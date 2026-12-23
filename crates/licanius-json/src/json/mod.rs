@@ -12,6 +12,7 @@ use licanius_engine::json_reader as reader;
 mod schema;
 pub(super) use schema::{Binding, NestedJsonFields};
 mod report;
+mod text;
 mod validation;
 
 use crate::nested_schema::NestedDeclaration;

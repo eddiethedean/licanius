@@ -95,10 +95,11 @@ def test_row_workspace_modes_match_reserved_capacity_and_preflight_before_iterat
     assert report.workspace.managed_bytes == output_estimate.required_bytes
 
 
-def test_row_shape_errors_have_schema_then_insertion_order_and_exact_key_policy():
+@pytest.mark.parametrize("second_type, value", [(int, 2), (str, "ok")])
+def test_row_shape_errors_have_schema_then_insertion_order_and_exact_key_policy(second_type, value):
     class Row(ValidationModel):
         first: int
-        second: int | None
+        second: second_type | None
 
     schema = Row.compile()
     report = lc.records.read_one({"extra-b": 0, "extra-a": 0}).validate(schema)
@@ -132,7 +133,7 @@ def test_row_shape_errors_have_schema_then_insertion_order_and_exact_key_policy(
             raise AssertionError("must not call __repr__")
 
     key = StringKey("first")
-    malformed = {key: 1, "second": 2}
+    malformed = {key: 1, "second": value}
     StringKey.calls = 0
     report = lc.records.read_one(malformed).validate(schema)
     assert [
@@ -257,6 +258,33 @@ def test_oversized_numeric_text_is_rejected_before_utf8_encoding(normalize):
 
     assert [issue.code for issue in report.errors] == ["invalid_token"]
     assert sys.getsizeof(token) == original_size
+
+
+@pytest.mark.parametrize("cap", [0, 1, 8])
+def test_sparse_numeric_rows_replay_all_findings_in_field_order(cap):
+    class Measurement(ValidationModel):
+        count: Annotated[int, Le(10)]
+        value: Annotated[float, Le(10.0)]
+
+    valid = {"count": -1, "value": -1.0}
+    rows = [valid] * 1030
+    rows[17] = {"count": 1 << 63, "value": float("inf")}
+    rows[1023] = {"count": True, "value": 11.0}
+    rows[1024] = {"count": 11, "value": 1}
+    expected = [
+        (17, "count", "out_of_range"), (17, "value", "non_finite"),
+        (1023, "count", "type_mismatch"), (1023, "value", "upper_bound"),
+        (1024, "count", "upper_bound"), (1024, "value", "type_mismatch"),
+    ]
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    report = lc.records.read(rows).validate(Measurement.compile(), options=options)
+    assert report.rows_examined == len(rows)
+    assert report.error_count == len(expected)
+    assert report.truncated == (cap < len(expected))
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+    assert {(e.field, e.code, e.count) for e in report.failure_summary} == {
+        (name, code, 1) for _, name, code in expected
+    }
 
 
 def test_wide_ordered_row_fast_path_and_reordered_lookup_match():
