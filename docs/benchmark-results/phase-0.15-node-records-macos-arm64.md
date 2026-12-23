@@ -1,10 +1,83 @@
 # Phase 0.15 Node records and JSON benchmarks
 
+## Extended trusted records
+
+On one million prepared orders with sparse failures, [trusted access](../phases/0.15.md#trusted-record-access) took **92.50 ms**. Typia took 35.54 ms, Ajv 123.16 ms and Zod 279.08 ms. Each order combined a full-width BigInt ID, a nested customer and an array of two line items.
+
+For all five new schemas at 100K rows, Typia had the lowest median on valid and sparse inputs. Trusted Licanius had the lowest median on dense failures. Once the first 100 findings are available, the trusted scanner can count the rest without constructing further diagnostics.
+
+### Workloads and limits
+
+All five new cases and the numeric control start with prepared JavaScript objects. Each invalid record produces two findings. Valid, sparse and dense cases at 100K rows have 0, 202 and 200,000 findings. The sparse 1M cases have 2,006 findings. The oracle checks validity, the exact count and the first 100 findings in order. For the five new cases, peer adapters normalize paths and assign the expected minimum violation code by field. This checks which fields failed and in what order. It does not compare native peer error codes. All 1,500 timed calls matched, including 300 calls on the original numeric control.
+
+| Case | Input and rules | Injected failures |
+|---|---|---|
+| Strings | Two nonempty strings with Latin and East Asian characters | Both empty |
+| BigInt | UInt64 ID at least `9007199254740993n` and positive Int64 cents | ID one below the bound and zero cents |
+| Nested object | Customer with positive UInt32 ID and nonempty name | Zero and empty string |
+| Array | Nonempty list of four positive UInt32 values | Zeros at indices 1 and 3 |
+| Order | BigInt ID, customer name and two items with nonempty SKUs and positive UInt32 quantities | ID one below the bound and zero quantity on item 1 |
+| Numeric control | Positive UInt32 ID, Float64 score from 0 to 100 and Boolean flag | Zero ID and out-of-bounds score |
+
+All engines received the same prepared BigInts. The fixture serializes them as decimal strings for transport. Every engine converted them before timing and checked the ID minimum, its lower neighbor, a Number input and UInt64 boundaries. Ajv used a custom `bigintRange` keyword. Typia used explicit BigInt tag expressions to preserve the endpoints. Text workloads use nonempty checks on well-formed Basic Multilingual Plane input. Those cases do not establish equivalence on arbitrary Unicode or pattern rules.
+
+### Extended validation times
+
+Milliseconds from prepared records through report extraction, reported as the median of three process medians. The range shows the lowest and highest trusted process medians. Trusted access assumes stable plain data and may execute getters or proxy traps. The default checks property descriptors. Zod builds its normal parse output before the adapter extracts errors.
+
+| Workload | Default | Trusted | Trusted range | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Strings, 100K valid | 82.10 | 2.45 | 2.39–2.51 | 3.53 | 0.72 | 5.15 |
+| Strings, 100K sparse | 81.27 | 2.70 | 2.68–2.72 | 3.83 | 1.21 | 6.12 |
+| Strings, 100K dense | 76.57 | 2.82 | 2.33–4.20 | 4.19 | 7.34 | 108.37 |
+| BigInt, 100K valid | 72.76 | 1.24 | 1.20–1.43 | 2.76 | 1.08 | 7.65 |
+| BigInt, 100K sparse | 72.14 | 1.73 | 1.66–1.95 | 2.87 | 1.34 | 7.94 |
+| BigInt, 100K dense | 76.06 | 1.65 | 1.57–2.27 | 4.55 | 7.31 | 114.02 |
+| Nested object, 100K valid | 107.14 | 2.03 | 2.02–2.57 | 4.45 | 1.22 | 9.21 |
+| Nested object, 100K sparse | 107.75 | 2.53 | 2.44–2.66 | 5.12 | 1.58 | 9.75 |
+| Nested object, 100K dense | 104.99 | 2.36 | 2.17–2.39 | 5.93 | 19.86 | 121.51 |
+| Array, 100K valid | 98.49 | 1.21 | 1.21–1.38 | 1.70 | 0.98 | 15.73 |
+| Array, 100K sparse | 98.62 | 1.39 | 1.37–1.40 | 2.11 | 1.11 | 16.90 |
+| Array, 100K dense | 103.11 | 1.32 | 1.29–1.36 | 4.72 | 24.36 | 136.19 |
+| Order, 100K valid | 286.29 | 9.14 | 9.13–9.18 | 13.12 | 3.68 | 27.48 |
+| Order, 100K sparse | 286.55 | 9.59 | 9.37–9.77 | 12.26 | 3.79 | 27.83 |
+| Order, 100K dense | 287.98 | 9.25 | 9.09–9.26 | 14.05 | 23.95 | 156.83 |
+| Order, 1M sparse | 2844.63 | 92.50 | 89.84–94.86 | 123.16 | 35.54 | 279.08 |
+| Numeric control, 100K valid | 13.73 | 1.12 | 1.06–1.47 | 3.19 | 0.77 | 7.84 |
+| Numeric control, 100K sparse | 14.20 | 1.26 | 1.18–1.77 | 3.77 | 1.63 | 8.79 |
+| Numeric control, 100K dense | 16.88 | 1.69 | 1.19–1.80 | 5.04 | 8.19 | 115.26 |
+| Numeric control, 1M sparse | 135.96 | 10.27 | 9.49–11.80 | 36.22 | 13.90 | 85.28 |
+
+We repeated four numeric controls from the [previous run](#trusted-and-default-records) with identical fixtures. The largest increase in median time was 5.3% for trusted 1M sparse rows, from 9.75 to 10.27 ms. The largest increase for default access was 3.5% on dense rows. All eight comparisons stayed below the 10% regression threshold.
+
+### Workspace and process memory
+
+The extended workloads reserved 4,417,696 managed bytes per call in both Licanius modes. The numeric control reserved 4,548,768 bytes including its batch allowance. The two 1M cases used the same managed capacity as their 100K counterparts. Each pair below shows the median RSS after warmup and median sampled peak RSS in MiB. RSS includes prepared objects, retained input and VM allocations. External sampling targeted a 1 ms interval and may miss brief peaks.
+
+| Sparse workload | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Strings, 100K | 92.5 → 109.0 | 88.6 → 90.7 | 92.8 → 122.5 | 91.3 → 92.6 | 113.6 → 114.0 |
+| BigInt, 100K | 118.4 → 118.4 | 106.7 → 116.9 | 119.0 → 120.1 | 112.7 → 118.9 | 123.1 → 123.1 |
+| Nested object, 100K | 112.9 → 113.1 | 94.0 → 95.0 | 97.5 → 97.5 | 95.2 → 96.5 | 117.3 → 118.1 |
+| Array, 100K | 108.0 → 109.3 | 90.3 → 104.5 | 101.6 → 109.5 | 99.6 → 108.1 | 114.7 → 137.9 |
+| Order, 100K | 187.8 → 187.9 | 170.6 → 186.3 | 189.1 → 193.1 | 185.6 → 232.0 | 197.4 → 198.0 |
+| Order, 1M | 787.2 → 787.4 | 787.2 → 787.5 | 789.8 → 790.0 | 787.8 → 787.9 | 796.5 → 802.9 |
+| Numeric control, 100K | 89.2 → 106.2 | 88.0 → 91.5 | 92.6 → 92.6 | 89.0 → 122.3 | 110.8 → 111.1 |
+| Numeric control, 1M | 267.1 → 300.0 | 236.6 → 236.9 | 243.6 → 243.9 | 237.5 → 237.9 | 256.8 → 278.5 |
+
+### Extended run evidence
+
+This synthetic comparison ran on one Apple M4 Pro Mac mini with 24 GiB RAM, macOS 26.7.3, Node 26.7.0, Rust 1.96.0, Ajv 8.20.0, Typia 12.2.1 and Zod 4.6.7. The harness used three fresh processes per combination, two warmups and five timed calls per process. Execution order used seed 20261223. The timings exclude validator compilation during setup or warmup.
+
+The installed release-profile package from `db57396c74985d06658a86743f0ab4e590e32d89` had tarball SHA-256 `1e06b6b44aa678de99265de34095f9140b969ae9bb62a8cf081774b1ecd89397`. See the [setup instructions](../../benchmarks/README.md#phase-015-node-records-and-json) and [raw timings, outputs, fixture hashes and commands](phase-0.15-node-extended-macos-arm64.json.gz). The compressed SHA-256 is `9c14e26d47df9cb18d76df6e0a4cf550ae2442ef559b3f43a2256878f09de627`.
+
 ## Trusted and default records
+
+This earlier run used the numeric-only scanner at `3c7ba3d1`.
 
 On 5 million prepared rows with sparse failures, trusted validation took **45.44 ms** and Typia took **59.45 ms**. Typia had the lowest median on 100K valid and sparse rows. Trusted Licanius had the lowest median on 100K dense, 1M sparse and 5M sparse rows. The 1M result varied across processes. One trusted process had a median of 18.80 ms, above all three Typia process medians of 13.81–14.42 ms.
 
-Use [trusted access](../phases/0.15.md#trusted-record-access) only for stable, plain data. It permits direct property reads, which may execute getters or proxy traps. The default checks descriptors. Both modes validate the same UInt32 ID, bounded Float64 score and Boolean flag. The inputs were decoded before timing and had keys in declaration order. These results apply to this flat schema. Nested records, BigInt, text, summaries and rules outside the specialized subset use the checked path.
+Use [trusted access](../phases/0.15.md#trusted-record-access) only for stable, plain data. It permits direct property reads, which may execute getters or proxy traps. The default checks descriptors. Both modes validate the same UInt32 ID, bounded Float64 score and Boolean flag. The inputs were decoded before timing and had keys in declaration order. These results apply to this flat schema. At this revision, nested records, BigInt and text still used the checked path.
 
 ### Time to report
 
