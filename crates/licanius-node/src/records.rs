@@ -62,6 +62,7 @@ pub fn validate<'env>(
     let batch = batchable(contract);
     let workspace = RECORD_WORKSPACE + if batch { BATCH_WORKSPACE } else { 0 };
     let mut scan = Scan::new(contract, options, workspace)?;
+    let mut used_text_batch = false;
     while scan.row < u64::from(length) {
         let index = scan.row as u32;
         env.run_in_scope(|| {
@@ -80,6 +81,7 @@ pub fn validate<'env>(
                     return Err(fail("invalid_records", "invalid trusted text run").into());
                 }
                 let issues: Uint32ArraySlice<'_> = get(&run, 2)?;
+                used_text_batch = true;
                 return text_run(&mut scan, index + rows, &issues);
             }
             if let Some((6, run)) = container {
@@ -132,7 +134,7 @@ pub fn validate<'env>(
             Ok(())
         })?;
     }
-    Ok(scan.finish()?)
+    Ok(scan.finish_records(used_text_batch)?)
 }
 
 // The private text scanner emits at most 64 (absolute row, field masks)

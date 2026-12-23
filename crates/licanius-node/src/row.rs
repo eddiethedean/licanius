@@ -97,6 +97,22 @@ struct Sample {
     sequence: u64,
 }
 
+impl Sample {
+    // A flat text finding is fully described by its field, code and row.
+    // Anything requiring a distinct path or extra name uses normal issues.
+    fn text_slot(&self) -> Option<usize> {
+        let field = self.location.field? as usize;
+        if self.location.depth != 1 || field >= 8 || self.extra_name.is_some() {
+            return None;
+        }
+        match self.code {
+            ErrorCode::MinLength => Some(field),
+            ErrorCode::InvalidUnicode => Some(8 + field),
+            _ => None,
+        }
+    }
+}
+
 impl Ord for Sample {
     fn cmp(&self, other: &Self) -> Ordering {
         let path = &self.location.order[..self.location.depth];
@@ -327,6 +343,10 @@ impl<'a> Scan<'a> {
     }
 
     pub fn finish(self) -> Result<Report> {
+        self.finish_records(false)
+    }
+
+    pub fn finish_records(self, used_text_batch: bool) -> Result<Report> {
         let mut report = Report::data(self.row, self.count, self.summary.is_some(), self.managed);
         if let Some(summary) = self.summary {
             report.failure_summary = Some(report::summary(
@@ -336,7 +356,38 @@ impl<'a> Scan<'a> {
                     .map(|(field, code, n)| (field, code.as_str(), n)),
             )?);
         }
+        // Compact only the final, ordered prefix. A fallback row anywhere
+        // in the scan can introduce findings outside the text protocol.
+        let compact = used_text_batch
+            && self.samples.len() >= 8
+            && self.samples.iter().all(|s| s.text_slot().is_some());
+        let mut templates = [None; 16];
+        let mut refs = Vec::<u32>::new();
+        if compact {
+            // Two words per retained sample fit in the existing 1536-byte
+            // per-issue staging allowance, alongside the bounded templates.
+            let words = self
+                .samples
+                .len()
+                .checked_mul(2)
+                .ok_or(CoreError::WorkspaceOverflow)?;
+            refs.try_reserve_exact(words)
+                .map_err(|_| allocation_error())?;
+        }
         for sample in self.samples.into_sorted_vec() {
+            if compact {
+                // Record indices come from a u32-length JS array. There are
+                // at most 16 templates, one per field and supported code.
+                let slot = sample.text_slot().expect("checked text prefix");
+                refs.push(sample.row as u32);
+                if let Some(index) = templates[slot] {
+                    refs.push(index);
+                    continue;
+                }
+                let index = report.errors.len() as u32;
+                templates[slot] = Some(index);
+                refs.push(index);
+            }
             let scope = if sample.location.depth == 0 {
                 "row"
             } else {
@@ -365,6 +416,9 @@ impl<'a> Scan<'a> {
             (issue.path, issue.path_truncated) = report::bounded_path(parts);
             issue.path_truncated |= sample.extra_name.is_some_and(|name| name.truncated());
             report.errors.push(issue);
+        }
+        if compact {
+            report.text_refs = Some(refs.into());
         }
         Ok(report)
     }

@@ -410,7 +410,7 @@ for (let i = 0; i < 129; i++) {
     [BigInt(at), 'f7', last ? 'invalid_unicode' : 'min_length']);
 }
 Object.freeze(textRows);
-for (const maxErrors of [0, 1, 127, 128, 129, 255, 258, 300]) {
+for (const maxErrors of [0, 1, 7, 8, 9, 127, 128, 129, 255, 258, 300]) {
   const opts = { trusted: true, maxErrors };
   const result = textPlan.validateRecords(textRows, opts);
   assert.equal(result.errorCount, 258n);
@@ -422,6 +422,40 @@ for (const maxErrors of [0, 1, 127, 128, 129, 255, 258, 300]) {
     { code: 'memory_budget' });
 }
 const emptyLabel = Object.freeze({ city: '', name: '' });
+// Finish a full 1,024-row prefix, then switch between isolated and
+// consecutive failures. A changed key interrupts the counting loop.
+const chunkRows = Array(4098).fill(label);
+for (const i of [1024, 1025, 2047, 2048, 2049, 4096, 4097]) chunkRows[i] = emptyLabel;
+chunkRows[2050] = { name: 'x', other: 'y' };
+trustedParity(labels, Object.freeze(chunkRows), 16);
+assert.deepEqual(labels.validateRecords(chunkRows, { trusted: true }).errors.map(e => e.row),
+  [1024n, 1025n, 2047n, 2048n, 2049n, 2050n, 4096n, 4097n].flatMap(i => [i, i]));
+
+// Templates must retain the declared name and bounded path, even when
+// aliases differ and multiple fields have the same displayed prefix.
+const longName = '💡'.repeat(80);
+const aliasedText = lc.object({
+  [longName + 'a']: nonempty.alias(trickyName),
+  [longName + 'b']: nonempty.alias('second'),
+}).compile();
+const repeatedText = Array.from({ length: 20 }, (_, i) => Object.freeze({
+  second: i % 2 ? '' : '\ud800', [trickyName]: i % 2 ? '\udfff' : '',
+}));
+const compactReport = aliasedText.validateRecords(repeatedText, { trusted: true });
+assert.deepEqual(compactReport, aliasedText.validateRecords(repeatedText));
+assert.equal(Object.hasOwn(compactReport, 'textRefs'), false);
+assert.equal(compactReport.errorCount, 40n);
+assert(Object.isFrozen(compactReport) && Object.isFrozen(compactReport.errors));
+for (const issue of compactReport.errors) {
+  assert(Object.isFrozen(issue) && Object.isFrozen(issue.path));
+  assert.equal(issue.pathTruncated, true);
+}
+assert.notEqual(compactReport.errors[0].path, compactReport.errors[4].path);
+assert.deepEqual(compactReport.errors.slice(0, 4).map(e => [e.row, e.fieldIndex, e.code]), [
+  [0n, 0, 'min_length'], [0n, 1, 'invalid_unicode'],
+  [1n, 0, 'invalid_unicode'], [1n, 1, 'min_length'],
+]);
+
 const interrupted = [label, emptyLabel, { city: '\ud800', name: '' }, { name: '🧪', city: 'x' },
   { name: 'abcde', city: '' }, { name: '', other: '' }, { ...label, city: 0 },
   { name: '\u8000', city: '\u5800' }, ...Array(140).fill(emptyLabel), label];

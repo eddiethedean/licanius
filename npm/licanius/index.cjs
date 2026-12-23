@@ -151,13 +151,36 @@ function native() {
   return addon;
 }
 
+// Rust has already ordered and capped these flat text findings. Expand
+// only their row and template references, keeping every public path private.
+function expandTextIssues(templates, refs) {
+  const errors = new Array(refs.length / 2);
+  for (let i = 0; i < refs.length; i += 2) {
+    const issue = templates[refs[i + 1]];
+    errors[i / 2] = Object.freeze({
+      row: BigInt(refs[i]), fieldIndex: issue.fieldIndex, field: issue.field,
+      component: null, ruleId: null, sourceIndex: null, sourceName: null,
+      expectedType: null, actualType: null, code: issue.code, scope: issue.scope,
+      path: Object.freeze(issue.path.slice()), pathTruncated: issue.pathTruncated,
+    });
+  }
+  return errors;
+}
+
 function immutable(report, encodedIpcBytes = 0, adapter = 'arrow') {
   const { errorCount = null, stage = null, unsupported = null, failureSummary = null } = report;
-  const errors = report.errors.map(issue => Object.freeze({
-    row: null, fieldIndex: null, field: null, component: null, ruleId: null,
-    sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
-    ...issue, path: Object.freeze(issue.path),
-  }));
+  let errors;
+  if (Object.hasOwn(report, 'textRefs')) {
+    const { textRefs, ...rest } = report;
+    errors = expandTextIssues(report.errors, textRefs);
+    report = rest;
+  } else {
+    errors = report.errors.map(issue => Object.freeze({
+      row: null, fieldIndex: null, field: null, component: null, ruleId: null,
+      sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
+      ...issue, path: Object.freeze(issue.path),
+    }));
+  }
   const groups = failureSummary?.map(entry => Object.freeze({ fieldIndex: null, field: null, ...entry }));
   const status = errorCount === null ? 'unsupported' : errorCount === 0n ? 'valid' : 'invalid';
   return Object.freeze({

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use licanius_core::{
     BoundedText, CoreError, SchemaIssueCode, SchemaReport, dataset, nested::Segment,
 };
-use napi::bindgen_prelude::{BigInt, Either};
+use napi::bindgen_prelude::{BigInt, Either, Uint32Array};
 use napi_derive::napi;
 
 use crate::{
@@ -53,6 +53,9 @@ pub struct Report {
     pub error_count: Option<BigInt>,
     pub stage: Option<String>,
     pub errors: Vec<Issue>,
+    // Private record transport. When present, errors holds templates and
+    // each pair here identifies a row and its template in report order.
+    pub text_refs: Option<Uint32Array>,
     pub failure_summary: Option<Vec<FailureCount>>,
     pub unsupported: Option<UnsupportedReason>,
     pub managed_bytes: f64,
@@ -71,6 +74,7 @@ impl Report {
             error_count: None,
             stage: None,
             errors: Vec::new(),
+            text_refs: None,
             failure_summary: None,
             unsupported: Some(UnsupportedReason {
                 feature: reason.feature.to_owned(),
@@ -91,6 +95,7 @@ impl Report {
             error_count: Some(count.into()),
             stage: Some("data".to_owned()),
             errors: Vec::new(),
+            text_refs: None,
             failure_summary: summarize.then(Vec::new),
             unsupported: None,
             managed_bytes: managed as f64,

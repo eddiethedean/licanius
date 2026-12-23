@@ -100,32 +100,45 @@ function shortTextScanner(keys, scan) {
 
   // Only encode complete, exact-shape rows. Zero delegates ambiguous
   // successes, long values and irregular rows to the existing scanner.
-  function failures(row) {
-    if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) return 0;
-    let size = 0;
-    for (const key in row) size++;
-    if (size !== keys.length) return 0;
-    let bits = 0;
-    for (let j = 0; j < keys.length; j++) {
-      const value = row[keys[j]];
-      if (typeof value !== 'string' || value.length > 4) return 0;
-      if (!value.length) bits |= 1 << j;
-      else if (!value.isWellFormed()) bits |= 1 << (8 + j);
+  const tooLong = vars.map(v => `${v}.length > 4`).join(' || ');
+  const failureBits = vars.map((v, i) =>
+    `(!${v}.length ? ${1 << i} : ${v}.isWellFormed() ? 0 : ${1 << (8 + i)})`);
+  const failures = new Function('keys', `
+    "use strict";
+    ${bindings.join('\n')}
+    return function failures(row) {
+      if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) return 0;
+      ${reads.join('\n')}
+      if (${wrongType} || ${tooLong}) return 0;
+      let size = 0;
+      for (const key in row) size++;
+      if (size !== ${keys.length}) return 0;
+      return ${failureBits.join(' | ')};
     }
-    return bits;
-  }
+  `)(keys);
 
   return function scanShort(rows, start, end, countOnly) {
     let i = start, count = 0, used = 0;
-    let issues;
+    let issues, lastFailure;
     while (i < end) {
-      i = prefix(rows, i, end);
-      if (i === end) break;
+      // Chunk the generated loop without crossing the native boundary.
+      const stop = Math.min(i + 1024, end);
+      i = prefix(rows, i, stop);
+      if (i === stop) continue;
       let bits = failures(rows[i]);
       if (!bits) break;
       if (countOnly) {
-        // Let the general counting loop handle consecutive failures.
-        if (i + 1 < end && failures(rows[i + 1])) break;
+        // Detect consecutive failures without inspecting the next row.
+        // The second row belongs to the general scanner, not both loops.
+        if (lastFailure === i - 1) {
+          const tail = scan(rows, i, end, true);
+          if (tail) {
+            i += tail[1];
+            count += tail[2];
+          }
+          break;
+        }
+        lastFailure = i;
         while (bits) {
           count++;
           bits &= bits - 1;
