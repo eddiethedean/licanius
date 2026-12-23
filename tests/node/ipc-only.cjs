@@ -353,9 +353,37 @@ trustedParity(lc.object({ entry: lc.object({ '0': lc.uint8() }) }),
 // Straddle the short-string cutoff with valid pairs and lone surrogates.
 trustedParity(lc.object({ text: lc.string() }), [
   { text: '' }, { text: '\ud7ff\ue000' }, { text: '李'.repeat(32) },
+  { text: '\u8000\u5800' }, // combined bits look like a surrogate
   { text: 'a'.repeat(30) + '🧪' }, { text: 'a'.repeat(31) + '🧪' },
   { text: '\ud800a' }, { text: 'a'.repeat(31) + '\udfff' }, { text: 'a'.repeat(32) + '\ud800' },
 ], 3);
+// Check fixed one-key objects before and after the detail cap. Null is
+// allowed here, but an absent key or a second key still needs diagnostics.
+const singleKey = lc.object({ customer: lc.object({ name: lc.string().nullable() }).nullable() });
+trustedParity(singleKey, [
+  {}, { customer: null }, { customer: {} }, { customer: { name: null } },
+  { customer: { other: 'x' } }, { customer: { name: 'ok', other: 'x' } },
+  { customer: { name: 'ok' }, other: 'x' },
+], 6);
+const customer = lc.object({ customer: lc.object({ id: lc.uint32(), name: lc.string() }) });
+trustedParity(customer, [
+  0, -0, 2 ** 31, 2 ** 32 - 1, -1, 2 ** 32, 2 ** 32 + 1, 1.5, NaN, Infinity, 1n, '1',
+].map(id => ({ customer: { id, name: '李' } })), 8);
+trustedParity(lc.object({ id: lc.uint32().gt(1).le(6).multipleOf(2), tag: lc.string() }),
+  [0, 1, 2, 3, 6, 8].map(id => ({ id, tag: 'ok' })), 4);
+// Exceed the per-string estimate without exceeding the real byte limit.
+// The nullable field and a multibyte key still contribute their key bytes.
+const split = lc.object({ a: lc.string(), b: lc.string().alias('李').nullable() });
+const share = Math.floor((1048576 - 4) / 6);
+trustedParity(split, [
+  { a: '李'.repeat(share), 李: '李'.repeat(share) },
+  { a: 'x'.repeat(share + 1), 李: null },
+  { a: 'x'.repeat(1048576 - 4), 李: '' },
+], 0);
+for (const trusted of [false, true]) {
+  assert.throws(() => split.validateRecord({ a: 'x'.repeat(1048576 - 3), 李: '' },
+    { trusted, maxErrors: 0 }), { code: 'limit_exceeded' });
+}
 trustedParity(lc.object({
   a: lc.string().exactLength(2).exactByteLength(5),
   b: lc.string().notBlank(),

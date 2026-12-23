@@ -27,9 +27,42 @@ function wellFormed(text) {
   return true;
 }
 
+function fixedTextWellFormed(text) {
+  if (text.length > 32) return text.isWellFormed();
+  // Every surrogate has all the bits in 0xd800 set. Unrelated code units
+  // can also set them in combination, so verify every possible match.
+  let bits = 0;
+  for (let i = 0; i < text.length; i++) bits |= text.charCodeAt(i);
+  return (bits & 0xd800) !== 0xd800 || text.isWellFormed();
+}
+
+// With no lists, counting the full tree (including nullable subtrees)
+// bounds both members and key bytes. Divide the remaining payload among
+// text fields at three UTF-8 bytes per UTF-16 unit. Crossing this estimate
+// only delegates a row to the exact reader, never rejects it.
+function fixedTextLimit(root, maxMembers, maxPayload) {
+  let members = 0;
+  let keyBytes = 0;
+  let strings = 0;
+  function visit(field) {
+    if (++members > maxMembers || field.kind === 'array') return false;
+    if (field.kind === 'text') strings++;
+    if (field.kind !== 'object') return true;
+    for (const child of field.fields) {
+      keyBytes += Buffer.byteLength(child.key);
+      if (keyBytes > maxPayload || !visit(child)) return false;
+    }
+    return true;
+  }
+  if (!visit(root) || !strings) return null;
+  return Math.floor((maxPayload - keyBytes) / (3 * strings));
+}
+
 // Only template syntax and compiler-owned indices enter the generated source.
 // Names, bounds, BigInts, membership sets and string literals are closure data.
 function compile(root, { maxDepth, maxMembers, maxPayload }) {
+  const textLimit = fixedTextLimit(root, maxMembers, maxPayload);
+  const fixed = textLimit !== null;
   const names = [];
   const values = [];
   const constants = [];
@@ -65,7 +98,8 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
       fallback(`typeof ${v} !== 'string'`);
       // Three bytes per UTF-16 unit is an upper bound. Near the limit
       // delegate to the snapshot for exact UTF-8 payload accounting.
-      fallback(`(payload -= 3 * ${v}.length) < 0`);
+      if (fixed) fallback(`${v}.length > ${textLimit}`);
+      else fallback(`(payload -= 3 * ${v}.length) < 0`);
       checks.push(`wellFormed(${v})`);
       if (field.min === 1 && field.max == null) {
         checks.push(`${v}.length !== 0`);
@@ -90,6 +124,10 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
         if (kind === 'f32' || kind === 'f64') {
           checks.push(`Number.isFinite(${v})`);
           if (kind === 'f32') checks.push(`Math.fround(${v}) === ${v}`);
+        } else if (fixed && kind === 'u32') {
+          // Only an in-range integer is unchanged by the unsigned shift.
+          // Apply all declared constraints to the original Number.
+          checks.push(`typeof ${v} === 'number' && (${v} >>> 0) === ${v}`);
         } else {
           checks.push(big ? `typeof ${v} === 'bigint'` : `Number.isInteger(${v})`);
           const [low, high] = domains[kind];
@@ -127,15 +165,26 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
     if (field.kind === 'object') {
       fallback(`${v} === null || typeof ${v} !== 'object' || Array.isArray(${v}) || ArrayBuffer.isView(${v})`);
       const keys = field.fields.map(child => constant(child.key));
-      const keyBytes = field.fields.reduce((n, child) => n + Buffer.byteLength(child.key), 0);
       // All fields are required, even nullable ones. After the prototype
       // guard, a missing key reads as undefined and forces a full row
       // recheck, even in count-only mode. Equal width then rules out extras.
       for (const child of field.fields) names.push(child.key);
-      const size = 'size' + id;
-      lines.push(`let ${size} = 0; for (const key in ${v}) ++${size};`);
-      fallback(`${size} !== ${keys.length}`);
-      fallback(`(remaining -= ${keys.length}) < 0 || (payload -= ${keyBytes}) < 0`);
+      if (fixed && keys.length === 1) {
+        // The required read below handles an empty object.
+        lines.push(`let seen${id} = false;
+          for (const key in ${v}) {
+            if (seen${id}) break scanRows;
+            seen${id} = true;
+          }`);
+      } else {
+        const size = 'size' + id;
+        lines.push(`let ${size} = 0; for (const key in ${v}) ++${size};`);
+        fallback(`${size} !== ${keys.length}`);
+      }
+      if (!fixed) {
+        const keyBytes = field.fields.reduce((n, child) => n + Buffer.byteLength(child.key), 0);
+        fallback(`(remaining -= ${keys.length}) < 0 || (payload -= ${keyBytes}) < 0`);
+      }
       for (const [i, child] of field.fields.entries()) {
         if (!emit(child, `${v}[${keys[i]}]`, depth + 1)) return false;
       }
@@ -168,7 +217,7 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
         }
         return i === start ? null : [6, i - start, count];
       };
-    `)(values, points, Buffer.byteLength, nonBlank, wellFormed);
+    `)(values, points, Buffer.byteLength, nonBlank, fixed ? fixedTextWellFormed : wellFormed);
     return { scan, names };
   } catch (error) {
     if (error instanceof EvalError) return null;

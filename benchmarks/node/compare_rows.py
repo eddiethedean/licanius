@@ -91,8 +91,11 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True, help="Verified Node candidate bundle directory")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--records-only", action="store_true", help="Skip raw JSON timings")
+    parser.add_argument("--long-warmup", action="store_true",
+                        help="Use five processes with ten warmups and fifteen measured calls each")
     parser.add_argument("--case", type=parse_case, action="append")
     args = parser.parse_args()
+    processes, warmups, repetitions = (5, 10, 15) if args.long_warmup else (3, 2, 5)
     project = args.project.resolve()
     bundle = args.bundle.resolve()
     manifest = json.loads((bundle / "manifest.json").read_text())
@@ -118,7 +121,8 @@ def main():
         "status": "local synthetic installed-package comparison",
         "artifact": manifest,
         "command": sys.argv,
-        "configuration": {"seed": SEED, "processes": 3, "warmups": 2, "repetitions": 5, "rss_interval_ms": 1},
+        "configuration": {"seed": SEED, "processes": processes, "warmups": warmups,
+                          "repetitions": repetitions, "rss_interval_ms": 1},
         "input_boundaries": {
             "records": "Prepared JavaScript objects to exact count and capped ordered findings.",
             "json": "Existing UTF-8 bytes through parsing, validation and report. Peers use JSON.parse.",
@@ -163,7 +167,7 @@ def main():
         paths = {case.fixture_name: write_records(case, Path(tmp)) for case in cases}
         for fixture, path in paths.items():
             description["fixtures"][fixture] = {"bytes": path.stat().st_size, "sha256": digest(path)}
-        for trial in range(3):
+        for trial in range(processes):
             order = jobs.copy()
             randomizer.shuffle(order)
             for case, route, engine in order:
@@ -172,7 +176,7 @@ def main():
                     "engine": engine, "layout": case.layout, "extended": case.layout in EXTENDED,
                     "fixture": str(paths[case.fixture_name]),
                     "rows": case.rows, "cap": case.cap, "parseJson": route == "json",
-                    "warmups": 2, "repetitions": 5,
+                    "warmups": warmups, "repetitions": repetitions,
                 }
                 command = ["node", str(project / "peers.mjs"), json.dumps(settings)]
                 result = run_worker(command, 0.001, os.environ.copy())

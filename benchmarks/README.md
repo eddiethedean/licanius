@@ -160,6 +160,13 @@ strings, then every engine receives prepared BigInts before warmup. Ajv uses
 a custom keyword and Typia uses explicit BigInt expressions. The harness
 checks endpoints and compares exact totals and ordered paths to the oracle.
 
+By default each case runs in three fresh processes per engine with two
+warmups and five measured calls each. To check sensitivity to JIT warmup,
+repeat the valid and sparse string and nested object cases with
+`--long-warmup` and a separate output file. This uses five processes,
+ten warmups and fifteen measured calls each. Compare engines within each
+protocol and keep the results separate.
+
 ### Native Node.js prototype
 
 The isolated Node-API addon calls the same `licanius-core` schema, Arrow execution, and workspace planner as the Python binding. Its synchronous JavaScript wrapper accepts trusted, uncompressed Arrow IPC streams or Apache Arrow JS tables. The prototype supports strict UInt32, UInt64, Float64, and Bool columns, value nullability, and inclusive numeric bounds. Schema bounds are supplied as strings so a UInt64 bound can be declared exactly. The limit is 128 MiB of IPC per input, 4,096 record batches, 64 fields, and a cap of 1,024 diagnostics. The schema and managed scratch are distinct from IPC buffers, decoded input, and JavaScript report objects. This is an experimental benchmark interface. [Node-API addon source](https://github.com/eddiethedean/licanius/tree/75b2c0db877ba3850a1c0cb4f828eba1e2591637/benchmarks/cross_language/node_prototype)
