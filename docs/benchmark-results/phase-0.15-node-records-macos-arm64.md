@@ -1,6 +1,68 @@
 # Phase 0.15 Node records and JSON benchmarks
 
+## Trusted record key and string optimizations
+
+On one million prepared orders, trusted Licanius took **29.38 ms for valid rows** and **30.08 ms for sparse failures**. Typia took 32.03 ms and 35.64 ms respectively. The three process medians for Licanius were all below Typia's on both workloads. For sparse orders, the prior trusted scanner took 92.50 ms on the same input.
+
+Trusted Licanius had the lowest median on 18 of 21 workloads. Typia led on valid and sparse strings and valid nested objects. Some differences at 100K rows are small. For sparse BigInts, sparse arrays and valid numeric rows, the process ranges overlap.
+
+The [trusted scanner](../phases/0.15.md#trusted-record-access) counts enumerable keys and reads each required field. A missing field sends the row to the checked reader, even when an extra key preserves the count. The scanner checks for inherited names at each call. It also checks short strings for surrogate code units before using the built-in Unicode validator. These changes were measured together. Default access still checks descriptors.
+
+### Prepared records to report
+
+Times are milliseconds. Parentheses show the range of the three process medians for trusted Licanius and Typia. The prior trusted column comes from [the earlier installed package](#extended-trusted-records) at `db57396c`. The harness and all 20 shared fixtures have identical hashes across runs. The 1M valid orders case is new.
+
+| Workload | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Order, 1M valid | — | 2864.64 | 29.38 (27.67–30.89) | 127.40 | 32.03 (32.03–32.23) | 275.14 |
+| Order, 1M sparse | 92.50 | 2866.14 | 30.08 (28.23–32.10) | 123.96 | 35.64 (35.58–36.12) | 279.10 |
+| Numeric control, 1M sparse | 10.27 | 137.32 | 6.19 (6.18–6.23) | 37.18 | 13.84 (13.78–13.85) | 88.21 |
+| Strings, 100K valid | 2.45 | 80.97 | 1.03 (1.01–1.03) | 3.56 | 0.72 (0.70–0.73) | 5.20 |
+| Strings, 100K sparse | 2.70 | 82.97 | 1.29 (1.27–1.31) | 3.80 | 1.20 (1.16–1.25) | 6.16 |
+| Strings, 100K dense | 2.82 | 77.63 | 0.88 (0.84–0.88) | 4.16 | 7.32 (7.32–7.33) | 110.86 |
+| BigInt, 100K valid | 1.24 | 74.29 | 1.12 (1.05–1.13) | 2.82 | 1.17 (1.15–1.20) | 7.59 |
+| BigInt, 100K sparse | 1.73 | 74.06 | 1.33 (1.30–1.35) | 3.00 | 1.35 (1.31–1.44) | 8.03 |
+| BigInt, 100K dense | 1.65 | 78.18 | 1.11 (1.06–1.11) | 4.48 | 7.36 (7.31–7.40) | 115.59 |
+| Nested object, 100K valid | 2.03 | 108.18 | 1.27 (1.25–1.89) | 4.48 | 1.20 (1.19–1.21) | 9.14 |
+| Nested object, 100K sparse | 2.53 | 107.49 | 1.50 (1.49–1.51) | 4.82 | 1.57 (1.56–1.68) | 9.95 |
+| Nested object, 100K dense | 2.36 | 105.21 | 1.13 (1.13–1.15) | 5.96 | 20.36 (20.09–20.56) | 125.29 |
+| Array, 100K valid | 1.21 | 99.94 | 0.93 (0.92–0.93) | 1.81 | 0.96 (0.96–1.06) | 15.68 |
+| Array, 100K sparse | 1.39 | 98.50 | 0.96 (0.93–1.19) | 2.10 | 1.11 (1.11–1.15) | 16.89 |
+| Array, 100K dense | 1.32 | 102.62 | 0.89 (0.88–0.93) | 4.74 | 24.39 (23.97–25.30) | 136.83 |
+| Order, 100K valid | 9.14 | 285.54 | 2.91 (2.75–2.98) | 12.69 | 3.20 (3.17–3.33) | 27.84 |
+| Order, 100K sparse | 9.59 | 286.54 | 3.23 (3.09–3.30) | 12.46 | 3.68 (3.66–3.77) | 27.95 |
+| Order, 100K dense | 9.25 | 293.92 | 3.16 (3.16–3.24) | 14.25 | 24.64 (24.30–24.85) | 157.80 |
+| Numeric control, 100K valid | 1.12 | 13.88 | 0.79 (0.76–0.79) | 3.23 | 0.81 (0.77–1.33) | 7.82 |
+| Numeric control, 100K sparse | 1.26 | 14.22 | 1.05 (1.01–1.09) | 3.84 | 1.60 (1.53–1.63) | 8.84 |
+| Numeric control, 100K dense | 1.69 | 16.94 | 0.94 (0.92–0.95) | 5.13 | 8.21 (8.16–8.26) | 115.35 |
+
+Trusted medians fell on every shared fixture. The largest increase in default median time was 2.8% on dense BigInts. No matched control exceeded the phase's 10% regression threshold.
+
+### Measurement details
+
+All 1,575 timed calls matched the independent oracle for validity, exact count and the first 100 findings in order. The [workload definitions](#workloads-and-limits) describe the injected failures, peer path normalization and rule differences. Each mixed order has a BigInt ID, a nested customer and two items. All engines received prepared BigInts. Ajv used a custom range keyword. The string fixtures cover nonempty text in the Basic Multilingual Plane. Timings exclude parsing, schema compilation and warmup.
+
+This local synthetic comparison used one Apple M4 Pro Mac mini with 24 GiB RAM, macOS 26.7.3, Node 26.7.0, Rust 1.96.0, Ajv 8.20.0, Typia 12.2.1 and Zod 4.6.7. Each combination used three fresh processes with two warmups and five timed calls per process. The run used seed 20261223 to shuffle jobs. Each cell reports the median of process medians.
+
+Both Licanius modes reserved 4,417,696 managed bytes per call on the five extended schemas and 4,548,768 on the numeric control. Managed capacity stayed constant at cap 100 from 100K to 1M orders. The table shows median process RSS after warmup and median sampled peak RSS in MiB. These figures include the input and VM. The external sampler targets 1 ms and can miss short peaks.
+
+| Workload | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Strings, 100K sparse | 92.4 → 108.8 | 81.9 → 82.0 | 93.0 → 124.0 | 91.2 → 92.5 | 113.7 → 114.2 |
+| BigInt, 100K sparse | 118.3 → 118.3 | 97.6 → 97.7 | 119.1 → 120.2 | 112.6 → 118.8 | 123.1 → 123.2 |
+| Nested object, 100K sparse | 112.5 → 112.8 | 84.6 → 84.8 | 97.5 → 97.5 | 95.1 → 96.6 | 117.5 → 118.4 |
+| Array, 100K sparse | 107.9 → 109.5 | 78.9 → 79.7 | 101.3 → 109.6 | 99.8 → 108.2 | 114.7 → 138.1 |
+| Order, 100K sparse | 187.8 → 187.8 | 140.7 → 152.8 | 189.2 → 193.3 | 185.8 → 230.0 | 197.4 → 198.0 |
+| Numeric control, 100K sparse | 89.2 → 105.9 | 76.6 → 77.2 | 94.6 → 95.1 | 88.7 → 122.7 | 111.2 → 111.8 |
+| Order, 1M valid | 786.9 → 787.1 | 775.9 → 776.0 | 786.5 → 787.3 | 786.4 → 786.5 | 792.0 → 792.1 |
+| Order, 1M sparse | 787.1 → 787.3 | 777.0 → 777.0 | 789.9 → 790.1 | 787.0 → 787.2 | 796.7 → 803.1 |
+| Numeric control, 1M sparse | 267.3 → 300.0 | 234.3 → 235.0 | 243.8 → 244.0 | 237.3 → 237.7 | 256.6 → 278.3 |
+
+The [benchmark harness](../../benchmarks/README.md#phase-015-node-records-and-json) ran the installed release-profile tarball from `3ce77fdfd47dc21a359a5ed5e487f667266c5504` with SHA-256 `b96680e7913e5b9f9ac0f8cb3ef5a16bf114a01938279f1f1760930d5b4ac96f`. The [raw results](phase-0.15-node-tuned-macos-arm64.json.gz) include commands, fixture hashes, timings, reports and RSS. Compressed SHA-256 is `ee407821cb29ee0b7207653346eccf4beadb3088ce6d5e1b6c3035dfa84cbf2b`.
+
 ## Extended trusted records
+
+This earlier run measured the first extended scanner at `db57396c`.
 
 On one million prepared orders with sparse failures, [trusted access](../phases/0.15.md#trusted-record-access) took **92.50 ms**. Typia took 35.54 ms, Ajv 123.16 ms and Zod 279.08 ms. Each order combined a full-width BigInt ID, a nested customer and an array of two line items.
 
