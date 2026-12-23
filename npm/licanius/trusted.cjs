@@ -65,47 +65,84 @@ function nonemptyTextOnly(field) {
     field.contains == null && !field.members;
 }
 
-// Test a block of short strings together. A surrogate anywhere sets all
-// bits of 0xd800. Different characters can also set them collectively, so
-// only commit an unambiguous block. Bound speculative reads on fallback.
+// The hot loop verifies a prefix of short strings. A surrogate always sets
+// every bit in 0xd800. Other code units can set those bits collectively,
+// so classify the exceptional row exactly before reporting any failure.
 function shortTextScanner(keys, scan) {
   const vars = keys.map((_, i) => 'v' + i);
   const bindings = vars.map((v, i) => `const k${i} = keys[${i}];`);
   const reads = vars.map((v, i) => `const ${v} = row[k${i}];`);
   const wrongType = vars.map(v => `typeof ${v} !== 'string'`).join(' || ');
-  // Lengths 1..4 become 0..3. An empty string or any longer value
-  // sets a bit above the low two in the combined length test.
+  // Lengths 1..4 become 0..3. Empty or longer strings set higher bits.
   const lengths = vars.map(v => `(${v}.length - 1)`).join(' | ');
   const checks = vars.map(v => `
     mask |= ${v}.charCodeAt(0);
     if (${v}.length > 1) mask |= ${v}.charCodeAt(1);
     if (${v}.length > 2) mask |= ${v}.charCodeAt(2) | ${v}.charCodeAt(${v}.length - 1);`);
-  return new Function('keys', 'scan', `
+  const prefix = new Function('keys', `
     "use strict";
     ${bindings.join('\n')}
-    return function scanShort(rows, start, end, countOnly) {
-      let verified = start;
-      while (verified < end) {
-        const stop = Math.min(verified + 256, end);
-        let i = verified, mask = 0;
-        for (; i < stop; i++) {
-          const row = rows[i];
-          if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) break;
-          ${reads.join('\n')}
-          if (${wrongType} || (${lengths}) >>> 2) break;
-          ${checks.join('\n')}
-          let size = 0;
-          for (const key in row) size++;
-          if (size !== ${keys.length}) break;
-        }
-        if ((mask & 0xd800) === 0xd800) break;
-        verified = i;
-        if (i < stop) break;
+    return function prefix(rows, i, end) {
+      for (; i < end; i++) {
+        const row = rows[i];
+        if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) break;
+        ${reads.join('\n')}
+        if (${wrongType} || (${lengths}) >>> 2) break;
+        let mask = 0;
+        ${checks.join('\n')}
+        let size = 0;
+        for (const key in row) size++;
+        if (size !== ${keys.length} || (mask & 0xd800) === 0xd800) break;
       }
-      if (verified === start) return scan(rows, start, end, countOnly);
-      return [6, verified - start, 0];
+      return i;
     };
-  `)(keys, scan);
+  `)(keys);
+
+  // Only encode complete, exact-shape rows. Zero delegates ambiguous
+  // successes, long values and irregular rows to the existing scanner.
+  function failures(row) {
+    if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) return 0;
+    let size = 0;
+    for (const key in row) size++;
+    if (size !== keys.length) return 0;
+    let bits = 0;
+    for (let j = 0; j < keys.length; j++) {
+      const value = row[keys[j]];
+      if (typeof value !== 'string' || value.length > 4) return 0;
+      if (!value.length) bits |= 1 << j;
+      else if (!value.isWellFormed()) bits |= 1 << (8 + j);
+    }
+    return bits;
+  }
+
+  return function scanShort(rows, start, end, countOnly) {
+    let i = start, count = 0, used = 0;
+    let issues;
+    while (i < end) {
+      i = prefix(rows, i, end);
+      if (i === end) break;
+      let bits = failures(rows[i]);
+      if (!bits) break;
+      if (countOnly) {
+        // Let the general counting loop handle consecutive failures.
+        if (i + 1 < end && failures(rows[i + 1])) break;
+        while (bits) {
+          count++;
+          bits &= bits - 1;
+        }
+      } else {
+        // Up to 64 (absolute row, field masks) pairs per native callback.
+        issues ??= new Uint32Array(128);
+        issues[used++] = i;
+        issues[used++] = bits;
+      }
+      i++;
+      if (used === 128) break;
+    }
+    if (i === start) return scan(rows, start, end, countOnly);
+    if (issues) return [7, i - start, issues.subarray(0, used)];
+    return [6, i - start, count];
+  };
 }
 
 // Only template syntax and compiler-owned indices enter the generated source.

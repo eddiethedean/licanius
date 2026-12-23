@@ -357,8 +357,7 @@ trustedParity(lc.object({ text: lc.string() }), [
   { text: 'a'.repeat(30) + '🧪' }, { text: 'a'.repeat(31) + '🧪' },
   { text: '\ud800a' }, { text: 'a'.repeat(31) + '\udfff' }, { text: 'a'.repeat(32) + '\ud800' },
 ], 3);
-// Cross multiple short-string blocks. A combined mask can match a
-// surrogate even when the contributing characters are in different rows.
+// Exercise the short-string scanner and transitions to general validation.
 const nonempty = lc.string().minLength(1);
 const labels = lc.object({ name: nonempty, city: nonempty }).compile();
 const label = Object.freeze({ name: 'Mina', city: '東京' });
@@ -395,6 +394,44 @@ for (const constrained of [nonempty.maxLength(1), nonempty.maxByteLength(2),
 trustedParity(lc.object({ value: nonempty.notBlank() }), [{ value: ' ' }], 1);
 assert.throws(() => labels.validateRecord({ name: 'x'.repeat(1048576), city: 'y' },
   { trusted: true, maxErrors: 0 }), { code: 'limit_exceeded' });
+
+// Cross two batches of 64 failing rows, splitting some rows at the cap.
+// The first and last fields use opposite ends of both eight-bit masks.
+const textKeys = Array.from({ length: 8 }, (_, i) => 'f' + i);
+const textPlan = lc.object(Object.fromEntries(textKeys.map(k => [k, nonempty]))).compile();
+const textRow = Object.freeze(Object.fromEntries(textKeys.map(k => [k, 'x'])));
+const textRows = Array(1300).fill(textRow);
+const textFindings = [];
+for (let i = 0; i < 129; i++) {
+  const at = 9 + 10 * i;
+  const first = i % 2 ? '' : 'x\ud800', last = i % 2 ? '\udfff' : '';
+  textRows[at] = Object.freeze({ ...textRow, f0: first, f7: last });
+  textFindings.push([BigInt(at), 'f0', first ? 'invalid_unicode' : 'min_length'],
+    [BigInt(at), 'f7', last ? 'invalid_unicode' : 'min_length']);
+}
+Object.freeze(textRows);
+for (const maxErrors of [0, 1, 127, 128, 129, 255, 258, 300]) {
+  const opts = { trusted: true, maxErrors };
+  const result = textPlan.validateRecords(textRows, opts);
+  assert.equal(result.errorCount, 258n);
+  assert.equal(result.rowsExamined, 1300n);
+  assert.deepEqual(result.errors.map(e => [e.row, e.path[0], e.code]), textFindings.slice(0, maxErrors));
+  assert.deepEqual(result, textPlan.validateRecords(textRows, { maxErrors }));
+  assert.deepEqual(textPlan.validateRecords(textRows, { ...opts, memoryBudgetBytes: result.managedBytes }), result);
+  assert.throws(() => textPlan.validateRecords(textRows, { ...opts, memoryBudgetBytes: result.managedBytes - 1 }),
+    { code: 'memory_budget' });
+}
+const emptyLabel = Object.freeze({ city: '', name: '' });
+const interrupted = [label, emptyLabel, { city: '\ud800', name: '' }, { name: '🧪', city: 'x' },
+  { name: 'abcde', city: '' }, { name: '', other: '' }, { ...label, city: 0 },
+  { name: '\u8000', city: '\u5800' }, ...Array(140).fill(emptyLabel), label];
+trustedParity(labels, interrupted, 289);
+assert.deepEqual(labels.validateRecords(interrupted, { trusted: true, summarize: true }),
+  labels.validateRecords(interrupted, { summarize: true }));
+for (const maxErrors of [0, 100]) {
+  assert.throws(() => labels.validateRecords([emptyLabel, label, { name: '', city: 'x'.repeat(1048576) }],
+    { trusted: true, maxErrors }), { code: 'limit_exceeded' });
+}
 
 // Check fixed one-key objects before and after the detail cap. Null is
 // allowed here, but an absent key or a second key still needs diagnostics.

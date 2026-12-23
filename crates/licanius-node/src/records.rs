@@ -4,7 +4,8 @@ use licanius_core::{CompiledField, ErrorCode, PrimitiveType, ScalarValue, nested
 use napi::{
     Env, JsString, ValueType,
     bindgen_prelude::{
-        Array, BigInt, Float64ArraySlice, FnArgs, FromNapiValue, Function, Uint8ArraySlice, Unknown,
+        Array, BigInt, Float64ArraySlice, FnArgs, FromNapiValue, Function, Uint8ArraySlice,
+        Uint32ArraySlice, Unknown,
     },
 };
 
@@ -67,6 +68,20 @@ pub fn validate<'env>(
             let count_only = scan.count_only();
             let input = snapshot.call((index, count_only).into())?;
             let container = descriptor(input)?;
+            if let Some((7, run)) = container {
+                let rows = get::<u32>(&run, 1)?;
+                if !trusted
+                    || contract.host.trusted.is_none()
+                    || options.summarize
+                    || count_only
+                    || rows == 0
+                    || rows > length - index
+                {
+                    return Err(fail("invalid_records", "invalid trusted text run").into());
+                }
+                let issues: Uint32ArraySlice<'_> = get(&run, 2)?;
+                return text_run(&mut scan, index + rows, &issues);
+            }
             if let Some((6, run)) = container {
                 let rows = get::<u32>(&run, 1)?;
                 let failures = crate::size(get(&run, 2)?)? as u64;
@@ -118,6 +133,59 @@ pub fn validate<'env>(
         })?;
     }
     Ok(scan.finish()?)
+}
+
+// The private text scanner emits at most 64 (absolute row, field masks)
+// pairs. The 512-byte buffer fits in RECORD_WORKSPACE in place of a row
+// descriptor. Bits 0..7 mark empty strings, bits 8..15 unpaired surrogates.
+fn text_run(scan: &mut Scan<'_>, end: u32, issues: &[u32]) -> napi::Result<()> {
+    let invalid = || fail("invalid_records", "invalid trusted text diagnostics");
+    let Node::Struct { fields, .. } = scan.contract.host.tree.as_ref() else {
+        return Err(invalid().into());
+    };
+    if scan.contract.nested.is_some()
+        || !(1..=8).contains(&fields.len())
+        || issues.is_empty()
+        || issues.len() > 128
+        || !issues.len().is_multiple_of(2)
+    {
+        return Err(invalid().into());
+    }
+    for pair in issues.chunks_exact(2) {
+        let row = pair[0];
+        let empty = pair[1] & 0xff;
+        let malformed = pair[1] >> 8;
+        let mut failed = empty | malformed;
+        if u64::from(row) < scan.row
+            || row >= end
+            || failed == 0
+            || failed >> fields.len() != 0
+            || empty & malformed != 0
+        {
+            return Err(invalid().into());
+        }
+        scan.row = u64::from(row);
+        while failed != 0 {
+            let index = failed.trailing_zeros() as usize;
+            failed &= failed - 1;
+            let field = scan.contract.schema.field(index).ok_or_else(invalid)?;
+            if field.spec().primitive != PrimitiveType::Utf8 {
+                return Err(invalid().into());
+            }
+            let code = if empty & (1 << index) != 0 {
+                scan.text(index, "")?.ok_or_else(invalid)?
+            } else {
+                ErrorCode::InvalidUnicode
+            };
+            scan.record(
+                Location::default().field(fields[index].name_id, index),
+                code,
+            )?;
+        }
+        scan.row += 1;
+    }
+    scan.row = u64::from(end);
+    Ok(())
 }
 
 // The JS producer emits (kind, value) pairs in primary binding order.
