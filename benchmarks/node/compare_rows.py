@@ -26,8 +26,10 @@ CASES = ("rows:100000:valid:100", "rows:100000:sparse:100", "rows:100000:dense:1
          "rows:1000000:sparse:100")
 
 
+STRING_LAYOUTS = ("strings", "unique", "mixed")
 EXTENDED = {
-    "strings": (("name", "min_length"), ("city", "min_length")),
+    **{layout: (("name", "min_length"), ("city", "min_length")) for layout in STRING_LAYOUTS},
+    "surrogates": (("name", "invalid_unicode"), ("city", "invalid_unicode")),
     "bigint": (("id", "lower_bound"), ("cents", "lower_bound")),
     "nested": (("customer.id", "lower_bound"), ("customer.name", "min_length")),
     "arrays": (("values.1", "lower_bound"), ("values.3", "lower_bound")),
@@ -43,6 +45,15 @@ def parse_case(value):
     return Case.parse(value)
 
 
+def base36(value):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    result = ""
+    while value:
+        value, remainder = divmod(value, 36)
+        result = digits[remainder] + result
+    return result.zfill(4)
+
+
 def write_records(case, directory):
     if case.layout == "rows":
         return write_fixture(case, directory)
@@ -56,6 +67,15 @@ def write_records(case, directory):
             wide = str(2**53 if bad else 2**53 + 1 + i)
             if case.layout == "strings":
                 row = {"name": "" if bad else name, "city": "" if bad else "東京"}
+            elif case.layout == "unique":
+                row = {"name": "" if bad else base36(i), "city": "" if bad else base36(case.rows - 1 - i)}
+            elif case.layout == "mixed":
+                names = ("Zoë", "Lisa", "🧪", "名", "Camille", "A", "Devi", "सिया")
+                cities = ("東京", "New York", "東京市", "São Paulo", "A", "⚡", "Köln")
+                row = {"name": "" if bad else names[i % len(names)] + str(i),
+                       "city": "" if bad else cities[i % len(cities)]}
+            elif case.layout == "surrogates":
+                row = {"name": "\ud800" if bad else name, "city": "a\udfff" if bad else "🧪"}
             elif case.layout == "bigint":
                 row = {"id": wide, "cents": str(0 if bad else 2**62 + i)}
             elif case.layout == "nested":
@@ -67,7 +87,7 @@ def write_records(case, directory):
                        "items": [{"sku": "X", "quantity": 1}, {"sku": "Y", "quantity": number}]}
             if i:
                 output.write(",")
-            output.write(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+            output.write(json.dumps(row, separators=(",", ":"), ensure_ascii=case.layout == "surrogates"))
         output.write("]")
     return path
 
@@ -93,6 +113,7 @@ def main():
     parser.add_argument("--records-only", action="store_true", help="Skip raw JSON timings")
     parser.add_argument("--long-warmup", action="store_true",
                         help="Use five processes with ten warmups and fifteen measured calls each")
+    parser.add_argument("--unicode", action="store_true", help="Require well-formed UTF-16 in all string validators")
     parser.add_argument("--case", type=parse_case, action="append")
     args = parser.parse_args()
     processes, warmups, repetitions = (5, 10, 15) if args.long_warmup else (3, 2, 5)
@@ -114,6 +135,10 @@ def main():
     extended = any(case.layout in EXTENDED for case in cases)
     if extended and not args.records_only:
         parser.error("extended workloads require --records-only")
+    if args.unicode and any(case.layout not in (*STRING_LAYOUTS, "surrogates", "nested") for case in cases):
+        parser.error("--unicode requires strings, unique, mixed, surrogates or nested cases")
+    if not args.unicode and any(case.layout == "surrogates" for case in cases):
+        parser.error("surrogates cases require --unicode")
     if any(case.layout not in (*EXTENDED, "rows") for case in cases) or len(set(cases)) != len(cases):
         parser.error("provide unique record cases")
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +146,7 @@ def main():
         "status": "local synthetic installed-package comparison",
         "artifact": manifest,
         "command": sys.argv,
-        "configuration": {"seed": SEED, "processes": processes, "warmups": warmups,
+        "configuration": {"seed": SEED, "unicode": args.unicode, "processes": processes, "warmups": warmups,
                           "repetitions": repetitions, "rss_interval_ms": 1},
         "input_boundaries": {
             "records": "Prepared JavaScript objects to exact count and capped ordered findings.",
@@ -141,17 +166,19 @@ def main():
         "harness_sha256": {file.name: digest(file) for file in (
             Path(__file__), BENCHMARKS / "run_cross_language.py", project / "peers.mjs",
             project / "build/typia.js", project / "typia.ts", project / "package-lock.json",
+            project / "tsconfig.json", project / "unicode.ts", project / "build/unicode.js",
+            installed / "trusted.cjs",
         )},
         "fixtures": {}, "runs": [], "summary": [],
     }
 
     if extended:
         description["harness_sha256"]["extended.mjs"] = digest(project / "extended.mjs")
-        description["notes"].extend([
-            "BigInt fixture strings become BigInts before timing. Ajv uses a bigintRange keyword.",
-            "Typia uses exact bigint tag expressions. All engines probe full-width ID boundaries.",
-            "Text cases use BMP characters. The nonempty test agrees across string length conventions.",
-        ])
+        if any(case.layout in ("bigint", "orders") for case in cases):
+            description["notes"].append("Prepared BigInts use Ajv bigintRange and exact Typia tag expressions.")
+        description["notes"].append(
+            "Ajv format, Typia tag and Zod refinement share a UTF-16 well-formedness check."
+            if args.unicode else "Only Licanius requires well-formed UTF-16. Text fixtures contain valid Unicode.")
     engines = {"records": (*ENGINES, "node-licanius-trusted")}
     if args.records_only:
         del description["input_boundaries"]["json"]
@@ -174,6 +201,7 @@ def main():
                 print(f"round {trial + 1} {case} {route} {engine}", file=sys.stderr, flush=True)
                 settings = {
                     "engine": engine, "layout": case.layout, "extended": case.layout in EXTENDED,
+                    "unicode": args.unicode,
                     "fixture": str(paths[case.fixture_name]),
                     "rows": case.rows, "cap": case.cap, "parseJson": route == "json",
                     "warmups": warmups, "repetitions": repetitions,

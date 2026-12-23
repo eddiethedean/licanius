@@ -20,7 +20,7 @@ function schema(layout, { object, list, name, id, cents, positive }) {
   }
 }
 
-async function compile(engine, layout, importPeer) {
+async function compile(engine, layout, unicode, importPeer) {
   if (engine.startsWith("node-licanius-")) {
     const { lc } = await importPeer("licanius");
     const plan = schema(layout, {
@@ -30,9 +30,11 @@ async function compile(engine, layout, importPeer) {
     const trusted = engine === "node-licanius-trusted";
     return { plan, trusted, issues: row => plan.validateRecord(row, { trusted }).errors };
   }
+  const wellFormed = unicode ? (await import("./build/unicode.js")).wellFormed : null;
   if (engine === "ajv") {
     const { default: Ajv } = await importPeer("ajv");
     const ajv = new Ajv({ allErrors: true, ownProperties: true });
+    if (unicode) ajv.addFormat("wellFormed", wellFormed);
     // JSON Schema has no BigInt scalar. Use an explicit check on the same
     // prepared values, without coercion or a lossy Number conversion.
     ajv.addKeyword({ keyword: "bigintRange", errors: false,
@@ -41,7 +43,8 @@ async function compile(engine, layout, importPeer) {
         : v => typeof v === "bigint" && 1n <= v && v <= maxCents });
     const validate = ajv.compile(schema(layout, {
       object: properties => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false }),
-      list: items => ({ type: "array", items, minItems: 1 }), name: { type: "string", minLength: 1 },
+      list: items => ({ type: "array", items, minItems: 1 }),
+      name: { type: "string", minLength: 1, ...(unicode && { format: "wellFormed" }) },
       id: { bigintRange: "id" }, cents: { bigintRange: "cents" },
       positive: { type: "integer", minimum: 1, maximum: 4294967295 },
     }));
@@ -50,14 +53,15 @@ async function compile(engine, layout, importPeer) {
   }
   if (engine === "typia") {
     await importPeer("typia");
-    const validate = (await import("./build/typia.js")).validateExtended[layout];
+    const validate = (await import("./build/typia.js")).validateExtended[unicode ? layout + "Unicode" : layout];
     return { issues: row => validate(row).errors,
       path: issue => issue.path.slice("$input.".length).replace(/\[(\d+)\]/g, ".$1") };
   }
   if (engine === "zod") {
     const { z } = await importPeer("zod");
+    const name = z.string().min(1);
     const model = schema(layout, {
-      object: z.strictObject, list: item => z.array(item).min(1), name: z.string().min(1),
+      object: z.strictObject, list: item => z.array(item).min(1), name: unicode ? name.refine(wellFormed) : name,
       id: z.uint64().min(minimum), cents: z.int64().positive(), positive: z.uint32().positive(),
     });
     return { issues: row => model.safeParse(row).error?.issues, path: issue => issue.path.join(".") };
@@ -65,10 +69,22 @@ async function compile(engine, layout, importPeer) {
   throw new Error("unknown engine");
 }
 
-export async function prepareExtended({ engine, layout, rows, fixture, cap }, importPeer) {
+export async function prepareExtended({ engine, layout, rows, fixture, cap, unicode }, importPeer) {
   const data = JSON.parse(readFileSync(fixture));
   assert.equal(data.length, rows);
-  const { plan, trusted, issues, path } = await compile(engine, layout, importPeer);
+  const shape = ["unique", "mixed", "surrogates"].includes(layout) ? "strings" : layout;
+  const { plan, trusted, issues, path } = await compile(engine, shape, unicode, importPeer);
+  if (unicode) {
+    // Independent vectors, including a valid pair and an ambiguous OR mask.
+    for (const [value, expected] of [
+      ["a", 0], ["🧪", 0], ["\u8000\u5800", 0], ["x".repeat(33), 0], ["", 1],
+      ["\ud800", 1], ["a\udfff", 1], ["\ud800a", 1], ["x".repeat(32) + "\ud800", 1],
+    ]) {
+      const examples = shape === "nested" ? [{ customer: { id: 1, name: value } }]
+        : [{ name: value, city: "X" }, { name: "X", city: value }];
+      for (const row of examples) assert.equal(issues(row)?.length ?? 0, expected);
+    }
+  }
   if (layout === "bigint" || layout === "orders") {
     const example = layout === "orders"
       ? { customer: { name: "A" }, items: [{ sku: "X", quantity: 1 }] } : { cents: maxCents };
@@ -99,8 +115,9 @@ export async function prepareExtended({ engine, layout, rows, fixture, cap }, im
       count += errors.length;
       for (let j = 0; j < errors.length && details.length < cap; ++j) {
         const key = path(errors[j]);
-        // All injected failures are below either a character or numeric minimum.
-        const code = ["name", "city", "customer.name"].includes(key) ? "min_length" : "lower_bound";
+        // Normalize only the known injected rule for each fixture and path.
+        const code = layout === "surrogates" ? "invalid_unicode"
+          : ["name", "city", "customer.name"].includes(key) ? "min_length" : "lower_bound";
         details.push([i, key, code]);
       }
     }

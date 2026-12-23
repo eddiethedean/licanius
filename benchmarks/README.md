@@ -151,7 +151,7 @@ keys, small integral IDs and explicit fractional scores, and each result is
 checked for exact counts and ordered details before it contributes to the
 comparison.
 
-For the extended prepared-record suite, include `extended.mjs` in the peer
+For the extended prepared-record suite, include `extended.mjs` and `unicode.ts` in the peer
 project and rebuild the Typia validators. Pass `--records-only` with repeated
 `--case` arguments such as `--case orders:100000:sparse:100`. Layouts are
 `strings`, `bigint`, `nested`, `arrays` and `orders`. Use `valid`, `sparse` and
@@ -166,6 +166,20 @@ repeat the valid and sparse string and nested object cases with
 `--long-warmup` and a separate output file. This uses five processes,
 ten warmups and fifteen measured calls each. Compare engines within each
 protocol and keep the results separate.
+
+For a matched Unicode comparison, pass `--records-only --long-warmup --unicode`
+with repeated `--case` arguments. The `strings` layout uses short repeated
+names and cities. The `unique` layout uses distinct base-36 strings, and
+`mixed` uses multilingual text of varying lengths. The `nested` layout
+provides a control. Repeat without `--unicode` to measure the original peer
+rules. Use `--case surrogates:100000:sparse:100` only with `--unicode` to
+test valid pairs and injected unpaired UTF-16 surrogates.
+
+The Unicode run adds the same predicate to Ajv as a format, Typia as a
+tag and Zod as a refinement. Licanius always checks Unicode. Each worker
+probes the compiled rules before timing. The comparison checks the failed
+paths and maps them to the injected rule codes. Keep parsing outside the
+timer and report the two configurations separately.
 
 ### Native Node.js prototype
 

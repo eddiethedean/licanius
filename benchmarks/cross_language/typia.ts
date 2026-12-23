@@ -1,4 +1,5 @@
 import typia, { tags } from "typia";
+import { wellFormed } from "./unicode.js";
 
 interface RecordSchema {
   id: number & tags.Type<"uint32"> & tags.Minimum<1>;
@@ -24,10 +25,21 @@ type Cents = bigint & tags.TagBase<{
   exclusive: true;
 }>;
 type Name = string & tags.MinLength<1>;
+// Keep a local binding for the expression emitted by the transformer.
+const checkUnicode = wellFormed;
+type UnicodeName = Name & tags.TagBase<{
+  target: "string";
+  kind: "wellFormed";
+  value: true;
+  validate: "checkUnicode($input)";
+  exclusive: true;
+}>;
 type Positive = number & tags.Type<"uint32"> & tags.Minimum<1>;
 
 export const validateExtended = {
   strings: typia.createValidateEquals<{ name: Name; city: Name }>(),
+  stringsUnicode: typia.createValidateEquals<{ name: UnicodeName; city: UnicodeName }>(),
+  nestedUnicode: typia.createValidateEquals<{ customer: { id: Positive; name: UnicodeName } }>(),
   bigint: typia.createValidateEquals<{ id: OrderId; cents: Cents }>(),
   nested: typia.createValidateEquals<{ customer: { id: Positive; name: Name } }>(),
   arrays: typia.createValidateEquals<{ values: Positive[] & tags.MinItems<1> }>(),

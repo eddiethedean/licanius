@@ -357,6 +357,45 @@ trustedParity(lc.object({ text: lc.string() }), [
   { text: 'a'.repeat(30) + '🧪' }, { text: 'a'.repeat(31) + '🧪' },
   { text: '\ud800a' }, { text: 'a'.repeat(31) + '\udfff' }, { text: 'a'.repeat(32) + '\ud800' },
 ], 3);
+// Cross multiple short-string blocks. A combined mask can match a
+// surrogate even when the contributing characters are in different rows.
+const nonempty = lc.string().minLength(1);
+const labels = lc.object({ name: nonempty, city: nonempty }).compile();
+const label = Object.freeze({ name: 'Mina', city: '東京' });
+const labelRows = Array(1025).fill(label);
+labelRows[255] = { name: 'a', city: 'abc' };
+labelRows[256] = { city: '', name: '' };
+labelRows[300] = { name: '\u8000', city: 'ab' };
+labelRows[301] = { name: 'ab', city: '\u5800' };
+labelRows[511] = { name: 'a🧪b', city: 'abcde' };
+labelRows[512] = { name: 'a\ud800bc', city: 'abc\udfff' };
+labelRows[769] = { name: 'ok', other: 'x' };
+labelRows[1024] = { ...label, city: '' };
+Object.freeze(labelRows);
+trustedParity(labels, labelRows, 7);
+assert.deepEqual(labels.validateRecords(labelRows, { trusted: true }).errors.map(
+  e => [e.row, e.path[0], e.code]), [
+  [256n, 'name', 'min_length'], [256n, 'city', 'min_length'],
+  [512n, 'name', 'invalid_unicode'], [512n, 'city', 'invalid_unicode'],
+  [769n, 'city', 'missing_field'], [769n, 'other', 'extra_field'],
+  [1024n, 'city', 'min_length'],
+]);
+for (const width of [1, 8, 9]) {
+  const keys = Array.from({ length: width }, (_, i) => 'k' + i);
+  const plan = lc.object(Object.fromEntries(keys.map(k => [k, nonempty])));
+  const row = Object.fromEntries(keys.map(k => [k, 'x']));
+  trustedParity(plan, [row, { ...row, [keys.at(-1)]: '\udfff' }, { ...row, k0: 0 }, row], 2);
+}
+trustedParity(lc.object({ label: nonempty.alias(trickyName) }),
+  [{ [trickyName]: 'ok' }, { [trickyName]: '' }], 1);
+for (const constrained of [nonempty.maxLength(1), nonempty.maxByteLength(2),
+  nonempty.startsWith('z'), nonempty.endsWith('z'), nonempty.contains('z'), nonempty.oneOf(['z'])]) {
+  trustedParity(lc.object({ value: constrained }), [{ value: '東京' }], 1);
+}
+trustedParity(lc.object({ value: nonempty.notBlank() }), [{ value: ' ' }], 1);
+assert.throws(() => labels.validateRecord({ name: 'x'.repeat(1048576), city: 'y' },
+  { trusted: true, maxErrors: 0 }), { code: 'limit_exceeded' });
+
 // Check fixed one-key objects before and after the detail cap. Null is
 // allowed here, but an absent key or a second key still needs diagnostics.
 const singleKey = lc.object({ customer: lc.object({ name: lc.string().nullable() }).nullable() });

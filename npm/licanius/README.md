@@ -129,6 +129,8 @@ const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 
 The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
 
+Flat records with up to eight required `lc.string().minLength(1)` fields can validate short strings in batches. Longer strings and possible surrogate pairs automatically go through the full string checks. Both paths reject unpaired surrogates.
+
 ```js
 import { lc } from 'licanius';
 

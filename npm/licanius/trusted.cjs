@@ -58,6 +58,56 @@ function fixedTextLimit(root, maxMembers, maxPayload) {
   return Math.floor((maxPayload - keyBytes) / (3 * strings));
 }
 
+function nonemptyTextOnly(field) {
+  return field.kind === 'text' && !field.nullable && field.min === 1 &&
+    field.max == null && field.minBytes == null && field.maxBytes == null &&
+    !field.notBlank && field.prefix == null && field.suffix == null &&
+    field.contains == null && !field.members;
+}
+
+// Test a block of short strings together. A surrogate anywhere sets all
+// bits of 0xd800. Different characters can also set them collectively, so
+// only commit an unambiguous block. Bound speculative reads on fallback.
+function shortTextScanner(keys, scan) {
+  const vars = keys.map((_, i) => 'v' + i);
+  const bindings = vars.map((v, i) => `const k${i} = keys[${i}];`);
+  const reads = vars.map((v, i) => `const ${v} = row[k${i}];`);
+  const wrongType = vars.map(v => `typeof ${v} !== 'string'`).join(' || ');
+  // Lengths 1..4 become 0..3. An empty string or any longer value
+  // sets a bit above the low two in the combined length test.
+  const lengths = vars.map(v => `(${v}.length - 1)`).join(' | ');
+  const checks = vars.map(v => `
+    mask |= ${v}.charCodeAt(0);
+    if (${v}.length > 1) mask |= ${v}.charCodeAt(1);
+    if (${v}.length > 2) mask |= ${v}.charCodeAt(2) | ${v}.charCodeAt(${v}.length - 1);`);
+  return new Function('keys', 'scan', `
+    "use strict";
+    ${bindings.join('\n')}
+    return function scanShort(rows, start, end, countOnly) {
+      let verified = start;
+      while (verified < end) {
+        const stop = Math.min(verified + 256, end);
+        let i = verified, mask = 0;
+        for (; i < stop; i++) {
+          const row = rows[i];
+          if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) break;
+          ${reads.join('\n')}
+          if (${wrongType} || (${lengths}) >>> 2) break;
+          ${checks.join('\n')}
+          let size = 0;
+          for (const key in row) size++;
+          if (size !== ${keys.length}) break;
+        }
+        if ((mask & 0xd800) === 0xd800) break;
+        verified = i;
+        if (i < stop) break;
+      }
+      if (verified === start) return scan(rows, start, end, countOnly);
+      return [6, verified - start, 0];
+    };
+  `)(keys, scan);
+}
+
 // Only template syntax and compiler-owned indices enter the generated source.
 // Names, bounds, BigInts, membership sets and string literals are closure data.
 function compile(root, { maxDepth, maxMembers, maxPayload }) {
@@ -218,6 +268,9 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
         return i === start ? null : [6, i - start, count];
       };
     `)(values, points, Buffer.byteLength, nonBlank, fixed ? fixedTextWellFormed : wellFormed);
+    if (fixed && textLimit >= 4 && names.length <= 8 && root.fields.every(nonemptyTextOnly)) {
+      return { scan: shortTextScanner(names, scan), names };
+    }
     return { scan, names };
   } catch (error) {
     if (error instanceof EvalError) return null;

@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "module": "NodeNext",
+    "lib": ["ES2024"],
     "outDir": "build",
     "strict": true,
     "skipLibCheck": true,
