@@ -89,3 +89,16 @@ def test_reconciliation_downloads_and_checks_existing_cargo_archive(monkeypatch)
 
     with pytest.raises(ValueError, match="Public download differs"):
         publisher.reconcile("0.14.0", {project: {filename: {"sha256": approved}}})
+
+
+def test_final_verification_retries_a_stale_registry_index(monkeypatch):
+    inventory = {"licanius": {"licanius-0.14.0.tar.gz": {}, "licanius-0.14.0-py3-none-any.whl": {}}}
+    snapshots = iter([
+        {"licanius-0.14.0.tar.gz"},
+        {"licanius-0.14.0.tar.gz", "licanius-0.14.0-py3-none-any.whl"},
+    ])
+    waits = []
+    monkeypatch.setattr(publisher, "reconcile", lambda version, inventory: next(snapshots))
+    monkeypatch.setattr(publisher.time, "sleep", waits.append)
+    publisher.verify_publication("0.14.0", inventory)
+    assert waits == [5]

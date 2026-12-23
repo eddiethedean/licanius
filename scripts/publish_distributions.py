@@ -209,6 +209,18 @@ def publish(bundle, version, inventory, metadata, published, cargo_token):
                                   files[filename]["sha256"], filename)
 
 
+def verify_publication(version, inventory):
+    total = sum(map(len, inventory.values()))
+    for attempt in range(18):
+        published = reconcile(version, inventory)
+        if len(published) == total:
+            return
+        if attempt < 17:
+            time.sleep(5)
+    missing = sorted(set().union(*inventory.values()) - published)
+    raise TimeoutError(f"Registry indexes did not show all approved artifacts: {', '.join(missing)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
@@ -230,7 +242,7 @@ def main():
         cargo_token = os.environ.get("CARGO_REGISTRY_TOKEN")
         require(cargo_token and os.environ.get("TWINE_PASSWORD"), "Both registry credentials are required")
         publish(args.bundle, version, inventory, metadata, published, cargo_token)
-        require(len(reconcile(version, inventory)) == total, "Some approved artifacts are missing from the registries")
+        verify_publication(version, inventory)
 
 
 if __name__ == "__main__":
