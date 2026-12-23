@@ -86,104 +86,101 @@ export class LicaniusError extends Error {
 
 export function loadContract(bytes: Uint8Array, options?: { limits?: ContractLimits }): CompiledContract;
 
-type SmallInteger = 'int8' | 'int16' | 'int32' | 'uint8' | 'uint16' | 'uint32';
-type WideInteger = 'int64' | 'uint64';
-type Numeric = SmallInteger | 'float32' | 'float64';
-type TextType = 'utf8' | 'largeutf8';
-type BinaryType = 'binary' | 'largebinary';
-type Scalar = Numeric | WideInteger | TextType | BinaryType | 'bool';
-type Lengths = { minLength?: number; maxLength?: number; exactLength?: number };
-type Equality<T> = { eq?: T; ne?: T; oneOf?: readonly T[] };
-type Bounds<T> = Equality<T> & { gt?: T; ge?: T; lt?: T; le?: T; multipleOf?: T };
-
-type Declaration =
-  | ({ type: Numeric } & Bounds<number>)
-  | ({ type: WideInteger } & Bounds<bigint>)
-  | ({ type: 'bool' } & Equality<boolean>)
-  | ({ type: TextType; minByteLength?: number; maxByteLength?: number; exactByteLength?: number;
-       startsWith?: string; endsWith?: string; contains?: string; pattern?: string;
-       notBlank?: true; oneOf?: readonly string[] } & Lengths)
-  | ({ type: BinaryType; oneOf?: readonly Uint8Array[] } & Lengths)
-  | ({ type: 'list'; item: Item } & Lengths)
-  | { type: 'struct'; fields: ModelFields | typeof ValidationModel };
-
-type Item = typeof ValidationModel | Scalar | (Declaration & { nullable?: boolean; alias?: never });
-export type Field = Scalar | (Declaration & { nullable?: boolean; alias?: string });
-export interface ModelFields { readonly [name: string]: Field }
-
-type ValueOf<D> =
-  D extends typeof ValidationModel ? ClassRow<D> :
-  D extends { type: 'list'; item: infer I } ? readonly FieldValue<I>[] :
-  D extends { type: 'struct'; fields: infer F } ? F extends typeof ValidationModel ? ClassRow<F> : Row<F> :
-  D extends { type: infer T } ? ValueOf<T> :
-  D extends WideInteger ? bigint :
-  D extends Numeric ? number :
-  D extends TextType ? string :
-  D extends BinaryType ? Uint8Array :
-  D extends 'bool' ? boolean : never;
-type FieldValue<D> = ValueOf<D> | (D extends { nullable?: infer N } ? true extends N ? null : never : never);
-type Row<F> = { readonly [K in keyof F]-?: FieldValue<F[K]> };
-
-declare const modelFields: unique symbol;
-export interface Model<F extends ModelFields> extends CompiledContract {
-  readonly [modelFields]: F;
-}
-
-export interface ModelOptions {
+export interface CompileOptions {
+  name?: string;
   extra?: 'forbid' | 'ignore';
   limits?: ContractLimits;
 }
 
-type ModelClass<F extends ModelFields> = typeof ValidationModel & { readonly fields: F };
-type ClassRow<C extends typeof ValidationModel> = C extends ModelClass<infer F> ? Row<F> : {
-  readonly [K in keyof C['prototype'] as C['prototype'][K] extends Function ? never : K]: C['prototype'][K]
-};
-declare const decoratedRow: unique symbol;
-export interface DecoratedModel<R> extends CompiledContract {
-  readonly [decoratedRow]: R;
+declare const output: unique symbol;
+declare const nullable: unique symbol;
+declare const aliased: unique symbol;
+
+export namespace lc {
+  interface Nullable { readonly [nullable]: true }
+  interface Aliased { readonly [aliased]: true }
+  interface Schema<T> {
+    readonly [output]: T;
+  }
+
+  /** Logical values under the declared names. Validation returns a report. */
+  type Infer<S extends Schema<unknown>> = S[typeof output] |
+    (S extends Nullable ? null : never);
+
+  interface Field<T> extends Schema<T> {
+    nullable(): this & Nullable;
+    alias(name: string): this & Aliased;
+  }
+
+  interface Scalar<T> extends Field<T> {
+    oneOf(values: readonly T[]): this;
+  }
+
+  interface Comparable<T> extends Scalar<T> {
+    eq(value: T): this;
+    ne(value: T): this;
+  }
+
+  interface Numeric<T extends number | bigint> extends Comparable<T> {
+    gt(value: T): this;
+    ge(value: T): this;
+    lt(value: T): this;
+    le(value: T): this;
+    multipleOf(value: T): this;
+    between(lower: T, upper: T): this;
+    positive(): this;
+    nonnegative(): this;
+  }
+
+  interface Lengths {
+    minLength(n: number): this;
+    maxLength(n: number): this;
+    exactLength(n: number): this;
+  }
+
+  interface Text extends Scalar<string>, Lengths {
+    minByteLength(n: number): this;
+    maxByteLength(n: number): this;
+    exactByteLength(n: number): this;
+    startsWith(value: string): this;
+    endsWith(value: string): this;
+    contains(value: string): this;
+    pattern(expression: string): this;
+    notBlank(): this;
+    email(): this;
+    url(): this;
+    uuid(): this;
+  }
+
+  interface Binary extends Scalar<Uint8Array>, Lengths {}
+  interface List<T> extends Field<T[]>, Lengths {}
+
+  interface ObjectSchema<T> extends Schema<T> {
+    nullable(): Field<T | null>;
+    alias(name: string): Field<T> & Aliased;
+    compile(options?: CompileOptions): CompiledContract & Schema<T>;
+    validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
+    validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
+  }
+
+  type Builder = Field<unknown> | ObjectSchema<unknown>;
+  function object<F extends Record<string, Builder>>(shape: F): ObjectSchema<{
+    -readonly [K in keyof F]-?: Infer<F[K]>
+  }>;
+  function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>>;
+  function int8(): Numeric<number>;
+  function int16(): Numeric<number>;
+  function int32(): Numeric<number>;
+  function int64(): Numeric<bigint>;
+  function uint8(): Numeric<number>;
+  function uint16(): Numeric<number>;
+  function uint32(): Numeric<number>;
+  function uint64(): Numeric<bigint>;
+  function float32(): Numeric<number>;
+  function float64(): Numeric<number>;
+  function boolean(): Comparable<boolean>;
+  function string(): Text;
+  function largeString(): Text;
+  function binary(): Binary;
+  function largeBinary(): Binary;
 }
-
-export abstract class ValidationModel {
-  static compile<F extends ModelFields>(this: ModelClass<F>, options?: ModelOptions): Model<F>;
-  static compile<C extends typeof ValidationModel>(
-    this: C & (keyof C['prototype'] extends never ? never : unknown), options?: ModelOptions,
-  ): DecoratedModel<ClassRow<C>>;
-}
-
-/** Logical values under the declared field names. Validation returns a report. */
-export type Infer<M extends Model<ModelFields> | DecoratedModel<unknown> | typeof ValidationModel> =
-  M extends Model<infer F> ? Row<F> :
-  M extends DecoratedModel<infer R> ? R :
-  M extends typeof ValidationModel ? ClassRow<M> : never;
-
-type OptionsFor<T, D = Declaration> = D extends { type: infer K }
-  ? T extends K ? Omit<D, 'type'> & { nullable?: boolean; alias?: string } : never : never;
-// Check nullability in both directions, while accepting mutable arrays for
-// readonly list types. A narrower non-null property would hide valid nulls.
-type CompatibleField<Actual, Expected> =
-  [Actual] extends [Expected] ? [Extract<Expected, null>] extends [Actual] ? unknown : never : never;
-type FieldDecorator<Expected> = <This, Actual>(
-  value: undefined,
-  context: ClassFieldDecoratorContext<This, Actual> & { static: false; private: false; name: string } &
-    CompatibleField<Actual, Expected>,
-) => void;
-
-/** Standard TypeScript decorator for a public instance field. */
-export function field<T extends Scalar>(type: T): FieldDecorator<ValueOf<T>>;
-export function field<const T extends Declaration['type'], const O extends OptionsFor<T>>(
-  type: T, options: O & { type?: never } & CheckedField<O & { type: T }>,
-): FieldDecorator<FieldValue<O & { type: T }>>;
-
-// Generic inference preserves literal names but normally permits excess
-// properties. Check each descriptor against its own physical type.
-type RuleKeys<T, D = Declaration> = D extends { type: infer K } ? T extends K ? keyof D : never : never;
-type CheckedField<D> = D extends { type: infer T }
-  ? Record<Exclude<keyof D, RuleKeys<T> | 'alias' | 'nullable'>, never> &
-    (D extends { fields: infer F } ? { fields: CheckedFields<F> } :
-     D extends { item: infer I } ? { item: CheckedField<I> } : unknown)
-  : unknown;
-type CheckedFields<F> = { [K in keyof F]: CheckedField<F[K]> };
-
-export function defineModel<const F extends ModelFields>(
-  name: string, fields: F & CheckedFields<F>, options?: ModelOptions,
-): Model<F>;

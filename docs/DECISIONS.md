@@ -64,26 +64,19 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 | ADR-051 | implemented in candidate; release evidence pending | Define portable contract version 1 and the scalar runtime compiler. |
 | ADR-052 | implemented in candidate, release evidence pending | Ship synchronous Node validation for Arrow IPC streams and supported Arrow JS tables in one prebuilt npm package. |
-| ADR-053 | extended by ADR-054, release evidence pending | Include JavaScript and TypeScript model authoring and class definitions in 0.15. |
-| ADR-054 | implemented in candidate, release evidence pending | Make standard field decorators the primary TypeScript declaration syntax in 0.15. |
+| ADR-053 | superseded by ADR-055 | Initial Node declaration API. |
+| ADR-054 | superseded by ADR-055 | TypeScript class syntax. |
+| ADR-055 | implemented in candidate, release evidence pending | Use immutable fluent builders for both Node languages. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
-### ADR-054 — 2026-12-22 — Direct TypeScript field decorators
+### ADR-055 — 2026-12-22 — Immutable JavaScript and TypeScript schemas
 
-- **Context.** Declare physical types and constraints alongside instance property types. Preserve the class-free JavaScript API and the static schema form from ADR-053.
-- **Options.** Standard decorator metadata allows compilation without constructing an instance. Legacy decorators require a separate compiler mode. Reading instance properties would run user constructors and initializers.
-- **Decision.** Lead with `@field(type, options?)` on `ValidationModel` subclasses. Associate descriptors with each class's standard metadata object in a weak map. On import, provide the missing `Symbol.metadata` key on extensible runtimes. Keep the existing compiler and immutable snapshots.
-- **Consequences.** TypeScript checks literal domains and property types. Inherit decorated fields in order, replace overrides in place and reject mixed static and decorated declarations. Decorate every public data property so the runtime schema agrees with the inferred row.
-- **Owner and evidence.** Package maintainer. [Gate 15F](phases/0.15.md#work-packages-and-acceptance) covers installed ESM and CommonJS consumers, inheritance, invalid declarations and the published orders.
-
-### ADR-053 — 2026-12-22 — Author models directly in Node
-
-- **Context.** Node applications need to declare an Arrow schema without a Python build step. TypeScript erases property types and cannot distinguish Arrow widths from a `number` annotation.
-- **Options.** Generate declarations from decorators, introduce a second schema compiler, or lower explicit runtime fields into the existing version 1 compiler.
-- **Decision.** Accept plain fields through `defineModel` and static fields on `ValidationModel` subclasses. Both produce immutable plans. Derive logical TypeScript row types with `Infer`. Schedule this part of [#100](https://github.com/eddiethedean/licanius/issues/100) in 0.15.
-- **Consequences.** Class definitions need no decorators, reflection metadata or instance construction. Authoring covers primitive fields, lists and structs. Keep the portable loader for the full catalog. Node normalization and export remain outside this phase.
-- **Owner and evidence.** Package maintainer. [Gate 15F](phases/0.15.md#work-packages-and-acceptance) adds installed type checks and runtime parity to the 14B handoff.
+- **Context.** Both languages need one schema syntax with reusable constrained types, nested models and exact physical widths. Earlier unreleased class and descriptor APIs required duplicated declarations or separate authoring conventions.
+- **Options.** Use configuration objects, compose standalone functions or expose immutable chains with methods specific to each physical type.
+- **Decision.** Use `lc.object`, `lc.list` and scalar builders with `lc.Infer` for TypeScript. Snapshot mutable inputs at declaration time. Lower to version 1 on compilation. Cache each root's default native plan and compile explicit options independently.
+- **Consequences.** This replaces the unreleased APIs from ADR-053 and ADR-054. No class metadata, runtime global changes or per-row callbacks are required. Loading the full portable catalog remains available. Node normalization and export stay outside 0.15.
+- **Owner and evidence.** Package maintainer. [Gate 15F](phases/0.15.md#work-packages-and-acceptance) covers logical inference from [#100](https://github.com/eddiethedean/licanius/issues/100), installed ESM and CommonJS consumers, immutable reuse and the published order fixtures.
 
 ### ADR-052 — 2026-12-22 — Node Arrow routes and npm package
 

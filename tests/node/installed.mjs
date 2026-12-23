@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import * as arrow from 'apache-arrow';
-import { field, defineModel, ValidationModel, loadContract, LicaniusError } from 'licanius';
+import { lc, loadContract, LicaniusError } from 'licanius';
 
 const fixtureDirectory = process.argv[2];
 const fixture = name => readFileSync(join(fixtureDirectory, name));
@@ -22,16 +22,15 @@ const contract = loadContract(artifact, { limits: { maxArtifactBytes: artifact.l
 assert.equal(contract.modelName, 'Order');
 assert(Object.isFrozen(contract));
 
-const fields = {
-  order_id: { type: 'uint64', eq: 9007199254740993n },
-  note: { type: 'utf8', nullable: true },
-  items: { type: 'list', item: { type: 'struct', fields: { quantity: { type: 'int64', gt: 0n } } } },
-};
-const authored = defineModel('Order', fields);
+const Id = lc.uint64().eq(9007199254740993n);
+const LineItem = lc.object({ quantity: lc.int64().positive() });
+const fields = { order_id: Id, note: lc.string().nullable(), items: lc.list(LineItem) };
+const Order = lc.object(fields);
+fields.order_id = lc.uint64().eq(0n);
+delete fields.items;
+const authored = Order.compile({ name: 'Order' });
 assert.equal(authored.modelName, 'Order');
-assert(Object.isFrozen(authored));
-fields.order_id.eq = 0n;
-fields.items.item.fields.quantity.gt = 10n;
+for (const schema of [lc, Id, LineItem, Order, authored]) assert(Object.isFrozen(schema));
 
 for (const sample of published.cases) {
   const input = fixture(sample.path);
@@ -46,6 +45,8 @@ for (const sample of published.cases) {
       contract.validateTable(table, { maxErrors, summarize: true }),
       authored.validateIpc(inputView, { maxErrors, summarize: true }),
       authored.validateTable(table, { maxErrors, summarize: true }),
+      Order.validateIpc(inputView, { maxErrors, summarize: true }),
+      Order.validateTable(table, { maxErrors, summarize: true }),
     ]) {
       assert.equal(report.operation, 'validate');
       assert.equal(report.stage, 'data');
@@ -73,60 +74,89 @@ for (const sample of extra) {
     assert.equal(report.failureSummary.reduce((count, item) => count + item.count, 0n), report.errorCount);
   }
 }
-const primitive = defineModel('Primitive', {
-  flag: { type: 'bool', eq: true },
-  i8: { type: 'int8', ge: 0 }, i16: { type: 'int16', ge: 0 },
-  i32: { type: 'int32', ge: 0 }, i64: { type: 'int64', ge: 0n },
-  u8: { type: 'uint8', ge: 1 }, u16: { type: 'uint16', ge: 1 },
-  u32: { type: 'uint32', ge: 1 }, u64: { type: 'uint64', ge: (1n << 64n) - 1n },
-  f32: { type: 'float32', eq: 0.5 }, f64: { type: 'float64', eq: -0.5 },
-  text: { type: 'utf8', minLength: 2, pattern: '^[éa-z]+$' },
-  large: { type: 'largeutf8', startsWith: 'é' },
-  blob: { type: 'binary', oneOf: [Uint8Array.of(1, 0).subarray(1), Uint8Array.of(255)] },
-  large_blob: { type: 'largebinary', exactLength: 1 },
+const blob = Uint8Array.of(1, 0);
+const members = [blob.subarray(1), Uint8Array.of(255)];
+const allowed = lc.binary().oneOf(members);
+blob[1] = 42;
+members.length = 0;
+const primitive = lc.object({
+  flag: lc.boolean().eq(true),
+  i8: lc.int8().nonnegative(), i16: lc.int16().ge(0),
+  i32: lc.int32().ge(0), i64: lc.int64().ge(0n),
+  u8: lc.uint8().ge(1), u16: lc.uint16().ge(1),
+  u32: lc.uint32().ge(1), u64: lc.uint64().ge((1n << 64n) - 1n),
+  f32: lc.float32().eq(0.5), f64: lc.float64().eq(-0.5),
+  text: lc.string().minLength(2).pattern('^[éa-z]+$'),
+  large: lc.largeString().startsWith('é'),
+  blob: allowed,
+  large_blob: lc.largeBinary().exactLength(1),
 });
 assert.deepEqual(coordinates(primitive.validateIpc(fixture('primitive.arrow'))),
   expected(extra.find(sample => sample.name === 'primitive').findings));
 
-assert.throws(() => field('int32', { get gt() { assert.fail('decorator option getter read'); } }),
-  error => code(error, 'invalid_contract'));
-assert.throws(() => field('int32')({}, 'legacy'), error => code(error, 'invalid_contract'));
-assert.throws(() => field('int32')(undefined, { kind: 'field', name: 'missing_metadata' }),
-  error => code(error, 'invalid_contract'));
-
-class OrderId extends ValidationModel {
-  static fields = { id: { type: 'uint64', alias: 'order_id', eq: 9007199254740993n } };
-  constructor() { super(); assert.fail('constructed an instance'); }
-}
-class Derived extends OrderId {}
-const byId = Derived.compile({ extra: 'ignore' });
-assert.equal(byId.modelName, 'Derived');
-assert.deepEqual(coordinates(byId.validateIpc(fixture('invalid.arrow'))),
+const byId = lc.object({ id: Id.alias('order_id') });
+const defaultPlan = byId.compile();
+assert.equal(defaultPlan, byId.compile());
+const projectionPlan = byId.compile({ name: 'Projection', extra: 'ignore' });
+assert.equal(projectionPlan.modelName, 'Projection');
+assert.deepEqual(coordinates(projectionPlan.validateIpc(fixture('invalid.arrow'))),
   [[1n, ['id'], 'not_equal'], [3n, ['id'], 'not_equal']]);
-assert.equal(OrderId.compile().validateIpc(fixture('valid.arrow')).stage, 'metadata');
-class Getter extends ValidationModel {
-  static get fields() { assert.fail('read static getter'); }
-}
-assert.throws(() => Getter.compile(), error => code(error, 'invalid_contract'));
-const cycle = { type: 'list' };
-cycle.item = cycle;
+assert.equal(byId.validateIpc(fixture('valid.arrow')).stage, 'metadata');
+assert.equal(defaultPlan.modelName, 'Model');
+assert.throws(() => byId.compile({ limits: { maxFields: 0 } }), error => code(error, 'limit_exceeded'));
+assert.equal(byId.compile(), defaultPlan);
+
+const amount = lc.int32().nonnegative();
+const priced = lc.object({ x: amount, y: amount.nullable().between(3, 10) });
+const rows = new arrow.Table({
+  x: arrow.vectorFromArray([null, 0, 1, 2], new arrow.Int32()),
+  y: arrow.vectorFromArray([null, 3, 10, 11], new arrow.Int32()),
+});
+const findings = priced.validateTable(rows);
+assert.equal(findings.errorCount, 2n);
+assert.deepEqual(findings.errors.map(issue => [issue.row, issue.path]), [[0n, ['x']], [3n, ['y']]]);
+const scores = lc.object({ score: lc.float64().between(0, 100) });
+assert.deepEqual(coordinates(scores.validateTable(arrow.makeTable({ score: Float64Array.of(-1, 0, 100, 101) }))),
+  [[0n, ['score'], 'lower_bound'], [3n, ['score'], 'upper_bound']]);
+const rulesOnly = lc.object({
+  name: lc.string().notBlank().contains('a').endsWith('b').minByteLength(1).maxByteLength(8),
+  email: lc.string().email(), url: lc.string().url(), uuid: lc.string().uuid(),
+  quantity: lc.int64().positive().multipleOf(2n).le(100n),
+  items: lc.list(lc.int16().nullable()).minLength(1).maxLength(2),
+});
+assert.equal(rulesOnly.compile().modelName, 'Model');
+
 for (const bad of [
-  {}, { value: cycle }, { value: 'number' }, { value: { type: 'uint64', eq: 9007199254740992 } },
-  { value: { type: 'int8', ge: 128 } }, { value: { type: 'uint64', eq: -1n } },
-  { value: { type: 'float32', eq: 0.1 } }, { value: { type: 'int64', gt: 1n, le: 1n } },
-  { value: { type: 'bool', eq: 1 } }, { value: { type: 'utf8', optional: true } },
-  { value: { type: 'int32', oneOf: [, 2] } }, { value: { type: 'list', item: { type: 'bool', alias: 'x' } } },
-  { value: { type: 'utf8', startsWith: '\ud800' } }, { value: { type: 'utf8', alias: 'a' }, a: 'bool' },
-  { get value() { assert.fail('getter read'); } }, { value: { type: 'int8', get eq() { assert.fail('getter read'); } } },
-  new Proxy({}, { ownKeys() { assert.fail('proxy read'); } }),
-]) assert.throws(() => defineModel('Invalid', bad), error => code(error, 'invalid_contract'));
-assert.throws(() => defineModel('Invalid', fields, { extra: true }), error => code(error, 'invalid_options'));
-const shared = { type: 'struct', fields: { value: 'bool' } };
-const reused = { first: shared, second: shared };
-assert.throws(() => defineModel('Pair', reused, { limits: { maxFields: 3 } }), error => code(error, 'limit_exceeded'));
-assert.equal(defineModel('Pair', reused, { limits: { maxFields: 4 } }).modelName, 'Pair');
+  () => lc.uint64({ gt: 0n }), () => Id.nullable(false), () => lc.float64().between(2),
+  () => lc.object({}), () => lc.object({ id: 'uint64' }), () => lc.object({ id: { type: 'uint64' } }),
+  () => lc.object({ value: { ...Id } }), () => lc.list(Id.alias('x')),
+  () => lc.uint64().eq(9007199254740992), () => lc.int8().ge(128), () => lc.uint64().eq(-1n),
+  () => lc.float32().eq(0.1), () => lc.float64().eq(NaN), () => lc.boolean().eq(1),
+  () => lc.object({ x: lc.int64().gt(1n).le(1n) }).compile(),
+  () => lc.object({ x: lc.float64().between(10, 1) }).compile(),
+  () => lc.object({ x: lc.int32().eq(1).eq(2) }).compile(),
+  () => lc.binary().oneOf([new Uint8Array(4097)]),
+  () => lc.string().oneOf(Array(65).fill('a'.repeat(4096))),
+  () => lc.int32().oneOf([, 2]), () => lc.string().startsWith('\ud800'),
+  () => lc.object({ value: lc.string().alias('a'), a: lc.boolean() }).compile(),
+  () => lc.object({ get value() { assert.fail('getter read'); } }),
+  () => lc.object(new Proxy({}, { ownKeys() { assert.fail('proxy read'); } })),
+]) assert.throws(bad, error => code(error, 'invalid_contract'));
+for (const options of [{ extra: true }, { name: '' }, { optional: true }]) {
+  assert.throws(() => Order.compile(options), error => code(error, 'invalid_options'));
+}
+const invalidChain = lc.object({ id: lc.int32().ge(10).le(0) });
+assert.throws(() => invalidChain.validateIpc(null), error => code(error, 'invalid_contract'));
+assert.throws(() => invalidChain.validateTable(null), error => code(error, 'invalid_contract'));
+const shared = lc.object({ value: lc.boolean() });
+const reused = lc.object({ first: shared, second: shared });
+assert.throws(() => reused.compile({ limits: { maxFields: 3 } }), error => code(error, 'limit_exceeded'));
+assert.equal(reused.compile({ name: 'Pair', limits: { maxFields: 4 } }).modelName, 'Pair');
+let tree = shared;
+for (let i = 0; i < 14; i++) tree = lc.object({ a: tree, b: tree });
+assert.throws(() => tree.compile(), error => code(error, 'limit_exceeded'));
 for (const key of ['maxArtifactBytes', 'maxDepth', 'maxMetadataBytes', 'maxWorkspaceBytes']) {
-  const compile = limit => defineModel('Pair', reused, { limits: { [key]: limit } });
+  const compile = limit => reused.compile({ name: 'Pair', limits: { [key]: limit } });
   let low = 0, high = 1024 * 1024;
   const failure = key === 'maxWorkspaceBytes' ? 'memory_budget' : 'limit_exceeded';
   while (high - low > 1) {

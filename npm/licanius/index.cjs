@@ -66,6 +66,13 @@ function settings(value, defaultValues) {
       throw new LicaniusError('invalid_options', 'Unknown or computed option', 'InvalidOptionError');
     }
     const option = property.value;
+    if (key === 'name') {
+      if (typeof option !== 'string' || !option.length || !option.isWellFormed()) {
+        throw new LicaniusError('invalid_options', 'Expected a nonempty model name', 'InvalidOptionError');
+      }
+      result[key] = option;
+      continue;
+    }
     if (key === 'extra') {
       if (option !== 'forbid' && option !== 'ignore') {
         throw new LicaniusError('invalid_options', 'Expected extra to be forbid or ignore', 'InvalidOptionError');
@@ -186,87 +193,13 @@ function loadContract(input, configuration) {
   });
 }
 
-function defineModel(name, fields, configuration) {
-  const { encodeModel } = require('./model.cjs');
-  const options = settings(configuration, { limits: contractDefaults, extra: 'forbid' });
-  const limits = settings(options.limits, contractDefaults);
-  const artifact = encodeModel(name, fields, options.extra, limits, bytes, LicaniusError, modelFields);
-  return loadContract(artifact, { limits });
-}
+const lc = require('./builders.cjs').createBuilders({
+  bytes, LicaniusError,
+  compile(encode, configuration) {
+    const options = settings(configuration, { name: 'Model', limits: contractDefaults, extra: 'forbid' });
+    const limits = settings(options.limits, contractDefaults);
+    return loadContract(encode(options.name, options.extra, limits), { limits });
+  },
+});
 
-// Standard TypeScript decorators create one metadata object per class before
-// evaluating the decorator expressions. Supply the key when Node lacks it.
-if (Symbol.metadata === undefined && Object.isExtensible(Symbol)) {
-  Object.defineProperty(Symbol, 'metadata', { value: Symbol.for('Symbol.metadata'), configurable: true });
-}
-const declarations = new WeakMap();
-
-function invalidModel(message) {
-  throw new LicaniusError('invalid_contract', message, 'SchemaError');
-}
-
-function field(type, options = {}) {
-  if (typeof type !== 'string' || !options || typeof options !== 'object' || types.isProxy(options)
-    || ![null, Object.prototype].includes(Object.getPrototypeOf(options))) {
-    invalidModel('Expected a field type and plain options');
-  }
-  const descriptor = Object.create(null);
-  descriptor.type = type;
-  for (const key of Reflect.ownKeys(options)) {
-    const option = Object.getOwnPropertyDescriptor(options, key);
-    if (typeof key !== 'string' || key === 'type' || !option.enumerable || !Object.hasOwn(option, 'value')) {
-      invalidModel('Expected field options to be data properties');
-    }
-    descriptor[key] = option.value;
-  }
-  return (value, context) => {
-    if (value !== undefined || context?.kind !== 'field' || context.static || context.private
-      || typeof context.name !== 'string' || !context.metadata || typeof context.metadata !== 'object') {
-      invalidModel('Use standard decorators on public instance fields with decorator metadata enabled');
-    }
-    let fields = declarations.get(context.metadata);
-    if (!fields) {
-      fields = new Map();
-      declarations.set(context.metadata, fields);
-    }
-    if (fields.has(context.name)) invalidModel('Duplicate field decorator');
-    if (fields.size >= 4096) invalidModel('Too many decorated fields');
-    fields.set(context.name, descriptor);
-  };
-}
-
-function modelFields(model) {
-  const levels = [];
-  let declared;
-  for (let current = model; current !== ValidationModel; current = Object.getPrototypeOf(current)) {
-    if (typeof current !== 'function' || types.isProxy(current)) invalidModel('Expected a ValidationModel class');
-    const metadata = Object.getOwnPropertyDescriptor(current, Symbol.metadata)?.value;
-    const fields = declarations.get(metadata);
-    if (fields) levels.push(fields);
-    declared ??= Object.getOwnPropertyDescriptor(current, 'fields');
-  }
-  if (declared && levels.length) invalidModel('Cannot mix decorated fields and static fields');
-  if (declared && Object.hasOwn(declared, 'value')) return declared.value;
-  if (!levels.length) invalidModel('Expected decorated or static model fields');
-
-  // Keep inherited positions on override. Never mutate the parent's metadata.
-  const result = Object.create(null);
-  let count = 0;
-  for (const fields of levels.reverse()) {
-    for (const [key, descriptor] of fields) {
-      if (!Object.hasOwn(result, key) && ++count > 4096) invalidModel('Too many decorated fields');
-      result[key] = descriptor;
-    }
-  }
-  return result;
-}
-
-class ValidationModel {
-  static compile(options) {
-    const fields = modelFields(this);
-    const name = Object.getOwnPropertyDescriptor(this, 'name')?.value;
-    return defineModel(name, fields, options);
-  }
-}
-
-module.exports = { field, defineModel, ValidationModel, loadContract, LicaniusError };
+module.exports = { lc, loadContract, LicaniusError };
