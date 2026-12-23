@@ -1,5 +1,92 @@
 # Phase 0.15 Node records and JSON benchmarks
 
+## Adaptive Unicode and nested diagnostics
+
+With matched Unicode checks, trusted Licanius took **1.655 ms for valid multilingual records, 1.782 ms for sparse multilingual records and 1.122 ms for sparse nested objects** per 100K rows. Those medians fell 21.2%, 20.0% and 19.8% from the prior package. Sparse unpaired surrogates took 1.234 ms, down 35.0%. Trusted Licanius had the lowest median on all ten matched cases in this local run.
+
+For flat schemas the [trusted scanner](../phases/0.15.md#trusted-record-access) checks up to eight UTF-16 code units inline. It verifies possible surrogate pairs and delegates longer inputs to Node. The existing four-unit prefix scanner still handles the short and distinct-string controls. The multilingual case mixes variable-length names, emoji and city names across the cutoff.
+
+For nested objects without lists, JavaScript sends Rust up to 128 failing scalar values with their row and declaration positions. Rust resolves the paths, applies the compiled rules and reuses descriptions for repeated paths and codes. A row that requires fallback loses all its provisional findings before replay. We measured both changes in one installed build.
+
+### Matched Unicode checks for the adaptive scanner
+
+All engines required nonempty, well-formed strings. Ajv used a custom format, Typia used a tag and Zod used a refinement with the [same predicate](https://github.com/eddiethedean/licanius/blob/be1ec8226fd96f643f3f03afd701d697641484af/benchmarks/cross_language/unicode.ts). Each worker ran the [additional Unicode probes after timing](#effect-of-probe-order).
+
+Times are milliseconds per 100K prepared records through report extraction. Each cell shows the median of five process medians, with ten warmups and fifteen timed calls per process. Parentheses show the range of process medians for trusted Licanius and Typia. Default and Trusted refer to checked and trusted Licanius access. The prior trusted column uses the [installed package at `5b325319`](#compact-string-diagnostics) with the corresponding Unicode configuration.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, valid | 0.761 | 81.425 | 0.743 (0.723–0.769) | 3.093 | 0.998 (0.933–1.045) | 7.603 |
+| Short strings, sparse | 0.784 | 81.364 | 0.783 (0.761–0.832) | 3.287 | 1.136 (1.114–1.248) | 8.066 |
+| Short strings, dense | 0.635 | 78.818 | 0.716 (0.618–0.720) | 3.597 | 7.429 (7.406–7.479) | 110.364 |
+| Unique strings, valid | 0.892 | 80.823 | 0.896 (0.857–0.931) | 3.651 | 1.257 (1.204–1.490) | 7.596 |
+| Unique strings, sparse | 0.916 | 79.719 | 0.944 (0.914–0.967) | 3.949 | 1.450 (1.359–1.518) | 7.916 |
+| Multilingual, valid | 2.100 | 85.364 | 1.655 (1.633–1.729) | 5.981 | 2.326 (2.246–2.332) | 9.650 |
+| Multilingual, sparse | 2.227 | 84.334 | 1.782 (1.751–1.847) | 6.048 | 2.434 (2.380–2.513) | 9.994 |
+| Nested objects, valid | 1.025 | 108.873 | 1.075 (0.946–1.177) | 4.792 | 1.296 (1.246–1.311) | 10.210 |
+| Nested objects, sparse | 1.399 | 106.945 | 1.122 (1.102–1.165) | 4.924 | 1.410 (1.404–1.458) | 10.600 |
+| Surrogates, sparse | 1.900 | 81.981 | 1.234 (1.143–1.250) | 3.990 | 2.049 (1.969–2.108) | 9.576 |
+
+### Original peer rules for the adaptive scanner
+
+Ajv, Typia and Zod required nonempty text without the extra Unicode predicate. Licanius still checked well-formedness. These nine shared cases used byte-identical inputs in both configurations. The unpaired-surrogate case only ran with matched checks.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, valid | 0.757 | 82.714 | 0.746 (0.739–0.762) | 2.717 | 0.682 (0.675–0.696) | 5.184 |
+| Short strings, sparse | 0.773 | 82.899 | 0.794 (0.774–0.817) | 2.789 | 0.844 (0.840–0.847) | 5.911 |
+| Short strings, dense | 0.649 | 78.930 | 0.649 (0.620–0.730) | 3.628 | 7.373 (7.370–7.417) | 110.391 |
+| Unique strings, valid | 0.956 | 81.255 | 0.935 (0.888–0.984) | 2.953 | 0.713 (0.671–0.897) | 5.051 |
+| Unique strings, sparse | 0.944 | 81.627 | 0.919 (0.894–0.943) | 2.926 | 0.833 (0.807–0.860) | 5.479 |
+| Multilingual, valid | 2.199 | 86.303 | 1.667 (1.614–1.717) | 4.139 | 0.646 (0.636–0.712) | 5.243 |
+| Multilingual, sparse | 2.269 | 86.415 | 1.811 (1.728–1.817) | 4.231 | 0.838 (0.803–0.859) | 5.780 |
+| Nested objects, valid | 1.005 | 108.511 | 1.007 (0.939–1.132) | 4.674 | 1.136 (1.071–1.169) | 9.177 |
+| Nested objects, sparse | 1.413 | 108.692 | 1.130 (1.096–1.151) | 4.738 | 1.285 (1.276–1.300) | 9.568 |
+
+With the original peer rules, the trusted sparse nested median fell from 1.413 to 1.130 ms. Typia took 1.285 ms. Trusted Licanius also had the lower median for valid nested objects and for sparse and dense short strings. Typia led on valid short strings, both distinct-string cases and both multilingual cases. The peers skipped well-formedness checks in this configuration. Licanius ran the same checks in both suites.
+
+### Repeat measurements
+
+We reran the dense short-string case with matched Unicode checks to investigate the increased time. We also repeated the two sparse cases below under the original peer rules. The reruns used the same artifact, fixture hashes, engines, cap, warmups and process count. The tables show these repeats separately from the main comparison.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, dense | 0.635 | 79.351 | 0.720 (0.663–0.721) | 3.625 | 7.476 (7.411–7.523) | 113.616 |
+
+The dense matched median rose 12.8% in the main run and 13.4% in the repeat compared with 0.635 ms previously. With the original peer settings, both builds measured 0.649 ms. Licanius performs the same validation in both configurations. After two consecutive failures in counting mode, the short-string scanner delegates to the general loop. This case therefore exercises that loop on nearly every row. The runs do not isolate a cause for the difference.
+
+| 100K records | Prior trusted | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|---:|
+| Short strings, sparse | 0.773 | 83.351 | 0.771 (0.755–0.794) | 2.814 | 0.818 (0.802–0.843) | 5.938 |
+| Nested objects, sparse | 1.413 | 109.824 | 1.112 (1.100–1.138) | 4.616 | 1.252 (1.235–1.290) | 9.602 |
+
+Under the original rules, trusted Licanius again had the lower median on both sparse cases. The nested repeat took 1.112 ms versus Typia’s 1.252 ms. On valid nested input, the main matched median rose 5.0% from the prior package with overlapping process ranges. Its original-rule median changed by 0.2%.
+
+### Adaptive scanner verification and memory
+
+We repeated the [same fixtures](#inputs-and-verification) with seed 20261223 and a detail cap of 100. The sparse inputs had 101 failing rows and 202 findings. Every timed call included report extraction. Parsing, schema compilation and warmup preceded timing. Zod also constructed parsed output. The peer adapters normalized paths and assigned the rule codes for the injected failures. The oracle checked validity, exact counts and the ordered prefix for all 3,750 matched calls and 3,375 calls under the original rules, plus 1,125 repeat calls.
+
+In a separate untimed check on the same nested sparse input, the previous installed build needed 101 scanner calls and 50 full row snapshots. The new build used two calls and zero snapshots. The first call returned 128 findings and the second counted the remaining 74. The report retained the first 100 as two internal templates and 800 bytes of references. The public report matched checked access exactly, including the paths `customer.id` and `customer.name`.
+
+Both Licanius modes reserved 4,417,696 managed bytes at cap 100. The bounded triples fit in the existing record staging allowance and the row references use the per-issue reservation. The table shows median process RSS after warmup and median sampled peak RSS in MiB for matched sparse cases. Process RSS includes prepared input, VM overhead and potentially the final probes. Sampling at a target interval of 1 ms can miss short peaks.
+
+| 100K records | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Short strings, sparse | 108.8 → 141.8 | 81.3 → 81.4 | 94.3 → 94.3 | 93.9 → 94.1 | 114.5 → 116.5 |
+| Unique strings, sparse | 107.2 → 140.9 | 77.5 → 78.1 | 93.3 → 120.7 | 92.5 → 119.7 | 97.4 → 114.9 |
+| Multilingual, sparse | 111.5 → 144.4 | 93.0 → 93.6 | 97.8 → 97.8 | 96.2 → 96.4 | 117.6 → 119.6 |
+| Nested objects, sparse | 112.8 → 145.9 | 84.8 → 84.9 | 97.8 → 97.8 | 97.1 → 97.3 | 119.2 → 121.7 |
+| Surrogates, sparse | 104.1 → 137.1 | 81.5 → 82.8 | 91.7 → 91.9 | 89.1 → 89.3 | 94.2 → 111.9 |
+
+These are local synthetic measurements on an Apple M4 Pro Mac mini with 24 GiB RAM, macOS 26.7.3, Node 26.7.0, Rust 1.96.0, Ajv 8.20.0, Typia 12.2.1 and Zod 4.6.7. The installed release-profile tarball from `a9a35ef721ef64b05bc7445e1d9c226b1d39804b` had SHA-256 `d380590a99b38338ac8e3843d40c98569ba68a5ee7624c31603cb9e0ae074dcb`. The [reproduction commands](../../benchmarks/README.md#phase-015-node-records-and-json) use the same harness, peer lockfile and compiled TypeScript validators as the prior comparison. The machine ran on AC power with one benchmark process at a time. The archives contain commands, hashes, per-call timings, reports and memory samples.
+
+| Run | Compressed SHA-256 |
+|---|---|
+| [Matched Unicode](phase-0.15-node-adaptive-unicode-macos-arm64.json.gz) | `97f9d61d75666aa84f475c792aa34779ced6af8a180db95b4f4c0567d04439ae` |
+| [Original peer rules](phase-0.15-node-adaptive-original-macos-arm64.json.gz) | `bee134baab218fc3a904ef913b4331585806fb2abba33d9fc66b75dcdf581488` |
+| [Matched dense repeat](phase-0.15-node-adaptive-unicode-repeat-macos-arm64.json.gz) | `45cf06583213485e2f06544de0efaec96b081137674c99264cec7f7a79c5de6f` |
+| [Original sparse repeat](phase-0.15-node-adaptive-original-repeat-macos-arm64.json.gz) | `2f72970e70a3dd452e59aab4fb42a7f5caa8d80c90392e76e4aabbcc04d25005` |
+
 ## Compact string diagnostics
 
 With matched Unicode checks, trusted Licanius validated **100K short-string records in 0.761 ms for valid input and 0.784 ms with sparse errors**. Compared with the previous package, those medians fell 7.2% and 9.4%, respectively. Typia took 0.999 and 1.108 ms. The process ranges did not overlap on either fixture.
