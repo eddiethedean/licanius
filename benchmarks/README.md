@@ -151,6 +151,15 @@ keys, small integral IDs and explicit fractional scores, and each result is
 checked for exact counts and ordered details before it contributes to the
 comparison.
 
+For the extended prepared-record suite, include `extended.mjs` in the peer
+project and rebuild the Typia validators. Pass `--records-only` with repeated
+`--case` arguments such as `--case orders:100000:sparse:100`. Layouts are
+`strings`, `bigint`, `nested`, `arrays` and `orders`. Use `valid`, `sparse` and
+`dense` at the same cap. The generator writes full-width integers as decimal
+strings, then every engine receives prepared BigInts before warmup. Ajv uses
+a custom keyword and Typia uses explicit BigInt expressions. The harness
+checks endpoints and compares exact totals and ordered paths to the oracle.
+
 ### Native Node.js prototype
 
 The isolated Node-API addon calls the same `licanius-core` schema, Arrow execution, and workspace planner as the Python binding. Its synchronous JavaScript wrapper accepts trusted, uncompressed Arrow IPC streams or Apache Arrow JS tables. The prototype supports strict UInt32, UInt64, Float64, and Bool columns, value nullability, and inclusive numeric bounds. Schema bounds are supplied as strings so a UInt64 bound can be declared exactly. The limit is 128 MiB of IPC per input, 4,096 record batches, 64 fields, and a cap of 1,024 diagnostics. The schema and managed scratch are distinct from IPC buffers, decoded input, and JavaScript report objects. This is an experimental benchmark interface. [Node-API addon source](https://github.com/eddiethedean/licanius/tree/75b2c0db877ba3850a1c0cb4f828eba1e2591637/benchmarks/cross_language/node_prototype)

@@ -12,6 +12,7 @@ mod json_data;
 mod records;
 mod report;
 mod row;
+mod trusted;
 
 use licanius_core::{
     ArrowExecution, CoreError, WorkspacePlan, dataset, exact::SCHEMA_PREFLIGHT_BYTES, nested_arrow,
@@ -172,8 +173,8 @@ impl NativeContract {
     }
 
     #[napi]
-    pub fn trusted_fields(&self) -> Option<Vec<records::TrustedField>> {
-        records::trusted_fields(&self.0)
+    pub fn trusted_plan(&self) -> Option<&str> {
+        self.0.host.trusted.as_deref()
     }
 
     #[napi]

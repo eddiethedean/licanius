@@ -295,7 +295,9 @@ async function main(settings) {
   const isPrototype = Boolean(settings.prototypeAddon);
   const setupStart = process.hrtime.bigint();
   let call;
-  if (settings.engine === "node-licanius-rows" || settings.engine === "node-licanius-trusted") {
+  if (settings.extended) {
+    call = await (await import("./extended.mjs")).prepareExtended(settings, importPeer);
+  } else if (settings.engine === "node-licanius-rows" || settings.engine === "node-licanius-trusted") {
     call = await prepareNodeRecords(settings);
   } else if (isPrototype) call = await preparePrototype(settings);
   else if (settings.layout === "rows") call = await prepareRows(settings);

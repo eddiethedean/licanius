@@ -2,6 +2,7 @@
 
 import argparse
 from hashlib import sha256
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -16,13 +17,68 @@ import psutil
 
 BENCHMARKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BENCHMARKS))
-from run_cross_language import Case, run_worker, verify, write_fixture  # noqa: E402
+from run_cross_language import Case, oracle, run_worker, verify, write_fixture  # noqa: E402
 from run_phase_02 import cpu_model  # noqa: E402
 
 SEED = 20261223
 ENGINES = ("node-licanius-rows", "ajv", "typia", "zod")
 CASES = ("rows:100000:valid:100", "rows:100000:sparse:100", "rows:100000:dense:100",
          "rows:1000000:sparse:100")
+
+
+EXTENDED = {
+    "strings": (("name", "min_length"), ("city", "min_length")),
+    "bigint": (("id", "lower_bound"), ("cents", "lower_bound")),
+    "nested": (("customer.id", "lower_bound"), ("customer.name", "min_length")),
+    "arrays": (("values.1", "lower_bound"), ("values.3", "lower_bound")),
+    "orders": (("id", "lower_bound"), ("items.1.quantity", "lower_bound")),
+}
+
+
+def parse_case(value):
+    layout, _, rest = value.partition(":")
+    if layout in EXTENDED:
+        case = Case.parse(f"rows:{rest}")
+        return Case(layout, case.rows, case.distribution, case.cap)
+    return Case.parse(value)
+
+
+def write_records(case, directory):
+    if case.layout == "rows":
+        return write_fixture(case, directory)
+    path = directory / (case.fixture_name + ".json")
+    with path.open("w", encoding="utf-8") as output:
+        output.write("[")
+        for i in range(case.rows):
+            bad = case.distribution == "dense" or (case.distribution == "sparse" and i % 997 == 17)
+            name = ("Zoë", "Mina", "李")[i % 3]
+            number = 0 if bad else i + 1
+            wide = str(2**53 if bad else 2**53 + 1 + i)
+            if case.layout == "strings":
+                row = {"name": "" if bad else name, "city": "" if bad else "東京"}
+            elif case.layout == "bigint":
+                row = {"id": wide, "cents": str(0 if bad else 2**62 + i)}
+            elif case.layout == "nested":
+                row = {"customer": {"id": number, "name": "" if bad else name}}
+            elif case.layout == "arrays":
+                row = {"values": [1, number, 3, number]}
+            else:
+                row = {"id": wide, "customer": {"name": name},
+                       "items": [{"sku": "X", "quantity": 1}, {"sku": "Y", "quantity": number}]}
+            if i:
+                output.write(",")
+            output.write(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+        output.write("]")
+    return path
+
+
+def verify_records(case, engine, result):
+    if case.layout == "rows":
+        return verify(case, engine, result)
+    bad = oracle(case)
+    expected = list(islice(([i, path, code] for i in bad for path, code in EXTENDED[case.layout]), case.cap))
+    if result["valid"] != (not bad) or result["count"] != 2 * len(bad) or result["details"] != expected:
+        raise ValueError(f"{engine} disagreed with {case}: {result}")
 
 
 def digest(path):
@@ -35,7 +91,7 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True, help="Verified Node candidate bundle directory")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--records-only", action="store_true", help="Skip raw JSON timings")
-    parser.add_argument("--case", type=Case.parse, action="append")
+    parser.add_argument("--case", type=parse_case, action="append")
     args = parser.parse_args()
     project = args.project.resolve()
     bundle = args.bundle.resolve()
@@ -52,8 +108,11 @@ def main():
         assert version == lock["packages"]["node_modules/" + engine]["version"]
 
     cases = args.case or [Case.parse(case) for case in CASES]
-    if any(case.layout != "rows" for case in cases) or len(set(cases)) != len(cases):
-        parser.error("provide unique rows cases")
+    extended = any(case.layout in EXTENDED for case in cases)
+    if extended and not args.records_only:
+        parser.error("extended workloads require --records-only")
+    if any(case.layout not in (*EXTENDED, "rows") for case in cases) or len(set(cases)) != len(cases):
+        parser.error("provide unique record cases")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     description = {
         "status": "local synthetic installed-package comparison",
@@ -66,8 +125,6 @@ def main():
         },
         "notes": [
             "node-licanius-trusted opts into direct property access on stable plain records.",
-            "The JSON corpus uses integer ID tokens, fractional score tokens and unique object keys.",
-            "Licanius checks strict token types and duplicate decoded keys. JSON.parse loses those distinctions.",
             "Zod constructs regular parse output per row. Only reports are retained.",
             "Externally sampled RSS includes the host runtime and prepared input.",
         ],
@@ -84,15 +141,26 @@ def main():
         "fixtures": {}, "runs": [], "summary": [],
     }
 
+    if extended:
+        description["harness_sha256"]["extended.mjs"] = digest(project / "extended.mjs")
+        description["notes"].extend([
+            "BigInt fixture strings become BigInts before timing. Ajv uses a bigintRange keyword.",
+            "Typia uses exact bigint tag expressions. All engines probe full-width ID boundaries.",
+            "Text cases use BMP characters. The nonempty test agrees across string length conventions.",
+        ])
     engines = {"records": (*ENGINES, "node-licanius-trusted")}
     if args.records_only:
         del description["input_boundaries"]["json"]
     else:
         engines["json"] = ENGINES
+        description["notes"].extend([
+            "The JSON corpus uses integer ID tokens, fractional score tokens and unique object keys.",
+            "Licanius checks strict token types and duplicate decoded keys. JSON.parse loses those distinctions.",
+        ])
     jobs = [(case, route, engine) for case in cases for route, peers in engines.items() for engine in peers]
     randomizer = random.Random(SEED)
     with tempfile.TemporaryDirectory(prefix="licanius-node-rows-") as tmp:
-        paths = {case.fixture_name: write_fixture(case, Path(tmp)) for case in cases}
+        paths = {case.fixture_name: write_records(case, Path(tmp)) for case in cases}
         for fixture, path in paths.items():
             description["fixtures"][fixture] = {"bytes": path.stat().st_size, "sha256": digest(path)}
         for trial in range(3):
@@ -101,17 +169,19 @@ def main():
             for case, route, engine in order:
                 print(f"round {trial + 1} {case} {route} {engine}", file=sys.stderr, flush=True)
                 settings = {
-                    "engine": engine, "layout": "rows", "fixture": str(paths[case.fixture_name]),
+                    "engine": engine, "layout": case.layout, "extended": case.layout in EXTENDED,
+                    "fixture": str(paths[case.fixture_name]),
                     "rows": case.rows, "cap": case.cap, "parseJson": route == "json",
                     "warmups": 2, "repetitions": 5,
                 }
                 command = ["node", str(project / "peers.mjs"), json.dumps(settings)]
                 result = run_worker(command, 0.001, os.environ.copy())
                 for output in result["outputs"]:
-                    verify(case, engine, output)
+                    verify_records(case, engine, output)
                 description["runs"].append({"trial": trial, "case": str(case), "route": route,
                                             "engine": engine, "command": command, **result})
-                args.output.write_text(json.dumps(description, indent=2) + "\n")
+                if len(description["runs"]) % 10 == 0:
+                    args.output.write_text(json.dumps(description) + "\n")
     for case, route, engine in jobs:
         samples = [r for r in description["runs"]
                    if (r["case"], r["route"], r["engine"]) == (str(case), route, engine)]

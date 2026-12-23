@@ -31,6 +31,7 @@ pub struct Contract {
 }
 
 pub struct HostPlan {
+    pub trusted: Option<String>,
     pub tree: Arc<Node>,
     pub names: Vec<String>,
     pub nested_bindings: HashMap<usize, Bindings>,
@@ -138,6 +139,14 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
+    let trusted = crate::trusted::project(
+        builder.budget,
+        &tree,
+        &bindings,
+        &builder.host_bindings,
+        &builder.fields,
+        &builder.scalar,
+    );
     let mut compiled =
         CompiledSchema::with_scalar_rules(builder.fields, builder.storage, builder.scalar)
             .map_err(|_| schema("invalid or conflicting portable scalar rules"))?;
@@ -164,6 +173,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         compiled.set_dataset(plan);
     }
     let host = HostPlan {
+        trusted,
         tree,
         names: builder.names,
         nested_bindings: builder.host_bindings,

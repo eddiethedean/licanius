@@ -1,80 +1,172 @@
 'use strict';
 
-// Native compilation resolves physical widths and constraints first. Only
-// generate fixed syntax, loop-local indices and finite numeric literals.
-// All property names, including aliases from loaded contracts, stay data.
 const scanners = new WeakMap();
+const domains = {
+  i8: [-128, 127], u8: [0, 255], i16: [-32768, 32767], u16: [0, 65535],
+  i32: [-2147483648, 2147483647], u32: [0, 4294967295],
+  i64: [-(1n << 63n), (1n << 63n) - 1n], u64: [0n, (1n << 64n) - 1n],
+};
 
-function compile(keys, fields) {
-  const names = [];
-  const shape = [];
-  const missing = [];
-  const checks = [];
-  for (let i = 0; i < fields.length; i++) {
-    const { kind, nullable, lower, openLower, upper, openUpper } = fields[i];
-    names.push(`const k${i} = keys[${i}];`);
-    shape.push(`own[${i}] !== k${i}`);
-    missing.push(`!own.includes(k${i})`);
-    const v = `v${i}`;
-    let valid;
-    switch (kind) {
-      case 'bool': valid = `typeof ${v} === 'boolean'`; break;
-      case 'int': valid = `Number.isInteger(${v})`; break;
-      case 'f32': valid = `Number.isFinite(${v}) && Math.fround(${v}) === ${v}`; break;
-      case 'f64': valid = `Number.isFinite(${v})`; break;
-      default: return null;
-    }
-    if (lower !== undefined) {
-      if (!Number.isFinite(lower)) return null;
-      valid += ` && ${v} ${openLower ? '>' : '>='} ${lower}`;
-    }
-    if (upper !== undefined) {
-      if (!Number.isFinite(upper)) return null;
-      valid += ` && ${v} ${openUpper ? '<' : '<='} ${upper}`;
-    }
-    if (nullable) valid = `${v} === null || (${valid})`;
-    // Strings, lists and other unexpected representations still require
-    // the general snapshot's payload, depth and member checks.
-    checks.push(`
-      const ${v} = row[k${i}];
-      if (!(${valid})) {
-        if (!countOnly || (${v} !== null && typeof ${v} !== 'boolean' && typeof ${v} !== 'number')) break;
-        failed++;
-      }`);
+// Match the shared scalar engine's White_Space set (which differs from trim).
+const nonBlank = /[^\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u;
+function points(text) {
+  let length = 0;
+  for (let i = 0; i < text.length; i++, length++) {
+    if (text.codePointAt(i) > 0xffff) i++;
+  }
+  return length;
+}
+
+// Only template syntax and compiler-owned indices enter the generated source.
+// Names, bounds, BigInts, membership sets and string literals are closure data.
+function compile(root, { maxDepth, maxMembers, maxPayload }) {
+  const values = [];
+  const constants = [];
+  const lines = [];
+  let serial = 0;
+  function constant(value) {
+    const name = 'c' + values.length;
+    constants.push(`const ${name} = data[${values.length}];`);
+    values.push(value);
+    return name;
   }
 
-  // Stop before a row requiring diagnostics or fallback. Only commit its
-  // count after every field has been checked. Rust owns the report and cap.
+  // No partial row is ever committed. The descriptor reader rechecks the
+  // entire row on a limit, irregular shape or need for detailed diagnostics.
+  function fallback(condition) {
+    lines.push(`if (${condition}) break scanRows;`);
+  }
+  function finding(condition) {
+    lines.push(`if (${condition}) { if (!countOnly) break scanRows; failed++; }`);
+  }
+  function lengthChecks(expr, min, max) {
+    const checks = [];
+    if (min != null) checks.push(`${expr} >= ${constant(min)}`);
+    if (max != null) checks.push(`${expr} <= ${constant(max)}`);
+    return checks;
+  }
+
+  function scalar(field, v) {
+    const { kind } = field;
+    const checks = [];
+    let convert = value => value;
+    if (kind === 'text') {
+      fallback(`typeof ${v} !== 'string'`);
+      // Three bytes per UTF-16 unit is an upper bound. Near the limit
+      // delegate to the snapshot for exact UTF-8 payload accounting.
+      fallback(`(payload -= 3 * ${v}.length) < 0`);
+      checks.push(`${v}.isWellFormed()`);
+      if (field.min === 1 && field.max == null) {
+        checks.push(`${v}.length !== 0`);
+      } else if (field.min != null || field.max != null) {
+        lines.push(`const n${v} = points(${v});`);
+        checks.push(...lengthChecks('n' + v, field.min, field.max));
+      }
+      if (field.minBytes != null || field.maxBytes != null) {
+        lines.push(`const b${v} = bytes(${v});`);
+        checks.push(...lengthChecks('b' + v, field.minBytes, field.maxBytes));
+      }
+      if (field.notBlank) checks.push(`nonBlank.test(${v})`);
+      if (field.prefix != null) checks.push(`${v}.startsWith(${constant(field.prefix)})`);
+      if (field.suffix != null) checks.push(`${v}.endsWith(${constant(field.suffix)})`);
+      if (field.contains != null) checks.push(`${v}.includes(${constant(field.contains)})`);
+    } else {
+      const big = kind === 'i64' || kind === 'u64';
+      if (kind === 'bool') {
+        checks.push(`typeof ${v} === 'boolean'`);
+      } else {
+        convert = big ? BigInt : Number;
+        if (kind === 'f32' || kind === 'f64') {
+          checks.push(`Number.isFinite(${v})`);
+          if (kind === 'f32') checks.push(`Math.fround(${v}) === ${v}`);
+        } else {
+          checks.push(big ? `typeof ${v} === 'bigint'` : `Number.isInteger(${v})`);
+          const [low, high] = domains[kind];
+          field.lower ??= low;
+          field.upper ??= high;
+        }
+        if (field.lower != null) checks.push(`${v} ${field.openLower ? '>' : '>='} ${constant(convert(field.lower))}`);
+        if (field.upper != null) checks.push(`${v} ${field.openUpper ? '<' : '<='} ${constant(convert(field.upper))}`);
+        if (field.multiple != null) checks.push(`${v} % ${constant(convert(field.multiple))} === ${big ? '0n' : '0'}`);
+      }
+      if (field.eq != null) checks.push(`${v} === ${constant(convert(field.eq))}`);
+      if (field.ne != null) checks.push(`${v} !== ${constant(convert(field.ne))}`);
+    }
+    if (field.members) checks.push(`${constant(new Set(field.members.map(convert)))}.has(${v})`);
+    // Wrong types that can carry payload, children or holes must go through
+    // the checked reader even after the report's detail prefix is full.
+    const invalid = `!(${checks.join(' && ')})`;
+    if (kind === 'text') {
+      finding(invalid);
+    } else {
+      lines.push(`if (${invalid}) {
+        if (!countOnly || (${v} !== null && typeof ${v} !== 'number' &&
+            typeof ${v} !== 'boolean' && typeof ${v} !== 'bigint')) break scanRows;
+        failed++;
+      }`);
+    }
+  }
+
+  function emit(field, expression, depth) {
+    const id = serial++;
+    const v = 'v' + id;
+    if (depth > maxDepth) return false;
+    lines.push(`const ${v} = ${expression};`);
+    if (field.nullable) lines.push(`if (${v} !== null) {`);
+    if (field.kind === 'object') {
+      fallback(`${v} === null || typeof ${v} !== 'object' || Array.isArray(${v})`);
+      const keys = field.fields.map(child => constant(child.key));
+      const keyBytes = field.fields.reduce((n, child) => n + Buffer.byteLength(child.key), 0);
+      const own = 'own' + id;
+      lines.push(`const ${own} = Object.keys(${v});`);
+      fallback(`${own}.length !== ${keys.length}`);
+      const changed = keys.map((key, i) => `${own}[${i}] !== ${key}`);
+      const missing = keys.map(key => `!${own}.includes(${key})`);
+      fallback(`(${changed.join(' || ')}) && (${missing.join(' || ')})`);
+      fallback(`(remaining -= ${keys.length}) < 0 || (payload -= ${keyBytes}) < 0`);
+      for (const [i, child] of field.fields.entries()) {
+        if (!emit(child, `${v}[${keys[i]}]`, depth + 1)) return false;
+      }
+    } else if (field.kind === 'array') {
+      fallback(`!Array.isArray(${v}) || (remaining -= ${v}.length) < 0`);
+      const length = lengthChecks(v + '.length', field.min, field.max);
+      if (length.length) finding(`!(${length.join(' && ')})`);
+      const j = 'j' + id;
+      lines.push(`for (let ${j} = 0; ${j} < ${v}.length; ${j}++) {`);
+      if (!emit(field.item, `${v}[${j}]`, depth + 1)) return false;
+      lines.push('}');
+    } else {
+      scalar(field, v);
+    }
+    if (field.nullable) lines.push('}');
+    return true;
+  }
+
+  if (!emit(root, 'rows[i]', 1)) return null;
   try {
-    return new Function('keys', `
+    return new Function('data', 'points', 'bytes', 'nonBlank', `
       "use strict";
-      ${names.join('\n')}
+      ${constants.join('\n')}
       return function scan(rows, start, end, countOnly) {
         let count = 0, i = start;
-        for (; i < end; i++) {
-          const row = rows[i];
-          if (row === null || typeof row !== 'object' || Array.isArray(row)) break;
-          const own = Object.keys(row);
-          if (own.length !== ${fields.length}) break;
-          if ((${shape.join(' || ')}) && (${missing.join(' || ')})) break;
-          let failed = 0;
-          ${checks.join('\n')}
+        scanRows: for (; i < end; i++) {
+          let failed = 0, remaining = ${maxMembers - 1}, payload = ${maxPayload};
+          ${lines.join('\n')}
           count += failed;
         }
         return i === start ? null : [6, i - start, count];
       };
-    `)(keys);
+    `)(values, points, Buffer.byteLength, nonBlank);
   } catch (error) {
-    // Node can disable dynamic compilation. Keep the checked route available.
     if (error instanceof EvalError) return null;
     throw error;
   }
 }
 
-function scanner(plan, keys) {
+function scanner(plan, limits) {
   if (!scanners.has(plan)) {
-    const fields = plan.trustedFields();
-    scanners.set(plan, fields ? compile(keys, fields) : null);
+    const data = plan.trustedPlan();
+    scanners.set(plan, data ? compile(JSON.parse(data), limits) : null);
   }
   return scanners.get(plan);
 }

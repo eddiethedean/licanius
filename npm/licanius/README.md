@@ -127,4 +127,25 @@ const rows = [{ id: 1, score: 91.5, active: true }];
 const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 ```
 
-The fast path specializes small flat Number and Boolean schemas with optional bounds and nullability. It preserves strict value types, exact counts and ordered findings. Other rules, summaries and environments that disable dynamic code generation use the checked validator. JSON and Arrow do not accept this option.
+The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
+
+```js
+import { lc } from 'licanius';
+
+const Order = lc.object({
+  id: lc.uint64().ge(9007199254740993n),
+  customer: lc.object({ name: lc.string().minLength(1) }),
+  items: lc.list(lc.object({
+    sku: lc.string().startsWith('P-'),
+    quantity: lc.uint32().positive(),
+  })).minLength(1),
+});
+const orders = [{
+  id: 9007199254740993n,
+  customer: { name: 'Zoë' },
+  items: [{ sku: 'P-17', quantity: 2 }],
+}];
+const report = Order.validateRecords(orders, { trusted: true });
+```
+
+The checked validator handles summaries, oversized plans, binary fields, patterns, formats, floating-point divisibility and runtimes that disable dynamic compilation. Both modes preserve strict value types, exact counts and ordered findings. JSON and Arrow do not accept this option.

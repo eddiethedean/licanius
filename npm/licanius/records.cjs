@@ -115,11 +115,11 @@ function validateRecords(plan, options, input, single, bytes, ErrorType, invoke)
   function next(index, countOnly) {
     // The first callback runs after the native count and workspace checks.
     if (index === 0 && (length > 1 || options.trusted)) {
-      keys = plan.recordKeys();
-      if (keys && options.trusted && !options.summarize) {
-        scan = require('./trusted.cjs').scanner(plan, keys);
+      if (options.trusted && !options.summarize) {
+        scan = require('./trusted.cjs').scanner(plan, { maxMembers, maxDepth, maxPayload });
       }
-      if (keys && !scan) cells = new Float64Array(Math.min(8192, length * keys.length * 2));
+      if (!scan) keys = plan.recordKeys();
+      if (keys) cells = new Float64Array(Math.min(8192, length * keys.length * 2));
     }
     if (scan) {
       const run = scan(rows, index, length, countOnly);

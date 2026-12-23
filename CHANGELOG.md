@@ -6,9 +6,9 @@ Add a typed Node.js package candidate for strict Arrow IPC streams, supported
 Apache Arrow JS tables, JavaScript records and UTF-8 JSON. Define models with
 immutable builders or load portable contracts exported by Licanius 0.14.
 Record validation checks descriptors by default. Opt into direct reads with
-`{ trusted: true }` for stable plain JavaScript records. Small flat numeric and
-Boolean schemas can use specialized JavaScript checks. Counts and row positions
-use BigInt.
+`{ trusted: true }` for stable plain JavaScript records. Specialized JavaScript
+checks support numbers, BigInt, strings, Booleans, nested objects and lists.
+Counts and row positions use BigInt.
 [Phase plan and qualification](docs/phases/0.15.md)
 
 ## 0.14.0

@@ -271,4 +271,81 @@ assert.deepEqual(host.validateRecords(records, { trusted: true }), host.validate
 assert.deepEqual(plan.validateRecords(portableRows, { trusted: true }), plan.validateRecords(portableRows));
 assert.equal(encoded.validateRecords(null, { trusted: true }).unsupported.adapter, 'records');
 
+// A list can contribute a length failure and multiple nested findings to
+// the same top-level field. Check ordering across fast runs and fallback.
+const Basket = lc.object({
+  id: lc.uint64().ge(9007199254740993n),
+  buyer: lc.object({ name: lc.string().minLength(1).alias('label') }).nullable(),
+  items: lc.list(lc.object({
+    sku: lc.string().startsWith('A').endsWith('!').contains('🧪'),
+    qty: lc.int64().positive().multipleOf(2n),
+  }).nullable()).maxLength(2),
+});
+const basket = Object.freeze({
+  id: 9007199254740993n, buyer: Object.freeze({ label: '李' }),
+  items: Object.freeze([null, Object.freeze({ sku: 'A🧪!', qty: 2n })]),
+});
+const badBasket = {
+  id: 9007199254740992n, buyer: { label: '' },
+  items: [{ sku: 'A!', qty: 3n }, null, { sku: '🧪!', qty: -2n }],
+};
+const baskets = [basket, badBasket, { ...basket, buyer: null }, { ...basket, buyer: {} }, badBasket];
+const badPaths = [
+  ['id', 'lower_bound'], ['buyer', 'name', 'min_length'], ['items', 'max_length'],
+  ['items', 0, 'sku', 'substring_missing'], ['items', 0, 'qty', 'not_multiple_of'],
+  ['items', 2, 'sku', 'prefix_mismatch'], ['items', 2, 'qty', 'lower_bound'],
+];
+const basketErrors = [...badPaths.map(p => [1n, ...p]), [3n, 'buyer', 'name', 'missing_field'],
+  ...badPaths.map(p => [4n, ...p])];
+for (const maxErrors of [0, 1, 7, 8, 100]) {
+  const options = { maxErrors, trusted: true };
+  const result = Basket.validateRecords(baskets, options);
+  assert.deepEqual(result, Basket.validateRecords(baskets, { maxErrors }));
+  assert.equal(result.errorCount, 15n);
+  assert.deepEqual(result.errors.map(e => [e.row, ...e.path, e.code]), basketErrors.slice(0, maxErrors));
+  assert.equal(Basket.validateRecords(baskets, { ...options, memoryBudgetBytes: result.managedBytes }).errorCount, 15n);
+  assert.throws(() => Basket.validateRecords(baskets, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
+    { code: 'memory_budget' });
+}
+// These accessors instrument the trusted path. The general descriptor
+// reader would reject them. Applications must use plain data.
+let nestedReads = 0;
+assert.equal(Basket.validateRecord({
+  ...basket, items: [{ get sku() { nestedReads++; return 'A🧪!'; }, qty: 4n }],
+}, { trusted: true }).valid, true);
+assert.equal(nestedReads, 1);
+
+function trustedParity(schema, rows, count) {
+  for (const maxErrors of [0, 1, 100]) {
+    const result = schema.validateRecords(rows, { trusted: true, maxErrors });
+    assert.equal(result.errorCount, BigInt(count));
+    assert.deepEqual(result, schema.validateRecords(rows, { maxErrors }));
+  }
+}
+trustedParity(lc.object({
+  a: lc.string().exactLength(2).exactByteLength(5),
+  b: lc.string().notBlank(),
+  c: lc.string().oneOf(['hi', trickyName]),
+}), [
+  { a: 'a🧪', b: '\ufeff', c: trickyName }, { a: 'a🧪', b: '\u0085', c: 'hi' },
+  { a: 'ab', b: 'y', c: 'no' }, { a: '🧪', b: 'z', c: '\ud800' },
+], 5);
+trustedParity(lc.object({
+  a: lc.int64().ne(-1n), b: lc.uint64().oneOf([9007199254740993n, 18446744073709551615n]),
+}), [
+  { a: -(1n << 63n), b: 18446744073709551615n }, { a: -1n, b: 9007199254740992n },
+  { a: 1n << 63n, b: 1n << 64n }, { a: 1, b: -1n }, { a: 0n, b: 9007199254740993n },
+], 6);
+trustedParity(lc.object({ matrix: lc.list(lc.list(lc.uint8().positive()).minLength(1)).nullable() }),
+  [{ matrix: [[0, 256, 0], [], [1, 2]] }, { matrix: null }, { matrix: [[1], [2]] }], 4);
+trustedParity(lc.object({ value: lc.string().pattern('^a+$') }), [{ value: 'a' }, { value: 'b' }], 1);
+const strings = lc.object({ x: lc.list(lc.string().minLength(1)) });
+const directCount = { trusted: true, maxErrors: 0 };
+assert.equal(strings.validateRecord({ x: Array(4094).fill('') }, directCount).errorCount, 4094n);
+assert.throws(() => strings.validateRecord({ x: Array(4095).fill('') }, directCount), { code: 'limit_exceeded' });
+assert.throws(() => strings.validateRecord({ x: ['a', , 'b'] }, directCount), { code: 'invalid_records' });
+assert.equal(strings.validateRecord({ x: ['a'.repeat(1048575)] }, directCount).valid, true);
+assert.throws(() => strings.validateRecord({ x: ['a'.repeat(1048576)] }, directCount), { code: 'limit_exceeded' });
+assert.throws(() => strings.validateRecord({ x: ['', '🧪'.repeat(262144)] }, directCount), { code: 'limit_exceeded' });
+
 console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');
