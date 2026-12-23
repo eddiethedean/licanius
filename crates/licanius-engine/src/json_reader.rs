@@ -192,6 +192,7 @@ fn key_buckets(hash: u64, capacity: usize) -> impl Iterator<Item = usize> {
     (start..capacity).chain(0..start)
 }
 
+#[derive(Clone)]
 pub struct JsonReader<'a, F = fn() -> bool> {
     source: &'a [u8],
     cursor: usize,

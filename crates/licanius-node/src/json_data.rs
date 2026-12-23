@@ -1,12 +1,15 @@
 //! Strict JSON validation over the engine's bounded byte reader.
-use licanius_core::{CoreError, ErrorCode, PrimitiveType, ScalarValue, nested::Node};
+use licanius_core::{
+    CoreError, ErrorCode, PrimitiveType, ScalarValue,
+    nested::{Field, Node},
+};
 use licanius_engine::{
     json_reader::{JsonReader, ReadError, ReaderWorkspace, RecordKind},
     scalar_conversion::parse_json_number,
 };
 
 use crate::{
-    contract::Contract,
+    contract::{Bindings, Contract},
     error::{Result, fail, limit},
     report::Report,
     row::{Location, RowOptions, Scan},
@@ -46,8 +49,16 @@ pub fn validate(contract: &Contract, options: &RowOptions, bytes: &[u8]) -> Resu
                 Some(options.max_rows),
             )?;
             let location = Location::default();
+            parser.scan.begin_row();
             if matches!(kind, RecordKind::Object) {
-                parser.node(&contract.host.tree, location, 0)?;
+                let start = parser.reader.clone();
+                let mut result = parser.node(&contract.host.tree, location, 0);
+                if parser.scan.restart_row() {
+                    parser.reader = start;
+                    parser.workspace.begin_row();
+                    result = parser.node(&contract.host.tree, location, 0);
+                }
+                result?;
             } else {
                 parser.reader.skip_value(&mut parser.workspace, 1)?;
                 parser.scan.record(location, ErrorCode::InvalidRow)?;
@@ -68,6 +79,34 @@ struct Parser<'a, 'b> {
 }
 
 impl Parser<'_, '_> {
+    // Resolve every key of an object, then return to its opening brace.
+    fn names(
+        &mut self,
+        fields: &[Field],
+        bindings: &Bindings,
+        location: Location,
+        base: usize,
+    ) -> Result<()> {
+        let start = self.reader.clone();
+        let depth = location.depth + 1;
+        self.scan.begin(base, fields.len());
+        let (keys, mut closed) = self.reader.begin_object(&mut self.workspace, depth)?;
+        while !closed {
+            let offset = self.reader.decode_object_key(&mut self.workspace)?;
+            self.reader
+                .track_decoded_key(&mut self.workspace, keys, offset)?;
+            let key = std::str::from_utf8(&self.workspace.string_scratch)
+                .map_err(|_| fail("invalid_json", "invalid UTF-8 in object key"))?;
+            self.scan.resolve_name(bindings, base, key);
+            self.reader.require_colon()?;
+            self.reader.skip_value(&mut self.workspace, depth + 1)?;
+            closed = self.reader.finish_object_member(&mut self.workspace)?;
+        }
+        self.workspace.close_object_keys(keys);
+        self.reader = start;
+        self.scan.finish_names(fields, base, location)
+    }
+
     fn node(&mut self, node: &Node, location: Location, base: usize) -> Result<()> {
         let depth = location.depth + 1;
         if let Node::Nullable { nullable, inner } = node {
@@ -83,11 +122,15 @@ impl Parser<'_, '_> {
         match node {
             Node::Struct { fields, .. } if self.reader.peek() == Some(b'{') => {
                 let bindings = self.scan.bindings(node, location.depth == 0);
+                let names_first = self.scan.names_first(bindings);
+                if names_first {
+                    self.names(fields, bindings, location, base)?;
+                }
                 let (keys, mut closed) = self.reader.begin_object(&mut self.workspace, depth)?;
                 // Primary spellings are distinct by construction. As long as
                 // they arrive in order, we need neither hashing nor a seen map.
                 let mut matched = 0;
-                while !closed && matched < fields.len() {
+                while !names_first && !closed && matched < fields.len() {
                     let binding = &bindings.fields[matched];
                     if !binding.plain_json_key || self.reader.match_key(&binding.primary)?.is_none()
                     {
@@ -118,8 +161,10 @@ impl Parser<'_, '_> {
 
                 // A later escaped spelling can duplicate any prior key.
                 // Seed the general reader before decoding the first miss.
-                self.scan.begin(base, fields.len());
-                self.scan.seen[base..base + matched].fill(1);
+                if !names_first {
+                    self.scan.begin(base, fields.len());
+                    self.scan.mark_read(base, matched);
+                }
                 if !closed {
                     for binding in &bindings.fields[..matched] {
                         self.workspace.string_scratch.clear();

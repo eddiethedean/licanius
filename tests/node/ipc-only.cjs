@@ -92,6 +92,76 @@ const aliases = Alias.validateJson('[{"entry":{"y":0,"x":-1}}]');
 assert.deepEqual(aliases.errors.map(e => [e.path, e.code]), [
   [['entry', 'x'], 'forbidden_name'], [['entry', 'y'], 'extra_field'],
 ]);
+
+// A naming error replaces every value finding for its field, in any key
+// order, and leaves neighboring findings, caps and summaries exact.
+const named = (name, type, extra = {}) => ({
+  name, alias: null, accept: [], allow_name: false, nullable: false, type, rules: [], ...extra,
+});
+const atLeastTen = [{ kind: 'ge', value: { kind: 'i64', value: '10' } }];
+const Names = loadContract(Buffer.from(JSON.stringify({
+  format: 'licanius', version: 1, family: 'base', model_name: 'Names', predicates: [], dataset_rules: [],
+  root: {
+    kind: 'struct', extra: 'forbid', excluded: [], fields: [
+      named('strict', { kind: 'int32' }, { alias: 's', accept: ['s2'], rules: atLeastTen }),
+      named('open', { kind: 'list', item: { type: { kind: 'int32' }, nullable: false, rules: atLeastTen } },
+        { alias: 'o', accept: ['o2'], allow_name: true }),
+      named('child', {
+        kind: 'struct', extra: 'forbid', excluded: [],
+        fields: [named('x', { kind: 'int32' }, { alias: 'X', rules: atLeastTen })],
+      }),
+      named('last', { kind: 'int32' }, { rules: atLeastTen }),
+    ],
+  },
+})));
+const clean = { s: 10, o: [10], child: { X: 10 }, last: 10 };
+const namingRows = [
+  { ...clean, last: 1 },
+  { s: 1, o: [1, 2], child: { X: 1 }, last: 1, strict: 1, open: [3] },
+  { strict: 1, s: 1, open: [1], o: [1], o2: 'x', child: { x: 1, X: 1 }, last: 10 },
+  { ...clean, s2: 'x' },
+  { ...clean, s2: 1, strict: 1 },
+  { strict: 10, o: [10], child: { x: 10 }, last: 1 },
+  { ...clean, child: { X: 1, x: 1 }, other: 1 },
+  clean,
+];
+const namingFindings = [
+  [0n, 'last', 'lower_bound'],
+  [1n, 'strict', 'forbidden_name'], [1n, 'open', 'duplicate_field'], [1n, 'child', 'x', 'lower_bound'],
+  [1n, 'last', 'lower_bound'],
+  [2n, 'strict', 'forbidden_name'], [2n, 'open', 'duplicate_field'], [2n, 'child', 'x', 'forbidden_name'],
+  [3n, 'strict', 'duplicate_field'],
+  [4n, 'strict', 'forbidden_name'],
+  [5n, 'strict', 'forbidden_name'], [5n, 'child', 'x', 'forbidden_name'], [5n, 'last', 'lower_bound'],
+  [6n, 'child', 'x', 'forbidden_name'], [6n, 'other', 'extra_field'],
+];
+const namingSummary = [
+  ['strict', 'duplicate_field', 1n], ['strict', 'forbidden_name', 4n], ['open', 'duplicate_field', 2n],
+  ['child', 'forbidden_name', 3n], ['child', 'lower_bound', 1n], ['last', 'lower_bound', 3n],
+  [null, 'extra_field', 1n],
+];
+for (const validate of [
+  options => Names.validateRecords(namingRows, options),
+  options => Names.validateRecords(namingRows, { ...options, trusted: true }),
+  options => Names.validateJson(JSON.stringify(namingRows), options),
+]) {
+  for (let maxErrors = 0; maxErrors <= namingFindings.length; maxErrors++) {
+    for (const summarize of [false, true]) {
+      const report = validate({ maxErrors, summarize });
+      assert.equal(report.rowsExamined, 8n);
+      assert.equal(report.errorCount, BigInt(namingFindings.length));
+      assert.deepEqual(report.errors.map(e => [e.row, ...e.path, e.code]), namingFindings.slice(0, maxErrors));
+      if (summarize) {
+        assert.deepEqual(report.failureSummary.map(e => [e.field, e.code, e.count]), namingSummary);
+      }
+    }
+  }
+}
+// Resolving names first must keep the document checks and their offsets.
+for (const invalid of ['[{"s":1,"strict":1,"s":1}]', '[{"s":1,"strict":1,"last":}]']) {
+  assert.throws(() => Names.validateJson(invalid), { code: 'invalid_json' });
+}
+
 const declared = lc.object({ first: lc.int32(), second: lc.int32() });
 assert.deepEqual(declared.validateJson('[{"second":null}]', { maxErrors: 1 }).errors[0].path, ['first']);
 assert.equal(declared.validateRecord(false).errors[0].code, 'invalid_row');

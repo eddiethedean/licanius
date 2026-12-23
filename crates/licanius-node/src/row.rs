@@ -1,8 +1,12 @@
 //! Call-local workspace shared by the record and JSON routes.
-use std::{cmp::Ordering, collections::BinaryHeap, mem::size_of};
+use std::{
+    cmp::Ordering,
+    collections::{BinaryHeap, HashMap},
+    mem::size_of,
+};
 
 use licanius_core::{
-    CoreError, ErrorCode, FailureCounts, PatternScratch,
+    CoreError, ErrorCode, PatternScratch,
     nested::{MAX_SCHEMA_DEPTH, Segment},
 };
 use licanius_engine::nested::CapturedName;
@@ -60,6 +64,31 @@ pub fn unsupported(contract: &Contract, json: bool) -> Option<&Unsupported> {
 }
 
 pub const MAX_FIELDS: usize = 4096;
+
+// How the keys of the open object have resolved to one declared field.
+const UNSEEN: u8 = 0;
+const READ: u8 = 1;
+const FORBIDDEN: u8 = 2;
+const DUPLICATE: u8 = 3;
+
+// Exact counts by root field, then code. The final group holds findings
+// without a field. Row and JSON findings include the naming codes that the
+// shared scalar summary leaves out.
+struct Summary {
+    groups: Vec<u64>,
+    // Counts from the current row, which can still be replayed. They fit in
+    // the per-group report staging, which is unused until the scan finishes.
+    pending: HashMap<usize, u64>,
+}
+
+impl Summary {
+    fn commit(&mut self) {
+        for (slot, count) in self.pending.drain() {
+            // The checked total bounds every group.
+            self.groups[slot] += count;
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 pub struct Location {
@@ -131,9 +160,12 @@ pub struct Scan<'a> {
     count: u64,
     cap: usize,
     samples: BinaryHeap<Sample>,
-    summary: Option<FailureCounts>,
+    summary: Option<Summary>,
     pub pattern: PatternScratch,
-    pub seen: Vec<u8>,
+    seen: Vec<u8>,
+    row_start_count: u64,
+    names_first: bool,
+    replay: bool,
 }
 
 fn allocation_error() -> crate::error::Failure {
@@ -153,12 +185,12 @@ impl<'a> Scan<'a> {
         let states = contract.schema.max_pattern_states();
         // Native report staging includes bounded path strings and JS-facing issues.
         let sample_bytes = options.max_errors.checked_mul(size_of::<Sample>() + 1536);
-        let summary_bytes = if options.summarize {
-            let groups = (roots + 1) * ErrorCode::COUNT;
-            FailureCounts::required_bytes(roots, true)? + groups * 512
+        let groups = if options.summarize {
+            (roots + 1) * ErrorCode::COUNT
         } else {
             0
         };
+        let summary_bytes = groups * (size_of::<u64>() + 512);
         let managed = sample_bytes
             .and_then(|n| n.checked_add(input_workspace))
             .and_then(|n| n.checked_add(summary_bytes + MAX_FIELDS + 4096))
@@ -176,13 +208,91 @@ impl<'a> Scan<'a> {
             count: 0,
             cap: options.max_errors,
             samples,
-            summary: options
-                .summarize
-                .then(|| FailureCounts::try_new(roots, true))
-                .transpose()?,
+            summary: options.summarize.then(|| Summary {
+                groups: vec![0; groups],
+                pending: HashMap::new(),
+            }),
             pattern: PatternScratch::try_new(states)?,
-            seen: vec![0; MAX_FIELDS],
+            seen: vec![UNSEEN; MAX_FIELDS],
+            row_start_count: 0,
+            names_first: false,
+            replay: false,
         })
+    }
+
+    /// Start a row that may need a replay to resolve conflicting names.
+    pub fn begin_row(&mut self) {
+        if let Some(summary) = &mut self.summary {
+            summary.commit();
+        }
+        self.row_start_count = self.count;
+        self.names_first = false;
+    }
+
+    /// Discard the current row if a second spelling arrived after the field's
+    /// value was checked. Returns true when the caller must read it again.
+    pub fn restart_row(&mut self) -> bool {
+        if !std::mem::take(&mut self.replay) {
+            return false;
+        }
+        self.count = self.row_start_count;
+        if let Some(summary) = &mut self.summary {
+            summary.pending.clear();
+        }
+        // Findings arrive in row order, so this row can only have displaced
+        // its own samples. Removing them restores the earlier rows' prefix.
+        while self.samples.peek().is_some_and(|last| last.row == self.row) {
+            self.samples.pop();
+        }
+        self.names_first = true;
+        true
+    }
+
+    fn request_replay<T>(&mut self) -> Result<T> {
+        self.replay = true;
+        Err(fail("execution", "row needs a replay to resolve its names"))
+    }
+
+    /// During a replay, resolve every key of an aliased object before
+    /// reading its values.
+    pub fn names_first(&self, bindings: &Bindings) -> bool {
+        self.names_first && bindings.aliases.len() > bindings.fields.len()
+    }
+
+    pub fn resolve_name(&mut self, bindings: &Bindings, base: usize, key: &str) {
+        match bindings.aliases.get(key) {
+            Some(NameBinding::Active(index)) => {
+                let seen = &mut self.seen[base + index];
+                *seen = match *seen {
+                    UNSEEN => READ,
+                    READ => DUPLICATE,
+                    conflict => conflict,
+                };
+            }
+            Some(NameBinding::Forbidden(index)) => self.seen[base + index] = FORBIDDEN,
+            _ => {}
+        }
+    }
+
+    /// Record one finding per conflicting field and leave the others unread.
+    pub fn finish_names(
+        &mut self,
+        fields: &[licanius_core::nested::Field],
+        base: usize,
+        location: Location,
+    ) -> Result<()> {
+        for (index, field) in fields.iter().enumerate() {
+            let code = match self.seen[base + index] {
+                FORBIDDEN => ErrorCode::ForbiddenName,
+                DUPLICATE => ErrorCode::DuplicateField,
+                _ => {
+                    self.seen[base + index] = UNSEEN;
+                    continue;
+                }
+            };
+            self.record(location.field(field.name_id, index), code)?;
+        }
+        Ok(())
     }
 
     pub fn bindings(&self, node: &licanius_core::nested::Node, root: bool) -> &'a Bindings {
@@ -195,7 +305,12 @@ impl<'a> Scan<'a> {
 
     pub fn begin(&mut self, base: usize, len: usize) {
         // Active edges were counted against the contract's expanded limit.
-        self.seen[base..base + len].fill(0);
+        self.seen[base..base + len].fill(UNSEEN);
+    }
+
+    /// Mark the leading fields that the JSON reader matched in order.
+    pub fn mark_read(&mut self, base: usize, len: usize) {
+        self.seen[base..base + len].fill(READ);
     }
 
     pub fn member(
@@ -218,18 +333,25 @@ impl<'a> Scan<'a> {
         let child = |index: usize| location.field(fields[index].name_id, index);
         match decision {
             NameBinding::Active(index) => {
-                if std::mem::replace(&mut self.seen[base + index], 1) == 1 {
-                    self.record(child(index), ErrorCode::DuplicateField)?;
-                    Ok(None)
-                } else {
-                    Ok(Some((index, child(index))))
+                match self.seen[base + index] {
+                    UNSEEN => {
+                        self.seen[base + index] = READ;
+                        Ok(Some((index, child(index))))
+                    }
+                    READ => self.request_replay(),
+                    // One naming error replaces the field's value checks.
+                    _ => Ok(None),
                 }
             }
             NameBinding::Forbidden(index) => {
-                if self.seen[base + index] == 0 {
-                    self.seen[base + index] = 2;
+                match self.seen[base + index] {
+                    UNSEEN => {
+                        self.seen[base + index] = FORBIDDEN;
+                        self.record(child(index), ErrorCode::ForbiddenName)?;
+                    }
+                    READ => return self.request_replay(),
+                    _ => {}
                 }
-                self.record(child(index), ErrorCode::ForbiddenName)?;
                 Ok(None)
             }
             NameBinding::Ignore => Ok(None),
@@ -251,7 +373,7 @@ impl<'a> Scan<'a> {
         location: Location,
     ) -> Result<()> {
         for (index, field) in fields.iter().enumerate() {
-            if self.seen[base + index] == 0 {
+            if self.seen[base + index] == UNSEEN {
                 self.record(
                     location.field(field.name_id, index),
                     ErrorCode::MissingField,
@@ -302,7 +424,11 @@ impl<'a> Scan<'a> {
             .checked_add(1)
             .ok_or(CoreError::CountOverflow("row finding count overflow"))?;
         if let Some(summary) = &mut self.summary {
-            summary.add(location.field.map(|f| f as usize), code, 1)?;
+            let group = location
+                .field
+                .map_or(self.contract.bindings.fields.len(), |f| f as usize);
+            let slot = group * ErrorCode::COUNT + code as usize - 1;
+            *summary.pending.entry(slot).or_default() += 1;
         }
         if self.cap == 0 {
             return Ok(());
@@ -340,12 +466,21 @@ impl<'a> Scan<'a> {
 
     pub fn finish_records(self, used_issue_batch: bool) -> Result<Report> {
         let mut report = Report::data(self.row, self.count, self.summary.is_some(), self.managed);
-        if let Some(summary) = self.summary {
+        if let Some(mut summary) = self.summary {
+            summary.commit();
+            let roots = self.contract.bindings.fields.len();
             report.failure_summary = Some(report::summary(
                 self.contract,
                 summary
-                    .entries()
-                    .map(|(field, code, n)| (field, code.as_str(), n)),
+                    .groups
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, count)| **count != 0)
+                    .filter_map(|(slot, &count)| {
+                        let field = slot / ErrorCode::COUNT;
+                        let code = ErrorCode::from_tag((slot % ErrorCode::COUNT + 1) as u8)?;
+                        Some(((field < roots).then_some(field), code.as_str(), count))
+                    }),
             )?);
         }
         // Only fixed field paths can share templates. Match the full

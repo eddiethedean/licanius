@@ -121,15 +121,16 @@ pub fn validate<'env>(
                 }
                 return Ok(());
             }
-            if let Some((1, members)) = container {
-                walk(
-                    &mut scan,
-                    &contract.host.tree,
-                    input,
-                    Some((1, members)),
-                    Location::default(),
-                    0,
-                )?;
+            scan.begin_row();
+            if matches!(container, Some((1, _))) {
+                let tree = &contract.host.tree;
+                let mut result = walk(&mut scan, tree, input, container, Location::default(), 0);
+                if scan.restart_row() {
+                    // The private snapshot is unchanged by the first read.
+                    let container = descriptor(input)?;
+                    result = walk(&mut scan, tree, input, container, Location::default(), 0);
+                }
+                result?;
             } else {
                 scan.record(Location::default(), ErrorCode::InvalidRow)?;
             }
@@ -319,6 +320,12 @@ fn walk<'env>(
         (Node::Struct { fields, .. }, Some((1, members))) => {
             let bindings = scan.bindings(node, location.depth == 0);
             scan.begin(base, fields.len());
+            if scan.names_first(bindings) {
+                for position in (1..members.len()).step_by(2) {
+                    scan.resolve_name(bindings, base, &get::<String>(&members, position)?);
+                }
+                scan.finish_names(fields, base, location)?;
+            }
             for position in (1..members.len()).step_by(2) {
                 let key: String = get(&members, position)?;
                 if let Some((index, child)) = scan.member(fields, bindings, base, location, &key)? {
