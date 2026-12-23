@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 
 import * as arrow from 'apache-arrow';
@@ -549,13 +550,31 @@ for (let iteration = 0; iteration < 64; iteration++) {
     error => code(error, 'invalid_ipc') || code(error, 'unsupported_ipc_version'));
 }
 
-const task = new Worker(new URL('./worker.mjs', import.meta.url), {
-  workerData: { artifact, input: invalid },
-});
-await new Promise((resolve, reject) => {
-  task.once('message', value => { assert.equal(value, 3n); resolve(); });
-  task.once('error', reject);
-  task.once('exit', status => { if (status !== 0) reject(new Error(`Worker exited with ${status}`)); });
-});
-assert.equal(contract.validateIpc(invalid).errorCount, 3n);
+function checkTableBudget() {
+  const plan = lc.object({ id: lc.uint64() }).compile();
+  const table = arrow.tableFromArrays({ id: BigUint64Array.of(1n) });
+  for (const maxErrors of [0, 1, 100]) {
+    const measured = plan.validateTable(table, { maxErrors });
+    assert.equal(measured.valid, true);
+    assert.equal(measured.rowsExamined, 1n);
+    assert.deepEqual(plan.validateTable(table, { maxErrors, memoryBudgetBytes: measured.managedBytes }), measured);
+    assert.throws(() => plan.validateTable(table, { maxErrors, memoryBudgetBytes: measured.managedBytes - 1 }),
+      error => code(error, 'memory_budget'));
+  }
+}
+
+async function checkWorkerIsolation() {
+  const task = new Worker(new URL('./worker.mjs', import.meta.url), {
+    workerData: { artifact, input: invalid },
+  });
+  const messages = [];
+  task.on('message', value => messages.push(value));
+  const [status] = await once(task, 'exit');
+  assert.equal(status, 0);
+  assert.deepEqual(messages, [3n]);
+  assert.equal(contract.validateIpc(invalid).errorCount, 3n);
+}
+
+checkTableBudget();
+await checkWorkerIsolation();
 console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership and worker isolation');

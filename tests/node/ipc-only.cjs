@@ -229,17 +229,16 @@ for (const schema of [trustedModel, trustedPlan]) {
   assert.throws(() => schema.validateRecords([failures, { ...good, score: 'a'.repeat(1048577) }],
     { trusted: true, maxErrors: 0 }), { code: 'limit_exceeded' });
 }
-let reads = 0;
-const getter = { get id() { reads++; return 1; }, score: 2, active: true };
-assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
-assert.throws(() => trustedPlan.validateRecords([getter], { trusted: false }), { code: 'invalid_records' });
-assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, maxRows: 0 }), { code: 'limit_exceeded' });
-assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, memoryBudgetBytes: 1 }), { code: 'memory_budget' });
-assert.equal(reads, 0);
-assert.equal(trustedPlan.validateRecords([getter], { trusted: true }).valid, true);
-assert.equal(reads, 1);
-assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
-assert.equal(reads, 1);
+function checkTrustedAccessPolicy() {
+  const getter = { get id() { assert.fail('getter read'); }, score: 2, active: true };
+  assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
+  assert.throws(() => trustedPlan.validateRecords([getter], { trusted: false }), { code: 'invalid_records' });
+  assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, maxRows: 0 }), { code: 'limit_exceeded' });
+  assert.throws(() => trustedPlan.validateRecords([getter], { trusted: true, memoryBudgetBytes: 1 }), { code: 'memory_budget' });
+  assert.deepEqual(trustedPlan.validateRecords([good], { trusted: true }), trustedPlan.validateRecords([good]));
+  assert.throws(() => trustedPlan.validateRecords([getter]), { code: 'invalid_records' });
+}
+checkTrustedAccessPolicy();
 
 // Deployments can prohibit dynamic compilation. Trusted calls must still
 // produce the same checked reports in that environment.
@@ -307,13 +306,27 @@ for (const maxErrors of [0, 1, 7, 8, 100]) {
   assert.throws(() => Basket.validateRecords(baskets, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
     { code: 'memory_budget' });
 }
-// These accessors instrument the trusted path. The general descriptor
-// reader would reject them. Applications must use plain data.
-let nestedReads = 0;
-assert.equal(Basket.validateRecord({
-  ...basket, items: [{ get sku() { nestedReads++; return 'A🧪!'; }, qty: 4n }],
-}, { trusted: true }).valid, true);
-assert.equal(nestedReads, 1);
+function checkTrustedNestedValues() {
+  const item = { sku: 'A🧪!', qty: 4n };
+  const rows = [
+    { ...basket, id: (1n << 64n) - 1n, items: [item] },
+    { ...basket, items: [null, { ...item, sku: 'A\ud800🧪!' }] },
+    { ...basket, items: [{ qty: 4n }] },
+    { ...basket, items: [{ ...item, extra: true }] },
+    { ...basket, id: 1n << 64n },
+  ];
+  const report = Basket.validateRecords(rows, { trusted: true });
+  assert.deepEqual(report, Basket.validateRecords(rows));
+  assert.deepEqual(report.errors.map(e => [e.row, ...e.path, e.code]), [
+    [1n, 'items', 1, 'sku', 'invalid_unicode'],
+    [2n, 'items', 0, 'sku', 'missing_field'],
+    [3n, 'items', 0, 'extra', 'extra_field'],
+    [4n, 'id', 'out_of_range'],
+  ]);
+  const accessor = { get sku() { assert.fail('nested getter read'); }, qty: 4n };
+  assert.throws(() => Basket.validateRecord({ ...basket, items: [accessor] }), { code: 'invalid_records' });
+}
+checkTrustedNestedValues();
 
 function trustedParity(schema, rows, count) {
   for (const maxErrors of [0, 1, 100]) {

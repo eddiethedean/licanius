@@ -1,6 +1,5 @@
 """Regression cases for Arrow paths, settings declarations and migrated examples."""
 
-import json
 import re
 from pathlib import Path
 from typing import Annotated
@@ -135,65 +134,24 @@ def troubleshoot_summary(rows):
     return eval(code, {"lc": lc, "rows": rows, "Model": Model})
 
 
-@pytest.mark.parametrize("operation", ["validate", "normalize"])
-def test_arrow_clipped_nested_alias_uses_the_actual_field(operation):
-    pa = pytest.importorskip("pyarrow")
-    issue = nested_failure(pa, "a" * 500, operation)
-    assert (issue.code, issue.path, issue.path_truncated) == ("lower_bound", ("data", "amount"), False)
-
-
-def test_arrow_clipped_item_predicate_keeps_its_index():
-    pa = pytest.importorskip("pyarrow")
-    issue = predicate_failure(pa, "a" * 500, 4)
-    assert (issue.code, issue.path, issue.path_truncated, issue.rule_id) == (
-        "predicate_failed", ("items", 4), False, "positive",
-    )
-
-
 class DerivedGt(lc.Gt[int]):
     pass
 
 
-@pytest.mark.parametrize("metadata", [
-    lc.Gt, lc.NotBlank, lc.Nullable, lc.Field, lc.Int64, lc.Alias, DerivedGt, DerivedGt(0),
+@pytest.mark.parametrize("metadata, annotation, default", [
+    *((rule, int | None, None) for rule in (
+        lc.Gt, lc.NotBlank, lc.Nullable, lc.Field, lc.Int64, lc.Alias, DerivedGt, DerivedGt(0),
+        lc.PositiveInt, lc.NonEmptyStr,
+    )),
+    (lc.Gt[int], int, -1),
+    (lc.OneOf[int], int, -1),
 ])
-def test_settings_reject_unsupported_licanius_metadata(metadata):
+def test_settings_reject_unsupported_licanius_metadata(metadata, annotation, default):
     class Settings(lc.BaseSettings):
-        value: Annotated[int | None, metadata] = None
+        value: Annotated[annotation, metadata] = default
 
     with pytest.raises(TypeError, match="Settings.value.*not supported"):
         Settings()
-
-
-@pytest.mark.parametrize("operation", ["validate", "normalize", "check_schema"])
-def test_arrow_capability_rejection_uses_the_logical_name(operation):
-    assert rejected_text_operation("x" * 500, operation).path == ("count",)
-
-
-@pytest.mark.parametrize("operation", ["validate", "normalize", "check_schema"])
-def test_arrow_type_mismatch_recovers_original_column_spelling(operation):
-    pa = pytest.importorskip("pyarrow")
-    issue = metadata_finding(pa, "x" * 500, "supplied", operation)
-    assert (issue.source_name, issue.source_index) == ("supplied", 1)
-
-
-def test_unsupported_arrow_normalization_does_not_require_pyarrow():
-    reason = rejected_text_operation("rowCount", "normalize")
-    assert reason.operation is lc.ValidationOperation.NORMALIZE
-
-
-@pytest.mark.parametrize("adapter", ["json", "records"])
-def test_full_extra_source_name_does_not_mark_the_container_path_truncated(adapter):
-    parent, extra = "p" * 200, "x" * 60
-
-    class Detail(lc.ValidationModel):
-        amount: int
-
-    row_type = type("Row", (lc.ValidationModel,), {"__annotations__": {parent: Detail}})
-    row = {parent: {"amount": 1, extra: 2}}
-    reader = lc.json.read(json.dumps([row]).encode()) if adapter == "json" else lc.records.read([row])
-    issue, = reader.validate(row_type).errors
-    assert (issue.path, issue.source_name, issue.path_truncated, issue.render_path()) == ((parent,), extra, False, parent)
 
 
 def test_predicate_wire_parity_prepares_the_python_fallback():
@@ -209,9 +167,12 @@ def test_predicate_wire_parity_prepares_the_python_fallback():
         assert fallback.call_count == 2
 
 
-def test_api_workspace_example_preserves_the_shared_example_model():
+@pytest.mark.parametrize("value", [42, 0, -(1 << 63), (1 << 63) - 1])
+def test_api_workspace_example_preserves_the_shared_example_model(value):
     pytest.importorskip("pyarrow")
-    ns = run_api_examples(42)
+    ns = run_api_examples(value)
+    assert ns["budget_records"] == [{"value": value}]
+    assert ns["records"] == [{"value": 2}, {"value": 0}]
     assert not lc.records.read_one({"value": 0}).validate(ns["Reading"]).valid
 
 

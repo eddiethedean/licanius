@@ -4,6 +4,7 @@ import json
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated
 
 import licanius as lc
@@ -157,35 +158,77 @@ def test_plain_settings_check_scalar_domains(field, value, code):
         replace(Settings(), **{field: value})
 
 
-def test_alias_benchmark_counts_retained_direct_plans():
-    class Row(lc.ValidationModel):
+@pytest.mark.parametrize("references, expected", [
+    ((), 0), (("a",), 64), (("a", "a"), 64), (("a", "b"), 192),
+])
+def test_retained_plan_bytes_counts_each_cache_once(references, expected):
+    class Cache:
+        def __init__(self, size):
+            self._plans = {"ready": size}
+            self.size = size
+
+        def retained_rule_bytes(self):
+            return self.size
+
+    caches = {"a": Cache(64), "b": Cache(128)}
+    wires = {i: SimpleNamespace(plans=caches[name]) for i, name in enumerate(references)}
+    schema = SimpleNamespace(_wires=wires)
+    assert retained_plan_bytes(schema)[1] == expected
+    assert caches["a"]._plans == {"ready": 64}
+    assert caches["b"]._plans == {"ready": 128}
+    assert [wire.plans for wire in wires.values()] == [caches[name] for name in references]
+
+
+@pytest.mark.parametrize("value", [0, 1])
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+@pytest.mark.parametrize("extra, route", [("forbid", "direct"), ("ignore", "canonical_json")])
+def test_alias_benchmark_counts_retained_json_plans(operation, extra, route, value):
+    class Row(lc.ValidationModel, extra=extra):
         quantity: Annotated[int, lc.Alias("qty"), lc.Ge(1)]
 
     model = Row.compile()
     assert retained_plan_bytes(model) == (0, 0)
-    assert lc.json.read(b'[{"qty":1}]').validate(model).valid
+    reader = lc.json.read(json.dumps([{"qty": value}]).encode())
+    result = getattr(reader, operation)(model)
+    report = result if operation == "validate" else result[0]
+    assert report.valid is (value == 1)
     shallow, native = retained_plan_bytes(model)
     assert shallow > 0
-    assert native == model._wire("direct").plans.retained_rule_bytes() > 0
+    assert native == model._wire(route).plans.retained_rule_bytes() > 0
+    assert retained_plan_bytes(model) == (shallow, native)
 
 
-def test_rule_reference_migration_uses_python_names():
+@pytest.mark.parametrize("kind", ["predicate", "dataset"])
+@pytest.mark.parametrize("alias", ["qty", "x", "order.total"])
+def test_rule_references_require_python_names(kind, alias):
     class Row(lc.ValidationModel):
-        quantity: Annotated[int, lc.Alias("qty")]
+        quantity: Annotated[int, lc.Alias(alias)]
+        limit: int
+
+    def compile_rule(ref):
+        if kind == "predicate":
+            comparison = lc.Compare(ref, "<=", lc.FieldRef("limit"))
+            return Row.compile(predicates=(lc.RowPredicate("within_limit", comparison),))
+        return Row.compile(dataset_rules=(lc.Monotonic("ordered", ref),))
 
     assert "Python field names" in lc.FieldRef.__doc__
-    Row.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef("quantity")),))
-    with pytest.raises(lc.SchemaError, match="one literal Python field name"):
-        Row.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef("quantity", "qty")),))
-    with pytest.raises(lc.SchemaError, match="unknown"):
-        Row.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef("qty")),))
+    schema = compile_rule(lc.FieldRef("quantity"))
+    assert schema.fields == ("quantity", "limit")
+    message = "continues past a scalar" if kind == "predicate" else "one literal Python field name"
+    with pytest.raises(lc.SchemaError, match=message):
+        compile_rule(lc.FieldRef("quantity", alias))
+    for spelling in (alias, "missing"):
+        with pytest.raises(lc.SchemaError, match="unknown"):
+            compile_rule(lc.FieldRef(spelling))
 
 
-def test_workspace_reference_documents_unknown_estimates():
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+@pytest.mark.parametrize("rows", [[], [{"data": "[1, 2]"}]], ids=["empty", "nonempty"])
+def test_workspace_reference_documents_unknown_estimates(operation, rows):
     root = Path(__file__).resolve().parents[1]
     api = (root / "docs" / "API.md").read_text(encoding="utf-8")
     resources = (root / "docs" / "guide" / "RESOURCES.md").read_text(encoding="utf-8")
-    estimate = lc.records.read([]).estimate_workspace(Payload)
+    estimate = lc.records.read(rows).estimate_workspace(Payload, operation=operation)
     assert (estimate.required_bytes, estimate.categories, estimate.estimate) == (None, (), "unknown")
     assert r"required_bytes: int \| None" in api and "| `unknown` |" in api
     assert '`estimate="unknown"`' in resources and "`required_bytes=None`" in resources

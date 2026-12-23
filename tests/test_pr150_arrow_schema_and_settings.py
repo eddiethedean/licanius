@@ -160,21 +160,6 @@ def matching_metadata_workspace(pa, layout, cap, workers, summarize):
     assert exc.value.required_bytes == estimate.required_bytes
 
 
-@pytest.mark.parametrize("layout", ["flat", "nested", "exact", "text"])
-@pytest.mark.parametrize("cap", [0, 100])
-def test_metadata_estimate_matches_checked_reservation(layout, cap):
-    matching_metadata_workspace(pytest.importorskip("pyarrow"), layout, cap, 4, True)
-
-
-@pytest.mark.parametrize("alias", [lc.PositiveInt, lc.NonEmptyStr])
-def test_model_annotation_alias_is_rejected_as_settings_metadata(alias):
-    class Settings(lc.BaseSettings):
-        value: Annotated[int | None, alias] = None
-
-    with pytest.raises(TypeError, match="Settings.value.*not supported"):
-        Settings()
-
-
 @pytest.mark.parametrize("hook", ["__init__", "__post_init__"])
 def test_annotation_alone_cannot_reserve_a_settings_constructor_hook(hook):
     with pytest.raises(TypeError, match="cannot declare"):

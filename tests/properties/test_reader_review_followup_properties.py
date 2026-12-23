@@ -3,7 +3,6 @@
 import json
 import sys
 from datetime import time
-from pathlib import Path
 from typing import Annotated, TypedDict
 
 import licanius as lc
@@ -154,17 +153,6 @@ def test_embedded_integer_findings_ignore_cpython_digit_setting(digits, negative
         assert [(issue.path, issue.code) for issue in report.errors] == [(("payload", 0), "out_of_range")]
     finally:
         sys.set_int_max_str_digits(original)
-
-
-@given(st.sampled_from((
-    ("json", "read_lines"), ("records", "read_tuples"),
-    ("records", "read_objects"), ("arrow", "read_parquet"),
-)))
-def test_planned_readers_are_documented_under_their_adapter_namespace(reader):
-    namespace, factory = reader
-    roadmap = (Path(__file__).resolve().parents[2] / "ROADMAP.md").read_text(encoding="utf-8")
-    assert f"`lc.{namespace}.{factory}(" in roadmap
-    assert not hasattr(getattr(lc, namespace, None), factory)
 
 
 @given(payloads, st.sampled_from(("str", "bytes")))

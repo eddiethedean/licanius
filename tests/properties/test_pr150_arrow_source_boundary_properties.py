@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 import licanius as lc
 import pytest
 
@@ -22,6 +22,9 @@ def test_rebound_visible_struct_names_never_accept_a_nul_prefix(suffix, wrapped)
 
 
 @given(OPERATIONS, st.text(alphabet="xyz", min_size=1, max_size=30), st.binary(min_size=1, max_size=20))
+@example("validate", "ignored", b"unregistered.root")
+@example("normalize", "ignored", b"unregistered.root")
+@example("check_schema", "ignored", b"unregistered.root")
 def test_ignored_columns_do_not_hide_an_extension_root(operation, extra, marker):
     assert_root_extension_rejected(pytest.importorskip("pyarrow"), operation, extra, marker)
 
@@ -32,12 +35,27 @@ def test_extension_payload_bytes_do_not_control_the_name_probe(operation, marker
 
 
 @given(DATA_OPERATIONS, st.sampled_from((MemoryError, KeyboardInterrupt, SystemExit)), st.integers(0, 4))
+@example("validate", MemoryError, 1)
+@example("validate", SystemExit, 1)
+@example("validate", KeyboardInterrupt, 1)
+@example("normalize", MemoryError, 1)
+@example("normalize", SystemExit, 1)
+@example("normalize", KeyboardInterrupt, 1)
 def test_processed_batches_do_not_change_direct_stream_exception_types(operation, exception, prior):
     assert_stream_exception_preserved(pytest.importorskip("pyarrow"), operation, exception("stop"), prior)
 
 
 @given(DATA_OPERATIONS, st.sampled_from((Row, Projected)), st.sampled_from(("array", "chunked", "capsule")),
        st.lists(st.integers(-10, 10), max_size=6), st.integers(0, 6))
+@example("validate", Row, "array", [1], 1)
+@example("validate", Row, "stream", [1], 1)
+@example("validate", Row, "chunked", [1], 1)
+@example("normalize", Row, "array", [1], 1)
+@example("normalize", Row, "stream", [1], 1)
+@example("normalize", Row, "chunked", [1], 1)
+@example("validate", Projected, "array", [1], 1)
+@example("validate", Projected, "stream", [1], 1)
+@example("validate", Projected, "chunked", [1], 1)
 def test_null_root_location_and_import_route_do_not_change_the_exception(operation, model, shape, values, offset):
     rows = [{"count": value} for value in values]
     rows.insert(offset, None)

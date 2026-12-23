@@ -16,21 +16,13 @@ class Event(ValidationModel):
 
 
 @pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
-@pytest.mark.parametrize("coerce_output", [False, True])
-def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
+@pytest.mark.parametrize("mode", ["report", "output", "unchanged"])
+def test_native_row_scan_observes_keyboard_interrupt(mode):
     # Unrelated finalizers from earlier tests can consume a pending interrupt
     # while the scan allocates normalized dictionaries.
     result = subprocess.run(
-        [sys.executable, __file__, "output" if coerce_output else "report"],
+        [sys.executable, __file__, mode],
         capture_output=True, text=True, timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
-def test_interrupt_during_unchanged_output_releases_every_copy():
-    result = subprocess.run(
-        [sys.executable, __file__, "unchanged"], capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

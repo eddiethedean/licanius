@@ -201,21 +201,14 @@ def test_interval_component_types_take_precedence_over_overflow(interval, compon
             assert output is None
 
 
-def test_whole_interval_ne_with_unconstrained_component():
-    excluded = lc.DayTimeInterval(5, 0)
-    schema = schema_for(Annotated[
-        lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.Ne(excluded),
-    ])
-    report = lc.records.read([{'value': excluded}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
-    assert codes(report) == [(0, "forbidden_value", None)]
-
-
-def test_whole_interval_one_of_with_unconstrained_component():
-    schema = schema_for(Annotated[
-        lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.OneOf(lc.DayTimeInterval(5, 1)),
-    ])
-    report = lc.records.read([{'value': lc.DayTimeInterval(5, 0)}, {'value': lc.DayTimeInterval(5, 1)}]).validate(schema)
-    assert codes(report) == [(0, "not_in_set", None)]
+@pytest.mark.parametrize("rule, expected", [
+    (lc.Ne(lc.DayTimeInterval(5, 0)), "forbidden_value"),
+    (lc.OneOf(lc.DayTimeInterval(5, 1)), "not_in_set"),
+])
+def test_whole_interval_rule_with_unconstrained_component(rule, expected):
+    schema = schema_for(Annotated[lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), rule])
+    rows = [{"value": lc.DayTimeInterval(5, millis)} for millis in (0, 1)]
+    assert codes(lc.records.read(rows).validate(schema)) == [(0, expected, None)]
 
 
 def test_date_calendar_and_representations():

@@ -66,15 +66,6 @@ def stream_source(pa, left, right, *, projected, coerce, drift):
     return pa.RecordBatchReader.from_batches(batch.schema, [batch, later])
 
 
-@pytest.mark.parametrize("operation", ["validate", "normalize", "check_schema"])
-@pytest.mark.parametrize("nested", [False, True])
-def test_arrow_rejects_visible_nul_names_throughout_schema(operation, nested):
-    pa = pytest.importorskip("pyarrow")
-    table, model = nul_source(pa, "hidden", nested)
-    with pytest.raises(lc.UnsupportedInputError, match="NUL"):
-        arrow_report(table, model, operation)
-
-
 @pytest.mark.parametrize("operation", ["validate", "normalize"])
 @pytest.mark.parametrize("projected", [False, True])
 @pytest.mark.parametrize("coerce", [False, True])
@@ -142,23 +133,6 @@ def extra_path_issues(parent, extra, normalize):
         report = reader.normalize(model)[0] if normalize else reader.validate(model)
         issue, = report.errors
         yield issue
-
-
-@pytest.mark.parametrize("normalize", [False, True])
-def test_oversized_extra_name_cannot_shorten_full_parent(normalize):
-    parent = "p" * 256
-    for issue in extra_path_issues(parent, "x" * 257, normalize):
-        assert issue.path == (parent,) and not issue.path_truncated
-        assert issue.render_path() == parent and issue.source_name == "x" * 253 + "…"
-
-
-@pytest.mark.parametrize("rule", [lc.Gt[int], lc.OneOf[int]])
-def test_parameterized_metadata_requires_a_constraint_instance(rule):
-    class Settings(lc.BaseSettings):
-        count: Annotated[int, rule] = -1
-
-    with pytest.raises(TypeError, match="Settings.count.*not supported"):
-        Settings()
 
 
 class ForeignHook:

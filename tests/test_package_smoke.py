@@ -67,6 +67,11 @@ def test_schema_cache_can_be_cleared_without_invalidating_snapshot():
     assert second is not first
     assert first.fields == second.fields == ("value",)
 
+    for schema, accepted, rejected in ((first, 1, True), (second, True, 1)):
+        assert lc.records.read_one({"value": accepted}).validate(schema).valid
+        issue, = lc.records.read_one({"value": rejected}).validate(schema).errors
+        assert (issue.code, issue.path) == ("type_mismatch", ("value",))
+
 
 def test_column_mapping_compiles_and_rejects_duplicate_external_names():
     class Mapped(ValidationModel):

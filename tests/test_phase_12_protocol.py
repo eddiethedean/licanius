@@ -52,3 +52,30 @@ def test_only_reader_operations_are_exposed():
     report = lc.records.read([{"value": 3}]).validate(schema)
     assert report.workspace.managed_bytes == sum(size for _, size in report.workspace.categories)
     assert not hasattr(report, "managed_bytes")
+
+
+@pytest.mark.parametrize("cap", [0, 1])
+@pytest.mark.parametrize("summarize", [False, True])
+def test_arrow_metadata_wire_is_packed_in_one_call(monkeypatch, cap, summarize):
+    pa = pytest.importorskip("pyarrow")
+    from licanius_api import _routes
+
+    class Product(lc.ValidationModel):
+        quantity: int
+
+    calls = []
+    execute = _routes._call
+
+    def record_result(operation, source):
+        raw = execute(operation, source)
+        calls.append(raw)
+        return raw
+
+    monkeypatch.setattr(_routes, "_call", record_result)
+    options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
+    lc.arrow.read(None).check_schema(Product, pa.schema([("quantity", pa.string())]), options=options)
+    raw, = calls
+    assert type(raw) is tuple and raw[:2] == ("metadata", 1)
+    assert raw[2] == (("physical_type", "quantity", 0, 0, "Int64", "Utf8"),)[:cap]
+    summary = ((0, None, "physical_type", 1),) if summarize else None
+    assert raw[5] == summary

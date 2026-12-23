@@ -1,7 +1,5 @@
 """Properties for the runtime promises of the public type signatures."""
 
-import inspect
-from contextlib import nullcontext
 from dataclasses import replace
 from typing import get_args, get_origin, get_type_hints
 
@@ -89,30 +87,6 @@ def test_declaration_properties_are_stable_through_failed_writes(item, alias):
             delattr(decorated, attribute)
         assert getattr(field, attribute) is initial
         assert getattr(decorated, attribute) is initial
-
-
-@given(st.sampled_from((lc.records.Reader, lc.records.SingleReader, lc.json.Reader, lc.arrow.Reader)), st.booleans())
-def test_reader_abstractness_tracks_source_implementation(base, implements_hook):
-    methods = {"open_source": lambda self: nullcontext("source")} if implements_hook else {}
-    child = type("CustomReader", (base,), methods)
-    assert inspect.isabstract(child) is not implements_hook
-    if implements_hook:
-        with child().open_source() as source:
-            assert source == "source"
-    else:
-        with pytest.raises(TypeError, match="open_source"):
-            child()
-
-
-@given(st.sampled_from((
-    lc.records.SingleReader.validate, lc.records.Reader.normalize, lc.json.Reader.check_support,
-    lc.arrow.Reader.estimate_workspace, lc.arrow.Reader.check_schema, lc.ValidationModel.compile, lc.extend,
-)))
-def test_public_signatures_resolve_all_annotated_parameters(function):
-    signature = inspect.signature(function)
-    hints = get_type_hints(function)
-    annotated_names = {p.name for p in signature.parameters.values() if p.annotation is not p.empty}
-    assert set(hints) == annotated_names | {"return"}
 
 
 @given(

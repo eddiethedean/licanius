@@ -398,6 +398,13 @@ def test_optional_typed_dict_keys_are_rejected_before_input_consumption():
     with pytest.raises(SchemaError, match="all be required"):
         Record.compile()
 
+    class Unreadable:
+        def __iter__(self):
+            pytest.fail("invalid schema must fail before opening the source")
+
+    with pytest.raises(SchemaError, match="all be required"):
+        lc.records.read(Unreadable()).validate(Record)
+
 
 def test_local_forward_annotations_and_functional_typed_dicts_compile():
     class Wrapper(ValidationModel):
@@ -579,14 +586,6 @@ def test_functional_typed_dict_requires_evaluated_field_types(nested):
     assert not lc.records.read_one({'entry': {'value': [1.0] if nested else 1.0}}).validate(schema).valid
 
 
-def test_inherited_functional_typed_dict_cannot_resolve_factory_reference_from_module():
-    class Record(ValidationModel):
-        entry: InheritedFunctional
-
-    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
-        Record.compile()
-
-
 class ModuleEntry(TypedDict):
     value: LocalMeasure
 
@@ -620,11 +619,12 @@ class InheritedLocalTypedDict(_local_typed_dict_base()):
     other: int
 
 
-def test_typed_dict_inheritance_does_not_substitute_a_shadowed_module_type():
+@pytest.mark.parametrize("entry_type", [InheritedFunctional, InheritedLocalTypedDict])
+def test_inherited_typed_dict_cannot_resolve_shadowed_factory_type(entry_type):
     class Record(ValidationModel):
-        entry: InheritedLocalTypedDict
+        entry: entry_type
 
-    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
+    with pytest.raises(SchemaError, match="cannot resolve deferred TypedDict field 'value'"):
         Record.compile()
 
 

@@ -48,11 +48,6 @@ def assert_root_extension_rejected(pa, operation, extra, marker):
         arrow_operation(source, operation, Projected, options=lc.ValidationOptions(max_errors=0))
 
 
-@pytest.mark.parametrize("operation", ["check_schema", "validate", "normalize"])
-def test_projection_cannot_drop_root_extension_marker(operation):
-    assert_root_extension_rejected(pytest.importorskip("pyarrow"), operation, "ignored", b"unregistered.root")
-
-
 def assert_extension_metadata_stays_opaque(pa, operation, marker, payload, model=Row):
     field = pa.field("count", pa.int64(), metadata={
         b"ARROW:extension:name": marker, b"ARROW:extension:metadata": payload,
@@ -110,12 +105,6 @@ def assert_stream_exception_preserved(pa, operation, error, prior):
     assert reader.exhausted
 
 
-@pytest.mark.parametrize("exception", [MemoryError, KeyboardInterrupt, SystemExit])
-@pytest.mark.parametrize("operation", ["validate", "normalize"])
-def test_stream_wrapper_preserves_direct_exceptions(operation, exception):
-    assert_stream_exception_preserved(pytest.importorskip("pyarrow"), operation, exception("stop"), 1)
-
-
 _OPERATIONS = ("check_schema", "validate", "normalize")
 
 
@@ -129,12 +118,6 @@ def assert_null_root_rejected(pa, operation, model, shape, values):
     candidate = source if shape == "array" else pa.chunked_array([source]) if shape == "chunked" else ArrayProducer()
     with pytest.raises(lc.UnsupportedInputError, match="root may not contain null"):
         arrow_operation(candidate, operation, model)
-
-
-@pytest.mark.parametrize("model, operation", [(Row, "validate"), (Projected, "validate"), (Row, "normalize")])
-@pytest.mark.parametrize("shape", ["array", "chunked", "capsule"])
-def test_null_bearing_struct_root_is_an_unsupported_input(model, operation, shape):
-    assert_null_root_rejected(pytest.importorskip("pyarrow"), operation, model, shape, [{"count": 1}, None])
 
 
 def assert_invalid_union_metadata(rule, value, base):

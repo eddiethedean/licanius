@@ -1,9 +1,10 @@
 """Runtime counterparts to the installed-wheel typing fixtures."""
 
+import inspect
 import runpy
 from contextlib import nullcontext
 from dataclasses import replace
-from typing import NotRequired, TypedDict, get_origin, get_overloads, get_type_hints
+from typing import Literal, NotRequired, TypedDict, get_origin, get_overloads, get_type_hints
 
 import licanius as lc
 import licanius.arrow as arrow
@@ -94,13 +95,21 @@ def test_container_descriptors_expose_read_only_properties():
 
 
 @pytest.mark.parametrize("reader_type", [lc.records.SingleReader, lc.records.Reader, lc.json.Reader, lc.arrow.Reader])
-def test_reader_requires_a_source_hook(reader_type):
-    class Incomplete(reader_type):
-        pass
+@pytest.mark.parametrize("implements_hook", [False, True])
+def test_reader_requires_a_source_hook(reader_type, implements_hook):
+    source = object()
+    methods = {"open_source": lambda self: nullcontext(source)} if implements_hook else {}
+    reader = type("CustomReader", (reader_type,), methods)
+    assert inspect.isabstract(reader) is not implements_hook
+    if implements_hook:
+        with reader().open_source() as opened:
+            assert opened is source
+    else:
+        with pytest.raises(TypeError, match="abstract.*open_source"):
+            reader()
 
-    with pytest.raises(TypeError, match="abstract.*open_source"):
-        Incomplete()
 
+def test_custom_records_reader_validates_its_source():
     class Cursor(lc.records.Reader):
         def open_source(self):
             return nullcontext([{"x": 1}])
@@ -109,16 +118,38 @@ def test_reader_requires_a_source_hook(reader_type):
 
 
 def test_public_reader_and_model_type_hints_resolve():
-    for method in (
-        lc.records.Reader.validate, lc.records.SingleReader.normalize, lc.json.Reader.check_support,
-        lc.arrow.Reader.estimate_workspace, lc.arrow.Reader.check_schema,
-    ):
-        assert get_type_hints(method)["model"] == type[lc.ValidationModel] | lc.CompiledSchema
-    hints = get_type_hints(Entry.compile)
-    assert hints["return"] is lc.CompiledSchema
-    assert hints["predicates"] == tuple[lc.RowPredicate | lc.ItemPredicate, ...]
-    assert get_type_hints(lc.extend)["from_"] == type[lc.ValidationModel] | None
-    assert all("from_" in get_type_hints(overload) for overload in get_overloads(lc.extend))
+    from licanius_api._readers import OutputT
+    from licanius_api._types import _Extend, _FieldRule
+
+    common = {"model": type[lc.ValidationModel] | lc.CompiledSchema, "coerce": bool,
+              "options": lc.ValidationOptions | None}
+    operation = lc.ValidationOperation | Literal["validate", "normalize", "check_schema"]
+    for reader in (lc.records.Reader, lc.records.SingleReader):
+        assert get_type_hints(reader.validate) == {**common, "return": lc.ValidationReport}
+        assert get_type_hints(reader.normalize) == {
+            **common, "names": Literal["python", "alias"], "max_output_bytes": int,
+            "return": tuple[lc.ValidationReport, OutputT | None],
+        }
+    assert get_type_hints(lc.json.Reader.check_support) == {
+        **common, "operation": operation, "return": lc.SupportResult,
+    }
+    assert get_type_hints(lc.arrow.Reader.estimate_workspace) == {
+        **common, "operation": operation, "return": lc.WorkspaceEstimate | lc.UnsupportedReason,
+    }
+    assert get_type_hints(lc.arrow.Reader.check_schema) == {
+        **common, "schema": object, "return": lc.ValidationReport,
+    }
+    for model in (lc.ValidationModel, Entry):
+        assert get_type_hints(model.compile) == {
+            "predicates": tuple[lc.RowPredicate | lc.ItemPredicate, ...],
+            "dataset_rules": tuple[lc.Monotonic | lc.SequenceStep | lc.GroupCount | lc.GroupSum, ...],
+            "return": lc.CompiledSchema,
+        }
+    extension = {"rules": _FieldRule, "from_": type[lc.ValidationModel] | None, "return": _Extend}
+    assert get_type_hints(lc.extend) == extension
+    assert [get_type_hints(overload) for overload in get_overloads(lc.extend)] == [
+        {"first": _FieldRule, **extension}, {"from_": type[lc.ValidationModel], "return": _Extend},
+    ]
 
 
 def test_multiple_inheritance_requires_one_records_reader_family():

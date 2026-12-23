@@ -45,12 +45,6 @@ def assert_ignored_nested_name_rejected(pa, invalid, operation, transport):
         arrow_operation(producer, operation, Projected)
 
 
-@pytest.mark.parametrize("transport", ["array", "stream"])
-@pytest.mark.parametrize("operation", ["validate", "normalize"])
-def test_projection_checks_nested_names_before_dropping_columns(transport, operation):
-    assert_ignored_nested_name_rejected(pytest.importorskip("pyarrow"), b"\xff", operation, transport)
-
-
 def assert_opaque_extension_mismatch(pa, form, payload, operation, marker=b"arrow.uuid"):
     field = pa.field("count", pa.int64(), metadata={
         b"ARROW:extension:name": marker, b"ARROW:extension:metadata": payload,
@@ -114,12 +108,6 @@ def assert_capsule_schema_is_authoritative(pa, actual_type, advertised_type, val
     assert metadata.exports == 2
 
 
-def test_rebinding_uses_the_schema_protocol_even_with_a_schema_attribute():
-    pa = pytest.importorskip("pyarrow")
-    assert_capsule_schema_is_authoritative(pa, pa.string(), pa.int64(), False)
-    assert_capsule_schema_is_authoritative(pa, pa.int64(), pa.string(), True)
-
-
 def assert_null_root_precedence(pa, operation, transport, earlier):
     dtype = pa.struct([("count", pa.int64())])
     good = pa.array([{"count": 1}], type=dtype)
@@ -143,12 +131,6 @@ def assert_null_root_precedence(pa, operation, transport, earlier):
         report, output = report
         assert output is None
     assert report.stage == "metadata" and report.errors[0].code == "missing_field"
-
-
-@pytest.mark.parametrize("operation", ["validate", "normalize"])
-@pytest.mark.parametrize("transport", ["array", "chunked", "stream"])
-def test_null_root_checks_follow_schema_match_and_batch_limit(operation, transport):
-    assert_null_root_precedence(pytest.importorskip("pyarrow"), operation, transport, 2)
 
 
 def assert_alternate_nul_is_unsupported(alternate, nested, operation):
@@ -179,12 +161,6 @@ def assert_alternate_nul_is_unsupported(alternate, nested, operation):
     assert result.unsupported == support.reason
 
 
-@pytest.mark.parametrize("operation", ["check_schema", "validate", "normalize"])
-@pytest.mark.parametrize("nested", [False, True])
-def test_alternate_nul_rejected_before_any_arrow_export(operation, nested):
-    assert_alternate_nul_is_unsupported("old\0name", nested, operation)
-
-
 def assert_wide_binding_reserves_workspace(pa, width, transport):
     schema = pa.schema([("count", pa.int64()), *((f"ignored_{i}", pa.int64()) for i in range(width))])
     source = SchemaSource(schema) if transport == "capsule" else schema
@@ -207,11 +183,6 @@ def assert_wide_binding_reserves_workspace(pa, width, transport):
             max_errors=0, max_workspace_bytes=required - 1,
         ))
     assert short.value.required_bytes == required
-
-
-@pytest.mark.parametrize("transport", ["capsule", "visible"])
-def test_arrow_rebinding_checks_the_dynamic_workspace_reservation(transport):
-    assert_wide_binding_reserves_workspace(pytest.importorskip("pyarrow"), 500, transport)
 
 
 def test_opaque_projection_preserves_field_metadata_and_output_ownership():
@@ -318,12 +289,6 @@ def assert_sliced_root(pa, rows, offset, length, transport):
         assert chunk.buffers()[1].address == values.buffers()[1].address
 
 
-@pytest.mark.parametrize("transport", ["array", "stream"])
-@pytest.mark.parametrize(("offset", "length"), [(0, 0), (0, 2), (1, 2)])
-def test_sliced_record_root_normalizes_without_copying(transport, offset, length):
-    assert_sliced_root(pytest.importorskip("pyarrow"), [4, 6, 8, 9], offset, length, transport)
-
-
 def assert_original_child_layout_checked(pa, values, declared_nulls, offset, length, transport):
     class Nullable(lc.ValidationModel, extra="ignore"):
         count: int | None
@@ -335,11 +300,6 @@ def assert_original_child_layout_checked(pa, values, declared_nulls, offset, len
         source = ArraySource(root) if transport == "array" else StreamSource(pa.chunked_array([root]))
         with pytest.raises(lc.UnsupportedInputError, match="validity disagrees with the declared null count"):
             getattr(lc.arrow.read(source), operation)(Nullable)
-
-
-@pytest.mark.parametrize("transport", ["array", "stream"])
-def test_normalization_checks_the_original_child_header_before_slicing(transport):
-    assert_original_child_layout_checked(pytest.importorskip("pyarrow"), [5, None, 2], 2, 1, 1, transport)
 
 
 def assert_name_budget_releases_schema(pa, width, operation, transport):
@@ -372,14 +332,6 @@ def assert_name_budget_releases_schema(pa, width, operation, transport):
         assert source.pulls == 0
 
 
-@pytest.mark.parametrize(("operation", "transport"), [
-    ("check_schema", "metadata"), ("validate", "array"), ("validate", "stream"),
-    ("normalize", "array"), ("normalize", "stream"),
-])
-def test_name_binding_budget_error_releases_the_exported_schema(operation, transport):
-    assert_name_budget_releases_schema(pytest.importorskip("pyarrow"), 100, operation, transport)
-
-
 def assert_output_failure_releases_batches(pa, batches, coerce, stage):
     from unittest.mock import patch
     from test_phase_04_ffi import TrackedStream
@@ -410,12 +362,6 @@ def assert_output_failure_releases_batches(pa, batches, coerce, stage):
     assert caught.value.__cause__ is None
     assert caught.value.__context__ is None
     assert source.released == {"batch": batches, "schema": 1, "stream": 1}
-
-
-@pytest.mark.parametrize("coerce", [False, True])
-@pytest.mark.parametrize("stage", ["assembly", "projection"])
-def test_output_construction_failure_releases_batches_with_exception_retained(coerce, stage):
-    assert_output_failure_releases_batches(pytest.importorskip("pyarrow"), 2, coerce, stage)
 
 
 @pytest.mark.parametrize("model", [Row, Projected])
@@ -454,12 +400,6 @@ def assert_failed_normalization_releases_exports(pa, size, cause, transport):
     assert source.released == expected
 
 
-@pytest.mark.parametrize("transport", ["array", "stream"])
-@pytest.mark.parametrize("cause", ["max_batches", "max_output_bytes"])
-def test_failed_normalization_releases_exports_with_exception_retained(cause, transport):
-    assert_failed_normalization_releases_exports(pytest.importorskip("pyarrow"), 30, cause, transport)
-
-
 def assert_visible_limit_skips_schema(pa, batches, operation):
     good = pa.record_batch({"count": [1]})
     wrong = pa.record_batch({"other": [2]})
@@ -474,11 +414,6 @@ def assert_visible_limit_skips_schema(pa, batches, operation):
     with pytest.raises(lc.LimitExceededError, match="max_batches"):
         getattr(lc.arrow.read(visible, max_batches=batches), operation)(Projected)
     assert len(pulls) == batches + 1
-
-
-@pytest.mark.parametrize("operation", ["validate", "normalize"])
-def test_visible_stream_probe_skips_schema_of_excess_batch(operation):
-    assert_visible_limit_skips_schema(pytest.importorskip("pyarrow"), 1, operation)
 
 
 def test_projected_text_scan_uses_the_selected_capsule_columns():

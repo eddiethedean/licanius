@@ -187,24 +187,25 @@ def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark
     assert output.strip() == "True"
 
 
-def test_phase_07_replay_rejects_modified_bridge(benchmark, monkeypatch, tmp_path, capsys):
-    pytest.importorskip("resource")
-    import replay_phase_07
-
-    reference = tmp_path / "reference"
-    candidate = tmp_path / "candidate"
-    reference_wheel = benchmark_install(reference, "licanius")
-    candidate_wheel = benchmark_install(candidate, "licanius")
-    (candidate / "licanius/_bridge.py").write_text("original = False\n", encoding="utf-8")
+@pytest.mark.parametrize("runner", ["replay_phase_07", "run_phase_07"])
+def test_phase_07_rejects_modified_bridge(benchmark, monkeypatch, tmp_path, capsys, runner):
+    site = tmp_path / "candidate"
+    wheel = benchmark_install(site, "licanius")
+    (site / "licanius/_bridge.py").write_text("original = False\n", encoding="utf-8")
     output = tmp_path / "evidence.json"
-    monkeypatch.setattr(sys, "argv", [
-        "replay_phase_07.py", "--reference", str(reference_wheel), str(reference),
-        "--candidate", str(candidate_wheel), str(candidate), "--output", str(output),
-        "--revision", "test",
-    ])
-
+    if runner == "replay_phase_07":
+        pytest.importorskip("resource")
+        reference = tmp_path / "reference"
+        original = benchmark_install(reference, "licanius")
+        args = ["--reference", str(original), str(reference), "--candidate", str(wheel), str(site),
+                "--revision", "test"]
+    else:
+        pytest.importorskip("psutil")
+        monkeypatch.setenv("PYTHONPATH", str(site))
+        args = ["--wheel", str(wheel), "--suite", "flat", "--max-rows", "100"]
+    monkeypatch.setattr(sys, "argv", [f"{runner}.py", *args, "--output", str(output)])
     with pytest.raises(SystemExit) as error:
-        replay_phase_07.main()
+        importlib.import_module(runner).main()
     assert error.value.code == 2
     message = capsys.readouterr().err
     assert "differs from" in message and "licanius/_bridge.py" in message
@@ -239,27 +240,6 @@ def test_datafusion_comparison_rejects_shadow_extension(
     assert error.value.code == 2
     message = capsys.readouterr().err
     assert "contains a package path absent from" in message and shadow.name in message
-    assert not output.exists()
-
-
-def test_original_phase_07_rejects_modified_bridge(benchmark, tmp_path, monkeypatch, capsys):
-    import run_phase_07
-
-    site = tmp_path / "installed"
-    wheel = benchmark_install(site, "licanius")
-    (site / "licanius/_bridge.py").write_text("modified = True\n", encoding="utf-8")
-    monkeypatch.setenv("PYTHONPATH", str(site))
-    output = tmp_path / "evidence.json"
-    monkeypatch.setattr(sys, "argv", [
-        "run_phase_07.py", "--wheel", str(wheel), "--output", str(output),
-        "--suite", "flat", "--max-rows", "100",
-    ])
-    pytest.importorskip("psutil")
-    with pytest.raises(SystemExit) as error:
-        run_phase_07.main()
-    assert error.value.code == 2
-    message = capsys.readouterr().err
-    assert "differs from" in message and "licanius/_bridge.py" in message
     assert not output.exists()
 
 
@@ -568,72 +548,45 @@ def test_wheel_check_compares_contents_across_chunks(benchmark, tmp_path, matchi
             check_artifact(package.parent, wheel)
 
 
-@pytest.mark.parametrize("scheme", ["purelib", "platlib"])
-def test_wheel_check_compares_relocated_package_files(benchmark, tmp_path, scheme):
+@pytest.mark.parametrize("scheme, native", [
+    ("purelib", False), ("platlib", False), ("platlib", True),
+])
+def test_wheel_check_compares_relocated_package_files(benchmark, tmp_path, scheme, native):
     package = tmp_path / "site" / "licanius"
     package.mkdir(parents=True)
-    (package / "__init__.py").write_bytes(b"")
-    installed = package / "data.bin"
+    name = benchmark.NATIVE_MODULE_FILES[0] if native else "data.bin"
+    installed = package / name
     installed.write_bytes(b"original fixture")
     wheel = tmp_path / "test.whl"
     with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/__init__.py", b"")
-        archive.writestr(f"licanius-0.0.0.data/{scheme}/licanius/data.bin", b"original fixture")
-
+        if not native:
+            (package / "__init__.py").write_bytes(b"")
+            archive.writestr("licanius/__init__.py", b"")
+        archive.writestr(f"licanius-0.0.0.data/{scheme}/licanius/{name}", b"original fixture")
     assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
     installed.write_bytes(b"modified fixture")
-    with pytest.raises(ValueError, match="differs from.*data[.]bin"):
+    with pytest.raises(ValueError, match="differs from") as error:
         check_artifact(package.parent, wheel)
+    assert name in str(error.value)
 
 
-def test_wheel_check_rejects_duplicate_installed_paths(benchmark, tmp_path):
-    package = tmp_path / "site" / "licanius"
-    package.mkdir(parents=True)
-    (package / "data.bin").write_bytes(b"fixture")
+@pytest.mark.parametrize("members, installed, message", [
+    (["licanius/data.bin", "licanius-0.0.0.data/platlib/licanius/data.bin"],
+     "licanius/data.bin", "duplicate installed wheel member path.*licanius/data[.]bin"),
+    (["licanius/__init__.py", "licanius-0.0.0.data/data/licanius/fixture.bin"],
+     "licanius/__init__.py", "installation scheme outside the supplied site"),
+    (["licanius/../../outside.bin"], "../outside.bin", "invalid wheel member path"),
+], ids=["duplicate", "outside-scheme", "traversal"])
+def test_wheel_check_rejects_invalid_install_paths(benchmark, tmp_path, members, installed, message):
+    site = tmp_path / "site"
+    (site / "licanius").mkdir(parents=True)
+    (site / installed).write_bytes(b"fixture")
     wheel = tmp_path / "test.whl"
     with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/data.bin", b"fixture")
-        archive.writestr("licanius-0.0.0.data/platlib/licanius/data.bin", b"fixture")
-
-    with pytest.raises(ValueError, match="duplicate installed wheel member path.*licanius/data[.]bin"):
-        check_artifact(package.parent, wheel)
-
-
-def test_wheel_check_detects_relocated_native_module(benchmark, tmp_path):
-    package = tmp_path / "site" / "licanius"
-    package.mkdir(parents=True)
-    extension = benchmark.NATIVE_MODULE_FILES[0]
-    (package / extension).write_bytes(b"packaged extension")
-    wheel = tmp_path / "test.whl"
-    with ZipFile(wheel, "w") as archive:
-        archive.writestr(f"licanius-0.0.0.data/platlib/licanius/{extension}", b"packaged extension")
-
-    assert check_artifact(package.parent, wheel)["filename"] == "test.whl"
-
-
-def test_wheel_check_rejects_package_files_in_another_install_scheme(benchmark, tmp_path):
-    package = tmp_path / "site" / "licanius"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_bytes(b"")
-    wheel = tmp_path / "test.whl"
-    with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/__init__.py", b"")
-        archive.writestr("licanius-0.0.0.data/data/licanius/fixture.bin", b"fixture")
-
-    with pytest.raises(ValueError, match="installation scheme outside the supplied site"):
-        check_artifact(package.parent, wheel)
-
-
-def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
-    package = tmp_path / "site" / "licanius"
-    package.mkdir(parents=True)
-    (tmp_path / "outside.bin").write_bytes(b"fixture")
-    wheel = tmp_path / "test.whl"
-    with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/../../outside.bin", b"fixture")
-
-    with pytest.raises(ValueError, match="invalid wheel member path"):
-        check_artifact(package.parent, wheel)
+        for member in members:
+            archive.writestr(member, b"fixture")
+    with pytest.raises(ValueError, match=message):
+        check_artifact(site, wheel)
 
 
 @pytest.mark.parametrize("prefix", ["", "licanius-0.0.0.data/purelib/"], ids=["root", "relocated"])
@@ -725,24 +678,42 @@ else:
 
 
 def test_concurrent_worker_records_timings_outside_verification(benchmark, monkeypatch, capsys):
+    events = []
+    clock = 0
+    pairs = iter(([1, 2], [10, 20], [15, 40]))
     report_fields = {"error_count": 1, "second_call": {"error_count": 1}}
 
+    def call():
+        nonlocal clock
+        pair = next(pairs)
+        events.append(("call", pair))
+        clock += max(pair)
+        return pair
+
     def verify(pair):
+        nonlocal clock
+        events.append(("verify", pair))
+        clock += 1000
         return {**report_fields, "individual_ns": pair}
 
-    monkeypatch.setattr(benchmark, "prepare", lambda *args: (lambda: [10, 20], verify, {"rows": 1}, None))
+    monkeypatch.setattr(benchmark, "time", SimpleNamespace(perf_counter_ns=lambda: clock))
+    monkeypatch.setattr(benchmark, "_rss_hwm", lambda: 1024)
     monkeypatch.setattr(sys, "stdin", StringIO("START\n"))
-    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(
-        Process=lambda: SimpleNamespace(memory_info=lambda: SimpleNamespace(peak_wset=1024)),
-    ))
-    benchmark.worker(Namespace(package_path=None, scenario="arrow:1:valid:1",
-                               engine="candidate-4-concurrent", warmups=0, repetitions=2))
+    args = Namespace(package_path=None, scenario="arrow:1:valid:1", engine="candidate-4-concurrent",
+                     warmups=1, repetitions=2)
+    benchmark.worker(args, lambda *_: (call, verify, {"rows": 1, "timing_batch_size": 1}, None))
     result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert events == [(event, pair) for pair in ([1, 2], [10, 20], [15, 40]) for event in ("call", "verify")]
+    assert result["timings_ns"] == [20, 40]
+    assert result["median_ns"] == 30
     assert result["verification"] == report_fields
-    assert result["concurrent_individual_ns"] == [[10, 20], [10, 20]]
+    assert result["concurrent_individual_ns"] == [[10, 20], [15, 40]]
+
 
 def test_first_call_rss_excludes_verification(benchmark, monkeypatch, capsys):
     events = []
+    compiled = object()
+    peak = 1024
     input_lines = iter(("START", "VERIFY"))
 
     def reply():
@@ -753,15 +724,19 @@ def test_first_call_rss_excludes_verification(benchmark, monkeypatch, capsys):
         return command
 
     def call():
+        nonlocal peak
         events.append("compile")
-        return object()
+        peak = 4096
+        return compiled
 
     def high_water_mark():
         events.append("read peak")
-        return 4096
+        return peak
 
     def verify(schema):
-        assert schema is not None
+        nonlocal peak
+        assert schema is compiled
+        peak = 8192
         events.append("verify")
         return {"valid": True}
 

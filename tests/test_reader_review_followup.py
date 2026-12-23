@@ -172,6 +172,9 @@ def test_roadmap_uses_the_names_from_reader_phase_plans(plan, old, new):
     roadmap = (root / "ROADMAP.md").read_text(encoding="utf-8")
     phase = (root / "docs" / "phases" / f"{plan}-reader.md").read_text(encoding="utf-8")
     assert new in roadmap and new.rstrip(")") in phase and old not in roadmap
+    _, namespace, factory = new.split("(")[0].split(".")
+    assert f"`lc.{namespace}.{factory}(" in roadmap
+    assert hasattr(getattr(lc, namespace), factory) is (plan == "columns")
 
 
 def test_required_json_boundary_revalidates_with_default_in_place():

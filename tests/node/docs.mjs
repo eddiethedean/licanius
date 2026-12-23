@@ -22,11 +22,14 @@ try {
     const page = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
     const blocks = [...page.matchAll(/^```(js|ts)\n(.*?)^```/gms)];
     assert(blocks.length, 'Missing examples in ' + path);
-    for (const [, language, code] of blocks) {
+    for (const [index, [, language, code]] of blocks.entries()) {
       const stem = join(scratch, 'example-' + examples.length);
       writeFileSync(stem + '.m' + language, code);
       if (language === 'ts') typescript.push(stem + '.mts');
-      examples.push({ file: stem + '.mjs', cwd });
+      const expected = [...code.matchAll(/^\s*console\.log\(.*\);\s*\/\/ (.+)$/gm)].map(match => match[1]);
+      const name = path + ' example ' + (index + 1);
+      const printsReport = code.includes('console.log(report.status, report.errorCount, report.errors)');
+      examples.push({ file: stem + '.mjs', cwd, expected, name, printsReport });
     }
   }
   assert(typescript.length);
@@ -34,8 +37,16 @@ try {
     join(project, 'node_modules/typescript/bin/tsc'), '--strict', '--target', 'ES2022',
     '--module', 'NodeNext', ...typescript,
   ], { stdio: 'inherit' });
-  for (const { file, cwd } of examples) {
-    execFileSync(process.execPath, [file], { cwd, stdio: 'inherit' });
+  for (const { file, cwd, expected, name, printsReport } of examples) {
+    const output = execFileSync(process.execPath, [file], { cwd, encoding: 'utf8' }).trim();
+    if (printsReport) {
+      // The portable contract example prints a report whose object formatting varies by Node.
+      assert.match(output, /^invalid 3n \[/, name);
+      assert.match(output, /code: 'not_equal'/, name);
+      assert.match(output, /path: \[ 'order_id' \]/, name);
+    } else {
+      assert.deepEqual(output ? output.split(/\r?\n/) : [], expected, name);
+    }
   }
   console.log('Verified %d installed documentation examples', examples.length);
 } finally {

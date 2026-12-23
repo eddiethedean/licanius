@@ -84,21 +84,22 @@ def test_json_overflow_still_finishes_validation(rows, coerce, nested):
         lc.json.read(source + b"!").normalize(model, coerce=coerce, max_output_bytes=64)
 
 
-@given(st.integers(0, 3), st.booleans())
-@example(1, True)
-def test_arrow_metadata_packed_directly(cap, summarize):
+@pytest.mark.parametrize("cap", [0, 1, 2, 3])
+@pytest.mark.parametrize("summarize", [False, True])
+def test_arrow_schema_diagnostics_match_validation(cap, summarize):
     pa = pytest.importorskip("pyarrow")
     batch = pa.record_batch([pa.array(["1"])], names=["quantity"])
     reader = lc.arrow.read(batch)
     options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
-    with patch.object(_routes, "_call", wraps=_routes._call) as execute:
-        report = reader.check_schema(Product, batch.schema, options=options)
-    operation, source = execute.call_args.args
-    raw = operation(source)
-    assert type(raw) is tuple and raw[:2] == ("metadata", 1)
-    assert len(raw[2]) == min(cap, 1)
-    assert all(type(item) is tuple and len(item) == 6 for item in raw[2])
-    assert reader.validate(Product, options=options).errors == report.errors
+    metadata = reader.check_schema(Product, batch.schema, options=options)
+    data = reader.validate(Product, options=options)
+    assert metadata.error_count == data.error_count == 1
+    assert metadata.errors == data.errors
+    assert [(e.code, e.path, e.expected_type, e.actual_type) for e in metadata.errors] == [
+        ("physical_type", ("quantity",), "Int64", "Utf8"),
+    ][:cap]
+    summary = (lc.FailureCount(0, "quantity", "physical_type", 1),) if summarize else None
+    assert metadata.failure_summary == data.failure_summary == summary
 
 
 @given(st.permutations(("p", "tail", "ignored")), st.sampled_from(("python", "alias")))

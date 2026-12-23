@@ -85,47 +85,38 @@ fn interval_components_check_their_respective_storage_widths() {
 }
 
 #[test]
-fn year_month_interval_rejects_nonzero_unused_slots() {
-    let rules = ExactRules::new(
-        "tiM".into(),
-        None,
-        Some((None, Some(vec![5]), vec![], vec![])),
-    )
-    .unwrap();
-
-    assert_eq!(
-        rules.check_interval([5, 0, 0]).unwrap().code,
-        ErrorCode::ForbiddenValue
-    );
-    assert!(rules.check_interval([6, 0, 0]).is_none());
-    for input in [[5, 1, 0], [5, 0, -1]] {
-        let finding = rules
-            .check_interval(input)
-            .expect("invalid interval padding");
-        assert_eq!(finding.code, ErrorCode::OutOfRange);
-        assert_eq!(finding.component, None);
+fn interval_padding_is_checked_before_whole_value_rules() {
+    let cases = [
+        (
+            "tiM",
+            vec![5],
+            [5, 0, 0],
+            [6, 0, 0],
+            vec![[5, 1, 0], [5, 0, -1]],
+        ),
+        ("tiD", vec![5, 6], [5, 6, 0], [5, 7, 0], vec![[5, 6, 1]]),
+    ];
+    for (format, excluded, forbidden, valid, malformed) in cases {
+        let rules = ExactRules::new(
+            format.into(),
+            None,
+            Some((None, Some(excluded), vec![], vec![])),
+        )
+        .unwrap();
+        assert_eq!(
+            rules.check_interval(forbidden).unwrap().code,
+            ErrorCode::ForbiddenValue,
+            "{format}"
+        );
+        assert!(rules.check_interval(valid).is_none(), "{format}");
+        for input in malformed {
+            let finding = rules
+                .check_interval(input)
+                .expect("invalid interval padding");
+            assert_eq!(finding.code, ErrorCode::OutOfRange, "{format} {input:?}");
+            assert_eq!(finding.component, None);
+        }
     }
-}
-
-#[test]
-fn day_time_interval_rejects_a_nonzero_unused_slot() {
-    let rules = ExactRules::new(
-        "tiD".into(),
-        None,
-        Some((None, Some(vec![5, 6]), vec![], vec![])),
-    )
-    .unwrap();
-
-    assert_eq!(
-        rules.check_interval([5, 6, 0]).unwrap().code,
-        ErrorCode::ForbiddenValue
-    );
-    assert!(rules.check_interval([5, 7, 0]).is_none());
-    let finding = rules
-        .check_interval([5, 6, 1])
-        .expect("invalid interval padding");
-    assert_eq!(finding.code, ErrorCode::OutOfRange);
-    assert_eq!(finding.component, None);
 }
 
 #[test]

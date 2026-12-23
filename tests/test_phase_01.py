@@ -486,17 +486,19 @@ def test_workspace_is_exact_and_independent_of_row_count(employee_schema):
     assert large.workspace.managed_bytes < 64 * 1024
 
 
-def test_export_capsules_release_arrow_buffers_after_success(employee_schema):
+@pytest.mark.parametrize("ages", [[30, 30, 30], [30, 31]])
+def test_arrow_validation_releases_source_buffers(employee_schema, ages):
     pool = pa.proxy_memory_pool(pa.default_memory_pool())
-    ids = pa.array([1, 2, 3], type=pa.uint64(), memory_pool=pool)
+    ids = pa.array(range(1, len(ages) + 1), type=pa.uint64(), memory_pool=pool)
     table = pa.Table.from_arrays(
-        [ids, pa.array([30, 30, 30], type=pa.uint8()), pa.array([1.0, 2.0, 3.0], type=pa.float64())],
+        [ids, pa.array(ages, type=pa.uint8()), pa.array(range(1, len(ages) + 1), type=pa.float64())],
         names=["employee_id", "age", "salary"],
     )
     del ids
     assert pool.bytes_allocated() > 0
     report = lc.arrow.read(table).validate(employee_schema)
     assert report.valid
+    assert pool.bytes_allocated() > 0
     del table
     gc.collect()
     assert pool.bytes_allocated() == 0
@@ -667,7 +669,6 @@ def test_classvar_is_excluded():
         Annotated[Float64, Ge(2**53 + 1)],
         Annotated[Float64, Ge(10**400)],
         Annotated[UInt8, Ge(3), Le(2)],
-        Annotated[UInt8, Gt(255)],
         Annotated[Float64, Gt(float.fromhex("0x1.fffffffffffffp+1023"))],
     ],
 )
@@ -683,7 +684,15 @@ def test_exact_integer_float_bound_is_allowed():
     class Model(ValidationModel):
         value: Annotated[Float64, Ge(2**53)]
 
-    assert Model.compile().fields == ("value",)
+    boundary = float(2**53)
+    values = (math.nextafter(boundary, -math.inf), boundary, math.nextafter(boundary, math.inf))
+    schema = Model.compile()
+    assert schema.fields == ("value",)
+    report = lc.records.read([{"value": value} for value in values]).validate(schema)
+    assert report.rows_examined == 3
+    assert report.error_count == 1
+    issue, = report.errors
+    assert (issue.row, issue.path, issue.code) == (0, ("value",), "lower_bound")
 
 
 @pytest.mark.parametrize("rule", [Gt, Ge, Lt, Le, Min, Max, lambda x: Range(x, 10)])
@@ -728,22 +737,6 @@ def test_constraints_intersect_and_multiple_aliases_are_idempotent():
         (1, "b", "upper_bound"),
         (3, "a", "upper_bound"),
     ]
-
-
-def test_zero_copy_stream_ownership_does_not_keep_memory_pool_allocation(employee_schema):
-    pool = pa.proxy_memory_pool(pa.default_memory_pool())
-    ids = pa.array([1, 2], type=pa.uint64(), memory_pool=pool)
-    table = pa.Table.from_arrays(
-        [ids, pa.array([30, 31], type=pa.uint8()), pa.array([1.0, 2.0], type=pa.float64())],
-        names=["employee_id", "age", "salary"],
-    )
-    del ids
-    report = lc.arrow.read(table).validate(employee_schema)
-    assert report.valid
-    assert pool.bytes_allocated() > 0
-    del table
-    gc.collect()
-    assert pool.bytes_allocated() == 0
 
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])

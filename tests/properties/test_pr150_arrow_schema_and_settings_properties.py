@@ -1,8 +1,7 @@
 """Generated checks for Arrow names, metadata estimates and settings declarations."""
 
-from typing import Annotated
 
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 import licanius as lc
 import pytest
 
@@ -48,17 +47,16 @@ def test_arrow_invalid_name_bytes_keep_the_public_exception(suffix, route):
 
 @given(st.sampled_from(("flat", "nested", "exact", "text")), st.integers(0, 130),
        st.integers(1, 32), st.booleans())
+@example("flat", 0, 4, True)
+@example("flat", 100, 4, True)
+@example("nested", 0, 4, True)
+@example("nested", 100, 4, True)
+@example("exact", 0, 4, True)
+@example("exact", 100, 4, True)
+@example("text", 0, 4, True)
+@example("text", 100, 4, True)
 def test_workspace_estimate_is_exact_for_matching_arrow_metadata(layout, cap, workers, summarize):
     matching_metadata_workspace(pytest.importorskip("pyarrow"), layout, cap, workers, summarize)
-
-
-@given(st.sampled_from((lc.PositiveInt, lc.NonEmptyStr, lc.NonNegativeInt)), st.none() | st.integers())
-def test_alias_metadata_never_becomes_an_unconstrained_setting(alias, value):
-    class Settings(lc.BaseSettings):
-        limit: Annotated[int | None, alias]
-
-    with pytest.raises(TypeError, match="Settings.limit"):
-        Settings(limit=value)
 
 
 @given(st.sampled_from(("__init__", "__post_init__")),

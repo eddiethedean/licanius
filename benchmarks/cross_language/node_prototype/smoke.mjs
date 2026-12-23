@@ -4,6 +4,28 @@ import { Float64, RecordBatch, Schema, Table, Uint64, tableFromArrays, tableToIP
 import { loadPrototype } from "./prototype.mjs";
 
 const prototype = loadPrototype(resolve(process.argv[2]));
+// Exercise budget preflight across schema widths without starting Node per case.
+for (let width = 1; width <= 8; width++) {
+  const fields = Array.from({ length: width }, (_, i) => ({ name: "field" + i, kind: "uint64" }));
+  const plan = prototype.compile(fields);
+  const input = tableFromArrays(Object.fromEntries(fields.map(({ name }) => [name, BigUint64Array.of(1n)])));
+  const guarded = new Proxy(input, {
+    get() { assert.fail("table accessed before budget preflight"); },
+  });
+  for (const workers of [1, 2, 3, 4]) {
+    for (const maxErrors of [0, 1, 37, 100]) {
+      const options = { workers, maxErrors };
+      const { managedBytes } = plan.validateTable(input, options);
+      const exact = plan.validateTable(input, { ...options, memoryBudget: managedBytes });
+      assert.equal(exact.rowsExamined, 1);
+      assert.equal(exact.errorCount, 0);
+      assert.throws(() => plan.validateTable(guarded, {
+        ...options, memoryBudget: managedBytes - 1,
+      }), /workspace/);
+    }
+  }
+}
+
 const minimum = 9007199254740993n;
 const declarations = [
   { name: "id", kind: "uint64", minimum: String(minimum) },

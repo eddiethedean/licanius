@@ -201,16 +201,6 @@ def test_matching_stable_abi_wheel(tmp_path, target, platform):
     check_wheel(directory, "0.0.0.dev0", target, project)
 
 
-def test_wheel_rejects_incomplete_license_bundle(tmp_path):
-    project = _license_tree(tmp_path / "project")
-    directory = tmp_path / "dist"
-    directory.mkdir()
-    wheel = directory / "licanius-0.0.0.dev0-cp311-abi3-win_amd64.whl"
-    _write_wheel(wheel, "0.0.0.dev0", project, omit="LICENSES/third_party/dependency.txt")
-    with pytest.raises(ValueError, match="complete declared license bundle"):
-        check_wheel(directory, "0.0.0.dev0", "windows-x86_64", project)
-
-
 def _license_tree(project):
     (project / "LICENSES/third_party").mkdir(parents=True)
     (project / "LICENSE").write_text("project license\n")
@@ -403,13 +393,30 @@ def test_sdist_rejects_duplicate_license_paths(tmp_path, entry_type):
     assert str(exc.value).endswith(relative)
 
 
-@pytest.mark.parametrize("missing", ["LICENSE", "LICENSES/third_party/dependency.txt"])
-def test_sdist_rejects_incomplete_license_bundle(tmp_path, missing):
+@pytest.fixture(params=["wheel", "sdist"])
+def distribution(request, tmp_path):
     project = _license_tree(tmp_path / "project")
-    sdist = tmp_path / "licanius-0.1.0.tar.gz"
-    _write_sdist(sdist, "0.1.0", project, omit=missing)
+    directory = tmp_path / "dist"
+    directory.mkdir()
+
+    def build(version, omit=None):
+        if request.param == "wheel":
+            wheel = directory / f"licanius-{version}-cp311-abi3-win_amd64.whl"
+            _write_wheel(wheel, version, project, omit=omit)
+            return lambda: check_wheel(directory, version, "windows-x86_64", project)
+        source = directory / f"licanius-{version}.tar.gz"
+        _write_sdist(source, version, project, omit=omit)
+        return lambda: check_sdist(source, version, project)
+
+    return project, build
+
+
+@pytest.mark.parametrize("missing", ["LICENSE", "LICENSES/third_party/dependency.txt"])
+def test_distribution_rejects_incomplete_license_bundle(distribution, missing):
+    _, build = distribution
+    check = build("0.0.0.dev0", omit=missing)
     with pytest.raises(ValueError, match="complete declared license bundle"):
-        check_sdist(sdist, "0.1.0", project)
+        check()
 
 
 @pytest.mark.parametrize("tag", [
@@ -427,15 +434,13 @@ def test_wrong_abi_or_duplicate_target_rejected(candidate, tag):
     with pytest.raises(ValueError):
         distribution_hashes(dist, "0.1.0")
 
-def test_wheel_rejects_stale_readme(tmp_path):
-    project = _license_tree(tmp_path / "project")
-    directory = tmp_path / "dist"
-    directory.mkdir()
-    wheel = directory / "licanius-0.2.0-cp311-abi3-win_amd64.whl"
-    _write_wheel(wheel, "0.2.0", project)
+
+def test_distribution_rejects_stale_readme(distribution):
+    project, build = distribution
+    check = build("0.2.0")
     (project / "README.md").write_text("# Changed\n")
     with pytest.raises(ValueError, match="root README"):
-        check_wheel(directory, "0.2.0", "windows-x86_64", project)
+        check()
 
 
 @pytest.mark.parametrize(
@@ -464,15 +469,6 @@ def test_distribution_rejects_duplicate_metadata_headers(
 
     with pytest.raises(ValueError, match=f"exactly one {field} header"):
         check_artifact(artifact, version="0.1.0", project_root=project)
-
-
-def test_sdist_rejects_stale_readme(tmp_path):
-    project = _license_tree(tmp_path / "project")
-    source = tmp_path / "licanius-0.2.0.tar.gz"
-    _write_sdist(source, "0.2.0", project)
-    (project / "README.md").write_text("# Changed\n")
-    with pytest.raises(ValueError, match="root README"):
-        check_sdist(source, "0.2.0", project)
 
 
 def test_handoff_only_replaces_the_apple_silicon_runner():

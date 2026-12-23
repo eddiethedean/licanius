@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Annotated
 from unittest.mock import patch
 
@@ -11,7 +10,6 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from benchmarks.run_phase_12 import retained_plan_bytes
 
 
 ints = st.integers(-12, 12)
@@ -127,39 +125,3 @@ def test_scalar_domains_apply_to_plain_settings(count, ratio, name):
     else:
         with pytest.raises(lc.InvalidOptionError):
             ScalarSettings(count=count, ratio=ratio, name=name)
-
-
-@given(ints, operations, st.booleans())
-def test_benchmark_accounts_for_used_plans(value, operation, canonical):
-    class Aliased(lc.ValidationModel, extra="ignore" if canonical else "forbid"):
-        qty: Annotated[int, lc.Alias("quantity"), lc.Ge(1)]
-
-    model = Aliased.compile()
-    assert retained_plan_bytes(model) == (0, 0)
-    reader = lc.json.read(json.dumps([{"quantity": value}]).encode())
-    getattr(reader, operation)(model)
-    _, native = retained_plan_bytes(model)
-    assert native > 0
-    executed = "canonical_json" if canonical else "direct"
-    assert model._wire(executed).plans._plans
-    assert native == sum({wire.plans: wire.plans.retained_rule_bytes() for wire in model._wires.values()}.values())
-
-
-@given(st.text(alphabet="xyz", min_size=1, max_size=20))
-def test_predicate_and_dataset_paths_use_python_names(alias):
-    class Row(lc.ValidationModel):
-        quantity: Annotated[int, lc.Alias(alias)]
-
-    Row.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef("quantity")),))
-    with pytest.raises(lc.SchemaError, match="unknown"):
-        Row.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef(alias)),))
-
-
-@given(st.lists(ints, max_size=8), operations)
-def test_unknown_workspace_status_in_reference_matches_runtime(values, operation):
-    root = Path(__file__).resolve().parents[2]
-    api = (root / "docs" / "API.md").read_text(encoding="utf-8")
-    reader = lc.records.read([{"data": json.dumps(values)}])
-    estimate = reader.estimate_workspace(Payload, operation=operation)
-    assert estimate.required_bytes is None and estimate.categories == ()
-    assert f"| `{estimate.estimate}` |" in api

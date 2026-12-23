@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Annotated, ClassVar
 from unittest.mock import patch
 
@@ -169,9 +168,3 @@ def test_clipped_predicate_locations_require_a_valid_rule_and_index(native, monk
             publish(predicate_wire(rule, indexed))
     issue, = publish(predicate_wire("valid_1", True)).errors
     assert (issue.rule_id, issue.path) == ("valid_1", ("items", 0))
-
-
-def test_workspace_guide_example_runs_as_written():
-    guide = Path(__file__).resolve().parents[1] / "docs/guide/RESOURCES.md"
-    code = guide.read_text(encoding="utf-8").split("<!-- typecheck -->\n```python\n", 1)[1].split("```")[0]
-    exec(compile(code, str(guide), "exec"), {})

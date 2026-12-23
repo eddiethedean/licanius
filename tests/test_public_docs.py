@@ -65,27 +65,22 @@ def test_npm_only_release_keeps_python_metadata_on_its_own_site(project):
         checker.public_pages(project)
 
 
-def test_rejects_missing_anchor(project, monkeypatch):
-    monkeypatch.setattr(checker, "urlopen", lambda request, **_: Response(request.full_url, ""))
-    with pytest.raises(ValueError, match="missing anchors: arrow-tables, python-records"):
-        checker.check_published_docs(project)
-
-
-def test_rejects_redirect_to_other_version(project, monkeypatch):
-    monkeypatch.setattr(
-        checker, "urlopen",
-        lambda request, **_: Response(request.full_url.replace("v0.4.0", "latest"), ""),
-    )
-    with pytest.raises(ValueError, match="redirected to .*latest"):
-        checker.check_published_docs(project)
-
-
-def test_reports_inactive_version_url_and_status(project, monkeypatch):
+@pytest.mark.parametrize("scenario, message", [
+    ("missing", "missing anchors: arrow-tables, python-records"),
+    ("redirect", "redirected to .*latest"),
+    ("inactive", r"Cannot read public docs page .*v0\.4\.0/.*404"),
+])
+def test_public_docs_reject_unavailable_targets(project, monkeypatch, scenario, message):
     def open_page(request, *, timeout):
-        raise HTTPError(request.full_url, 404, "Not Found", None, None)
+        url = request.full_url
+        if scenario == "inactive":
+            raise HTTPError(url, 404, "Not Found", None, None)
+        if scenario == "redirect":
+            url = url.replace("v0.4.0", "latest")
+        return Response(url, "")
 
     monkeypatch.setattr(checker, "urlopen", open_page)
-    with pytest.raises(ValueError, match="Cannot read public docs page .*v0\\.4\\.0/.*404"):
+    with pytest.raises(ValueError, match=message):
         checker.check_published_docs(project)
 
 
