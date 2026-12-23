@@ -1,5 +1,7 @@
 # Use Licanius in production
 
+For Node.js, compile once per worker, check [report status and resource limits](../NODE_API.md#reports) and keep descriptor checks enabled for untrusted data. The following guidance covers Python readers.
+
 Use a compiled schema for repeated calls over matching data. Check `report.status` before classifying a batch. An invalid data report can drive a quarantine decision. An invalid metadata report identifies an Arrow schema mismatch or a columns name mismatch, and an unsupported report identifies a request the adapter could not run. Malformed sources, producer failures, and exceeded limits raise exceptions and yield no partial report. [Reports and issues](../API.md#reports-and-issues) · [Exceptions](../API.md#exceptions)
 
 ## Choose a workspace budget

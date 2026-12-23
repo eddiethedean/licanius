@@ -4,7 +4,7 @@
 
 Send details through [GitHub private vulnerability reporting](https://github.com/eddiethedean/licanius/security/advisories/new) when GitHub offers that form. If you need a private channel, open an [issue requesting a private maintainer contact](https://github.com/eddiethedean/licanius/issues/new) and share only the contact request publicly. Keep vulnerability details, credentials, and private data for the private conversation.
 
-In the private report, include the Licanius version, Python and platform, the producer and its version, the observed impact, and the smallest safe reproduction you can share. Use synthetic inputs wherever possible.
+In the private report, include the Licanius version, runtime (Node.js or Python), OS and architecture, the producer and its version, the observed impact, and the smallest safe reproduction you can share. For Node.js include the npm package version, validation method, Arrow JS version when used and whether trusted reads were enabled. Use synthetic inputs wherever possible.
 
 See [Compatibility and support](docs/guide/COMPATIBILITY.md) for release scope and the published support policy. Disclosed fixes are listed in [GitHub security advisories](https://github.com/eddiethedean/licanius/security/advisories) or the [changelog](CHANGELOG.md).
 

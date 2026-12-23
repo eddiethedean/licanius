@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 262" role="img" aria-labelledby="title desc">
+  <title id="title">UTF-8 JSON validation · 1 million rows with sparse failures</title>
+  <desc id="desc">Median time including parsing and report extraction. Lower is faster.</desc>
+  <rect width="700" height="262" rx="12" fill="#f3f8fa"/>
+  <g font-family="system-ui, sans-serif" fill="#123047" font-size="16">
+    <text x="22" y="32" font-size="19" font-weight="700">UTF-8 JSON · 1 million rows with sparse failures</text>
+    <text x="22" y="56" font-size="14">Milliseconds per call · lower is faster · Apple M4 Pro · Node 26.7.0</text>
+    <text x="22" y="97">Licanius</text>
+    <rect x="122" y="78" width="108.10" height="26" rx="3" fill="#007d75"/>
+    <text x="242.10" y="97">47.00 ms</text>
+    <text x="22" y="140">Ajv</text>
+    <rect x="122" y="121" width="337.25" height="26" rx="3" fill="#4c6388"/>
+    <text x="471.25" y="140">146.63 ms</text>
+    <text x="22" y="183">Typia</text>
+    <rect x="122" y="164" width="299.14" height="26" rx="3" fill="#4c6388"/>
+    <text x="433.14" y="183">130.06 ms</text>
+    <text x="22" y="226">Zod</text>
+    <rect x="122" y="207" width="446.96" height="26" rx="3" fill="#4c6388"/>
+    <text x="580.96" y="226">194.33 ms</text>
+  </g>
+</svg>

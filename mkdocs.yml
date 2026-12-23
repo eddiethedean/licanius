@@ -1,5 +1,5 @@
 site_name: Licanius
-site_description: Batch validation for Arrow, Python dictionaries, and JSON, with optional text conversion.
+site_description: Validate records, JSON and Arrow in Python, JavaScript and TypeScript.
 site_url: !ENV READTHEDOCS_CANONICAL_URL
 repo_url: https://github.com/eddiethedean/licanius
 repo_name: eddiethedean/licanius
@@ -78,6 +78,7 @@ nav:
   - Home: README.md
   - Get started:
       - Start here: docs/guide/QUICKSTART.md
+      - JavaScript and TypeScript: docs/guide/NODE.md
       - Install and compatibility: docs/guide/INSTALL.md
       - Choose a validation route: docs/guide/INPUTS.md
       - Python records: docs/guide/ROWS.md
@@ -97,12 +98,14 @@ nav:
       - Troubleshooting and FAQ: docs/guide/TROUBLESHOOTING.md
   - Reference:
       - Python API: docs/API.md
+      - Node.js API: docs/NODE_API.md
       - Reader design: docs/READERS.md
       - JSON diagnostics and limits: docs/guide/JSON_DIAGNOSTICS.md
       - Rust core: docs/guide/RUST.md
   - Evaluate:
       - Compatibility and support: docs/guide/COMPATIBILITY.md
       - Benchmark results: docs/BENCHMARKS.md
+      - Node records and JSON benchmarks: docs/benchmark-results/phase-0.15-node-records-macos-arm64.md
       - Python-list competitor benchmarks: docs/benchmark-results/phase-0.14-columns-peers.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
@@ -110,6 +113,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.15.0 Node release notes: docs/releases/0.15.0.md
       - 0.14.0 release notes: docs/releases/0.14.0.md
       - 0.13.0 release notes: docs/releases/0.13.0.md
       - 0.12.2 release notes: docs/releases/0.12.2.md
@@ -138,7 +142,6 @@ nav:
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
-          - Phase 0.15 Node records and JSON benchmarks: docs/benchmark-results/phase-0.15-node-records-macos-arm64.md
           - Phase 0.14 portable contracts and columns: docs/phases/0.14.md
           - Portable contract version 1: docs/phases/portable-contract-v1.md
           - Phase 0.14 columns reader: docs/phases/columns-reader.md

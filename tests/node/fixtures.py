@@ -8,6 +8,9 @@ from datetime import datetime, time, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
+import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
 import zipfile
@@ -35,6 +38,16 @@ def fixed(data_type, values, width):
     """Build exact fixed-width coefficient buffers, independent of decimal rescaling."""
     content = b"".join(value.to_bytes(width, byteorder="little", signed=True) for value in values)
     return pa.Array.from_buffers(data_type, len(values), [None, pa.py_buffer(content)])
+
+
+def guide_contract(target: Path) -> None:
+    """Run the documented Python exporter separately from the archived 14B order."""
+    guide = Path(__file__).resolve().parents[2] / "docs/guide/CONTRACTS.md"
+    exporter = re.search(r"^```python\n(.*?)^```", guide.read_text(encoding="utf-8"), re.M | re.S)
+    assert exporter
+    output = target / "guide"
+    output.mkdir(exist_ok=True)
+    subprocess.run([sys.executable, "-I", "-c", exporter[1]], cwd=output, check=True)
 
 
 def loader_cases(target: Path) -> None:
@@ -319,3 +332,4 @@ if __name__ == "__main__":
     original(args.archive, args.out)
     extra(args.out)
     loader_cases(args.out)
+    guide_contract(args.out)

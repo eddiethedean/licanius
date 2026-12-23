@@ -1,5 +1,25 @@
 # Install Licanius
 
+## Node.js
+
+Install the npm package for JavaScript or TypeScript. See [publication status](../releases/0.15.0.md#publication) for availability. Only the Arrow JS table route requires the optional peer.
+
+```sh
+npm install licanius@0.15.0
+```
+
+For `validateTable`, also run `npm install apache-arrow@21.2.0`. Records, JSON and IPC work without that package. The native addon is bundled. No Python installation or local Rust build is required.
+
+| Node.js lines | Platform | Architecture |
+|---|---|---|
+| 22.x from 22.14.0, 24.x, 26.x | Linux with glibc 2.28+ | x64, ARM64 |
+| 22.x from 22.14.0, 24.x, 26.x | macOS 15+ | Apple Silicon |
+| 22.x from 22.14.0, 24.x, 26.x | Windows | x64 |
+
+The npm package excludes musl Linux, Intel macOS and native Windows ARM64. The Python wheel matrix below applies separately. [Run your first batch](NODE.md) · [Diagnose installation errors](TROUBLESHOOTING.md#nodejs)
+
+## Python
+
 Use standard GIL-enabled CPython. The base installation includes the shared Python interface and native records and columns adapters. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
 These commands install Licanius 0.14.0 from PyPI. The base install contains `licanius`, `licanius.api`, `licanius.records` and `licanius.columns`. Add the extras for the formats you use and keep the installed Licanius packages on the same version. Build from source if a compatible wheel is unavailable, or use a verified wheelhouse for offline or hash-pinned installs. [Publication record](../releases/0.14.0.md#publication) · [Build from source](#build-from-source) · [Verified wheelhouse](#install-from-a-verified-wheelhouse)

@@ -1,9 +1,10 @@
 # Compatibility and support
 
-This page describes the Licanius 0.14.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
+The npm package is versioned independently. Licanius for Node.js 0.15.0 consumes version 1 contracts from Python 0.14.0. Python and Rust remain at 0.14.0. Use the documentation for the version you install.
 
 | Area | Interface and evidence |
 |---|---|
+| Node.js | [JavaScript and TypeScript API](../NODE_API.md), [platforms and Arrow JS peer](INSTALL.md#nodejs), [route restrictions](../NODE_API.md#validation-methods). |
 | Python | The documented declarations, readers, reports, and exceptions in the facade and standalone dotted modules are the public Python interface. Use the installed release's [API reference](../API.md) and [input matrix](INPUTS.md). |
 | Rust | Pin `licanius-core` and its matching Arrow Rust types. Use the [versioned Rust reference](RUST.md). `licanius-engine` supplies shared validation. The 0.11 series used `licanius-python` for its combined binding. |
 | Runtimes and producers | The [install matrix](INSTALL.md#tested-compatibility) distinguishes tested interpreters and producer combinations from the wheel tags. |
@@ -14,7 +15,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Use the publication record for the version you install. See [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
+Check the [npm 0.15.0 publication record](../releases/0.15.0.md#publication) for the Node tarball. For Python wheels and Rust crates, use the publication record for the version you install. See [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 Earlier verification records include the [0.7.0 publication record](../releases/0.7.0.md#publication) and the [0.6.0 publication record](../releases/0.6.0.md#publication).
 

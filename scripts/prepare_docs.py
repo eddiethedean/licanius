@@ -22,7 +22,7 @@ MARKER = ".licanius-docs-source"
 
 
 def documentation_version(root: Path) -> str:
-    # Candidate docs can name the next version before the package is stamped.
+    # The site can track an npm-only release while PyPI keeps its previous tag.
     readme = (root / "README.md").read_text(encoding="utf-8")
     version_link = re.search(
         r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/v([0-9]+(?:\.[0-9]+)+)/\)", readme,

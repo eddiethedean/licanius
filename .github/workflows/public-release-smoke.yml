@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
+      SITE_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,26 +21,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the exact public release and run the examples
+      - name: Check the site tag and resolve the package versions
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from scripts.prepare_docs import documentation_version
+          from scripts.release_artifacts import release_version
+
+          root = Path.cwd()
+          site = os.environ["SITE_VERSION"]
+          python = release_version()
+          node = json.loads(Path("npm/licanius/package.json").read_text())["version"]
+          if site != documentation_version(root) or site not in (python, node):
+              raise SystemExit("Choose the version matching the documentation and a package on this ref")
+          with open(os.environ["GITHUB_ENV"], "a") as output:
+              print(f"PYTHON_VERSION={python}", file=output)
+              print(f"NPM_VERSION={node}", file=output)
+          PY
+      - name: Install the exact public Python release and run the examples
         shell: bash
         run: |
-          expected_version="$(python scripts/release_artifacts.py version)"
-          if [[ "$RELEASE_VERSION" != "$expected_version" ]]; then
-            echo "Choose a source ref whose package version matches $RELEASE_VERSION"
-            exit 1
-          fi
           python -m venv "$RUNNER_TEMP/licanius-public"
           smoke_python="$RUNNER_TEMP/licanius-public/bin/python"
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius==$RELEASE_VERSION" "pytest==9.1.1"
-          "$smoke_python" -c 'from importlib.metadata import version; import licanius, os; assert version("licanius") == os.environ["RELEASE_VERSION"]'
+            --only-binary=:all: "licanius==$PYTHON_VERSION" "pytest==9.1.1"
+          "$smoke_python" -c 'from importlib.metadata import version; import licanius, os; assert version("licanius") == os.environ["PYTHON_VERSION"]'
           "$smoke_python" - <<'PY'
           from importlib.metadata import version
           from importlib.util import find_spec
           import os
           import licanius as lc
 
-          expected = os.environ["RELEASE_VERSION"]
+          expected = os.environ["PYTHON_VERSION"]
           for package in ("licanius", "licanius.api", "licanius.records", "licanius.columns"):
               assert version(package) == expected, package
           for module in ("licanius_arrow", "licanius_json", "pyarrow"):
@@ -52,11 +66,11 @@ jobs:
           assert lc.records.read_one({"value": 1}).validate(Reading).valid
           PY
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius[json]==$RELEASE_VERSION"
+            --only-binary=:all: "licanius[json]==$PYTHON_VERSION"
           "$smoke_python" -c 'from importlib.util import find_spec; assert find_spec("pyarrow") is None; assert find_spec("licanius_arrow") is None'
           "$smoke_python" -m pytest -q tests/test_prepare_docs.py::test_dependency_free_docs
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius[arrow,json]==$RELEASE_VERSION" -r requirements-test.txt
+            --only-binary=:all: "licanius[arrow,json]==$PYTHON_VERSION" -r requirements-test.txt
           "$smoke_python" -m pip check
           "$smoke_python" -m pytest -q tests/test_readme.py::test_readme_python_examples \
             tests/test_prepare_docs.py::test_user_guide_examples_work_in_isolation \
@@ -69,9 +83,22 @@ jobs:
           python -m venv "$RUNNER_TEMP/licanius-public-columns"
           columns_python="$RUNNER_TEMP/licanius-public-columns/bin/python"
           "$columns_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius.columns==$RELEASE_VERSION" "pytest==9.1.1"
+            --only-binary=:all: "licanius.columns==$PYTHON_VERSION" "pytest==9.1.1"
           "$columns_python" -I -m pip check
           "$columns_python" -I scripts/check_adapter_only_install.py columns
           "$columns_python" -m pytest -q 'tests/test_readme.py::test_adapter_readme_example[columns]'
+      - uses: actions/setup-node@v4
+        if: env.NPM_VERSION == env.SITE_VERSION
+        with:
+          node-version: '26.7.0'
+      - name: Verify the public npm installation and documentation examples
+        if: env.NPM_VERSION == env.SITE_VERSION
+        run: |
+          curl --fail --location --retry 3 https://github.com/eddiethedean/licanius/releases/download/v0.14.0/phase-014-14b-fixture.zip --output phase-014-14b-fixture.zip
+          "$RUNNER_TEMP/licanius-public/bin/python" -I tests/node/fixtures.py --archive phase-014-14b-fixture.zip --out node-fixtures
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tests/node
+          npm install --ignore-scripts --no-fund --no-audit --no-save --prefix tests/node "licanius@$NPM_VERSION"
+          node -e 'require("node:assert/strict").equal(require("./tests/node/node_modules/licanius/package.json").version, process.env.NPM_VERSION)'
+          node tests/node/docs.mjs node-fixtures
       - name: Verify versioned public pages and anchors
         run: python scripts/check_published_docs.py --verify-navigation --verify-stable

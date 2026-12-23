@@ -47,20 +47,17 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/" not in home
     package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     version = documentation_version(ROOT)
-    from packaging.version import Version
-
-    candidate = Version(package_version)
-    if candidate.is_devrelease:
-        assert candidate > Version(version)
-    else:
-        assert version == package_version
+    npm = json.loads((ROOT / "npm/licanius/package.json").read_text(encoding="utf-8"))
+    assert version == npm["version"]
+    assert "[Node API](docs/NODE_API.md)" in home
+    assert "[Start with Node.js](docs/guide/NODE.md)" in home
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert f"[Known performance differences](docs/releases/{version}.md#known-performance-differences)" in home
+    assert f"[Known performance differences](docs/releases/{package_version}.md#known-performance-differences)" in home
     assert "[Python-list comparison](docs/benchmark-results/phase-0.14-columns-peers.md)" in home
-    assert f"[Optimized C6 results](docs/releases/{version}.md#rerun-after-the-columns-optimizations)" in home
+    assert f"[Optimized C6 results](docs/releases/{package_version}.md#rerun-after-the-columns-optimizations)" in home
     assert "[Reproduce the Python-list benchmark](benchmarks/README.md#phase-014-python-list-competitor-benchmarks)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
@@ -71,13 +68,16 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert frontmatter["licanius_release"] == documentation_version(ROOT) == version
-    publication = (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8").split(
+    node_notes = (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8")
+    assert f"npm install licanius@{version}" in node_notes
+    assert "## Publication" in node_notes and "manifest.json" in node_notes
+    publication = (destination / f"docs/releases/{package_version}.md").read_text(encoding="utf-8").split(
         "\n## Publication\n", 1
     )[1]
     assert "`manifest.json`" in publication and "`digests.sha256`" in publication
-    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
+    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{package_version}" in publication
     for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
-        assert f"https://pypi.org/project/{project}/{version}/#files" in publication
+        assert f"https://pypi.org/project/{project}/{package_version}/#files" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     # Earlier README anchors stay valid on the sections that replaced them.
     for heading, previous_slug in (

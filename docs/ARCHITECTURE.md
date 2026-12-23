@@ -23,8 +23,14 @@ licanius.api
       +-- licanius.arrow    CPU C Data and C Stream import, optional Arrow output
                 |
                 +-- licanius-core       Rust Arrow layouts and execution
-  All adapters share licanius-pyo3      Native schema translation and result protocol
-  All scan paths use licanius-engine    Shared rules, checked counts and workspace
+  Python adapters share licanius-pyo3   Native schema translation and result protocol
+
+licanius (npm)
+  Immutable JS builders and TypeScript declarations
+      +-- licanius-node   Node-API, portable loader, IPC, records and JSON
+      +-- Trusted reads   Optional schema-specific JavaScript checks
+
+  Native scans use licanius-engine      Shared rules, checked counts and workspace
 ```
 
 The engine and core crates are Python-independent. The engine defines shared schemas, scalar rules and conversions. The core connects those rules to Arrow layouts and owns native Arrow scans. The flat Arrow executor separates partition sizing and worker lifecycle, ordered merging, borrowed layouts, dictionary caches and large-cap prefix filling. All workers join before the imported batch can be released. The nested Arrow scanner borrows each imported batch and accepts an interrupt check from the caller.
@@ -38,6 +44,16 @@ The compiler builds immutable struct and list descriptors from reusable models a
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
 ## Current modules
+
+### Node.js
+
+`npm/licanius` exposes ESM and CommonJS entry points. Builders snapshot field declarations, lower them to version 1 and cache the default plan. `crates/licanius-node` checks the artifact and resource limits, resolves bindings and compiles rules. Each Node environment owns its plans. This path does not import Python.
+
+- IPC validation snapshots the supplied byte view into native memory, decodes stream batches and runs the Rust Arrow plan. Table validation checks producer layouts and serializes to IPC first. Track encoding, copying and decoder allocations separately from managed scratch.
+- Record validation checks descriptors by default. For [trusted records](NODE_API.md#trusted-records), eligible plans can generate JavaScript checks for the schema. The scanner can count failures after the detail cap and batch requests for native diagnostics. Unsupported optimizations use checked validation.
+- JSON validation reads UTF-8 bytes synchronously. Strings require a temporary encoding. The native parser checks decoded keys and numeric tokens before JavaScript number conversion.
+
+### Python and Rust
 
 <a id="current-and-planned-modules"></a>
 

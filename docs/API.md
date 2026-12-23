@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.14.0. The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.14.0. For JavaScript and TypeScript, see the [Node.js 0.15.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|

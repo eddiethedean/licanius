@@ -1,5 +1,7 @@
 # Choose a validation route
 
+For JavaScript objects, JSON and Arrow in Node.js, [choose a Node method](../NODE_API.md#validation-methods). The table below covers Python readers.
+
 Licanius checks flat and nested batches against a compiled schema. Reports give exact issue counts and a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
 
 | What you have | What to call | What you get |

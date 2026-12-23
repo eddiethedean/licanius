@@ -4,8 +4,8 @@ Everyone participating in Licanius is expected to follow the [Code of Conduct](C
 
 ## Your first pull request
 
-1. Choose an open [issue](https://github.com/eddiethedean/licanius/issues), or file a bug report or benchmark report with a small reproduction. Include the Licanius, Python, and producer versions and your platform.
-2. Check the [current API](docs/API.md) and the [architecture map](docs/ARCHITECTURE.md#current-and-planned-modules) for the code and docs that own the behavior. Use the [roadmap](ROADMAP.md) and [validation contract](docs/CONTRACT.md) to confirm scope before changing public behavior.
+1. Choose an open [issue](https://github.com/eddiethedean/licanius/issues), or file a bug report or benchmark report with a small reproduction. Include the Licanius, runtime and producer versions and your platform.
+2. Check the [Python API](docs/API.md) or [Node API](docs/NODE_API.md) and the [architecture map](docs/ARCHITECTURE.md#current-and-planned-modules) for the code and docs that own the behavior. Use the [roadmap](ROADMAP.md) and [validation contract](docs/CONTRACT.md) to confirm scope before changing public behavior.
 3. Make the smallest complete change and run its focused check below. Add a regression case for behavioral fixes and keep the reference oracle independent of the implementation.
 4. In the PR, describe the behavior, link the issue, list the checks you ran, and call out support, compatibility, or ownership changes. Include the fixture, options, versions, and raw evidence for benchmark claims.
 
@@ -37,6 +37,20 @@ python -m mkdocs serve
 ```
 
 Open the URL printed by MkDocs. Edit the Markdown source and rerun `python scripts/prepare_docs.py` to refresh the staged pages while the server runs. For Python example changes, also run the installed-package checks below with `tests/test_readme.py tests/test_prepare_docs.py`. [Documentation setup](docs/DOCUMENTATION.md)
+
+### Node.js package
+
+Use a [supported Node runtime](docs/guide/INSTALL.md#nodejs) and npm. Download `node-release-candidate` and `node-conformance-fixtures` from the same [Node candidate run](https://github.com/eddiethedean/licanius/actions/workflows/node-candidate.yml) as the checkout. Unpack them into `node-dist/` and `node-fixtures/` respectively. Run these commands in a clean checkout to verify the manifest, install the exact tarball and exercise the public API.
+
+```sh
+python scripts/package_node.py --bundle node-dist --commit "$(git rev-parse HEAD)"
+npm ci --ignore-scripts --prefix tests/node
+npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node ./node-dist/licanius-0.15.0.tgz
+node tests/node/installed.mjs node-fixtures
+node tests/node/docs.mjs node-fixtures
+```
+
+For local addon changes, build `cargo build --release --locked -p licanius-node`. Follow the [candidate workflow](https://github.com/eddiethedean/licanius/blob/main/.github/workflows/node-candidate.yml) for platform filenames, packaging, the peer-free installation and strict TypeScript tests. A local single-platform build only verifies that platform.
 
 ### Python records and JSON
 

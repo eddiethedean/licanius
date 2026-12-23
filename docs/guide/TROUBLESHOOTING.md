@@ -1,5 +1,14 @@
 # Troubleshooting and FAQ
 
+## Node.js
+
+Run `node -p "[process.version, process.platform, process.arch]"` and `npm ls licanius apache-arrow` in the application directory. On Linux check `node -p "process.report.getReport().header.glibcVersionRuntime"`. Compare the results with the [Node platform matrix](INSTALL.md#nodejs).
+
+- **Installation or addon error.** For `unsupported_runtime` or `unsupported_platform` check the Node major line, CPU architecture and libc. For a missing native binary reinstall the package for the target runtime. Keep bundled `.node` files when deploying.
+- **Table input fails.** Install the exact `apache-arrow@21.2.0` peer. For a `physical_type` finding check the actual vector type, especially dictionary-encoded strings. Use an explicit UTF-8 vector or supply the declared layout through [IPC](../NODE_API.md#arrow).
+- **JSON fails.** Wrap records in one array. Duplicate keys and malformed syntax throw `invalid_json`. For `type_mismatch` check integer versus fractional tokens. Use BigInt for Int64 and UInt64 in JavaScript records.
+- **No errors but the batch failed.** Inspect `status` before `errors.length`. An unsupported route has a null count. A capped invalid report can have an empty sample. See [report fields](../NODE_API.md#reports).
+
 ## pip reports no matching distribution
 
 Check `python --version`, `python -m pip --version`, and `python -m pip debug --verbose` in the environment that runs your application. Compare its Python implementation, architecture, and wheel tags with [tested compatibility](INSTALL.md#tested-compatibility). Try installing Licanius alone first. This distinguishes a Licanius wheel mismatch from a PyArrow wheel mismatch.

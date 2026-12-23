@@ -1,6 +1,29 @@
 # Benchmark results
 
-Compare validation calls on Arrow data, Python records, Python columns and JSON. Each table identifies the measured workload and reporting contract.
+Compare caller-to-report time for the input you already have. The Node and Python studies use separate fixtures and artifacts.
+
+## Node.js records and JSON
+
+These local measurements used an Apple M4 Pro, macOS ARM64 and Node 26.7.0. Each number is a median of process medians in milliseconds, including report extraction at a cap of 100. Lower is faster. The results describe the indicated builds and workloads.
+
+### Prepared JavaScript records
+
+For 100,000 valid records with short strings, the fastest validator depended on the Unicode rule. With matched checks for unpaired surrogates, trusted Licanius took 0.740 ms and Typia took 0.921 ms. With the peers' original rules, Typia took 0.637 ms and trusted Licanius took 0.743 ms. Licanius checked Unicode in both runs.
+
+| Unicode checks | Default | Trusted | Ajv | Typia | Zod |
+|---|---:|---:|---:|---:|---:|
+| Matched | 82.920 | 0.740 | 3.134 | 0.921 | 7.558 |
+| Original peer rules | 83.644 | 0.743 | 2.803 | 0.637 | 5.160 |
+
+The default route inspects descriptors. [Trusted access](NODE_API.md#trusted-records) relies on the caller to guarantee stable plain data. Only use that column if the guarantee holds. Build `c80d93f0` used five processes, 50 warmups and 15 measured calls per process. [Process ranges, sparse failures, distinct strings and raw samples](benchmark-results/phase-0.15-node-records-macos-arm64.md#four-row-unicode-checks)
+
+### UTF-8 JSON
+
+![Time for one million JSON rows with sparse failures in milliseconds. Licanius 47.00, Ajv 146.63, Typia 130.06 and Zod 194.33.](benchmark-graphics/phase-0.15-json.svg)
+
+For one million rows with sparse failures, Licanius scanned the original bytes. Peer pipelines included `JSON.parse`. All used the same bytes with unique keys and checked exact counts and ordered findings. Trusted mode does not apply to JSON. This earlier study used `6eab3003`, three processes, two warmups and five measured calls per process. The Licanius process medians ranged from 45.57 to 47.48 ms.
+
+[JSON results and sampled RSS](benchmark-results/phase-0.15-node-records-macos-arm64.md#earlier-default-records-and-json-comparison) · [Reproduction instructions](../benchmarks/README.md#phase-015-node-records-and-json) · [Arrow IPC and table measurements](phases/0.15.md#local-candidate-evidence)
 
 ## 0.14.0 contract and columns benchmarks
 

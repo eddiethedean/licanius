@@ -1,0 +1,43 @@
+// Run each example as a standalone module against the installed tarball.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const fixtures = resolve(process.argv[2]);
+const project = fileURLToPath(new URL('.', import.meta.url));
+const scratch = mkdtempSync(join(project, 'examples-'));
+const sources = [
+  ['README.md', fixtures],
+  ['tests/node/node_modules/licanius/README.md', fixtures],
+  ['docs/guide/NODE.md', fixtures],
+  ['docs/guide/CONTRACTS.md', join(fixtures, 'guide')],
+];
+
+try {
+  const examples = [];
+  const typescript = [];
+  for (const [path, cwd] of sources) {
+    const page = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+    const blocks = [...page.matchAll(/^```(js|ts)\n(.*?)^```/gms)];
+    assert(blocks.length, 'Missing examples in ' + path);
+    for (const [, language, code] of blocks) {
+      const stem = join(scratch, 'example-' + examples.length);
+      writeFileSync(stem + '.m' + language, code);
+      if (language === 'ts') typescript.push(stem + '.mts');
+      examples.push({ file: stem + '.mjs', cwd });
+    }
+  }
+  assert(typescript.length);
+  execFileSync(process.execPath, [
+    join(project, 'node_modules/typescript/bin/tsc'), '--strict', '--target', 'ES2022',
+    '--module', 'NodeNext', ...typescript,
+  ], { stdio: 'inherit' });
+  for (const { file, cwd } of examples) {
+    execFileSync(process.execPath, [file], { cwd, stdio: 'inherit' });
+  }
+  console.log('Verified %d installed documentation examples', examples.length);
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}

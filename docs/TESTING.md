@@ -7,6 +7,7 @@ The [Hypothesis implementation plan for PR #150](HYPOTHESIS.md) describes the pr
 | Change | Start with |
 |---|---|
 | Markdown, navigation, or homepage | Strict MkDocs build and the rendered-site check. Run `tests/test_readme.py` and `tests/test_prepare_docs.py` for Python examples. |
+| Node package or examples | [Verify the installed npm tarball](../CONTRIBUTING.md#nodejs-package) and run the Node candidate workflow for the runtime matrix, including peer-free IPC, records and JSON. |
 | Python records or JSON | `tests/test_package_smoke.py`, `tests/test_phase_02_rows.py`, `tests/test_phase_06.py`, and `test_dependency_free_docs`. PyArrow is optional for this selection. |
 | Arrow schema, storage, or ownership | `tests/test_arrow_schema_matching.py`, `tests/test_phase_04.py`, and `tests/test_phase_04_ffi.py` with the pinned producer. |
 | Rust core or native bindings | `cargo test --workspace --locked` plus a public installed-wheel test when behavior changes. |

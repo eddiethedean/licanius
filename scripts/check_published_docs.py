@@ -2,6 +2,7 @@
 """Verify the rendered documentation site and its public release links."""
 
 import argparse
+import json
 from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
@@ -97,6 +98,8 @@ class Homepage(HTMLParser):
 
 
 def onboarding_anchors(version):
+    if tuple(map(int, version.split("."))) >= (0, 15, 0):
+        return ONBOARDING | {"python-columns", "javascript-and-typescript"}
     if tuple(map(int, version.split("."))) >= (0, 14, 0):
         return ONBOARDING | {"python-columns"}
     return ONBOARDING
@@ -147,6 +150,13 @@ def required_navigation(version, benchmark):
         pages["docs/guide/COLUMNS/"] = {"input-shape-and-names"}
         pages["docs/guide/CONTRACTS/"] = {"reuse-a-model-across-records-and-columns"}
         pages["docs/API/"].update({"column-inputs", "portable-schemas-and-runtime-fields"})
+    if tuple(map(int, version.split("."))) >= (0, 15, 0):
+        pages["docs/guide/NODE/"] = {"javascript", "typescript", "json", "arrow-tables-and-ipc"}
+        pages["docs/NODE_API/"] = {"validation-methods", "reports", "arrow", "trusted-records", "options-and-limits"}
+        pages["docs/guide/INSTALL/"].add("nodejs")
+        pages["docs/guide/TROUBLESHOOTING/"] = {"nodejs"}
+        pages["docs/guide/CONTRACTS/"].add("load-in-nodejs")
+        pages["docs/BENCHMARKS/"] = {"nodejs-records-and-json"}
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)
@@ -180,33 +190,53 @@ def check_local_docs(site_dir, root=ROOT):
     benchmark = homepage_benchmark(root, version)
     base = f"{DOCS_ROOT}en/v{version}/"
     pages = required_navigation(version, benchmark)
+    for url, anchors in public_pages(root).items():
+        if url.startswith(base):
+            pages.setdefault(url.removeprefix(base), set()).update(anchors)
     for section, required in pages.items():
-        path = site_dir / section / "index.html"
+        path = site_dir / section
+        if path.is_dir():
+            path = path / "index.html"
         html = path.read_text(encoding="utf-8")
         anchors = verify_anchors(html, path, required)
         verify_navigation_page(html, anchors, base, section, version, benchmark)
     print(f"Verified {len(pages)} rendered documentation pages for Licanius {version}")
 
 
-def check_published_docs(root=ROOT, *, verify_navigation=False, verify_stable=False):
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    version = project["version"]
-    versioned_root = f"{DOCS_ROOT}en/v{version}/"
-    metadata_links = [project["urls"][name] for name in ("Documentation", "Changelog")]
-    readme = (root / "README.md").read_text(encoding="utf-8")
-    readme_links = re.findall(rf"\]\(({re.escape(DOCS_ROOT)}[^)\s]+)\)", readme)
-    if not readme_links:
-        raise ValueError("README is missing hosted documentation links")
+def public_links(root):
+    """Check each distribution against its own tagged site, including npm README anchors."""
+    def readme_links(path):
+        links = re.findall(rf"\]\(({re.escape(DOCS_ROOT)}[^)\s]+)\)", path.read_text(encoding="utf-8"))
+        if not links:
+            raise ValueError(f"{path} is missing hosted documentation links")
+        return links
 
+    python = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    yield python["version"], [python["urls"][name] for name in ("Documentation", "Changelog")]
+    yield documentation_version(root), readme_links(root / "README.md")
+    npm = root / "npm" / "licanius"
+    if (npm / "package.json").is_file():
+        package = json.loads((npm / "package.json").read_text(encoding="utf-8"))
+        yield package["version"], [package["homepage"], *readme_links(npm / "README.md")]
+
+
+def public_pages(root):
     pages = defaultdict(set)
-    for link in metadata_links + readme_links:
-        if not link.startswith(versioned_root):
-            raise ValueError(f"Expected a documentation link for v{version}: {link}")
-        page, anchor = urldefrag(link)
-        required_anchors = pages[page]
-        if anchor:
-            required_anchors.add(anchor)
+    for release, links in public_links(root):
+        for link in links:
+            if not link.startswith(f"{DOCS_ROOT}en/v{release}/"):
+                raise ValueError(f"Expected a documentation link for v{release}: {link}")
+            page, anchor = urldefrag(link)
+            required_anchors = pages[page]
+            if anchor:
+                required_anchors.add(anchor)
+    return pages
 
+
+def check_published_docs(root=ROOT, *, verify_navigation=False, verify_stable=False):
+    version = documentation_version(root)
+    versioned_root = f"{DOCS_ROOT}en/v{version}/"
+    pages = public_pages(root)
     navigation = {}
     benchmark = None
     if verify_navigation or verify_stable:

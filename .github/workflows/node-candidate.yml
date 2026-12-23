@@ -8,6 +8,9 @@ on:
       - 'LICENSE*'
       - 'LICENSES/**'
       - 'npm/**'
+      - 'README.md'
+      - 'docs/guide/NODE.md'
+      - 'docs/guide/CONTRACTS.md'
       - 'scripts/package_node.py'
       - 'tests/node/**'
       - 'benchmarks/node/**'
@@ -160,6 +163,7 @@ jobs:
           node tests/node/node_modules/typescript/bin/tsc --strict --declaration --target ES2022 --module NodeNext --outDir tests/node/compiled tests/node/models.mts
           node tests/node/compiled/models.mjs node-fixtures
           node tests/node/installed.mjs node-fixtures
+          node tests/node/docs.mjs node-fixtures
   performance:
     if: github.event_name == 'workflow_dispatch' && inputs.benchmarks
     needs: [pack, fixtures, installed]

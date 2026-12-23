@@ -306,7 +306,7 @@ a.lc-status__candidate {
 .lc-paths {
   display: grid;
   gap: .65rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: .9rem 0 1.15rem;
 }
 .lc-paths a {
@@ -367,7 +367,7 @@ a.lc-status__candidate {
   .lc-hero__inner { grid-template-columns: 1fr; }
   .lc-hero h1 { max-width: 15ch; }
   .lc-example pre { font-size: .66rem; }
-  .lc-paths { gap: .45rem; }
+  .lc-paths { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
   .lc-paths a { padding: .55rem .63rem; }
 }
 

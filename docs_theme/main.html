@@ -10,9 +10,10 @@
             <span>Licanius</span>
           </div>
           <h1 id="lc-hero-title">Bulk data validation</h1>
-          <p>Validate Python records and columns, Arrow data, and UTF-8 JSON. Get exact failure counts with paths to individual fields and list items. <a href="{{ 'docs/guide/CONTRACTS/' | url }}">Export a validation contract</a> to reuse a model across jobs. <a href="{{ 'docs/guide/PREDICATES/' | url }}">Compare fields with typed predicates</a> or <a href="{{ 'docs/guide/DATASETS/' | url }}">check sequences and totals across Arrow batches</a>.</p>
+          <p>Check records, JSON and Arrow in Python, JavaScript and TypeScript. Get exact failure counts and paths to individual fields. <a href="{{ 'docs/guide/CONTRACTS/' | url }}#load-in-nodejs">Reuse a Python model in Node.js</a> or define your schema in the language you use.</p>
           <div class="lc-hero__actions">
-            <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#nested-records">Validate nested records <span aria-hidden="true">→</span></a>
+            <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#nested-records">Python nested records <span aria-hidden="true">→</span></a>
+            <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#javascript-and-typescript">JavaScript and TypeScript</a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#arrow-tables">Start with Arrow</a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#python-records">Start with Python records</a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#python-columns">Start with Python columns</a>
@@ -54,7 +55,7 @@ report = lc.json.<span class="lc-c-call">read</span>(
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
           <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
-          <span>Python 3.11+</span>
+          <span>Node.js 22.14+, 24, 26 · Python 3.11–3.14</span>
         </div>
         <a class="lc-status__candidate" href="{{ 'docs/releases/' | url }}">
           All releases <span aria-hidden="true">→</span>
@@ -71,8 +72,12 @@ report = lc.json.<span class="lc-c-call">read</span>(
           <span>Check dictionaries and nested lists with optional scalar coercion.</span>
         </a>
         <a href="{{ 'docs/API/' | url }}">
-          <strong>API reference <span aria-hidden="true">↗</span></strong>
+          <strong>Python API <span aria-hidden="true">↗</span></strong>
           <span>Find signatures, options, and diagnostic codes.</span>
+        </a>
+        <a href="{{ 'docs/guide/NODE/' | url }}">
+          <strong>Node.js <span aria-hidden="true">↗</span></strong>
+          <span>Define schemas and validate records, JSON or Arrow.</span>
         </a>
       </nav>
 

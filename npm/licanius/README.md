@@ -2,16 +2,46 @@
 
 Define models in JavaScript or TypeScript, or load an exported Licanius version 1 contract to validate CPU Arrow data, JavaScript records and JSON. The Rust addon ships in the npm tarball. The IPC route needs no Apache Arrow JS installation. The table route uses the optional `apache-arrow@21.2.0` peer.
 
-## Install the candidate
+## Install
 
 ```sh
-npm install ./licanius-0.15.0.tgz
-npm install apache-arrow@21.2.0
+npm install licanius@0.15.0
 ```
+
+Use Node.js 22.14+ within 22.x, 24.x or 26.x on Linux x64 or ARM64 with glibc 2.28+, macOS 15+ on Apple Silicon, or Windows x64. For `validateTable` only, also run `npm install apache-arrow@21.2.0`.
+
+## Validate your first records
+
+Save this as `orders.mjs` and run `node orders.mjs`. For CommonJS, use `const { lc } = require('licanius')`.
+
+```js
+import { lc } from 'licanius';
+
+const Order = lc.object({ id: lc.uint64(), quantity: lc.int32().positive() });
+const report = Order.validateRecords([
+  { id: 9007199254740993n, quantity: 2 },
+  { id: 9007199254740994n, quantity: 0 },
+]);
+console.log(report.status, report.errorCount); // invalid 1n
+console.log(report.errors[0].row, report.errors[0].code); // 1n lower_bound
+```
+
+## Choose an input
+
+| Method | Input | Limits on schema support |
+|---|---|---|
+| `validateRecord` / `validateRecords` | One plain object or a dense array of records | Use `bigint` for 64-bit integers. Binary fields accept byte views. |
+| `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary fields are unsupported. |
+| `validateIpc` | One Arrow IPC stream | Use this for exact decimals, temporal and encoded layouts. |
+| `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#arrow). |
+
+Check `report.status` before using the count. A `valid` scan has `errorCount === 0n`. An `invalid` report contains a count and capped findings. An `unsupported` report has `errorCount === null` and `stage === null`. Inspect `report.unsupported.feature` to choose another input route. For example, records and JSON cannot execute Arrow-only storage, predicates or dataset rules. Invalid contract bytes and malformed JSON throw `LicaniusError`.
+
+[Quickstart](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.15.0/)
 
 ## Authoring models in Node
 
-Use `lc` to build the same schema in JavaScript and TypeScript. Each method returns a new immutable schema. The example validates the published 14B order fixtures.
+Use `lc` to build the same schema in JavaScript and TypeScript. Each method returns a new immutable schema. For the file examples, download and unpack the [Python 0.14 order fixtures](https://github.com/eddiethedean/licanius/releases/download/v0.14.0/phase-014-14b-fixture.zip). Run the examples from the directory containing `invalid.arrow` and `order.contract.json`.
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -77,7 +107,7 @@ Compilation expands reused fields by value and applies the same `limits` as `loa
 
 ## Loading a portable contract
 
-Load the contract bytes exported by Python's `licanius.export_contract()`. The examples and the original Python 0.14 export are available in the [Phase 0.15 plan](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#installed-workflow).
+Load the contract bytes exported by Python's `licanius.export_contract()`. Use the order fixtures above or [export your own schema](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/CONTRACTS/#load-in-nodejs).
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -94,9 +124,6 @@ Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or 
 
 The report is immutable. Row positions and exact counts are BigInts. For JSON, pass a replacer to `JSON.stringify` that converts each BigInt to its decimal string. Invalid data and metadata return reports. Malformed input, exhausted limits and insufficient managed workspace raise a `LicaniusError` with a stable `code`.
 
-The candidate targets Node 22.14+, 24.x and 26.x on Linux x64 and ARM64 with glibc 2.28+, macOS 15+ Apple Silicon and Windows x64. See the [support matrix and evidence gates](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#routes-and-supported-layouts) for layout coverage and qualification status.
-
-
 ## Validating records and JSON
 
 ```js
@@ -109,7 +136,7 @@ Reading.validateRecords([{ id: 9007199254740993n, temperature: 21.5 }], { maxRow
 Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
 ```
 
-Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. Malformed JSON and duplicate keys throw a `LicaniusError`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. See the [input and option limits](https://github.com/eddiethedean/licanius/blob/main/docs/phases/0.15.md#javascript-records-and-json).
+Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. Malformed JSON and duplicate keys throw a `LicaniusError`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. See the [input and option limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#options-and-limits).
 
 ### Trusted JavaScript records
 
@@ -129,9 +156,7 @@ const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 
 The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
 
-For flat records with one to eight required `lc.string().minLength(1)` fields and no other rules, trusted validation scans short strings in chunks of up to 1,024 rows and batches diagnostics for up to 64 failing rows. Within each chunk, groups of four rows share one check for possible surrogates. Ambiguous groups are rechecked from the first row. Once the report is full, consecutive failures switch to a counting loop that skips Unicode scanning for empty strings. The general flat scanner checks up to eight UTF-16 units inline and uses Node’s Unicode check for longer values.
-
-For nested objects without lists, trusted validation can batch up to 128 scalar failures at a time. Rust checks the failing values and resolves their declared paths. Repeated findings share descriptions internally. Each returned issue and its path remain immutable. Both modes reject unpaired surrogates and preserve the exact error count and ordered details.
+Only enable trusted access for data you control. See [trusted access and fallback](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#trusted-records) for the full requirements.
 
 ```js
 import { lc } from 'licanius';

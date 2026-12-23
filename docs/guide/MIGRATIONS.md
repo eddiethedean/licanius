@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| Adding Node.js 0.15.0 | Keep Python and Rust at 0.14.0. [Define a Node schema](NODE.md) or [reuse a Python export](CONTRACTS.md#load-in-nodejs). |
 | 0.13.0 to 0.14.0 | [Upgrade the package set and adopt dotted imports](#upgrade-to-014). |
 | 0.12.2 to 0.13.0 | [Move schema-first calls to readers](#upgrade-to-013). |
 | Partial 0.12.0 publication to 0.12.2 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |

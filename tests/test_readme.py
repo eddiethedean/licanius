@@ -43,6 +43,42 @@ def test_adapter_readme_example(adapter):
     exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
 
 
+def test_node_benchmark_overview_matches_archived_process_medians():
+    import gzip
+    import json
+    from statistics import median
+    from xml.etree import ElementTree
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    overview = (docs / "BENCHMARKS.md").read_text(encoding="utf-8")
+
+    def timings(study, case, route, engines):
+        path = docs / f"benchmark-results/phase-0.15-node-{study}-macos-arm64.json.gz"
+        with gzip.open(path, "rt", encoding="utf-8") as source:
+            evidence = json.load(source)
+        values = []
+        for engine in engines:
+            samples = [
+                median(run["timings_ns"]) for run in evidence["runs"]
+                if run["case"] == case and run["route"] == route and run["engine"] == engine
+            ]
+            assert len(samples) == evidence["configuration"]["processes"]
+            values.append(median(samples) / 1e6)
+        return values
+
+    peers = ["ajv", "typia", "zod"]
+    for study, label in [("four-unicode", "Matched"), ("four-original", "Original peer rules")]:
+        values = timings(
+            study, "strings:100000:valid:100", "records", ["node-licanius-rows", "node-licanius-trusted", *peers],
+        )
+        assert f"| {label} | " + " | ".join(f"{value:.3f}" for value in values) + " |" in overview
+
+    values = timings("records-optimized", "rows:1000000:sparse:100", "json", ["node-licanius-rows", *peers])
+    chart = ElementTree.parse(docs / "benchmark-graphics/phase-0.15-json.svg")
+    labels = [node.text for node in chart.findall(".//{*}text") if node.text.endswith(" ms")]
+    assert labels == [f"{value:.2f} ms" for value in values]
+
+
 def test_arrow_text_benchmark_matches_qualification_evidence():
     import gzip
     import json
@@ -163,26 +199,33 @@ def test_readme_badges_and_hosted_guide_links():
 ])
 def test_public_readme_install_uses_package_index(path, project):
     root = Path(__file__).resolve().parents[1]
-    version = documentation_version(root)
+    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     readme = (root / path).read_text(encoding="utf-8")
     command, = re.findall(r"^python -m pip install .+$", readme, re.MULTILINE)
     assert "--no-index" not in command and "--find-links" not in command
     assert f'"{project}=={version}"' in command
 
 
-def test_install_pins_match_documentation_version():
+def test_install_pins_match_package_versions():
     root = Path(__file__).resolve().parents[1]
-    docs_version = documentation_version(root)
+    import json
+
+    npm = json.loads((root / "npm/licanius/package.json").read_text(encoding="utf-8"))
+    for path in ("README.md", "npm/licanius/README.md", "docs/guide/INSTALL.md", "docs/guide/NODE.md"):
+        content = (root / path).read_text(encoding="utf-8")
+        assert f"npm install licanius@{npm['version']}" in content
+        assert "npm install ./" not in content
+    python_version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     for path in ("README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
-        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {docs_version}
+        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {python_version}
         assert re.search(
-            rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(docs_version)}"', content,
+            rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(python_version)}"', content,
         )
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
-    assert f'licanius-core = "={docs_version}"' in rust
-    assert f"https://docs.rs/licanius-core/{docs_version}/" in rust
-    assert f"/blob/v{docs_version}/crates/licanius-core/examples/validate_batch.rs" in rust
+    assert f'licanius-core = "={python_version}"' in rust
+    assert f"https://docs.rs/licanius-core/{python_version}/" in rust
+    assert f"/blob/v{python_version}/crates/licanius-core/examples/validate_batch.rs" in rust
 
 
 def test_offline_install_includes_the_conditional_backport():

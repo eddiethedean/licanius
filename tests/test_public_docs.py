@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
@@ -44,6 +45,24 @@ def test_checks_each_page_and_all_anchors(project, monkeypatch):
     monkeypatch.setattr(checker, "urlopen", open_page)
     checker.check_published_docs(project)
     assert fetched == [DOCS_BASE, f"{DOCS_BASE}CHANGELOG/", f"{DOCS_BASE}docs/guide/QUICKSTART/"]
+
+
+def test_npm_only_release_keeps_python_metadata_on_its_own_site(project):
+    site = "https://licanius.readthedocs.io/en/v0.15.0/"
+    (project / "README.md").write_text(f"[Documentation]({site})", encoding="utf-8")
+    npm = project / "npm/licanius"
+    npm.mkdir(parents=True)
+    (npm / "package.json").write_text(
+        json.dumps({"version": "0.15.0", "homepage": site + "docs/guide/NODE/"}), encoding="utf-8",
+    )
+    readme = npm / "README.md"
+    readme.write_text(f"[Reports]({site}docs/NODE_API/#reports)", encoding="utf-8")
+    pages = checker.public_pages(project)
+    assert {DOCS_BASE, DOCS_BASE + "CHANGELOG/", site, site + "docs/guide/NODE/"} <= pages.keys()
+    assert pages[site + "docs/NODE_API/"] == {"reports"}
+    readme.write_text(f"[Stale link]({DOCS_BASE}docs/)", encoding="utf-8")
+    with pytest.raises(ValueError, match="Expected a documentation link for v0.15.0"):
+        checker.public_pages(project)
 
 
 def test_rejects_missing_anchor(project, monkeypatch):
