@@ -6,6 +6,8 @@ Add portable validation contracts, scalar runtime compilation, native Python
 columns and standalone dotted imports. The facade includes both records and columns.
 [Release notes](docs/releases/0.14.0.md) · [Upgrade guide](docs/guide/MIGRATIONS.md#upgrade-to-014)
 
+Published to PyPI and crates.io on December 23, 2026 UTC. All 43 public files matched the verified release manifest. [Publication and verified artifacts](docs/releases/0.14.0.md#publication)
+
 ## 0.13.0
 
 Breaking release: the 0.12 validation methods are replaced by readers. [Release notes](docs/releases/0.13.0.md) · [Migration guide](docs/guide/MIGRATIONS.md#upgrade-to-013)
