@@ -186,6 +186,27 @@ def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
     assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
 
 
+def test_pattern_before_general_rule_preserves_capped_diagnostics_across_rows():
+    class Record(lc.ValidationModel):
+        text: Annotated[str, Pattern("[a-z]+", mode="full")]
+        qty: Annotated[int, lc.MultipleOf(2)]
+
+    schema = Record.compile()
+    invalid = {"text": "a" * 2048 + "!", "qty": 3}
+    rows = [invalid, *({"text": "ok", "qty": 2} for _ in range(15)), invalid.copy()]
+    expected = [
+        (index, field, code)
+        for index in (0, 16)
+        for field, code in (("text", "pattern_mismatch"), ("qty", "not_multiple_of"))
+    ]
+    single = lc.records.read_one(invalid).validate(schema)
+    assert [(e.row, e.field, e.code) for e in single.errors] == expected[:2]
+    report = lc.records.read(rows).validate(schema, options=lc.ValidationOptions(max_errors=3))
+    assert report.rows_examined == len(rows)
+    assert report.error_count == len(expected) and report.truncated
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:3]
+
+
 def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
     class Record(ValidationModel):
         count: Annotated[UInt8, Ge(1), Le(8)]

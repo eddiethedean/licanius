@@ -51,6 +51,29 @@ fn lookup_key(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OrderedScan {
+    Disabled,
+    Fixed,
+    Text,
+}
+
+impl OrderedScan {
+    fn prepare(rules: &[RowRule]) -> Self {
+        let mut scan = Self::Fixed;
+        for rule in rules {
+            match rule {
+                // A non-null general field would force a replay of every
+                // preceding check, including potentially expensive patterns.
+                RowRule::General => return Self::Disabled,
+                RowRule::Variable => scan = Self::Text,
+                _ => {}
+            }
+        }
+        scan
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct RowValidationConfig<'a> {
     pub(super) schema: &'a CompiledSchema,
@@ -58,6 +81,7 @@ pub(super) struct RowValidationConfig<'a> {
     pub(super) field_key_index: &'a Option<HashMap<usize, usize>>,
     pub(super) max_field_name_chars: usize,
     pub(super) row_rules: &'a [RowRule],
+    ordered_scan: OrderedScan,
     exact_rows: &'a [Option<ExactRow>],
     pub(super) max_errors: usize,
     pub(super) memory_budget: usize,
@@ -72,6 +96,7 @@ pub(super) struct PreparedSchema {
     field_key_index: Option<HashMap<usize, usize>>,
     max_field_name_chars: usize,
     row_rules: Vec<RowRule>,
+    ordered_scan: OrderedScan,
     exact_rows: Vec<Option<ExactRow>>,
 }
 
@@ -126,6 +151,7 @@ impl PreparedSchema {
         Ok(Self {
             field_key_index,
             max_field_name_chars,
+            ordered_scan: OrderedScan::prepare(&row_rules),
             row_rules,
             exact_rows: ExactRow::prepare(py, schema, interval_types)?,
         })
@@ -149,6 +175,7 @@ impl PreparedSchema {
             field_key_index: &self.field_key_index,
             max_field_name_chars: self.max_field_name_chars,
             row_rules: &self.row_rules,
+            ordered_scan: self.ordered_scan,
             exact_rows: &self.exact_rows,
             max_errors,
             memory_budget,
@@ -1137,18 +1164,12 @@ fn run_with_text<
         input.open(false)?
     };
     // Avoid probing every row of a stream that needs the general path.
-    let mut ordered = config.exact_rows.is_empty();
+    let mut ordered = config.exact_rows.is_empty() && config.ordered_scan != OrderedScan::Disabled;
     let mut row_number = 0usize;
     // Text already needs the Unicode scratch. Validate it once, bypassing
     // the numeric list probe, and periodically retry after irregular rows.
-    let ordered_text = ordered
-        && !COERCE
-        && !OUTPUT
-        && emit.is_none()
-        && config
-            .row_rules
-            .iter()
-            .any(|r| matches!(r, RowRule::Variable));
+    let ordered_text =
+        ordered && !COERCE && !OUTPUT && emit.is_none() && config.ordered_scan == OrderedScan::Text;
     let mut probe_list = ordered && !ordered_text && list.is_some() && emit.is_none();
     let mut uniform = UniformOutput {
         limit: repeat_limit,
@@ -1385,4 +1406,21 @@ fn run_columns<'py, const COERCE: bool, const POINTS: usize, const EMIT: bool>(
     workspace.samples = samples.into_sorted_vec();
     workspace.counters.rows_examined = length as u64;
     render_row_report(py, &workspace, config.schema, workspace.managed_bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OrderedScan, RowRule};
+
+    #[test]
+    fn general_rules_disable_ordered_scanning_regardless_of_field_order() {
+        let text = RowRule::Variable;
+        let general = RowRule::General;
+        let number = RowRule::I64(0, 10);
+        for rules in [[text, general], [general, text], [number, general]] {
+            assert_eq!(OrderedScan::prepare(&rules), OrderedScan::Disabled);
+        }
+        assert_eq!(OrderedScan::prepare(&[text, number]), OrderedScan::Text);
+        assert_eq!(OrderedScan::prepare(&[number]), OrderedScan::Fixed);
+    }
 }

@@ -724,9 +724,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         for (width, &byte) in tail.iter().take(20).enumerate() {
             let digit = byte.wrapping_sub(b'0');
             if digit > 9 {
-                if matches!(byte, b',' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
-                    && self.fits_record(width)
-                {
+                if is_number_delimiter(byte) && self.fits_record(width) {
                     self.cursor += width;
                     return Some(value);
                 }
@@ -777,10 +775,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
         if index == fraction
             || index > MAX_NUMBER_TOKEN_BYTES
-            || !matches!(
-                tail.get(index),
-                Some(b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
-            )
+            || !is_number_delimiter(*tail.get(index)?)
             || !self.fits_record(index)
         {
             return None;
@@ -800,10 +795,8 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             return None;
         };
         let width = index + 1;
-        if !matches!(
-            tail.get(width),
-            Some(b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
-        ) || width > MAX_NUMBER_TOKEN_BYTES
+        if !is_number_delimiter(*tail.get(width)?)
+            || width > MAX_NUMBER_TOKEN_BYTES
             || !self.fits_record(width)
         {
             return None;
@@ -1479,6 +1472,10 @@ fn utf8_width(first: u8) -> Option<usize> {
     }
 }
 
+fn is_number_delimiter(byte: u8) -> bool {
+    matches!(byte, b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+}
+
 fn is_value_starter(byte: u8) -> bool {
     matches!(
         byte,
@@ -1555,6 +1552,23 @@ mod tests {
                 assert_eq!(decoded.as_ref().map(|text| text.as_deref()), Ok(expected));
                 assert_eq!(reader.cursor(), expected.map_or(0, |text| text.len() + 2));
             }
+        }
+    }
+
+    #[test]
+    fn unsigned_integer_leaves_the_delimiter_for_the_container() {
+        for &delimiter in b",]} \t\r\n" {
+            let input = [b'1', b'2', b'3', delimiter];
+            let mut reader = JsonReader::new(&input);
+            reader.record_start = Some(0);
+            assert_eq!(reader.try_unsigned_integer(), Some(123));
+            assert_eq!(reader.cursor(), 3);
+        }
+        for input in [&b"123"[..], b"123e1]", b"123.0]", b"123x]", b"0123]"] {
+            let mut reader = JsonReader::new(input);
+            reader.record_start = Some(0);
+            assert_eq!(reader.try_unsigned_integer(), None);
+            assert_eq!(reader.cursor(), 0);
         }
     }
 

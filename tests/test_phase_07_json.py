@@ -111,6 +111,25 @@ def test_nested_short_decimals_preserve_exact_float_bits_and_fallback():
     assert [value.hex() for value in values] == [float(token).hex() for token in tokens]
 
 
+@pytest.mark.parametrize("separator", [b"", b" "])
+def test_final_array_integers_keep_signed_and_unsigned_bounds(separator):
+    class Record(ValidationModel):
+        signed: list[Int8]
+        unsigned: list[UInt64]
+
+    schema = Record.compile()
+    payload = (
+        b'[{"signed":[127],"unsigned":[9999999999999999999]},'
+        b'{"signed":[128],"unsigned":[18446744073709551616]}]'
+    )
+    report = lc.json.read(payload.replace(b"]", separator + b"]")).validate(schema)
+    assert report.error_count == 2
+    assert [(e.row, e.path, e.code) for e in report.errors] == [
+        (1, ("signed", 0), "out_of_range"),
+        (1, ("unsigned", 0), "out_of_range"),
+    ]
+
+
 def test_nested_signed_digits_keep_range_rules_and_fallback():
     class Record(ValidationModel):
         small: list[Int8]
