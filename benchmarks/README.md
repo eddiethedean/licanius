@@ -177,9 +177,26 @@ test valid pairs and injected unpaired UTF-16 surrogates.
 
 The Unicode run adds the same predicate to Ajv as a format, Typia as a
 tag and Zod as a refinement. Licanius always checks Unicode. Each worker
-probes the compiled rules before timing. The comparison checks the failed
-paths and maps them to the injected rule codes. Keep parsing outside the
-timer and report the two configurations separately.
+probes the same compiled rules after the timed calls and before returning
+results so the synthetic inputs stay out of warmup. Sampled peak RSS can
+include these probes. The comparison checks failed paths and maps them to
+the injected rule codes. Keep parsing outside the timer and report the
+two configurations separately.
+
+To reproduce the short-string comparison, set `project` to the prepared
+peer directory and `bundle` to the package bundle built from the current
+checkout. Run both commands from the repository root in Bash.
+
+```bash
+args=(--project "$project" --bundle "$bundle" --records-only --long-warmup)
+for layout in strings unique mixed nested; do
+  args+=(--case "$layout:100000:valid:100" --case "$layout:100000:sparse:100")
+done
+args+=(--case strings:100000:dense:100)
+python3 benchmarks/node/compare_rows.py "${args[@]}" --unicode \
+  --case surrogates:100000:sparse:100 --output benchmarks/results/short-unicode.json
+python3 benchmarks/node/compare_rows.py "${args[@]}" --output benchmarks/results/short-original.json
+```
 
 ### Native Node.js prototype
 

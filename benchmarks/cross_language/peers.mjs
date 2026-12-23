@@ -294,9 +294,9 @@ function verifyPrototypeReport(report, settings) {
 async function main(settings) {
   const isPrototype = Boolean(settings.prototypeAddon);
   const setupStart = process.hrtime.bigint();
-  let call;
+  let call, verify;
   if (settings.extended) {
-    call = await (await import("./extended.mjs")).prepareExtended(settings, importPeer);
+    ({ call, verify } = await (await import("./extended.mjs")).prepareExtended(settings, importPeer));
   } else if (settings.engine === "node-licanius-rows" || settings.engine === "node-licanius-trusted") {
     call = await prepareNodeRecords(settings);
   } else if (isPrototype) call = await preparePrototype(settings);
@@ -329,6 +329,7 @@ async function main(settings) {
     timings.push(Number(process.hrtime.bigint() - start));
     outputs.push(isPrototype ? verifyPrototypeReport(result, settings) : result);
   }
+  verify?.();
   console.log(JSON.stringify({ phase: "result", setup_ns: setup, warmups_ns: warmups, timings_ns: timings, outputs }));
 }
 

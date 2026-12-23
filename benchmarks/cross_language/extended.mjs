@@ -74,7 +74,9 @@ export async function prepareExtended({ engine, layout, rows, fixture, cap, unic
   assert.equal(data.length, rows);
   const shape = ["unique", "mixed", "surrogates"].includes(layout) ? "strings" : layout;
   const { plan, trusted, issues, path } = await compile(engine, shape, unicode, importPeer);
-  if (unicode) {
+  function verifyUnicode() {
+    // Probe the very same compiled validators, after the timed calls so
+    // these extra input shapes do not change the warmup of the fixture.
     // Independent vectors, including a valid pair and an ambiguous OR mask.
     for (const [value, expected] of [
       ["a", 0], ["🧪", 0], ["\u8000\u5800", 0], ["x".repeat(33), 0], ["", 1],
@@ -96,17 +98,19 @@ export async function prepareExtended({ engine, layout, rows, fixture, cap, unic
       if (layout === "bigint") row.cents = BigInt(row.cents);
     }
   }
+  const verify = unicode ? verifyUnicode : undefined;
   if (plan) {
     const options = { trusted, maxErrors: cap };
-    return () => {
+    const call = () => {
       const report = plan.validateRecords(data, options);
       assert.equal(report.rowsExamined, BigInt(rows));
       assert.equal(report.truncated, report.errorCount > cap);
       return { valid: report.valid, count: Number(report.errorCount), managed_bytes: report.managedBytes,
         details: report.errors.map(e => [Number(e.row), e.path.join("."), e.code]) };
     };
+    return { call, verify };
   }
-  return () => {
+  const call = () => {
     let count = 0;
     const details = [];
     for (let i = 0; i < rows; ++i) {
@@ -123,4 +127,5 @@ export async function prepareExtended({ engine, layout, rows, fixture, cap, unic
     }
     return { valid: count === 0, count, details };
   };
+  return { call, verify };
 }
