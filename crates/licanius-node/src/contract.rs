@@ -52,6 +52,7 @@ pub struct Bindings {
 pub struct FieldBinding {
     pub name: String,
     pub primary: String,
+    pub plain_json_key: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -456,6 +457,7 @@ impl Builder<'_, '_> {
                 binding.fields.push(FieldBinding {
                     name: name.to_owned(),
                     primary: primary.to_owned(),
+                    plain_json_key: !primary.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')),
                 });
             }
         }

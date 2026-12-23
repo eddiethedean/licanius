@@ -1,5 +1,5 @@
 //! Synchronous Node-API boundary. Input byte views remain borrowed only
-//! during a native read. The records route snapshots one row at a time.
+//! during a native read. Records use bounded, private snapshots.
 #![deny(unsafe_code)]
 
 mod binding;
@@ -164,6 +164,11 @@ impl NativeContract {
     ) -> napi::Result<Option<Report>> {
         RowOptions::try_from(options)?;
         Ok(row::unsupported(&self.0, json).map(Report::unsupported))
+    }
+
+    #[napi]
+    pub fn record_keys(&self) -> Option<Vec<&str>> {
+        records::batch_keys(&self.0)
     }
 
     #[napi]

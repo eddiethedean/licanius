@@ -96,6 +96,78 @@ const declared = lc.object({ first: lc.int32(), second: lc.int32() });
 assert.deepEqual(declared.validateJson('[{"second":null}]', { maxErrors: 1 }).errors[0].path, ['first']);
 assert.equal(declared.validateRecord(false).errors[0].code, 'invalid_row');
 
+// Mix packed rows and general descriptors. Three fields leave a partial
+// buffer at 1,365 rows. Cap and summary must span every transition.
+const Readings = lc.object({
+  sequence: lc.uint16().positive().alias('seq'),
+  value: lc.float32().nullable(),
+  active: lc.boolean(),
+}).compile();
+const reading = Object.freeze({ active: true, value: null, seq: 7 });
+const mixed = Array(2800).fill(reading);
+mixed[1364] = { seq: 0, value: 0.1, active: 1 };
+mixed[1365] = { seq: 65536, value: Infinity, active: null };
+mixed[1366] = { seq: '7', active: false };
+mixed[1367] = Object.assign(Object.create(null), { seq: 1.5, value: false, active: true });
+mixed[1368] = { ...reading, other: 1 };
+mixed[2799] = { seq: null, value: NaN, active: 0 };
+Object.freeze(mixed);
+const expectedMixed = [
+  [1364n, 'sequence', 'lower_bound'], [1364n, 'value', 'precision_loss'], [1364n, 'active', 'type_mismatch'],
+  [1365n, 'sequence', 'out_of_range'], [1365n, 'value', 'non_finite'], [1365n, 'active', 'null_not_allowed'],
+  [1366n, 'sequence', 'type_mismatch'], [1366n, 'value', 'missing_field'],
+  [1367n, 'sequence', 'type_mismatch'], [1367n, 'value', 'type_mismatch'],
+  [1368n, 'other', 'extra_field'],
+  [2799n, 'sequence', 'null_not_allowed'], [2799n, 'value', 'non_finite'], [2799n, 'active', 'type_mismatch'],
+];
+for (const maxErrors of [0, 1, 7, 100]) {
+  const options = { maxErrors, summarize: true };
+  const result = Readings.validateRecords(mixed, options);
+  assert.equal(result.rowsExamined, 2800n);
+  assert.equal(result.errorCount, 14n);
+  assert.deepEqual(result.errors.map(e => [e.row, ...e.path, e.code]), expectedMixed.slice(0, maxErrors));
+  assert.equal(result.failureSummary.reduce((n, group) => n + group.count, 0n), 14n);
+  assert.equal(Readings.validateRecords([reading, reading], options).managedBytes, result.managedBytes);
+  assert.deepEqual(Readings.validateRecords(mixed, { ...options, memoryBudgetBytes: result.managedBytes }), result);
+  assert.throws(() => Readings.validateRecords(mixed, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
+    { code: 'memory_budget' });
+}
+for (const bad of [
+  { ...reading, get active() { assert.fail('read getter'); } },
+  { ...reading, [Symbol()]: true },
+  Object.defineProperty({ ...reading }, 'value', { enumerable: false }),
+  new Proxy(reading, { ownKeys() { assert.fail('enumerated proxy'); } }),
+]) {
+  assert.throws(() => Readings.validateRecords([reading, bad, reading]), { code: 'invalid_records' });
+}
+const sparse = [reading, , reading];
+assert.throws(() => Readings.validateRecords(sparse), { code: 'invalid_records' });
+Object.defineProperty(sparse, 1, { get() { assert.fail('read array accessor'); } });
+assert.throws(() => Readings.validateRecords(sparse), { code: 'invalid_records' });
+assert.equal(Readings.validateRecords([reading, reading]).valid, true);
+
+// Ordered keys, escaped spellings, reordered keys, and incomplete rows
+// must maintain the same duplicate checks and field positions.
+const jsonReadings = Readings.validateJson('[{"seq":7,"value":0.5,"active":true},'
+  + '{"seq":1,"active":false,"\\u0076alue":1e-1},{"seq":2},{"seq":3,"value":2,"active":true}]');
+assert.deepEqual(jsonReadings.errors.map(e => [e.row, ...e.path, e.code]), [
+  [1n, 'value', 'precision_loss'], [2n, 'value', 'missing_field'], [2n, 'active', 'missing_field'],
+  [3n, 'value', 'type_mismatch'],
+]);
+for (const invalid of [
+  '[{"seq":7,"value":0.5,"active":true,"\\u0073eq":8}]',
+  '[{"seq":7,"active":false,"seq":8,"value":null}]',
+  '[{"seq":7,"value":01.2,"active":true}]',
+  '[{"seq":7,"value":0.5e,"active":true}]',
+  '[{"seq":7x,"value":0.5,"active":true}]',
+]) assert.throws(() => Readings.validateJson(invalid), { code: 'invalid_json' });
+const escaped = lc.object({ 'a"b': lc.int32(), 'x\\y': lc.boolean(), 'a\nb': lc.float64() });
+assert.equal(escaped.validateJson('[{"a\\"b":3,"x\\\\y":false,"a\\nb":2.0}]').valid, true);
+assert.throws(() => escaped.validateJson('[{"a"b":3,"x\\\\y":false,"a\\nb":2.0}]'), { code: 'invalid_json' });
+const wide = lc.object(Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['c' + i, lc.uint8()])));
+const prefix = Array.from({ length: 20 }, (_, i) => '"c' + i + '":1').join(',');
+assert.throws(() => wide.validateJson('[{' + prefix + ',"c\\u0031":2}]'), { code: 'invalid_json' });
+
 const portableRows = [1n, 0n, 0n, 1n].map((quantity, row) => ({
   order_id: row === 1 || row === 3 ? 9007199254740994n : 9007199254740993n,
   note: null,

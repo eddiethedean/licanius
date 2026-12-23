@@ -83,8 +83,56 @@ impl Parser<'_, '_> {
         match node {
             Node::Struct { fields, .. } if self.reader.peek() == Some(b'{') => {
                 let bindings = self.scan.bindings(node, location.depth == 0);
-                self.scan.begin(base, fields.len());
                 let (keys, mut closed) = self.reader.begin_object(&mut self.workspace, depth)?;
+                // Primary spellings are distinct by construction. As long as
+                // they arrive in order, we need neither hashing nor a seen map.
+                let mut matched = 0;
+                while !closed && matched < fields.len() {
+                    let binding = &bindings.fields[matched];
+                    if !binding.plain_json_key || self.reader.match_key(&binding.primary)?.is_none()
+                    {
+                        break;
+                    }
+                    self.reader.require_colon()?;
+                    let field = &fields[matched];
+                    let child = || location.field(field.name_id, matched);
+                    // Construct a full diagnostic path only on a finding or
+                    // when descending into another container.
+                    if let Node::Nullable { inner, .. } = field.node.as_ref()
+                        && let Node::Scalar { index } = inner.as_ref()
+                        && self.reader.peek() != Some(b'n')
+                    {
+                        if let Some(code) = self.scalar(*index, depth + 1)? {
+                            self.scan.record(child(), code)?;
+                        }
+                    } else {
+                        self.node(&field.node, child(), base + fields.len())?;
+                    }
+                    matched += 1;
+                    closed = self.reader.finish_object_member(&mut self.workspace)?;
+                }
+                if closed && matched == fields.len() {
+                    self.workspace.close_object_keys(keys);
+                    return Ok(());
+                }
+
+                // A later escaped spelling can duplicate any prior key.
+                // Seed the general reader before decoding the first miss.
+                self.scan.begin(base, fields.len());
+                self.scan.seen[base..base + matched].fill(1);
+                if !closed {
+                    for binding in &bindings.fields[..matched] {
+                        self.workspace.string_scratch.clear();
+                        self.workspace
+                            .string_scratch
+                            .extend_from_slice(binding.primary.as_bytes());
+                        self.reader.track_decoded_key(
+                            &mut self.workspace,
+                            keys,
+                            self.reader.cursor(),
+                        )?;
+                    }
+                }
                 while !closed {
                     let offset = self.reader.decode_object_key(&mut self.workspace)?;
                     self.reader
@@ -161,6 +209,30 @@ impl Parser<'_, '_> {
             && primitive != PrimitiveType::Bool
             && matches!(token, Some(b'-' | b'0'..=b'9'))
         {
+            // These readers commit only complete, bounded tokens. Exponents,
+            // long integers and ambiguous delimiters take the general path.
+            use PrimitiveType::*;
+            match primitive {
+                UInt8 | UInt16 | UInt32 | UInt64 => {
+                    if let Some(n) = self.reader.try_unsigned_integer() {
+                        return Ok(field.check_scalar(ScalarValue::Unsigned(n)));
+                    }
+                }
+                Int8 | Int16 | Int32 | Int64 => {
+                    if let Some(n) = self.reader.try_unsigned_integer() {
+                        return Ok(match i64::try_from(n) {
+                            Ok(n) => field.check_scalar(ScalarValue::Signed(n)),
+                            Err(_) => Some(ErrorCode::OutOfRange),
+                        });
+                    }
+                }
+                Float32 | Float64 => {
+                    if let Some(n) = self.reader.try_short_decimal() {
+                        return Ok(field.check_scalar(ScalarValue::Float(n)));
+                    }
+                }
+                _ => {}
+            }
             let (text, kind) = self.reader.read_number()?;
             return Ok(
                 match parse_json_number(text, kind, primitive.into(), false) {

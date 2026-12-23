@@ -1,9 +1,11 @@
-//! Read one checked, private JS descriptor per row. No borrowed JS storage
-//! or local handle survives the row's handle scope.
-use licanius_core::{ErrorCode, PrimitiveType, ScalarValue, nested::Node};
+//! Consume a private scalar batch or one general row descriptor. No
+//! borrowed JS storage or local handle survives the callback's scope.
+use licanius_core::{CompiledField, ErrorCode, PrimitiveType, ScalarValue, nested::Node};
 use napi::{
     Env, JsString, ValueType,
-    bindgen_prelude::{Array, BigInt, FromNapiValue, Function, Uint8ArraySlice, Unknown},
+    bindgen_prelude::{
+        Array, BigInt, Float64ArraySlice, FromNapiValue, Function, Uint8ArraySlice, Unknown,
+    },
 };
 
 use crate::{
@@ -17,6 +19,36 @@ use crate::{
 // producer. V8's own heap and transient property enumeration are separate.
 const RECORD_WORKSPACE: usize = 4 * 1024 * 1024;
 
+// Allow 64 KiB for packed cells and 64 KiB for the bounded key list
+// (including UTF-16 expansion and native references) alongside fallback.
+const BATCH_WORKSPACE: usize = 128 * 1024;
+
+fn batchable(contract: &Contract) -> bool {
+    let bindings = &contract.bindings.fields;
+    bindings.len() <= 256
+        && bindings
+            .iter()
+            .map(|field| field.primary.len())
+            .sum::<usize>()
+            <= 16 * 1024
+        && contract.nested.is_none()
+        && contract.schema.compiled_fields().all(|field| {
+            let ty = field.spec().primitive;
+            !ty.is_variable() && !matches!(ty, PrimitiveType::Int64 | PrimitiveType::UInt64)
+        })
+}
+
+pub fn batch_keys(contract: &Contract) -> Option<Vec<&str>> {
+    batchable(contract).then(|| {
+        contract
+            .bindings
+            .fields
+            .iter()
+            .map(|field| field.primary.as_str())
+            .collect()
+    })
+}
+
 pub fn validate<'env>(
     contract: &Contract,
     options: &RowOptions,
@@ -25,11 +57,31 @@ pub fn validate<'env>(
     snapshot: Function<'env, u32, Unknown<'env>>,
 ) -> napi::Result<Report> {
     row::check_count(length as usize, options.max_rows)?;
-    let mut scan = Scan::new(contract, options, RECORD_WORKSPACE)?;
-    for index in 0..length {
+    let batch = batchable(contract);
+    let workspace = RECORD_WORKSPACE + if batch { BATCH_WORKSPACE } else { 0 };
+    let mut scan = Scan::new(contract, options, workspace)?;
+    while scan.row < u64::from(length) {
+        let index = scan.row as u32;
         env.run_in_scope(|| {
             let input = snapshot.call(index)?;
             let container = descriptor(input)?;
+            if let Some((5, packed)) = container {
+                let cells: Float64ArraySlice<'_> = get(&packed, 1)?;
+                let width = contract.bindings.fields.len() * 2;
+                if !batch
+                    || cells.is_empty()
+                    || cells.len() > 8192
+                    || !cells.len().is_multiple_of(width)
+                    || cells.len() / width > (length - index) as usize
+                {
+                    return Err(fail("invalid_records", "invalid scalar batch").into());
+                }
+                for row in cells.chunks_exact(width) {
+                    packed_row(&mut scan, row)?;
+                    scan.row += 1;
+                }
+                return Ok(());
+            }
             if let Some((1, members)) = container {
                 walk(
                     &mut scan,
@@ -38,14 +90,39 @@ pub fn validate<'env>(
                     Some((1, members)),
                     Location::default(),
                     0,
-                )
+                )?;
             } else {
-                Ok(scan.record(Location::default(), ErrorCode::InvalidRow)?)
+                scan.record(Location::default(), ErrorCode::InvalidRow)?;
             }
+            scan.row += 1;
+            Ok(())
         })?;
-        scan.row += 1;
     }
     Ok(scan.finish()?)
+}
+
+// The JS producer emits (kind, value) pairs in primary binding order.
+// Fixed-width scalar schemas have one leaf per root in declaration order.
+fn packed_row(scan: &mut Scan<'_>, row: &[f64]) -> napi::Result<()> {
+    let Node::Struct { fields, .. } = scan.contract.host.tree.as_ref() else {
+        return Err(fail("invalid_records", "expected object schema").into());
+    };
+    for (index, pair) in row.chunks_exact(2).enumerate() {
+        let field = scan.contract.schema.field(index).expect("compiled field");
+        let code = match pair[0] {
+            0.0 => number(field, pair[1]),
+            1.0 => field.check_scalar(ScalarValue::Boolean(pair[1] != 0.0)),
+            2.0 => (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+            _ => return Err(fail("invalid_records", "unknown scalar tag").into()),
+        };
+        if let Some(code) = code {
+            scan.record(
+                Location::default().field(fields[index].name_id, index),
+                code,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 // A checked cast confines the napi conversion to the known representation.
@@ -173,7 +250,7 @@ fn scalar<'env>(
                 .and_then(|rules| rules.check_binary(&bytes)));
         }
         (Bool, ValueType::Boolean) => ScalarValue::Boolean(read(value, value_type)?),
-        (Float32 | Float64, ValueType::Number) => ScalarValue::Float(read(value, value_type)?),
+        (_, ValueType::Number) => return Ok(number(field, read(value, value_type)?)),
         (Int64 | UInt64, ValueType::BigInt) => {
             let big: BigInt = read(value, value_type)?;
             if ty == Int64 {
@@ -193,26 +270,36 @@ fn scalar<'env>(
         (Int64 | UInt64, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 3) => {
             return Ok(Some(OutOfRange));
         }
-        (Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32, ValueType::Number) => {
-            let n: f64 = read(value, value_type)?;
+        _ => return Ok(Some(TypeMismatch)),
+    };
+    Ok(field.check_scalar(parsed))
+}
+
+fn number(field: CompiledField<'_>, n: f64) -> Option<ErrorCode> {
+    use ErrorCode::*;
+    use PrimitiveType::*;
+    let ty = field.spec().primitive;
+    let value = match ty {
+        Float32 | Float64 => ScalarValue::Float(n),
+        Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 => {
             if !n.is_finite() {
-                return Ok(Some(NonFinite));
+                return Some(NonFinite);
             }
             if n.fract() != 0.0 {
-                return Ok(Some(TypeMismatch));
+                return Some(TypeMismatch);
             }
             if !(i32::MIN as f64..=u32::MAX as f64).contains(&n) {
-                return Ok(Some(OutOfRange));
+                return Some(OutOfRange);
             }
             if matches!(ty, Int8 | Int16 | Int32) {
                 ScalarValue::Signed(n as i64)
             } else if n < 0.0 {
-                return Ok(Some(OutOfRange));
+                return Some(OutOfRange);
             } else {
                 ScalarValue::Unsigned(n as u64)
             }
         }
-        _ => return Ok(Some(TypeMismatch)),
+        _ => return Some(TypeMismatch),
     };
-    Ok(field.check_scalar(parsed))
+    field.check_scalar(value)
 }
