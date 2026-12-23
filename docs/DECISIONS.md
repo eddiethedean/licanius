@@ -64,9 +64,18 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 | ADR-051 | implemented in candidate; release evidence pending | Define portable contract version 1 and the scalar runtime compiler. |
 | ADR-052 | implemented in candidate, release evidence pending | Ship synchronous Node validation for Arrow IPC streams and supported Arrow JS tables in one prebuilt npm package. |
-| ADR-053 | implemented in candidate, release evidence pending | Include JavaScript and TypeScript model authoring and class definitions in 0.15. |
+| ADR-053 | extended by ADR-054, release evidence pending | Include JavaScript and TypeScript model authoring and class definitions in 0.15. |
+| ADR-054 | implemented in candidate, release evidence pending | Make standard field decorators the primary TypeScript declaration syntax in 0.15. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-054 — 2026-12-22 — Direct TypeScript field decorators
+
+- **Context.** Declare physical types and constraints alongside instance property types. Preserve the class-free JavaScript API and the static schema form from ADR-053.
+- **Options.** Standard decorator metadata allows compilation without constructing an instance. Legacy decorators require a separate compiler mode. Reading instance properties would run user constructors and initializers.
+- **Decision.** Lead with `@field(type, options?)` on `ValidationModel` subclasses. Associate descriptors with each class's standard metadata object in a weak map. On import, provide the missing `Symbol.metadata` key on extensible runtimes. Keep the existing compiler and immutable snapshots.
+- **Consequences.** TypeScript checks literal domains and property types. Inherit decorated fields in order, replace overrides in place and reject mixed static and decorated declarations. Decorate every public data property so the runtime schema agrees with the inferred row.
+- **Owner and evidence.** Package maintainer. [Gate 15F](phases/0.15.md#work-packages-and-acceptance) covers installed ESM and CommonJS consumers, inheritance, invalid declarations and the published orders.
 
 ### ADR-053 — 2026-12-22 — Author models directly in Node
 

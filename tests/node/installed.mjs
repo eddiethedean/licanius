@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import * as arrow from 'apache-arrow';
-import { defineModel, ValidationModel, loadContract, LicaniusError } from 'licanius';
+import { field, defineModel, ValidationModel, loadContract, LicaniusError } from 'licanius';
 
 const fixtureDirectory = process.argv[2];
 const fixture = name => readFileSync(join(fixtureDirectory, name));
@@ -87,6 +87,12 @@ const primitive = defineModel('Primitive', {
 });
 assert.deepEqual(coordinates(primitive.validateIpc(fixture('primitive.arrow'))),
   expected(extra.find(sample => sample.name === 'primitive').findings));
+
+assert.throws(() => field('int32', { get gt() { assert.fail('decorator option getter read'); } }),
+  error => code(error, 'invalid_contract'));
+assert.throws(() => field('int32')({}, 'legacy'), error => code(error, 'invalid_contract'));
+assert.throws(() => field('int32')(undefined, { kind: 'field', name: 'missing_metadata' }),
+  error => code(error, 'invalid_contract'));
 
 class OrderId extends ValidationModel {
   static fields = { id: { type: 'uint64', alias: 'order_id', eq: 9007199254740993n } };

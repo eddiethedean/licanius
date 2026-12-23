@@ -105,15 +105,16 @@ type Declaration =
        notBlank?: true; oneOf?: readonly string[] } & Lengths)
   | ({ type: BinaryType; oneOf?: readonly Uint8Array[] } & Lengths)
   | ({ type: 'list'; item: Item } & Lengths)
-  | { type: 'struct'; fields: ModelFields };
+  | { type: 'struct'; fields: ModelFields | typeof ValidationModel };
 
-type Item = Scalar | (Declaration & { nullable?: boolean; alias?: never });
+type Item = typeof ValidationModel | Scalar | (Declaration & { nullable?: boolean; alias?: never });
 export type Field = Scalar | (Declaration & { nullable?: boolean; alias?: string });
 export interface ModelFields { readonly [name: string]: Field }
 
 type ValueOf<D> =
+  D extends typeof ValidationModel ? ClassRow<D> :
   D extends { type: 'list'; item: infer I } ? readonly FieldValue<I>[] :
-  D extends { type: 'struct'; fields: infer F } ? Row<F> :
+  D extends { type: 'struct'; fields: infer F } ? F extends typeof ValidationModel ? ClassRow<F> : Row<F> :
   D extends { type: infer T } ? ValueOf<T> :
   D extends WideInteger ? bigint :
   D extends Numeric ? number :
@@ -134,14 +135,44 @@ export interface ModelOptions {
 }
 
 type ModelClass<F extends ModelFields> = typeof ValidationModel & { readonly fields: F };
+type ClassRow<C extends typeof ValidationModel> = C extends ModelClass<infer F> ? Row<F> : {
+  readonly [K in keyof C['prototype'] as C['prototype'][K] extends Function ? never : K]: C['prototype'][K]
+};
+declare const decoratedRow: unique symbol;
+export interface DecoratedModel<R> extends CompiledContract {
+  readonly [decoratedRow]: R;
+}
 
 export abstract class ValidationModel {
   static compile<F extends ModelFields>(this: ModelClass<F>, options?: ModelOptions): Model<F>;
+  static compile<C extends typeof ValidationModel>(
+    this: C & (keyof C['prototype'] extends never ? never : unknown), options?: ModelOptions,
+  ): DecoratedModel<ClassRow<C>>;
 }
 
 /** Logical values under the declared field names. Validation returns a report. */
-export type Infer<M extends Model<ModelFields> | ModelClass<ModelFields>> =
-  M extends Model<infer F> ? Row<F> : M extends ModelClass<infer F> ? Row<F> : never;
+export type Infer<M extends Model<ModelFields> | DecoratedModel<unknown> | typeof ValidationModel> =
+  M extends Model<infer F> ? Row<F> :
+  M extends DecoratedModel<infer R> ? R :
+  M extends typeof ValidationModel ? ClassRow<M> : never;
+
+type OptionsFor<T, D = Declaration> = D extends { type: infer K }
+  ? T extends K ? Omit<D, 'type'> & { nullable?: boolean; alias?: string } : never : never;
+// Check nullability in both directions, while accepting mutable arrays for
+// readonly list types. A narrower non-null property would hide valid nulls.
+type CompatibleField<Actual, Expected> =
+  [Actual] extends [Expected] ? [Extract<Expected, null>] extends [Actual] ? unknown : never : never;
+type FieldDecorator<Expected> = <This, Actual>(
+  value: undefined,
+  context: ClassFieldDecoratorContext<This, Actual> & { static: false; private: false; name: string } &
+    CompatibleField<Actual, Expected>,
+) => void;
+
+/** Standard TypeScript decorator for a public instance field. */
+export function field<T extends Scalar>(type: T): FieldDecorator<ValueOf<T>>;
+export function field<const T extends Declaration['type'], const O extends OptionsFor<T>>(
+  type: T, options: O & { type?: never } & CheckedField<O & { type: T }>,
+): FieldDecorator<FieldValue<O & { type: T }>>;
 
 // Generic inference preserves literal names but normally permits excess
 // properties. Check each descriptor against its own physical type.

@@ -11,7 +11,52 @@ npm install apache-arrow@21.2.0
 
 ## Authoring models in Node
 
-Use `defineModel` in JavaScript or TypeScript. Compile once and reuse the plan for IPC bytes and Arrow JS tables. The example reads the published 14B fixtures.
+### TypeScript classes
+
+Use `@field` on each public instance field of a `ValidationModel` subclass. Compile once and reuse the plan with IPC bytes or Arrow JS tables. These examples use the published 14B order fixtures.
+
+```ts
+import { readFileSync } from 'node:fs';
+import { field, ValidationModel, type Infer } from 'licanius';
+
+class LineItem extends ValidationModel {
+  @field('int64', { gt: 0n })
+  quantity!: bigint;
+}
+
+class Order extends ValidationModel {
+  @field('uint64', { eq: 9007199254740993n })
+  order_id!: bigint;
+
+  @field('utf8', { nullable: true })
+  note!: string | null;
+
+  @field('list', { item: LineItem })
+  items!: readonly LineItem[];
+}
+
+type OrderRow = Infer<typeof Order>;
+const order = Order.compile();
+const report = order.validateIpc(readFileSync('invalid.arrow'));
+console.log(report.errorCount); // 3n
+```
+
+Compile with standard TypeScript decorators. For example, save the code as `order.mts` and use TypeScript 5.9.3 with Node typings installed.
+
+```sh
+npx tsc --strict --target ES2022 --module NodeNext order.mts
+node order.mjs
+```
+
+Leave `experimentalDecorators` and `emitDecoratorMetadata` off. Importing Licanius supplies a non-enumerable `Symbol.metadata` when missing on an extensible `Symbol`. No reflection library is required. TypeScript checks the property type against the physical type and nullability. Each 64-bit integer uses `bigint`, including rule literals. For a single nested struct, use `@field('struct', { fields: LineItem })`.
+
+`Order.compile(options?)` uses the runtime class name and reads decorator metadata without constructing instances or evaluating field initializers. Decorated fields inherit in base order. Redeclaring a field with a decorator replaces its descriptor in place. Duplicate decorators and mixing decorated fields with a static `fields` declaration in one class hierarchy are errors.
+
+`Infer<typeof Order>` and `Infer<typeof order>` describe the logical row. Keep public data properties limited to decorated fields. TypeScript sees all public data properties, while the runtime schema includes only decorated fields. Validation takes Arrow data and returns a report.
+
+### JavaScript declarations
+
+Use `defineModel(name, fields, options?)` for an explicit model name and a plain object declaration. This API also works in TypeScript.
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -30,38 +75,11 @@ const report = order.validateIpc(readFileSync('invalid.arrow'));
 console.log(report.errorCount); // 3n
 ```
 
-In TypeScript, declare static fields on a class. Reuse a nested model's fields and derive the logical row type directly from the class.
-
-```ts
-import { readFileSync } from 'node:fs';
-import { ValidationModel, type Infer, type ModelFields } from 'licanius';
-
-class LineItem extends ValidationModel {
-  static readonly fields = {
-    quantity: { type: 'int64', gt: 0n },
-  } as const satisfies ModelFields;
-}
-
-class Order extends ValidationModel {
-  static readonly fields = {
-    order_id: { type: 'uint64', eq: 9007199254740993n },
-    note: { type: 'utf8', nullable: true },
-    items: { type: 'list', item: { type: 'struct', fields: LineItem.fields } },
-  } as const satisfies ModelFields;
-}
-
-type OrderRow = Infer<typeof Order>;
-const order = Order.compile();
-console.log(order.validateIpc(readFileSync('valid.arrow')).valid); // true
-```
-
-`Infer<typeof order>` also works on a compiled model from either API. The inferred row has required fields, including `note: string | null`, and a readonly list of items with `quantity: bigint`. Validation accepts Arrow data and returns a report. It never constructs row instances. TypeScript annotations alone disappear at runtime, so declare each physical type in `fields`. No decorators are needed.
-
-`Order.compile(options?)` uses the runtime class name and the nearest static `fields` declaration. To extend a base class's fields, spread them into the new declaration. Compilation snapshots the declarations. Later edits leave existing plans unchanged. Use `defineModel(name, fields, options?)` for an explicit name that survives bundler renaming.
+Existing classes with `static readonly fields` remain supported. The nearest static declaration replaces the entire base declaration. All APIs snapshot the schema at compilation. Later edits leave existing plans unchanged.
 
 ### Field declarations
 
-Use a scalar type name directly, such as `id: 'uint64'`, or an object with a `type` and the applicable options. Declaration order follows JavaScript own property order. Use a plain object with enumerable string keys. Accessors, proxies, unknown rules, cycles and incompatible literal types fail at compilation.
+Pass rules in the second argument of `@field(type, options)`. In a plain declaration, use a scalar type name such as `id: 'uint64'`, or an object with a `type` and the same options. Use a plain object with enumerable string keys. Declaration order follows JavaScript own property order. Accessors, proxies, unknown rules, cycles and incompatible literal types fail explicitly.
 
 | Type | Literal and rule options |
 |---|---|
@@ -74,7 +92,7 @@ Use a scalar type name directly, such as `id: 'uint64'`, or an object with a `ty
 
 Use `minLength`, `maxLength` or `exactLength` for code points, bytes or list elements. A named field may set `alias` to its Arrow source name. Reports and inferred types keep the declared name. Fields and list items default to non-nullable. Set `nullable: true` at each level that permits nulls. The root rejects extra columns by default. Pass `{ extra: 'ignore' }` to allow them.
 
-Both forms accept `{ limits }` with the same limits as `loadContract`. Compilation expands reused fields by value and creates a temporary version 1 JSON string and UTF-8 buffer in JavaScript. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. The JavaScript allocations are separate from that budget. For temporal, decimal, encoded, predicate, dataset and other declarations outside this authoring subset, use `loadContract` with a portable contract.
+All forms accept `{ limits }` with the same limits as `loadContract`. Compilation expands reused fields by value and creates a temporary version 1 JSON string and UTF-8 buffer in JavaScript. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. The JavaScript allocations are separate from that budget. For temporal, decimal, encoded, predicate, dataset and other declarations outside this authoring subset, use `loadContract` with a portable contract.
 
 ## Loading a portable contract
 

@@ -12,7 +12,7 @@ const comparisons = ['eq', 'ne', 'gt', 'ge', 'lt', 'le', 'multipleOf'];
 const byteLengths = ['minByteLength', 'maxByteLength', 'exactByteLength'];
 const scalarTypes = [...integers, ...floats, ...textTypes, ...binaryTypes, 'bool'];
 
-function encodeModel(name, fields, extra, limits, bytes, LicaniusError) {
+function encodeModel(name, fields, extra, limits, bytes, LicaniusError, modelFields) {
   function invalid(message) {
     throw new LicaniusError('invalid_contract', message, 'SchemaError');
   }
@@ -119,6 +119,7 @@ function encodeModel(name, fields, extra, limits, bytes, LicaniusError) {
   }
 
   function structure(source, depth, policy) {
+    if (typeof source === 'function') source = modelFields(source);
     const names = keys(source);
     fieldCount += names.length;
     if (fieldCount > limits.maxFields) exceeded('maxFields');
@@ -134,6 +135,7 @@ function encodeModel(name, fields, extra, limits, bytes, LicaniusError) {
 
   function field(source, depth, named) {
     if (depth > 16 || active.has(source)) invalid('Cyclic or excessively deep model');
+    if (typeof source === 'function') source = { type: 'struct', fields: source };
     if (typeof source === 'string') source = { type: source };
     const properties = keys(source);
     const kind = read(source, 'type');

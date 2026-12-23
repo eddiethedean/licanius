@@ -1,1 +1,1 @@
-export { defineModel, ValidationModel, loadContract, LicaniusError } from './index.cjs';
+export { field, defineModel, ValidationModel, loadContract, LicaniusError } from './index.cjs';
