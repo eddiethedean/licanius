@@ -441,6 +441,28 @@ for (const maxErrors of [0, 1, 7, 8, 9, 127, 128, 129, 255, 258, 300]) {
     { code: 'memory_budget' });
 }
 const emptyLabel = Object.freeze({ city: '', name: '' });
+// An interrupted four-row group must replay earlier rows with pending
+// surrogate bits. Exercise all lanes, chunk boundaries and short tails.
+for (const offset of [0, 1, 2, 3, 1020, 1021, 1022, 1023, 1024]) {
+  for (const [next, failures] of [
+    [label, 0], [emptyLabel, 2], [{ name: '🧪', city: 'abcde' }, 0],
+    [{ name: 0, city: 'ok' }, 1], [{ name: 'ok', other: '' }, 2], [null, 1],
+  ]) {
+    const rows = Array(offset + 5).fill(label);
+    rows[offset] = { name: 'x\udfff', city: 'ok' };
+    rows[offset + 1] = next;
+    rows[offset + 2] = { name: '\ud800', city: '\udfff' };
+    trustedParity(labels, Object.freeze(rows), failures + 3);
+  }
+}
+const combinedBits = [
+  { name: '\u8000', city: 'x' }, label, { name: 'x', city: '\u5800' }, label,
+];
+for (const tail of [0, 1, 2, 3]) {
+  const rows = [...combinedBits, ...Array(4 + tail).fill(label)];
+  rows[rows.length - 1] = { name: 'ok', city: '\udfff' };
+  trustedParity(labels, rows, 1);
+}
 // After the detail batch, consecutive short failures switch to dense
 // counting. A later shape or type mismatch must replay the entire row.
 const denseRows = Object.freeze([

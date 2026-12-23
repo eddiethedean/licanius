@@ -106,20 +106,35 @@ function shortTextScanner(keys, scan, textLimit) {
     mask |= ${v}.charCodeAt(0);
     if (${v}.length > 1) mask |= ${v}.charCodeAt(1);
     if (${v}.length > 2) mask |= ${v}.charCodeAt(2) | ${v}.charCodeAt(${v}.length - 1);`);
+  // Share a mask across four rows. Do not advance i until every shape
+  // and the combined mask pass. The scalar loop replays an interrupted
+  // group from its first row and handles the final one to three rows.
+  function checkRow(offset, exit) {
+    return `{
+      const row = rows[i + ${offset}];
+      if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) ${exit}
+      ${reads.join('\n')}
+      if (${wrongType} || (${lengths}) >>> 2) ${exit}
+      ${checks.join('\n')}
+      let size = 0;
+      for (const key in row) size++;
+      if (size !== ${keys.length}) ${exit}
+    }`;
+  }
+  const group = [0, 1, 2, 3].map(offset => checkRow(offset, 'break groups;'));
   const prefix = new Function('keys', `
     "use strict";
     ${bindings.join('\n')}
     return function prefix(rows, i, end) {
-      for (; i < end; i++) {
-        const row = rows[i];
-        if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) break;
-        ${reads.join('\n')}
-        if (${wrongType} || (${lengths}) >>> 2) break;
+      groups: for (; i + 3 < end; i += 4) {
         let mask = 0;
-        ${checks.join('\n')}
-        let size = 0;
-        for (const key in row) size++;
-        if (size !== ${keys.length} || (mask & 0xd800) === 0xd800) break;
+        ${group.join('\n')}
+        if ((mask & 0xd800) === 0xd800) break;
+      }
+      for (; i < end; i++) {
+        let mask = 0;
+        ${checkRow(0, 'break;')}
+        if ((mask & 0xd800) === 0xd800) break;
       }
       return i;
     };
