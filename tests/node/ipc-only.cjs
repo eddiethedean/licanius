@@ -441,6 +441,37 @@ for (const maxErrors of [0, 1, 7, 8, 9, 127, 128, 129, 255, 258, 300]) {
     { code: 'memory_budget' });
 }
 const emptyLabel = Object.freeze({ city: '', name: '' });
+// After the detail batch, consecutive short failures switch to dense
+// counting. A later shape or type mismatch must replay the entire row.
+const denseRows = Object.freeze([
+  ...Array(66).fill(emptyLabel), label, { name: '', city: 'ok' },
+  { name: '🧪', city: '\ud800' }, { name: 'a'.repeat(8), city: 'x'.repeat(8) + '\udfff' },
+  { name: '\udfff', city: '' }, { name: '', city: 1 }, emptyLabel, emptyLabel,
+  { name: '', other: '' }, emptyLabel, emptyLabel, { ...emptyLabel, extra: 'x' }, label,
+]);
+trustedParity(labels, denseRows, 153);
+for (const maxErrors of [127, 128, 129, 153, 154]) {
+  const result = labels.validateRecords(denseRows, { trusted: true, maxErrors });
+  assert.equal(result.errorCount, 153n);
+  assert.deepEqual(result, labels.validateRecords(denseRows, { maxErrors }));
+}
+for (const maxErrors of [0, 100]) {
+  const prefix = Array(66).fill(emptyLabel);
+  const fit = { name: '', city: 'x'.repeat(1048576 - 8) };
+  const options = { trusted: true, maxErrors };
+  assert.equal(labels.validateRecords([...prefix, fit], options).errorCount, 133n);
+  assert.throws(() => labels.validateRecords([...prefix, { ...fit, city: fit.city + 'x' }], options),
+    { code: 'limit_exceeded' });
+}
+for (const width of [1, 8]) {
+  const keys = textKeys.slice(0, width);
+  const plan = lc.object(Object.fromEntries(keys.map(key => [key, nonempty])));
+  const bad = Object.freeze(Object.fromEntries(keys.map(key => [key, ''])));
+  const rows = Array(200).fill(bad);
+  rows[130] = { ...bad, f0: 'valid' };
+  rows[131] = { ...bad, [keys.at(-1)]: '\ud800' };
+  trustedParity(plan, rows, 200 * width - 1);
+}
 // Finish a full 1,024-row prefix, then switch between isolated and
 // consecutive failures. A changed key interrupts the counting loop.
 const chunkRows = Array(4098).fill(label);

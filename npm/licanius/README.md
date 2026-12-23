@@ -129,7 +129,7 @@ const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 
 The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
 
-For flat records with one to eight required `lc.string().minLength(1)` fields and no other rules, trusted validation scans short strings in chunks of up to 1,024 rows and batches diagnostics for up to 64 failing rows. The general flat scanner checks up to eight UTF-16 units inline and uses Node’s Unicode check for longer values.
+For flat records with one to eight required `lc.string().minLength(1)` fields and no other rules, trusted validation scans short strings in chunks of up to 1,024 rows and batches diagnostics for up to 64 failing rows. Once the report is full, consecutive failures switch to a counting loop that skips Unicode scanning for empty strings. The general flat scanner checks up to eight UTF-16 units inline and uses Node’s Unicode check for longer values.
 
 For nested objects without lists, trusted validation can batch up to 128 scalar failures at a time. Rust checks the failing values and resolves their declared paths. Repeated findings share descriptions internally. Each returned issue and its path remain immutable. Both modes reject unpaired surrogates and preserve the exact error count and ordered details.
 

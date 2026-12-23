@@ -95,7 +95,7 @@ function nonemptyTextOnly(field) {
 // The hot loop verifies a prefix of short strings. A surrogate always sets
 // every bit in 0xd800. Other code units can set those bits collectively,
 // so classify the exceptional row exactly before reporting any failure.
-function shortTextScanner(keys, scan) {
+function shortTextScanner(keys, scan, textLimit) {
   const vars = keys.map((_, i) => 'v' + i);
   const bindings = vars.map((v, i) => `const k${i} = keys[${i}];`);
   const reads = vars.map((v, i) => `const ${v} = row[k${i}];`);
@@ -144,6 +144,30 @@ function shortTextScanner(keys, scan) {
     }
   `)(keys);
 
+  // After consecutive failures the remaining rows can still mix empty,
+  // malformed and valid values. Count only complete rows, checking length
+  // first so empty strings never enter the Unicode scanner.
+  const overLimit = vars.map(v => `${v}.length > limit`).join(' || ');
+  const countFields = vars.map(v => `if (!${v}.length || !wellFormed(${v})) count++;`);
+  const countDense = new Function('keys', 'limit', 'wellFormed', `
+    "use strict";
+    ${bindings.join('\n')}
+    return function countDense(rows, i, end) {
+      let count = 0;
+      for (; i < end; i++) {
+        const row = rows[i];
+        if (row === null || typeof row !== 'object' || Array.isArray(row) || ArrayBuffer.isView(row)) break;
+        ${reads.join('\n')}
+        if (${wrongType} || ${overLimit}) break;
+        let size = 0;
+        for (const key in row) size++;
+        if (size !== ${keys.length}) break;
+        ${countFields.join('\n')}
+      }
+      return [i, count];
+    }
+  `)(keys, textLimit, flatTextWellFormed);
+
   return function scanShort(rows, start, end, countOnly) {
     let i = start, count = 0, used = 0;
     let issues, lastFailure;
@@ -155,14 +179,11 @@ function shortTextScanner(keys, scan) {
       let bits = failures(rows[i]);
       if (!bits) break;
       if (countOnly) {
-        // Detect consecutive failures without inspecting the next row.
-        // The second row belongs to the general scanner, not both loops.
+        // Include the second failure exactly once in the dense tail.
         if (lastFailure === i - 1) {
-          const tail = scan(rows, i, end, true);
-          if (tail) {
-            i += tail[1];
-            count += tail[2];
-          }
+          const [next, tailCount] = countDense(rows, i, end);
+          i = next;
+          count += tailCount;
           break;
         }
         lastFailure = i;
@@ -390,7 +411,7 @@ function compile(root, { maxDepth, maxMembers, maxPayload }) {
       };
     `)(values, points, Buffer.byteLength, nonBlank, checkText, stage);
     if (fixed && textLimit >= 4 && names.length <= 8 && root.fields.every(nonemptyTextOnly)) {
-      return { scan: shortTextScanner(names, scan), names };
+      return { scan: shortTextScanner(names, scan, textLimit), names };
     }
     return { scan, names };
   } catch (error) {

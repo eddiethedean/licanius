@@ -113,10 +113,15 @@ def main():
     parser.add_argument("--records-only", action="store_true", help="Skip raw JSON timings")
     parser.add_argument("--long-warmup", action="store_true",
                         help="Use five processes with ten warmups and fifteen measured calls each")
+    parser.add_argument("--warmups", type=int, help="Override the warmup count per process")
     parser.add_argument("--unicode", action="store_true", help="Require well-formed UTF-16 in all string validators")
     parser.add_argument("--case", type=parse_case, action="append")
     args = parser.parse_args()
     processes, warmups, repetitions = (5, 10, 15) if args.long_warmup else (3, 2, 5)
+    if args.warmups is not None:
+        if args.warmups < 0:
+            parser.error("--warmups must be nonnegative")
+        warmups = args.warmups
     project = args.project.resolve()
     bundle = args.bundle.resolve()
     manifest = json.loads((bundle / "manifest.json").read_text())

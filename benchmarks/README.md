@@ -164,7 +164,9 @@ By default each case runs in three fresh processes per engine with two
 warmups and five measured calls each. To check sensitivity to JIT warmup,
 repeat the valid and sparse string and nested object cases with
 `--long-warmup` and a separate output file. This uses five processes,
-ten warmups and fifteen measured calls each. Compare engines within each
+ten warmups and fifteen measured calls each. Add `--warmups 50` to override
+the warmup count while keeping the process and measured call counts.
+Compare engines within each
 protocol and keep the results separate.
 
 For a matched Unicode comparison, pass `--records-only --long-warmup --unicode`
@@ -183,12 +185,13 @@ include these probes. The comparison checks failed paths and maps them to
 the injected rule codes. Keep parsing outside the timer and report the
 two configurations separately.
 
-To reproduce the short-string comparison, set `project` to the prepared
+To reproduce the dense counting comparison with 50 warmups, set `project` to the prepared
 peer directory and `bundle` to the package bundle built from the current
-checkout. Run both commands from the repository root in Bash.
+checkout. Omit `--warmups 50` for the earlier ten-warmup comparisons.
+Run both commands from the repository root in Bash.
 
 ```bash
-args=(--project "$project" --bundle "$bundle" --records-only --long-warmup)
+args=(--project "$project" --bundle "$bundle" --records-only --long-warmup --warmups 50)
 for layout in strings unique mixed nested; do
   args+=(--case "$layout:100000:valid:100" --case "$layout:100000:sparse:100")
 done
