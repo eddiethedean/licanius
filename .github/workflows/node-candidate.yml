@@ -20,6 +20,10 @@ on:
       - 'benchmarks/node/**'
   workflow_dispatch:
     inputs:
+      verify_existing:
+        description: Verify the staged 0.15.0 Node tarball without rebuilding
+        type: boolean
+        default: false
       hosted_macos:
         description: Include optional hosted Apple Silicon checks
         type: boolean
@@ -43,7 +47,7 @@ env:
   CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   handoff:
-    if: github.event_name == 'workflow_dispatch' && (inputs.handoff_release_id != '' || inputs.handoff_sha256 != '')
+    if: github.event_name == 'workflow_dispatch' && !inputs.verify_existing && (inputs.handoff_release_id != '' || inputs.handoff_sha256 != '')
     permissions:
       contents: write
     uses: ./.github/workflows/apple-silicon.yml
@@ -94,6 +98,7 @@ jobs:
           path: node-binary
           if-no-files-found: error
   fixtures:
+    if: "!inputs.verify_existing"
     outputs:
       targets: ${{ steps.matrix.outputs.targets }}
       systems: ${{ steps.matrix.outputs.systems }}
@@ -249,5 +254,84 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: node-performance-${{ matrix.os }}
+          path: node-observations.json
+          if-no-files-found: error
+  verify-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_existing
+    name: Verify existing tarball on ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.hosted_macos && '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      REVIEWED: a123c0c029f08fe1f07baa77f732b7d1471f973c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVIEWED }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ runner.os == 'macOS' && '22.14.0' || '26.7.0' }}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51484368007
+          name: node-release-candidate
+          path: node-dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51484368007
+          name: node-conformance-fixtures
+          path: node-fixtures
+      - name: Require the reviewed 0.15.0 manifest and all four binaries
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED"
+          echo '09369dbe801b82374154286de6f9d10f4e16f9b5ca532b61959ae6b2585b2e84  node-dist/manifest.json' | shasum -a 256 -c
+          python scripts/package_node.py --bundle node-dist --commit "$REVIEWED"
+      - name: Load the local ARM64 addon on macOS 15
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          test "$(uname -m)" = arm64
+          mkdir smoke
+          npm install --prefix smoke --offline --no-fund --no-audit --omit=optional --ignore-scripts ./node-dist/licanius-0.15.0.tgz
+          cd smoke
+          otool -L node_modules/licanius/native/darwin-arm64.node
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const {loadContract} = require('licanius');
+          assert.equal(process.arch, 'arm64');
+          const read = name => fs.readFileSync('../node-fixtures/' + name);
+          const model = loadContract(read('order.contract.json'));
+          assert.equal(model.validateIpc(read('valid.arrow')).errorCount, 0n);
+          assert.equal(model.validateIpc(read('invalid.arrow')).errorCount, 3n);
+          console.log('Loaded Apple Silicon addon and validated both 14B streams on', process.version);
+          JS
+      - name: Collect two warmups and five steady calls per process
+        if: runner.os == 'Linux'
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit --prefix tests/node
+          npm install --offline --ignore-scripts --no-fund --no-audit --no-save --prefix tests/node ./node-dist/licanius-0.15.0.tgz
+          python -m pip install --only-binary=:all: 'licanius.arrow==0.14.0' 'pyarrow==23.0.1'
+          sed -e 's/i < 4/i < 7/' -e 's/}, 4);/}, 1);/' -e 's/intervalMs: 4/intervalMs: 1/' benchmarks/node/measure.mjs > tests/node/measure.mjs
+          sed 's/range(4)/range(7)/' benchmarks/node/python_control.py > tests/node/python_control.py
+          node tests/node/measure.mjs node-fixtures node-dist/manifest.json "$(command -v python)" > node-observations.json
+          jq -e '(.samples|length)==81 and (.pythonControl|length)==3 and all((.samples[],.pythonControl[]); (.timingsMs|length)==7)' node-observations.json
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: linux-five-call-verification
           path: node-observations.json
           if-no-files-found: error
