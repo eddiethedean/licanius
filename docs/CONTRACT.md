@@ -39,7 +39,7 @@ The compiler resolves inherited annotations into one ordered schema before bindi
 
 Each ancestor's annotations must resolve in their original scope, even for overridden fields. Check source-name collisions and layout compatibility on the final fields. A child can resolve a collision between bases by replacing an alias.
 
-The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. Normalized Python rows preserve input key order and normalized JSON records use schema order. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
+The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. The current records, columns and JSON readers normalize in effective schema order. Selecting alias output names preserves field positions. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
 
 Inheritance preserves the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. Model classes describe fixed schemas for existing data.
 
@@ -355,7 +355,7 @@ The Node package also validates plain JavaScript records and raw UTF-8 arrays of
 
 ### Planned cross-binding behavior from 0.16
 
-The [parity plan](phases/node-parity.md) assigns future capabilities to releases. For operations supported on both bindings or due in the current phase, require the same logical decisions, ordered findings, counts and requested outputs across Python and Node.js on equivalent declarations and inputs. Retain the [0.15 outcomes](phases/node-parity.md#015-capability-matrix) as baseline controls and require full portable parity in 0.16. Test authored models and exchanged artifacts separately. Resolve capabilities before acquiring the source. Reject unsupported operations explicitly without dropping constraints or invoking implicit conversion.
+The [parity plan](phases/node-parity.md) assigns future capabilities to releases. For operations supported on both bindings or due in the current phase, require the same logical decisions, ordered findings, counts and requested outputs across Python and Node.js on equivalent declarations and inputs. Retain the [0.15 outcomes](phases/node-parity.md#015-capability-matrix) as baseline controls and require full portable parity in 0.16. Use [ordered declarations](phases/node-parity.md#field-order) for keys whose JavaScript enumeration order differs from schema order. Compare [canonical artifacts and authored schemas](phases/node-parity.md#contract-comparisons) separately. Match [numeric values](phases/node-parity.md#numeric-inputs) by declared type and host representation. Preserve JSON token distinctions. Resolve capabilities before acquiring the source. Reject unsupported operations explicitly without dropping constraints or invoking implicit conversion.
 
 Keep conversion opt-in and normalization atomic. Strict validation must preserve source ownership. Report managed reservations, transport copies and retained output separately for each binding. Match logical values and preserve exact type parameters even where native representations differ. A forward-only accepted-record stream can emit bytes before a late failure and must never present an incomplete report as final.
 

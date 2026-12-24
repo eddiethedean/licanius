@@ -61,8 +61,8 @@ Keep consumer dependencies optional. Prefer tested examples before adding framew
 
 Follow the [dedicated phase plan](docs/phases/0.16.md). Cover the union of the portable behavior in both 0.15 packages. Require independent fixtures and installed evidence for every row. Keep host-specific interfaces local and defer new layouts and optional integrations to later phases.
 
-- **16A — authoring and inspection.** Complete immutable builders, TypeScript types, bidirectional v1 exchange, inspection, support checks and estimates. Preserve the 14B artifact.
-- **16B — records, columns and JSON.** Add JavaScript columns, one-pass records, explicit conversion and atomic normalization. Match Python on nullable binary JSON fields and exact host values.
+- **16A — authoring and inspection.** Add [ordered entries](docs/phases/node-parity.md#field-order) alongside immutable object builders. Verify TypeScript types, [v1 round trips and independent declarations](docs/phases/node-parity.md#contract-comparisons), inspection, support checks and [workspace guarantees](docs/phases/node-parity.md#workspace-estimates). Preserve the 14B artifact.
+- **16B — records, columns and JSON.** Add JavaScript columns, one-pass records, explicit conversion and atomic normalization. Match Python on nullable binary JSON fields. Check [numeric inputs](docs/phases/node-parity.md#numeric-inputs) by host type and JSON token, and preserve logical output order.
 - **16C — Arrow.** Match schema checks, strict execution, text conversion and typed output for all released portable layouts and supported combinations.
 - **16D — rules and reports.** Cover predicates, ordered Arrow rules, embedded JSON in records and columns, summaries, escalation and statistics. Add Python opt-in JSON summaries. Retain explicit unsupported combinations.
 - **16E — release evidence.** Require zero unresolved portable differences, independent oracles, installed packages, compatibility tests and per-runtime regression measurements. Hand the verified fixtures to 0.17.
@@ -150,7 +150,7 @@ Extend the 0.20 checks to the canonical [`arrow.parquet.variant` extension](http
 
 | Phase | Installed workflow | Fixture handoff | Primary benchmark case |
 |---|---|---|---|
-| 0.16 | Author and exchange one order model, then validate and normalize equivalent records, columns, JSON and Arrow. | Frozen 0.15 fixtures, matched reports and typed offset-based outputs for 0.17. | Report and normalization costs separately on each binding, with 0.15 controls for existing routes. |
+| 0.16 | Author and exchange one order model, then validate and normalize equivalent records, columns, JSON and Arrow. | Frozen 0.15 fixtures, matched reports and typed offset-based outputs for 0.17. | Separate report-only scans, [normalization with explicit limits](docs/phases/0.16.md#benchmark-limits) and default-limit failures. Use 0.15 controls for existing routes. |
 | 0.17 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
 | 0.18 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
 | 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |

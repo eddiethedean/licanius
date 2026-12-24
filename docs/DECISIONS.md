@@ -71,8 +71,16 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-057 | planning revision | Keep Python and Node.js portable features and release evidence aligned from 0.16, including CSV. |
 | ADR-058 | proposed integrations | Prioritize Standard Schema, worker threads and streams, then framework and database examples. |
 | ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
+| ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-060 — 2026-12-24 — Ordered declarations and portable equivalence
+
+- **Context.** A JavaScript object enumerates `"2"` before `"10"` even when a contract declares the reverse order. Python aliases such as `int` can add annotation metadata to a v1 scalar declaration.
+- **Decision.** Preserve the existing fluent object builder and add an [ordered-entry builder](phases/node-parity.md#field-order). Expose ordered output names for consumers. Require byte equality for canonical round trips. Use [separate comparisons](phases/node-parity.md#contract-comparisons) for independently authored declarations with verified language aliases.
+- **Consequences.** Keep the v1 format unchanged. Pair numeric inputs by declared domain and verify raw JSON token rules separately. Match workspace claims to the guarantee each estimate provides. Use explicit limits for large successful outputs.
+- **Owner and evidence.** Package maintainer. Verify [16A–E](phases/0.16.md#delivery-order) on installed candidates. The proposed API spelling and release evidence remain pending.
 
 ### ADR-059 — 2026-12-24 — Dedicate 0.16 to portable parity
 
