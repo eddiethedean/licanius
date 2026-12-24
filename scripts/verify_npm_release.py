@@ -98,6 +98,7 @@ def main():
     print("Verified existing npm release" if public else "npm version is not yet public")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         print(f"npm_run={run_id}", file=output)
+        print(f"npm_manifest_sha={expected_hash}", file=output)
         print(f"npm_sha={manifest['sha256']}", file=output)
         print(f"npm_public={str(public).lower()}", file=output)
 

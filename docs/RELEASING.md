@@ -216,6 +216,36 @@ archive SHA-256 to the approved manifest. Only approve a matching stage with
 public version before retrying. Finish with the public installation and docs
 checks below.
 
+### Publish the GitHub Release
+
+On a protected tag push or an authorized manual run with `publish=true`,
+**Publish GitHub Release** runs after the PyPI and crates.io downloads match
+the approved bundle. For a combined release, approve the npm stage as described
+above. The job waits up to 20 minutes for the public npm metadata and tarball
+to match the approved candidate. If approval takes longer, finish approving the
+stage and rerun **Publish GitHub Release** from the failed run. Leave the
+successful registry jobs alone.
+
+The job rechecks the annotated tag and its commit, then creates a stable
+release with generated notes and links to the packages, docs and CI evidence.
+It attaches the original `manifest.json` and `digests.sha256` for Python and
+Rust. Combined releases also include `npm-manifest.json` and a single
+`public-files.sha256` covering all three registries. Only this job has
+repository contents write access.
+
+The job checks GitHub's SHA-256 digests for the expected assets. A matching
+stable release is left unchanged. A draft, prerelease, missing asset or digest
+mismatch for the same tag stops the job for maintainer review.
+
+To rehearse with retained CI artifacts, leave both publication and the npm
+credential check disabled. This checks the tag and assembles the assets,
+comparing them with an existing release when present. It writes nothing to
+the registries or GitHub Releases.
+
+```sh
+gh workflow run coordinated-release.yml --ref main -f tag=v0.15.0 -F publish=false -F verify_npm_oidc=false
+```
+
 ## Planned npm release gates
 
 The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) defines the candidate npm name, native artifacts and support matrix. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.

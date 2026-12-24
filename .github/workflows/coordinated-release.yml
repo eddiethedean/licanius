@@ -15,7 +15,7 @@ on:
         required: false
         type: string
       publish:
-        description: Publish crates and Python packages, then stage npm for maintainer approval
+        description: Publish distributions and create the GitHub Release after any npm approval
         type: boolean
         default: false
       verify_npm_oidc:
@@ -43,8 +43,12 @@ jobs:
     timeout-minutes: 40
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      tag_object: ${{ steps.release.outputs.tag_object }}
       commit: ${{ steps.release.outputs.commit }}
+      run_id: ${{ steps.release.outputs.run_id }}
+      manifest_sha: ${{ steps.release.outputs.manifest_sha }}
       npm_run: ${{ steps.node.outputs.npm_run }}
+      npm_manifest_sha: ${{ steps.node.outputs.npm_manifest_sha }}
       npm_sha: ${{ steps.node.outputs.npm_sha }}
       npm_public: ${{ steps.node.outputs.npm_public }}
     steps:
@@ -79,6 +83,7 @@ jobs:
 
           tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type=="tag") | .object.sha')"
           [[ "$tag_object" =~ ^[0-9a-f]{40}$ ]]
+          echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
           tag_data="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object")"
           commit="$(jq -er --arg tag "$tag" 'select(.tag==$tag and .object.type=="commit") | .object.sha' <<< "$tag_data")"
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
@@ -148,6 +153,19 @@ jobs:
           python -m twine check --strict approved-bundle/*.whl approved-bundle/*.tar.gz
           python scripts/publish_distributions.py approved-bundle --tag "$RELEASE_TAG" \
             --commit "$RELEASE_COMMIT" --manifest-sha256 "$MANIFEST_SHA"
+      - name: Rehearse GitHub Release without writing
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish && !inputs.verify_npm_oidc
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          TAG_OBJECT: ${{ steps.release.outputs.tag_object }}
+          RELEASE_COMMIT: ${{ steps.release.outputs.commit }}
+          CI_RUN: ${{ steps.release.outputs.run_id }}
+          MANIFEST_SHA: ${{ steps.release.outputs.manifest_sha }}
+          NODE_RUN: ${{ steps.node.outputs.npm_run }}
+          NODE_MANIFEST_SHA: ${{ steps.node.outputs.npm_manifest_sha }}
+        run: python -m scripts.github_release
       - name: Publish and verify crates and Python packages
         if: github.event_name == 'push' || inputs.publish
         env:
@@ -215,3 +233,35 @@ jobs:
           printf '%s  %s\n' "$TARBALL_SHA" "$archive" | sha256sum -c
           npm stage publish "$archive" --registry=https://registry.npmjs.org/ --access public --ignore-scripts
           echo "Review the staged licanius $RELEASE_TAG tarball ($TARBALL_SHA) and approve it with npm 2FA." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-github:
+    name: Publish GitHub Release
+    needs: [release, npm]
+    # A skipped npm job is expected for Python/Rust-only tags and verified retries.
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      (github.event_name == 'push' || inputs.publish) && !inputs.verify_npm_oidc &&
+      (needs.npm.result == 'success' ||
+       (needs.npm.result == 'skipped' &&
+        (needs.release.outputs.npm_run == '' || needs.release.outputs.npm_public == 'true')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify public npm bytes when applicable and publish the approved release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          TAG_OBJECT: ${{ needs.release.outputs.tag_object }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          CI_RUN: ${{ needs.release.outputs.run_id }}
+          MANIFEST_SHA: ${{ needs.release.outputs.manifest_sha }}
+          NODE_RUN: ${{ needs.release.outputs.npm_run }}
+          NODE_MANIFEST_SHA: ${{ needs.release.outputs.npm_manifest_sha }}
+        run: python3 -m scripts.github_release --publish
