@@ -2,7 +2,7 @@
 
 | Release | Release record | Publication and artifacts |
 |---|---|---|
-| 0.15.0 | [Python reader optimizations and Node.js support](0.15.0.md) | [Packages, checksums and verification status](0.15.0.md#publication) |
+| 0.15.0 | [Python reader optimizations and Node.js support](0.15.0.md) | [Not published yet. Packages and verification steps](0.15.0.md#publication) |
 | 0.14.0 | [Portable contracts and columns](0.14.0.md) | [GitHub Release](https://github.com/eddiethedean/licanius/releases/tag/v0.14.0) · [PyPI files](https://pypi.org/project/licanius/0.14.0/#files) · [Publication and verified artifacts](0.14.0.md#publication) |
 | 0.13.0 | [Reader-first API](0.13.0.md) | [GitHub Release](https://github.com/eddiethedean/licanius/releases/tag/v0.13.0) · [PyPI files](https://pypi.org/project/licanius/0.13.0/#files) · [Publication and manifests](0.13.0.md#publication) |
 | 0.12.2 | [Crate and adapter READMEs](0.12.2.md) | [GitHub Release](https://github.com/eddiethedean/licanius/releases/tag/v0.12.2) · [PyPI files](https://pypi.org/project/licanius/0.12.2/#files) · [Publication and manifests](0.12.2.md#publication) |

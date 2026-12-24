@@ -67,8 +67,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-053 | superseded by ADR-055 | Initial Node declaration API. |
 | ADR-054 | superseded by ADR-055 | TypeScript class syntax. |
 | ADR-055 | implemented in candidate, release evidence pending | Use immutable fluent builders for both Node languages. |
+| ADR-056 | implemented in candidate, release evidence pending | Release Python, Rust and npm packages together at 0.15.0. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-056 — 2026-12-23 — Coordinated 0.15.0 release
+
+- **Context.** Phase 0.15 was planned as an npm release with Python and Rust staying at 0.14.0. The candidate now also changes the shared Rust engine and the Python records and JSON readers.
+- **Options.** Publish npm alone and hold the Python and Rust changes for a later version, or release every package together.
+- **Decision.** Release the six Python distributions, three Rust crates and the npm package at 0.15.0 from the same approved commit. Keep portable contract version 1 and the public Python reader API unchanged.
+- **Consequences.** Both the [coordinated Python and Rust gates](RELEASING.md#dotted-python-packages-from-014) and the [npm gates](RELEASING.md#planned-npm-release-gates) apply. Python and Rust use the coordinated publishing workflow. The first npm release uses its own maintainer procedure. Python users upgrade the facade and installed adapters together.
+- **Owner and evidence.** Package maintainer. The published 0.14.0 wheels and original 14B archive remain the compatibility baseline for 15D. Verify upgrades from 0.14.0 and the complete distribution bundle before release approval.
 
 ### ADR-055 — 2026-12-22 — Immutable JavaScript and TypeScript schemas
 
