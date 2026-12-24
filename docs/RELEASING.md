@@ -1,6 +1,6 @@
 # Releasing Licanius
 
-Licanius uses the coordinated Python and Rust release procedure. From 0.14 onward, apply the [dotted package release gates](#dotted-python-packages-from-014). CI builds and rehearses the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
+Licanius uses the coordinated Python and Rust release procedure. From 0.14 onward, apply the [dotted package release gates](#dotted-python-packages-from-014). For 0.15, CI combines Linux and Windows artifacts with the [local Apple Silicon build](#local-apple-silicon-build-for-015) before rehearsing the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
 
 ## Release steps for 0.11 and earlier
 
@@ -107,6 +107,44 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 - For 0.16–0.19 and 0.21, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
 - For 0.20 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
 
+### Local Apple Silicon build for 0.15
+
+Routine CI and Node candidate runs require Linux and Windows. The manual `hosted_macos` input adds optional hosted Apple Silicon checks. Both modes produce test artifacts named `ci-distributions` and `node-ci-candidate`. Use `--ci-only` with the respective bundle verifiers for Linux and Windows alone. These runs do not produce the release artifacts consumed below.
+
+Build locally from a clean checkout of the proposed commit. Use native Apple Silicon with macOS 15 or later, Xcode Command Line Tools, the pinned Rust toolchain, uv, standard CPython 3.11–3.14, a supported Node.js and npm. Install the Python build requirements in a virtual environment. Keep the output outside the checkout.
+
+```sh
+commit=$(git rev-parse HEAD)
+review=$(mktemp -d)
+python3 scripts/apple_silicon.py build --commit "$commit" --output "$review/apple-silicon.zip"
+sha=$(shasum -a 256 "$review/apple-silicon.zip" | cut -d ' ' -f1)
+python3 scripts/apple_silicon.py verify "$review/apple-silicon.zip" --commit "$commit" --sha256 "$sha"
+```
+
+The builder makes a detached checkout, tests the four adapter wheels with standalone imports, separate import roots, PyArrow absent and present, properties, stress and all four Python minors. It also builds and loads the native Node addon. Inspect the JUnit reports, SHA-256, toolchain and source identity before staging. The maintainer vouches for the local build. Archive verification binds its contents to those reviewed bytes.
+
+After approval to stage, create an unpublished draft with the exact commit as its target. Run both workflows against that same ref. Use a new draft and repeat all checks for a new merge commit. Never use the protected version tag for staging.
+
+```sh
+draft="apple-silicon-$commit"
+gh release create "$draft" --draft --target "$commit" --title "$draft" --notes "Local Apple Silicon checks" "$review/apple-silicon.zip"
+id=$(gh release view "$draft" --json databaseId --jq .databaseId)
+for workflow in ci.yml node-candidate.yml; do
+  gh workflow run "$workflow" --ref main -f handoff_release_id="$id" -f handoff_sha256="$sha"
+done
+```
+
+Use these commands on `main` at the reviewed commit. The draft download alone requires write access. The read-only assembly jobs check the archive, reports, commit, tree, wheel metadata, license files and provenance. They reject mixing a local handoff and hosted Mac jobs. Require both successful runs. Download `release-distributions` from CI, plus `node-release-candidate` and `node-conformance-fixtures` from Node candidate. Verify the 39 Python and Rust artifacts (28 native wheels, two pure wheels, six source archives and three crates) and the four-binary npm tarball. Use the pinned ARM64 Node distributions unpacked as `node-v<version>-darwin-arm64` under `$runtimes`.
+
+```sh
+python3 scripts/adapter_release.py check release-distributions --expected-commit "$commit"
+(cd release-distributions && shasum -a 256 -c digests.sha256)
+bash scripts/test_apple_silicon_node.sh node-release-candidate node-conformance-fixtures "$runtimes"
+shasum -a 256 release-distributions/manifest.json node-release-candidate/manifest.json
+```
+
+Compare the Apple Silicon hashes in both manifests with `handoff.json` inside the archive. Keep the exact tarball's local test output with the hosted results. Run the Apple Silicon performance checks locally. Apply the [npm release gates](#planned-npm-release-gates) and [coordinated publication procedure](#publish-the-coordinated-bundle) only after approval of both manifests and the commit.
+
 ## Python adapter additions
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
@@ -204,6 +242,8 @@ For PowerShell, use the environment's `Scripts\python.exe` and `Get-FileHash -Al
 
 ## Manual Apple Silicon wheel handoff
 
+This single-wheel fallback applies through 0.11. For 0.15 use the [split-package handoff](#local-apple-silicon-build-for-015).
+
 Use this fallback when the hosted Apple Silicon job cannot run. A release maintainer approves the exact commit on `main` and the archive digest. The fallback keeps the normal Linux and Windows checks, source rebuild, package verification, and publishing preflight. It also keeps the Intel job if `RELEASE_MACOS_INTEL=true`.
 
 1. On a native Apple Silicon Mac, use a trusted checkout at the approved commit. Install the pinned Rust toolchain and standard ARM64 CPython 3.11, 3.12, 3.13, and 3.14. In a terminal at the repository root, set `tag` and `commit` to the protected release tag and the full approved Git SHA. Run:
@@ -247,7 +287,7 @@ The input selects the documentation release. The workflow resolves each package 
 
 ## Python wheel targets
 
-Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The 0.14 coordinated bundle includes all eight targets, including native Intel and Apple Silicon macOS builds.
+Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The 0.15 coordinated bundle requires the following seven targets. The 0.14 release also shipped Intel Mac wheels.
 
 | Target | Rust target | Runner | Compatibility |
 |---|---|---|---|
@@ -255,8 +295,7 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux glibc AArch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | manylinux_2_28 |
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
-| macOS Intel | x86_64-apple-darwin | macos-15-intel | macOS 10.12+ tag |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-15 | macOS 11.0+ ARM64 |
+| macOS Apple Silicon | aarch64-apple-darwin | Local release build, optional hosted `macos-15` | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 

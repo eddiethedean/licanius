@@ -40,7 +40,7 @@ Open the URL printed by MkDocs. Edit the Markdown source and rerun `python scrip
 
 ### Node.js package
 
-Use a [supported Node runtime](docs/guide/INSTALL.md#nodejs) and npm. Download `node-release-candidate` and `node-conformance-fixtures` from the same [Node candidate run](https://github.com/eddiethedean/licanius/actions/workflows/node-candidate.yml) as the checkout. Unpack them into `node-dist/` and `node-fixtures/` respectively. Run these commands in a clean checkout to verify the manifest, install the exact tarball and exercise the public API.
+Use a [supported Node runtime](docs/guide/INSTALL.md#nodejs) and npm. For a complete [release build](docs/RELEASING.md#local-apple-silicon-build-for-015), download `node-release-candidate` and `node-conformance-fixtures` from the same [Node candidate run](https://github.com/eddiethedean/licanius/actions/workflows/node-candidate.yml) as the checkout. Unpack them into `node-dist/` and `node-fixtures/` respectively. Run these commands in a clean checkout to verify the manifest, install the exact tarball and exercise the public API.
 
 ```sh
 python scripts/package_node.py --bundle node-dist --commit "$(git rev-parse HEAD)"
@@ -49,6 +49,8 @@ npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node 
 node tests/node/installed.mjs node-fixtures
 node tests/node/docs.mjs node-fixtures
 ```
+
+Routine PR checks produce `node-ci-candidate` for Linux and Windows. Add `--ci-only` to the verifier for that three-binary tarball. A manual run with `hosted_macos` also tests Apple Silicon and uses the full verifier.
 
 For local addon changes, build `cargo build --release --locked -p licanius-node`. Follow the [candidate workflow](https://github.com/eddiethedean/licanius/blob/main/.github/workflows/node-candidate.yml) for platform filenames, packaging, the peer-free installation and strict TypeScript tests. A local single-platform build only verifies that platform.
 

@@ -5,6 +5,17 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+    inputs:
+      hosted_macos:
+        description: Include optional hosted Apple Silicon checks
+        type: boolean
+        default: false
+      handoff_release_id:
+        description: Staging draft ID for the local release build
+        type: string
+      handoff_sha256:
+        description: SHA-256 of the tested apple-silicon.zip
+        type: string
   workflow_call:
     inputs:
       upload_artifacts:
@@ -28,6 +39,15 @@ concurrency:
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
+  handoff:
+    if: github.event_name == 'workflow_dispatch' && (inputs.handoff_release_id != '' || inputs.handoff_sha256 != '')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/apple-silicon.yml
+    with:
+      release_id: ${{ inputs.handoff_release_id }}
+      sha256: ${{ inputs.handoff_sha256 }}
+
   python-ci:
     strategy:
       fail-fast: false
@@ -118,7 +138,15 @@ jobs:
         with:
           python-version: "3.12"
       - id: wheels
-        run: python scripts/release_artifacts.py wheel-matrix --macos all >> "$GITHUB_OUTPUT"
+        env:
+          MACOS: ${{ inputs.hosted_macos && 'arm64' || 'none' }}
+          HANDOFF: ${{ inputs.handoff_release_id }}
+        run: |
+          if [[ "$MACOS" != none && -n "$HANDOFF" ]]; then
+            echo "Choose hosted Mac checks or the local handoff separately" >&2
+            exit 1
+          fi
+          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS" >> "$GITHUB_OUTPUT"
 
   release-wheel:
     name: Adapter wheels (${{ matrix.name }})
@@ -339,7 +367,15 @@ jobs:
 
   release-bundle:
     name: Validate and rehearse the coordinated distribution
-    needs: [python-ci, documentation, wheel-matrix, release-wheel, source-distribution]
+    needs: [python-ci, documentation, wheel-matrix, release-wheel, source-distribution, handoff]
+    if: >-
+      !cancelled() && !failure() &&
+      (needs.handoff.result == 'success' || needs.handoff.result == 'skipped') &&
+      needs.python-ci.result == 'success' &&
+      needs.documentation.result == 'success' &&
+      needs.wheel-matrix.result == 'success' &&
+      needs.release-wheel.result == 'success' &&
+      needs.source-distribution.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -354,10 +390,24 @@ jobs:
           pattern: candidate-*
           path: dist
           merge-multiple: true
-      - name: Verify all wheel targets, source archives and Cargo packages
+      - uses: actions/download-artifact@v4
+        if: needs.handoff.result == 'success'
+        with:
+          name: apple-silicon-handoff
+      - name: Verify the local build and installed test reports
+        if: needs.handoff.result == 'success'
+        env:
+          SHA256: ${{ inputs.handoff_sha256 }}
+        run: |
+          python scripts/apple_silicon.py verify apple-silicon.zip --sha256 "$SHA256" --commit "$GITHUB_SHA" --wheels dist
+      - name: Verify selected wheel targets, source archives and Cargo packages
         env:
           CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/adapter_release.py check dist --expected-commit "$CANDIDATE_COMMIT" --out dist/manifest.json
+          CI_ONLY: ${{ !inputs.hosted_macos && needs.handoff.result != 'success' }}
+        run: |
+          args=()
+          if [[ "$CI_ONLY" == true ]]; then args+=(--ci-only); fi
+          python scripts/adapter_release.py check dist "${args[@]}" --expected-commit "$CANDIDATE_COMMIT" --out dist/manifest.json
       - name: Record the distribution checksums
         shell: bash
         run: |
@@ -407,7 +457,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: release-distributions
+          name: ${{ needs.handoff.result == 'success' && 'release-distributions' || 'ci-distributions' }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30

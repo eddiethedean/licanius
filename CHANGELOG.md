@@ -2,6 +2,8 @@
 
 ## 0.15.0 — Python, Rust and Node.js
 
+The macOS wheels now target Apple Silicon only. The last release with Intel Mac wheels is 0.14.0. Linux and Windows targets are unchanged.
+
 Add a typed npm package for strict Arrow IPC streams, supported
 Apache Arrow JS tables, JavaScript records and UTF-8 JSON. Define models with
 immutable builders or load portable contracts exported by Licanius 0.14 or 0.15.

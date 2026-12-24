@@ -107,12 +107,11 @@ Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Rele
 | Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
 | Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
 | Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
-| macOS | Intel | macOS 10.12+ tag | Yes | macOS 12+ |
 | macOS | Apple Silicon | macOS 11.0+ tag | Yes | macOS 12+ |
 | Windows | x86-64 | win_amd64 | Yes | win_amd64 |
 | Windows | ARM64 | win_arm64 | Yes | Direct Arrow protocols tested. Pinned PyArrow wheel unavailable. |
 
-Wheel tags specify platform compatibility. CI uses the runners and container images in the [wheel matrix](../RELEASING.md#python-wheel-targets). PyArrow 23.0.1 wheel availability above applies to standard CPython 3.11–3.14. [Pinned producer files](https://pypi.org/project/pyarrow/23.0.1/#files) · [Support policy](COMPATIBILITY.md)
+Starting with 0.15.0, macOS wheels are available only for Apple Silicon. Intel Mac users can keep the 0.14.0 wheels or attempt a [source build](#build-from-source) outside the tested matrix. Wheel tags specify platform compatibility. CI uses the runners and container images in the [wheel matrix](../RELEASING.md#python-wheel-targets). PyArrow 23.0.1 wheel availability above applies to standard CPython 3.11–3.14. [Pinned producer files](https://pypi.org/project/pyarrow/23.0.1/#files) · [Support policy](COMPATIBILITY.md)
 
 Compatible CPU C Data or C Stream producers can also work. Test the actual producer and layout before relying on it. The Arrow guide includes the release's primary producer path and links to the measured Polars workload. [Producer contracts](ARROW.md#input-and-ownership)
 

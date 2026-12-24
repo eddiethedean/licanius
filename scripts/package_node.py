@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import argparse
-from hashlib import sha256
+from base64 import b64encode
+from hashlib import sha256, sha512
 import json
 from pathlib import Path
 import shutil
@@ -27,16 +28,25 @@ def digest(path: Path) -> str:
         return sha256(source.read()).hexdigest()
 
 
-def verify(bundle: Path, manifest: dict, *, local: bool = False) -> None:
+def check_targets(targets: set[str], *, local: bool, ci_only: bool) -> None:
+    expected = TARGETS - {"darwin-arm64"} if ci_only else TARGETS
+    if not targets or not targets <= expected or (not local and targets != expected):
+        raise ValueError("Unexpected Node binary targets")
+
+
+def verify(bundle: Path, manifest: dict, *, local: bool = False, ci_only: bool = False) -> None:
     expected = json.loads((PACKAGE / "package.json").read_text(encoding="utf-8"))
     if manifest["name"] != expected["name"] or manifest["version"] != expected["version"]:
         raise ValueError("Node package identity does not match the source")
     name = f"{expected['name']}-{expected['version']}.tgz"
-    if manifest["tarball"] != name or digest(bundle / name) != manifest["sha256"]:
+    data = (bundle / name).read_bytes()
+    if manifest["tarball"] != name or sha256(data).hexdigest() != manifest["sha256"]:
         raise ValueError("Node tarball digest mismatch")
+    integrity = "sha512-" + b64encode(sha512(data).digest()).decode("ascii")
+    if manifest["integrity"] != integrity or manifest["size"] != len(data):
+        raise ValueError("Node integrity or size mismatch")
     targets = set(manifest["binaries"])
-    if (not local and targets != TARGETS) or not targets or not targets <= TARGETS:
-        raise ValueError("Unexpected Node binary targets")
+    check_targets(targets, local=local, ci_only=ci_only)
     with tarfile.open(bundle / name, mode="r:gz") as archive:
         files = archive.getmembers()
         names = {file.name for file in files if file.isfile()}
@@ -66,11 +76,10 @@ def verify(bundle: Path, manifest: dict, *, local: bool = False) -> None:
                 raise ValueError(f"Tarball member differs from source for {filename}")
 
 
-def pack(binaries: Path, out: Path, commit: str, *, local: bool) -> None:
+def pack(binaries: Path, out: Path, commit: str, *, local: bool, ci_only: bool = False) -> None:
     paths = sorted(binaries.glob("*.node"))
     targets = {path.stem for path in paths}
-    if (not local and targets != TARGETS) or not targets or not targets <= TARGETS:
-        raise ValueError("Expected the declared native platform binaries")
+    check_targets(targets, local=local, ci_only=ci_only)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="licanius-npm-") as directory:
         staging = Path(directory) / "package"
@@ -101,7 +110,7 @@ def pack(binaries: Path, out: Path, commit: str, *, local: bool) -> None:
             "npm_test_lock": digest(ROOT / "tests" / "node" / "package-lock.json"),
             "size": metadata["size"],
         }
-        verify(out, manifest, local=local)
+        verify(out, manifest, local=local, ci_only=ci_only)
         (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(manifest["tarball"], manifest["sha256"])
 
@@ -111,10 +120,12 @@ def main() -> None:
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--binaries", type=Path, help="Pack from the supplied .node files. Omit to verify.")
     parser.add_argument("--commit", required=True)
-    parser.add_argument("--local", action="store_true", help="Allow a reduced local test bundle")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--ci-only", action="store_true", help="Require just Linux and Windows")
+    selection.add_argument("--local", action="store_true", help="Allow a reduced local test bundle")
     args = parser.parse_args()
     if args.binaries is not None:
-        pack(args.binaries, args.bundle.resolve(), args.commit, local=args.local)
+        pack(args.binaries, args.bundle.resolve(), args.commit, local=args.local, ci_only=args.ci_only)
     else:
         manifest = json.loads((args.bundle / "manifest.json").read_text(encoding="utf-8"))
         if manifest["commit"] != args.commit:
@@ -122,7 +133,7 @@ def main() -> None:
         if (manifest["cargo_lock"] != digest(ROOT / "Cargo.lock")
                 or manifest["npm_test_lock"] != digest(ROOT / "tests" / "node" / "package-lock.json")):
             raise ValueError("Candidate dependency lock does not match the source")
-        verify(args.bundle, manifest, local=args.local)
+        verify(args.bundle, manifest, local=args.local, ci_only=args.ci_only)
         print("Verified", manifest["tarball"], manifest["sha256"])
 
 

@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/node-candidate.yml'
+      - '.github/workflows/apple-silicon.yml'
+      - '.github/node-targets.json'
+      - 'scripts/apple_silicon.py'
+      - 'scripts/test_node_install.sh'
       - 'Cargo.*'
       - 'crates/**'
       - 'LICENSE*'
@@ -16,6 +20,16 @@ on:
       - 'benchmarks/node/**'
   workflow_dispatch:
     inputs:
+      hosted_macos:
+        description: Include optional hosted Apple Silicon checks
+        type: boolean
+        default: false
+      handoff_release_id:
+        description: Staging draft ID for the local release build
+        type: string
+      handoff_sha256:
+        description: SHA-256 of the tested apple-silicon.zip
+        type: string
       benchmarks:
         description: Run the installed route benchmark matrix
         type: boolean
@@ -28,16 +42,22 @@ concurrency:
 env:
   CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  handoff:
+    if: github.event_name == 'workflow_dispatch' && (inputs.handoff_release_id != '' || inputs.handoff_sha256 != '')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/apple-silicon.yml
+    with:
+      release_id: ${{ inputs.handoff_release_id }}
+      sha256: ${{ inputs.handoff_sha256 }}
+
   build:
+    needs: fixtures
     name: Build ${{ matrix.target.platform }}
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - {os: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, platform: linux-x64-gnu, library: liblicanius_node.so, compatibility: '.2.28'}
-          - {os: ubuntu-24.04-arm, triple: aarch64-unknown-linux-gnu, platform: linux-arm64-gnu, library: liblicanius_node.so, compatibility: '.2.28'}
-          - {os: macos-15, triple: aarch64-apple-darwin, platform: darwin-arm64, library: liblicanius_node.dylib}
-          - {os: windows-2022, triple: x86_64-pc-windows-msvc, platform: win32-x64, library: licanius_node.dll}
+        target: ${{ fromJSON(needs.fixtures.outputs.targets) }}
     runs-on: ${{ matrix.target.os }}
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +94,9 @@ jobs:
           path: node-binary
           if-no-files-found: error
   fixtures:
+    outputs:
+      targets: ${{ steps.matrix.outputs.targets }}
+      systems: ${{ steps.matrix.outputs.systems }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -82,6 +105,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - id: matrix
+        env:
+          HOSTED: ${{ inputs.hosted_macos && 'true' || 'false' }}
+          HANDOFF: ${{ inputs.handoff_release_id }}
+        run: |
+          if [[ "$HOSTED" == true && -n "$HANDOFF" ]]; then
+            echo "Choose hosted Mac checks or the local handoff separately" >&2
+            exit 1
+          fi
+          targets="$(jq -c --argjson mac "$HOSTED" 'map(select($mac or .platform != "darwin-arm64"))' .github/node-targets.json)"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "systems=$(jq -c 'map(.os)' <<< "$targets")" >> "$GITHUB_OUTPUT"
       - name: Replay published Python fixtures and independently verify generated cases
         run: |
           python -m pip install --only-binary=:all: 'licanius[arrow]==0.14.0' 'pyarrow==23.0.1'
@@ -94,7 +129,13 @@ jobs:
           if-no-files-found: error
   pack:
     runs-on: ubuntu-24.04
-    needs: build
+    needs: [build, handoff]
+    if: >-
+      !cancelled() && !failure() &&
+      (needs.handoff.result == 'success' || needs.handoff.result == 'skipped') &&
+      needs.build.result == 'success'
+    outputs:
+      artifact: ${{ steps.pack.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,28 +151,49 @@ jobs:
           pattern: node-binary-*
           path: node-binaries
           merge-multiple: true
-      - name: Assemble and verify the exact candidate tarball
+      - run: python -m pip install packaging==26.4
+        if: needs.handoff.result == 'success'
+      - uses: actions/download-artifact@v4
+        if: needs.handoff.result == 'success'
+        with:
+          name: apple-silicon-handoff
+      - name: Verify the local build and installed test reports
+        if: needs.handoff.result == 'success'
+        env:
+          SHA256: ${{ inputs.handoff_sha256 }}
         run: |
-          for platform in linux-x64-gnu linux-arm64-gnu darwin-arm64 win32-x64; do
+          python scripts/apple_silicon.py verify apple-silicon.zip --sha256 "$SHA256" --commit "$GITHUB_SHA" --node node-binaries
+      - name: Assemble and verify the exact candidate tarball
+        id: pack
+        env:
+          CI_ONLY: ${{ !inputs.hosted_macos && needs.handoff.result != 'success' }}
+          ARTIFACT: ${{ needs.handoff.result == 'success' && 'node-release-candidate' || 'node-ci-candidate' }}
+        run: |
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          platforms=(linux-x64-gnu linux-arm64-gnu win32-x64)
+          args=()
+          if [[ "$CI_ONLY" == true ]]; then args+=(--ci-only); else platforms+=(darwin-arm64); fi
+          for platform in "${platforms[@]}"; do
             test "$(<"node-binaries/$platform.commit")" = "$CANDIDATE"
           done
-          python scripts/package_node.py --binaries node-binaries --bundle node-dist --commit "$CANDIDATE"
+          python scripts/package_node.py "${args[@]}" --binaries node-binaries --bundle node-dist --commit "$CANDIDATE"
           cp node-binaries/*.toolchain node-dist/
-          python scripts/package_node.py --bundle node-dist --commit "$CANDIDATE"
+          python scripts/package_node.py "${args[@]}" --bundle node-dist --commit "$CANDIDATE"
           sha256sum node-dist/manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: node-release-candidate
+          name: ${{ steps.pack.outputs.artifact }}
           path: node-dist
           if-no-files-found: error
           retention-days: 30
   installed:
     name: Install on ${{ matrix.os }} with Node ${{ matrix.node }}
     needs: [pack, fixtures]
+    if: "!cancelled() && needs.pack.result == 'success' && needs.fixtures.result == 'success'"
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2022]
+        os: ${{ fromJSON(needs.fixtures.outputs.systems) }}
         node: ['22.14.0', '22.24.0', '24.0.0', '24.22.0', '26.0.0', '26.7.0']
     runs-on: ${{ matrix.os }}
     steps:
@@ -143,7 +205,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - uses: actions/download-artifact@v4
         with:
-          name: node-release-candidate
+          name: ${{ needs.pack.outputs.artifact }}
           path: node-dist
       - uses: actions/download-artifact@v4
         with:
@@ -151,25 +213,13 @@ jobs:
           path: node-fixtures
       - name: Verify an IPC-only installation and a locked Arrow JS installation
         shell: bash
-        run: |
-          mkdir ipc-only
-          cp tests/node/ipc-only.cjs tests/node/types.cts tests/node/builders.cts ipc-only/
-          npm install --offline --ignore-scripts --no-fund --no-audit --omit=optional --prefix ipc-only ./node-dist/licanius-0.15.0.tgz
-          npm ci --ignore-scripts --no-fund --no-audit --prefix tests/node
-          npm install --offline --ignore-scripts --no-fund --no-audit --no-save --prefix tests/node ./node-dist/licanius-0.15.0.tgz
-          node tests/node/node_modules/typescript/bin/tsc --strict --declaration --target ES2022 --module NodeNext --outDir ipc-only/compiled ipc-only/builders.cts
-          node ipc-only/ipc-only.cjs node-fixtures
-          node tests/node/node_modules/typescript/bin/tsc --strict --noEmit --target ES2022 --module NodeNext tests/node/types.cts tests/node/types.mts ipc-only/types.cts ipc-only/compiled/builders.d.cts
-          node tests/node/node_modules/typescript/bin/tsc --strict --declaration --target ES2022 --module NodeNext --outDir tests/node/compiled tests/node/models.mts
-          node tests/node/compiled/models.mjs node-fixtures
-          node tests/node/installed.mjs node-fixtures
-          node tests/node/docs.mjs node-fixtures
+        run: bash scripts/test_node_install.sh
   performance:
-    if: github.event_name == 'workflow_dispatch' && inputs.benchmarks
+    if: "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.benchmarks && needs.installed.result == 'success'"
     needs: [pack, fixtures, installed]
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(inputs.hosted_macos && '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -183,7 +233,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: node-release-candidate
+          name: ${{ needs.pack.outputs.artifact }}
           path: node-dist
       - uses: actions/download-artifact@v4
         with:

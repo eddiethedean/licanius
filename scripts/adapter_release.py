@@ -17,9 +17,13 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name, parse_sdist_filename, parse_wheel_filename
 
 if __package__:
-    from .release_artifacts import RELEASE_TARGETS
+    from .release_artifacts import REQUIRED_TARGETS, RELEASE_TARGETS
 else:
-    from release_artifacts import RELEASE_TARGETS
+    from release_artifacts import REQUIRED_TARGETS, RELEASE_TARGETS
+
+# Split packages ship on Linux, Windows and Apple Silicon. The legacy
+# single-wheel verifier still recognizes historical Intel Mac releases.
+ADAPTER_TARGETS = REQUIRED_TARGETS | {"macos-aarch64"}
 
 ROOT = Path(__file__).resolve().parents[1]
 INTERFACE = "licanius"
@@ -301,7 +305,9 @@ def main():
     commands = parser.add_subparsers(required=True, dest="command")
     check = commands.add_parser("check")
     check.add_argument("directory", type=Path)
-    check.add_argument("--target", choices=RELEASE_TARGETS, action="append")
+    selection = check.add_mutually_exclusive_group()
+    selection.add_argument("--target", choices=sorted(ADAPTER_TARGETS), action="append")
+    selection.add_argument("--ci-only", action="store_true", help="Require just Linux and Windows")
     check.add_argument("--native-only", action="store_true")
     check.add_argument("--out", type=Path)
     check.add_argument("--expected-commit", help="Require all artifact build revisions to match this commit")
@@ -318,8 +324,9 @@ def main():
         if args.manifest or manifest.is_file():
             supplied = json.loads(manifest.read_text(encoding="utf-8"))
             require(isinstance(supplied, dict), "supplied manifest must be a JSON object")
+        targets = REQUIRED_TARGETS if args.ci_only else set(args.target or ADAPTER_TARGETS)
         output = make_manifest(
-            args.directory, set(args.target or RELEASE_TARGETS), complete=not args.native_only,
+            args.directory, targets, complete=not args.native_only,
             expected_commit=args.expected_commit, supplied=supplied,
         )
         if args.out:

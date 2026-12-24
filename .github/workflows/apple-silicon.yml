@@ -1,0 +1,40 @@
+name: Fetch local Apple Silicon build
+on:
+  workflow_call:
+    inputs:
+      release_id:
+        type: string
+        required: true
+      sha256:
+        type: string
+        required: true
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    # Only the draft download needs push access. Never check out or run
+    # candidate code here. The read-only consumers verify the archive again.
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the exact draft asset for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          SHA256: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ && "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          asset="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
+            jq -er --arg sha "$GITHUB_SHA" '
+              select(.draft and .target_commitish == $sha and .tag_name == ("apple-silicon-" + $sha))
+              | [.assets[] | select(.name == "apple-silicon.zip" and .state == "uploaded" and .size > 0 and .size <= 67108864)]
+              | select(length == 1) | .[0].id')"
+          [[ "$asset" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > apple-silicon.zip
+          printf '%s  apple-silicon.zip\n' "$SHA256" | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-silicon-handoff
+          path: apple-silicon.zip
+          if-no-files-found: error

@@ -218,6 +218,6 @@ On Apple M4 Pro with CPython 3.11.14 and 0.14.0 wheels built from `971ab344`, Li
 
 ## Compatibility
 
-Python adapter wheels target x86-64 and ARM64 on Linux, macOS and Windows. Windows ARM64 covers records, columns, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.15.0/ROADMAP/)
+Python adapter wheels target x86-64 and ARM64 on Linux and Windows, plus Apple Silicon on macOS. Windows ARM64 covers records, columns, JSON and direct Arrow producers. [Supported inputs](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Roadmap](https://licanius.readthedocs.io/en/v0.15.0/ROADMAP/)
 
 <a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.15.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.15.0/CHANGELOG/) · [Support](https://licanius.readthedocs.io/en/v0.15.0/SUPPORT/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://licanius.readthedocs.io/en/v0.15.0/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.15.0/LICENSES/THIRD-PARTY-NOTICES/)
