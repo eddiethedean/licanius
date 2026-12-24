@@ -7,7 +7,7 @@ search:
 
 # Future phase — Parquet reader
 
-**Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). Version, implementation and release approval are pending. Validation of the Arrow [Parquet Variant extension](../../ROADMAP.md#0210--parquet-variant) is scheduled separately for 0.21.
+**Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). Version, implementation and release approval are pending. Validation of the Arrow [Parquet Variant extension](../../ROADMAP.md#0220--parquet-variant) is scheduled separately for 0.22.
 
 **Goal.** Validate a Parquet file from its footer and decoded batches without the caller managing `pyarrow.parquet`. Check column names and types from metadata before any data page is read. Decode only the columns the model reads.
 

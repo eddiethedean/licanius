@@ -185,7 +185,7 @@ TypedDict keys must describe the keys actually present in the preserved source d
 
 Host-language mappings and discriminated unions require dedicated decisions and gates. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
 
-### Planned Arrow collections and encodings (0.17–0.18)
+### Planned Arrow collections and encodings (0.18–0.19)
 
 - Extend the 0.7 traversal to each reachable logical occurrence. A shared physical slot can contribute one primary failure at each reachable logical path. Keep global row and declared field order, then traverse list positions and map entries in their stored logical order. Within a map entry, visit the key before the value. A union visits its active variant. Dictionary indices, physical child offsets and run indices are storage coordinates. Render diagnostics using the logical position and typed path segments.
 - Check structural metadata required for safe traversal under the producer trust contract before using it. An invalid live reference, inconsistent child layout or overflowing coordinate is a structural failure at any cap. User rules visit values reachable through present parents and active variants. A null parent follows its own nullability rule and suppresses descendant rule failures. Define layout-specific checks on unused storage in the phase plan so structural conformance is independent of which user rules are present.
@@ -267,7 +267,9 @@ Phase 0.8 defines strict native and host domains. The [0.9 boundary fixtures](ph
 | Supported Python or JSON timestamp string | Coercibility or explicit normalization to Python `datetime` | A whole-microsecond value in range passes. A nonzero sub-microsecond remainder fails explicitly in both modes. |
 | Text decimal `12.345` | Exact conversion to a fixed-scale decimal with scale 2 | Reject precision loss. |
 
-### 0.16 Arrow text and binary views
+### 0.17 Arrow text and binary views
+
+The [0.17 plan](phases/0.17.md#first-workflow) defines the cross-binding acceptance example and the decisions required before implementation.
 
 - Strict schemas declare `Utf8View` or `BinaryView` as exact physical layouts. Check inline and referenced spans before applying the existing text or binary rules. Validate directly from the original buffers. Explicit `Utf8View` conversion uses the same checked spans and typed output limits as 0.9.
 
@@ -350,6 +352,12 @@ The [0.15 Node plan](phases/0.15.md) defines the synchronous contract loader and
 Match the published Python strict Arrow rules, metadata checks, logical nulls and deterministic diagnostic order. Exact counts and row coordinates use BigInt in JavaScript. A readable model schema mismatch returns metadata findings. Malformed input and exceeded limits raise. Run the unchanged published 14B fixture through both installed bindings. Require verified IPC coverage of all previously shipped layouts, including exact temporal or decimal parameters for layouts outside the Arrow JS table matrix.
 
 The Node package also validates plain JavaScript records and raw UTF-8 arrays of JSON records. Use `validateRecord`, `validateRecords` and `validateJson` on an object builder or compiled plan. Records use exact JavaScript types including BigInt for 64-bit integers. Records check descriptors by default. With [trusted access](phases/0.15.md#trusted-record-access), the caller guarantees stable plain data throughout nested objects and lists and permits direct property reads. Value types and diagnostic ordering remain strict. JSON validates numeric tokens before precision can be lost to a JavaScript Number. Both return bounded, ordered reports. See the [phase plan](phases/0.15.md#javascript-records-and-json) for options and unsupported declarations.
+
+### Planned cross-binding behavior from 0.16
+
+The [parity plan](phases/node-parity.md) assigns future capabilities to releases. For operations supported on both bindings or due in the current phase, require the same logical decisions, ordered findings, counts and requested outputs across Python and Node.js on equivalent declarations and inputs. Retain the [0.15 outcomes](phases/node-parity.md#015-capability-matrix) as baseline controls and require full portable parity in 0.16. Test authored models and exchanged artifacts separately. Resolve capabilities before acquiring the source. Reject unsupported operations explicitly without dropping constraints or invoking implicit conversion.
+
+Keep conversion opt-in and normalization atomic. Strict validation must preserve source ownership. Report managed reservations, transport copies and retained output separately for each binding. Match logical values and preserve exact type parameters even where native representations differ. A forward-only accepted-record stream can emit bytes before a late failure and must never present an incomplete report as final.
 
 ## Row validation and later explicit extensions
 

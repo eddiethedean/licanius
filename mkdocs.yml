@@ -141,11 +141,15 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
+          - Phase 0.16 full portable parity: docs/phases/0.16.md
+          - Python and Node.js parity from 0.16: docs/phases/node-parity.md
+          - Node.js integration proposals: docs/phases/node-integrations.md
+          - Phase 0.17 Arrow scalar and byte layouts: docs/phases/0.17.md
+          - Phase 0.21 CSV reader: docs/phases/csv-reader.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
           - Phase 0.14 portable contracts and columns: docs/phases/0.14.md
           - Portable contract version 1: docs/phases/portable-contract-v1.md
           - Phase 0.14 columns reader: docs/phases/columns-reader.md
-          - Phase 0.20 CSV reader: docs/phases/csv-reader.md
           - Phase 0.13 implementation plan: docs/phases/0.13.md
           - Reader API follow-ups:
               - Application settings: docs/phases/application-settings.md

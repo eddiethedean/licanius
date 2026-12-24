@@ -59,7 +59,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-045 | accepted for planning | Set the 0.13 package graph, protocol, report invariants, resource defaults and evidence rules. |
 | ADR-046 | accepted for planning | Narrow 0.13 to the reader API, move ordered rules on records and JSON and exact summaries to follow-ups, and adopt exact-key aliases with Python-name output. |
 | ADR-047 | accepted for planning | Ship the columns reader as a required native adapter in 0.14. |
-| ADR-048 | planning revision | Keep the 0.14 columns and 0.20 CSV slots and qualify Parquet Variant separately in 0.21. |
+| ADR-048 | schedule revised by ADR-059 | Keep the 0.14 columns and 0.20 CSV slots and qualify Parquet Variant separately in 0.21. |
 | ADR-049 | planning | Resolve column aliases once per field and budget normalization by output shape. |
 | ADR-050 | accepted for planning | Adopt dotted Python distribution names and standalone imports from 0.14. |
 | ADR-051 | implemented in candidate; release evidence pending | Define portable contract version 1 and the scalar runtime compiler. |
@@ -68,8 +68,35 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-054 | superseded by ADR-055 | TypeScript class syntax. |
 | ADR-055 | implemented in candidate, release evidence pending | Use immutable fluent builders for both Node languages. |
 | ADR-056 | implemented in candidate, release evidence pending | Release Python, Rust and npm packages together at 0.15.0. |
+| ADR-057 | planning revision | Keep Python and Node.js portable features and release evidence aligned from 0.16, including CSV. |
+| ADR-058 | proposed integrations | Prioritize Standard Schema, worker threads and streams, then framework and database examples. |
+| ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-059 — 2026-12-24 — Dedicate 0.16 to portable parity
+
+- **Context.** The 0.15 packages share Rust validation but differ on authoring, readers and output. Even on JSON, Node supports summaries while Python handles nullable binary declarations.
+- **Options.** Close inherited gaps alongside future Arrow releases or qualify the complete existing portable surface first.
+- **Decision.** The maintainer chose a [dedicated 0.16 release](phases/0.16.md). Require the union of both packages’ portable behavior, including Python opt-in JSON summaries. Keep genuinely host-specific APIs local. Require matching portable changes in every subsequent phase under ADR-057.
+- **Consequences.** Revise the remaining schedule in ADR-048. Move scalar layouts to 0.17, collections to 0.18, encodings to 0.19, extensions to 0.20, CSV to 0.21 and Variant to 0.22. Retain V1–V7 and the approved CSV targets. Shift optional integration reviews by one phase. Final Arrow qualification remains unversioned.
+- **Owner and evidence.** Package maintainer. Schedule approved. Require the [0.15 matrix](phases/node-parity.md#015-capability-matrix), 16A–E, N1–N4 and U1–U9. Implementation, evidence and release approval remain pending.
+
+### ADR-058 — 2026-12-24 — Node.js integration priorities
+
+- **Context.** The 0.15 API validates records, JSON and Arrow synchronously. Applications still need to connect those calls to typed procedures, request handlers and producers with limited buffering.
+- **Options.** Maintain a package per framework, document each integration independently or share interfaces and verify them in real consumers.
+- **Planning decision.** Prioritize [Standard Schema, workers and streaming](phases/node-integrations.md). Start Fastify, Express and PostgreSQL with opt-in examples. Require a demonstrated gap in the shared approach before creating a separate package.
+- **Consequences.** Keep integrations optional and preserve the shared Rust validation rules. Reuse bounded input and cancellation behavior. ADR-057 continues to govern portable changes. The proposed phase windows do not expand approved release gates.
+- **Owner and evidence.** Package maintainer. Require installed consumer fixtures and end-to-end measurements before claiming support. Scheduling, implementation and release evidence are pending.
+
+### ADR-057 — 2026-12-24 — Python and Node.js feature parity
+
+- **Context.** The first npm release exposes a subset of Python authoring and reader operations. The Arrow gates required strict ingestion in both languages, but CSV was scheduled for Python alone.
+- **Options.** Continue independent adapter schedules or plan equivalent portable operations in the same release and track inherited gaps explicitly.
+- **Decision.** From 0.16, apply the [Node parity plan](phases/node-parity.md) to each new phase. Verify the 0.15 baseline before implementation. Include Node CSV alongside Python and extend the coordinated release model of ADR-056. Keep immutable builders and share Rust behavior across idiomatic host APIs.
+- **Consequences.** Each phase must cover authoring, contract exchange, execution, documentation and installed-package evidence. Retain Python-specific and Node-specific integration tests. An exception for a runtime boundary must identify its rationale, portable equivalent and evidence. Moving portable scope requires an explicit roadmap revision.
+- **Owner and evidence.** Package maintainer. Use [0.15.0](releases/0.15.0.md) as the baseline. The phase assignments are planning decisions. Implementation, N1–N4 results and release approval remain pending.
 
 ### ADR-056 — 2026-12-23 — Coordinated 0.15.0 release
 
@@ -121,9 +148,11 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 ### ADR-048 — 2026-12-21 — Separate Parquet Variant qualification
 
+[ADR-059](#adr-059--2026-12-24--dedicate-016-to-portable-parity) revises the release numbers below. The original schedule is preserved here for context.
+
 - **Context.** The seven other canonical extensions share metadata dispatch and storage checks. Variant also requires a recursive binary decoder, reconciliation with typed fields and independent fixtures for three storage forms. CSV has an approved 0.20 slot and no dependency on Variant.
 - **Options.** Keep all eight extensions in 0.19, move CSV, or give Variant the next open slot after CSV.
-- **Decision.** Keep [0.19](../ROADMAP.md#0190--canonical-arrow-extensions) for the seven other canonical extensions. Keep [0.20](../ROADMAP.md#0200--native-csv-ingestion) and its V6 targets unchanged. Assign the complete Variant feature to [0.21](../ROADMAP.md#0210--parquet-variant). This revises the grouping in ADR-033 and the extension schedule in ADR-044. Preserve ADR-047 and the [0.14 gates](phases/0.14.md).
+- **Decision.** Keep [0.19](https://github.com/eddiethedean/licanius/blob/cefa547970d68c3ab673776b04a67e32000631ec/ROADMAP.md#0190--canonical-arrow-extensions) for the seven other canonical extensions. Keep [0.20](https://github.com/eddiethedean/licanius/blob/cefa547970d68c3ab673776b04a67e32000631ec/ROADMAP.md#0200--native-csv-ingestion) and its V6 targets unchanged. Assign the complete Variant feature to [0.21](https://github.com/eddiethedean/licanius/blob/cefa547970d68c3ab673776b04a67e32000631ec/ROADMAP.md#0210--parquet-variant). This revises the grouping in ADR-033 and the extension schedule in ADR-044. Preserve ADR-047 and the [0.14 gates](phases/0.14.md).
 - **Consequences.** Move 19C and 19D to 21A and 21B. Apply the common extension correctness and distribution checks to Variant as well. Verify the full extension set in 0.21 and again during unversioned final qualification. Parquet file ingestion remains independent.
 - **Owner and evidence.** The maintainer requested clearer phase boundaries and delegated phase splits. This planning revision authorizes no implementation or publication. All affected gates remain pending.
 

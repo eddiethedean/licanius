@@ -104,8 +104,8 @@ The legacy tag workflow rejects 0.13 tags. Publication uses the separately autho
 Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9 from 0.14 onward. For later Python releases use the previous supported release as the migration baseline and the candidate’s own adapter inventory, dependency pins and target matrix. Use dotted project names for the API and adapters. Check normalized project identity throughout build, dependency resolution, publication and reinstall. Validate each candidate against its actual filename, metadata, version, wheel tags and hash. Publish the shared API first, then adapters, then the facade.
 
 - For 0.15, verify the six Python distributions and three Rust crates together at 0.15.0. Test upgrades from 0.14.0. Run the Python side of 15D with the published 0.14 standalone Arrow adapter and facade against the original 14B archive. Keep the candidate export separate. The npm package follows its own naming and distribution gates.
-- For 0.16–0.19 and 0.21, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
-- For 0.20 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
+- For 0.17–0.20 and 0.22, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
+- For 0.21 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
 
 ### Local Apple Silicon build for 0.15
 
@@ -148,7 +148,7 @@ Compare the Apple Silicon hashes in both manifests with `handoff.json` inside th
 ## Python adapter additions
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
-- In [0.20](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. CSV adds no Node distribution requirement.
+- In [0.21](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. Verify the [Node CSV gates](phases/csv-reader.md#nodejs-acceptance) in the same release using the existing npm distribution.
 
 ### Merge and tag 0.14.0
 
@@ -256,6 +256,12 @@ The [Phase 0.15 plan](phases/0.15.md#packaging-and-support-matrix) defines the c
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
+### Coordinated releases from 0.16
+
+Use one approved commit and version for the Python distributions, Rust crates and npm package in every phase, including 0.21. Complete the pre-publication checks in [N1–N4](phases/node-parity.md#required-checks-for-each-phase) before candidate approval. Leave registry verification pending until publication. Attach the updated capability matrix and per-binding evidence to the release record. Verify upgrades, installed positive and negative examples, contract exchange and each changed route. Block approval for regressions, missing evidence or any unresolved portable gap. In 0.16 require [16E](phases/0.16.md#delivery-order) to close the entire 0.15 matrix. Verify host-specific boundaries separately.
+
+After authorized publication, compare each registry download against its own approved manifest. Reinstall the public packages and replay the shared fixtures and onboarding examples. Record any incomplete publication explicitly and follow the recovery procedure below.
+
 ### First npm release in 0.15
 
 Download `node-release-candidate` from the **Node candidate** workflow for the approved source revision. Run the verifier in that revision's checkout. Verify the complete installed matrix before approving its manifest.
@@ -270,7 +276,9 @@ shasum -a 256 node-dist/manifest.json
 3. Plan for an authorized maintainer to bootstrap the public npm package from the reviewed tarball with npm's interactive two-factor publishing flow. Rehearse with a local registry and simulate an interrupted upload. Check the public version before retrying. If it exists, compare its tarball digest with the approved bundle. A digest mismatch stops the release. This step covers only the npm package. Publish the Python packages and Rust crates for 0.15.0 through the [coordinated workflow](#publish-the-coordinated-bundle). [npm first-time public package publishing](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/) · [npm two-factor publishing](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)
 4. Download the public version, verify its package metadata and tarball and binary digests, and rerun installed examples from the public package in clean environments. Record results and links to versioned npm documentation and the release record before marking U9 passed.
 
-For the combined releases in 0.15–0.19 and [0.21](../ROADMAP.md#0210--parquet-variant), satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+### Recover a partial publication
+
+Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 

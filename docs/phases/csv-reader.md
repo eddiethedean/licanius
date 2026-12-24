@@ -5,13 +5,13 @@ search:
   boost: 0.25
 ---
 
-# Phase 0.20 — CSV reader
+# Phase 0.21 — CSV reader
 
-**Scheduled for [0.20.0](../../ROADMAP.md#0200--native-csv-ingestion).** The maintainer approved the release slot and [V6 performance targets](#approved-performance-targets) on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. Implementation and release approval are pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+**Scheduled for [0.21.0](../../ROADMAP.md#0210--native-csv-ingestion).** The [revised schedule](../DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) retains the [V6 performance targets](#approved-performance-targets) approved on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. Implementation and release approval are pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
-**Goal.** Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
+**Goal.** Use one Rust scanner for Python and Node.js. Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
 
-**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together. The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference, Node binding or dependency on [Parquet Variant](../../ROADMAP.md#0210--parquet-variant).
+**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together in the Python adapter and the existing npm package. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) to the [Node.js operations](#nodejs-acceptance). The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference or dependency on [Parquet Variant](../../ROADMAP.md#0220--parquet-variant).
 
 **0.13 baseline.** Python callers can pass a `csv.DictReader` to `lc.records.read(...)` and set `coerce=True` on validation or normalization. For pandas, callers can load the whole CSV and derive a row mask from complete Licanius findings in bounded batches. The [research ledger](../RESEARCH.md) records earlier native CSV experiments.
 
@@ -29,6 +29,8 @@ assert rows is None
 ```
 
 ## API
+
+The following signatures describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
 
 | Call | Behavior |
 |---|---|
@@ -90,6 +92,22 @@ The isolated research prototype and reproduction commands are in `benchmarks/csv
 - **Streaming normalization.** The million-row runs matched the reports and normalized rows, including key order and exact scalar types. Both paths discarded provisional output on a final-row error. Measured speedups were 6.80–7.88×. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-normalize.json`.
 - **pandas filtering.** On the million-row fixtures, exact DataFrames matched the whole-file pandas paths using both Licanius Arrow and records. Streaming reduced peak process RSS by 27–30% against Arrow. Runtime tied Arrow with sparse rejections and was 1.98× faster with half the rows rejected. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-pandas-filter.json`.
 
+## Node.js acceptance
+
+Extend the existing npm package without requiring Python, pandas or Arrow JS. Freeze the JavaScript methods, TypeScript result types, synchronous byte input and asynchronous file and stream lifecycle before implementation. Share the dialect, header, null, conversion, limit and diagnostic semantics above across the installed bindings. Test both Node-authored and loaded plans.
+
+| Gate | Additional installed npm evidence |
+|---|---|
+| V1 | Run the independent fixtures with a fixed UTF-8 byte view, a file path and a one-pass byte stream. Check nonzero view offsets, every split of short documents, invalid UTF-8, quoting and the exact record and field limits. |
+| V2 | Verify support checks before opening a path or consuming a chunk. Compare header binding, aliases, arity, logical row indices, counts, summaries and capped order against Python and the oracle. Preserve exact BigInt counts and positions. |
+| V3 | Test strict text and explicit conversion separately. Compare owned normalized rows, names, exact scalar values and nulls. Check output limits, a bad last row and a late read failure. Never expose partial normalized rows. |
+| V4 | Check workspace estimates and reservations, bounded reads, backpressure, cancellation, early return and cleanup on every exit. Account for queued bytes and retained output separately. Verify stable scratch at 100K, 1M and 5M rows with fixed settings. |
+| V5 | Install the exact npm tarball across the supported matrix. Run ESM, CommonJS and TypeScript examples, including rejection tests and operation without the Arrow peer. Record hashes, API docs and upgrade evidence alongside the Python packages. |
+| V6 | Start before opening the shared million-row file. Time validation through the final report and normalization through the completed result. For accepted bytes stop only once the consumer has drained to EOF and the final report and skipped-record count are available. Report latency to the first accepted data record separately, excluding the header and marking it unavailable when none passes. Compare against a pinned Node CSV parser plus the matching Licanius records operation where equivalent. Record parser versions, output work, raw samples, managed bytes and sampled RSS. Set Node targets before implementation. The approved Python and pandas thresholds remain specific to those workflows. |
+| V7 | Expose accepted bytes through a Node readable stream. Check original bytes and timing with slow consumers, a long rejected tail, all rows rejected and header-only files. Verify a late malformed row or early cancellation produces neither a completed timing sample nor a final report. Only a complete scan exposes the final report and skipped-record count. Count a rejected row once even when it has multiple errors. Keep pandas conformance on Python. |
+
+If the [Node stream integration](node-integrations.md#streams-and-async-iterables) ships first, reuse its backpressure, cancellation and cleanup tests for V4 and V7. CSV still requires its own byte-preservation and late-error checks. These gates apply even if the general stream proposal is deferred.
+
 ## Implementation milestones
 
 Before implementation, settle the public signatures, supported formats and model rules, size defaults, and pandas version range. Record the exact temporal and decimal target types and parameters covered by V3 and the rejection behavior for combinations outside that matrix. Freeze the reference fixtures for the [approved performance targets](#approved-performance-targets). Each milestone hands off reviewable code and evidence for one phase release. All CSV gates and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) require release evidence.
@@ -138,7 +156,7 @@ Measure installed candidates on matched files. Keep validation, normalization, a
 
 ### Approved performance targets
 
-Use the same one-million-row UTF-8 fixtures and prepared models on the designated reference host. Gate V6 requires measurements from the installed release candidate against the frozen contract and fixtures.
+These approved thresholds apply to Python. Use the same one-million-row UTF-8 fixtures and prepared models on the designated reference host. Gate V6 requires measurements from the installed release candidate against the frozen contract and fixtures.
 
 | Workflow | Primary acceptance target |
 |---|---|

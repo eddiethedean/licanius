@@ -13,6 +13,8 @@ For a first contribution, reproduce an issue with a small fixture or improve an 
 
 Keep validation strict by default, coercion explicit, counts exact, and diagnostic order and workspace reservations bounded. Preserve input ownership. See [testing and verification](docs/TESTING.md) for the release coverage.
 
+For planned features from 0.16 onward, include the corresponding Python and Node.js operations in the phase plan. Link the [parity evidence](docs/phases/node-parity.md#n4--release-decision) in the pull request and explain any runtime-specific boundary.
+
 ## Local setup and checks
 
 Use CPython 3.11 or newer. Run commands from the repository root. Building the Python extension or changing Rust requires [rustup](https://rustup.rs/), which selects the compiler, rustfmt, and Clippy pinned in `rust-toolchain.toml`. See [host tools for source builds](docs/guide/INSTALL.md#build-from-source).
