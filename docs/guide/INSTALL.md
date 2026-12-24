@@ -2,7 +2,7 @@
 
 ## Node.js
 
-Install the npm package for JavaScript or TypeScript. See [publication status](../releases/0.15.0.md#publication) for availability. Only the Arrow JS table route requires the optional peer.
+Install [licanius 0.15.0 from npm](https://www.npmjs.com/package/licanius/v/0.15.0) for JavaScript or TypeScript. See [tarball and binary checksums](../releases/0.15.0.md#verify-a-download). Only the Arrow JS table route requires the optional peer.
 
 ```sh
 npm install licanius@0.15.0

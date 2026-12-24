@@ -11,11 +11,11 @@
 
 Define a schema in your application or export a Python model for Node.js. Check records, UTF-8 JSON and CPU Arrow data with exact failure counts and an ordered sample of issues. Python also supports column input and optional conversion.
 
-[Documentation](https://licanius.readthedocs.io/en/v0.15.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.15.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Release notes](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.15.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.15.0/docs/BENCHMARKS/)
+[Documentation](https://licanius.readthedocs.io/en/v0.15.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.15.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.15.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.15.0/docs/BENCHMARKS/)
 
 ## Install
 
-Choose the package for your runtime. The npm and Python distributions have independent versions.
+Licanius 0.15.0 is available on [PyPI](https://pypi.org/project/licanius/0.15.0/), [crates.io](https://crates.io/crates/licanius-core/0.15.0) and [npm](https://www.npmjs.com/package/licanius/v/0.15.0). [Release checksums](https://github.com/eddiethedean/licanius/releases/tag/v0.15.0)
 
 ```sh
 npm install licanius@0.15.0

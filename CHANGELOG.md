@@ -17,7 +17,7 @@ number parsing with Node.js. Mixed record schemas avoid repeating text checks,
 and compact arrays use the same integer scanner as JSON objects. Update the
 Python facade and installed adapters together. Version 1 contracts remain compatible.
 
-[Release notes and publication status](docs/releases/0.15.0.md#publication) · [Quickstart](docs/guide/NODE.md) · [Node API](docs/NODE_API.md)
+[GitHub Release](https://github.com/eddiethedean/licanius/releases/tag/v0.15.0) · [Packages and checksums](docs/releases/0.15.0.md#publication) · [Quickstart](docs/guide/NODE.md) · [Node API](docs/NODE_API.md)
 
 ## 0.14.0
 

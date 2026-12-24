@@ -359,6 +359,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
             # built. Preserve immutable raw data and historical evidence URLs.
             guide_paths = {
                 "docs/API.md", "docs/CONTRACT.md", "docs/BENCHMARKS.md",
+                f"docs/releases/{release_version}.md",
                 "docs/guide/SCHEMAS.md", "docs/guide/COERCION.md",
                 "docs/RELEASING.md", "docs/phases/0.2.md", "docs/phases/0.3.md", "ROADMAP.md",
                 "CONTRIBUTING.md", "SUPPORT.md", "LICENSE",

@@ -330,9 +330,9 @@ Save and reuse a compiled validation schema across deployments. The [portable co
 
 Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.14 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC, supported Apache Arrow JS tables, plain JavaScript records and UTF-8 JSON together.
 
-The [0.15 phase plan](docs/phases/0.15.md) proposes the synchronous API, input and ownership contract, Node support matrix, and release evidence. Verify the unchanged published 14B fixture on the installed IPC path first. Then add Arrow JS tables and measure the complete table path. Rehearse a clean npm candidate install early.
+[Published December 24, 2026 UTC](docs/releases/0.15.0.md#publication). The [0.15 phase plan](docs/phases/0.15.md) records the synchronous API, ownership contract, Node support matrix and release criteria. The [public verification](docs/releases/0.15.0.md#public-verification) includes the unchanged 14B fixture and clean installs.
 
-Release the six Python distributions and three Rust crates at 0.15.0 with the npm package, as recorded in [ADR-056](docs/DECISIONS.md#adr-056--2026-12-23--coordinated-0150-release). The Python packages include records and JSON reader optimizations and keep the 0.14 reader API and contract format.
+The six Python distributions and three Rust crates shipped at 0.15.0 with the npm package, as recorded in [ADR-056](docs/DECISIONS.md#adr-056--2026-12-23--coordinated-0150-release). The Python packages include records and JSON reader optimizations and keep the 0.14 reader API and contract format.
 
 - Accept uncompressed Arrow IPC streams and a declared subset of Arrow JS tables. Preserve exact physical type checks and numeric parameters, checked workspace reservations, counts and ordered capped findings. Use BigInt for exact report counts and row positions.
 - Extend the [Arrow coverage matrix](#full-arrow-type-coverage-before-10) from Python to Node. Require independently verified IPC coverage for every inherited strict Arrow layout. Verify declared table layouts separately and record producer, transport and validator limitations.
