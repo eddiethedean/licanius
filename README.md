@@ -3,6 +3,7 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
+[![npm version](https://img.shields.io/npm/v/licanius?label=npm&logo=npm&logoColor=white&color=087f8c)](https://www.npmjs.com/package/licanius)
 [![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.15.0)](https://licanius.readthedocs.io/en/v0.15.0/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://licanius.readthedocs.io/en/v0.15.0/LICENSE)

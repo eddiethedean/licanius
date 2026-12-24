@@ -212,8 +212,9 @@ def test_readme_badges_and_hosted_guide_links():
     intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
-        "PyPI version", "Documentation status", "CI status", "MIT license",
+        "PyPI version", "npm version", "Documentation status", "CI status", "MIT license",
     }
+    assert next(url for name, _, url in badges if name == "npm version") == "https://www.npmjs.com/package/licanius"
     assert f"[Documentation]({docs_url})" in intro
     assert next(url for name, _, url in badges if name == "Documentation status") == docs_url
     assert next(image for name, image, _ in badges if name == "Documentation status").endswith(
