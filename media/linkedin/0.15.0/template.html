@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Licanius 0.15.0 · One Rust engine for Python and Node.js</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face{font-family:Sora;src:url(assets/sora-latin-800-normal.woff2);font-weight:800}
+@font-face{font-family:Albert;src:url(assets/albert-sans-latin-500-normal.woff2);font-weight:500}
+@font-face{font-family:Albert;src:url(assets/albert-sans-latin-700-normal.woff2);font-weight:700}
+@font-face{font-family:Plex;src:url(assets/ibm-plex-mono-latin-500-normal.woff2);font-weight:500}
+:root{--ink:#f1f5ff;--dim:#bfcede;--cyan:#69dfff;--aqua:#4de2cb;--line:#2b4056}
+*{box-sizing:border-box}
+body,h1,p,pre,h2,figure{margin:0}
+body{color:var(--ink);background:#0b111e;font:500 32px/1.25 Albert,sans-serif}
+main{width:1080px;height:1350px;padding:35px 60px;background:radial-gradient(ellipse 85% 45% at 101% 0,#15374e 0%,transparent 92%),linear-gradient(172deg,#0b111e 53%,#0d1829)}
+header,footer,.bar,.result{display:flex;align-items:center}
+header{gap:17px;height:58px}
+header img{width:58px;height:58px}
+header b{font:800 42px/1 Sora;letter-spacing:-2px}
+.version{font:500 30px/1 Plex;color:var(--dim);margin-top:6px}
+.install{margin-left:auto;font:500 31px/1 Plex}
+.install i{color:var(--aqua);font-style:normal}
+h1{margin:28px 0 0;font:800 69px/1.105 Sora;letter-spacing:-2.75px;word-spacing:2px}
+h1 span{display:block;color:var(--cyan);white-space:nowrap}
+.bridge{display:flex;align-items:center;gap:19px;margin:19px 0;height:54px}
+.lang{display:flex;align-items:center;gap:13px;font:700 40px/1 Albert}
+.lang img{width:53px;height:53px}
+.bridge svg{flex:1;min-width:1px;height:28px}
+.bridge p{font-size:34px;color:var(--dim)}
+.editor{padding:18px 32px 18px;background:#111f2e;border:2px solid var(--line);border-radius:20px}
+pre{font:500 37px/1.26 Plex,monospace;tab-size:2}
+pre span{display:block}
+pre span:empty{height:13px}
+.comment{color:#bbccdc;font-size:34px}
+em,strong,u,s{font-weight:inherit;font-style:normal;text-decoration:none}
+em{color:#cbb4ff} strong{color:var(--cyan)} u{color:#ffbc7e} s{color:#77ebca}
+figure{margin-top:23px}
+h2{display:flex;align-items:center;gap:29px;white-space:nowrap}
+h2 b{font:800 87px/1.09 Sora;letter-spacing:-4px;color:var(--cyan)}
+h2 span{font:700 47px/1.16 Albert;letter-spacing:-1.3px}
+h2 small{display:block;font:500 34px/1.25 Albert;color:var(--dim);letter-spacing:0;margin-top:3px}
+.meta{color:var(--dim);margin-top:10px;font-size:35px}
+.chart{margin-top:12px}
+.bar{height:52px;font-size:37px;font-weight:700}
+.bar span{width:174px;flex:none}
+.bar svg{display:block;flex:none}
+.bar b{font:500 35px/1 Plex;white-space:nowrap;margin-left:22px}
+footer{margin-top:14px;padding-top:13px;border-top:2px solid var(--line);color:var(--dim);font-size:34px;line-height:1.29;display:block}
+</style>
+</head>
+<body>
+<main>
+<header><img src="assets/licanius-mark.svg" alt=""><b>Licanius</b><span class="version">v0.15.0</span><div class="install"><i>$</i> npm install licanius</div></header>
+<h1 data-hero>One Rust engine.<span>Two language ecosystems.</span></h1>
+<section class="bridge" aria-label="Export a validation contract from Python and load it in Node.js">
+<div class="lang"><img alt="" src="assets/python.svg">Python</div>
+<svg aria-hidden="true" viewBox="0 0 140 28" preserveAspectRatio="none"><path d="M2 14 H140" stroke="#50778d" stroke-width="3"/><circle cx="6" cy="14" r="6" fill="#4de2cb"/></svg>
+<p>Portable contract</p>
+<svg aria-hidden="true" viewBox="0 0 140 28" preserveAspectRatio="none"><path d="M0 14 H136" stroke="#50778d" stroke-width="3"/><path d="M121 3 L136 14 121 25" stroke="#4de2cb" stroke-width="4" fill="none"/></svg>
+<div class="lang"><img alt="" src="assets/nodejs.svg">Node.js</div>
+</section>
+<section class="editor" aria-label="JavaScript schema and validation call">
+<pre>{{code}}</pre>
+</section>
+<figure>
+<h2><b>{{time}} ms</b><span>1 million JSON rows<small>1,003 invalid rows · 2,006 errors</small></span></h2>
+<p class="meta">Median time from UTF-8 bytes to validation report</p>
+<div class="chart">{{chart}}</div>
+</figure>
+<footer><p>Node.js 26.7.0 · Apple M4 Pro · First 100 errors kept</p><p>Typia, Ajv and Zod timings include JSON.parse()</p></footer>
+</main>
+</body>
+</html>

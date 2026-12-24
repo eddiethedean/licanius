@@ -1,0 +1,17 @@
+{
+  "binaries": {
+    "darwin-arm64": "c0d384203d3f6e1e84efa8af4f76893a96104aafeac510fb9f60bf4b5ffba7a3",
+    "linux-arm64-gnu": "c24aa61c81973add9b81b929f5624016e08f0b6cd147a25b90734a9f9f12c3dc",
+    "linux-x64-gnu": "d275bd550383d489cd7e4f0eb6ee41b8bfb67a8733fc3b442a1c62f5e8fd3539",
+    "win32-x64": "7d995762291dea34082f0f1ef02ff5705612986c816809843f430dda51a7fee5"
+  },
+  "cargo_lock": "b8de61e97ac90025d196895a88331a2592b9afd20c14e318d122c814e2bee0f1",
+  "commit": "a123c0c029f08fe1f07baa77f732b7d1471f973c",
+  "integrity": "sha512-BdQl+vjHx+LLIf/tRwfMIEOWL3+j/bMBsnlZZS+AX81DpbjG7TEcJ8BxwfkkOfNB6YSSzZyrruLCzMXlJ92FPQ==",
+  "name": "licanius",
+  "npm_test_lock": "75b91f66566c9ea66e130c145cee47a9c87d2539c3d3f3b01645b5bdd6a20970",
+  "sha256": "2dc6ba2d78bab72386d40d6ebae10e7f55060ba3cfeaf383ec0452eb3e53c006",
+  "size": 6903799,
+  "tarball": "licanius-0.15.0.tgz",
+  "version": "0.15.0"
+}

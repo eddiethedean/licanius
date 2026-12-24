@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "chart_type": "cartesian",
+  "meta": {
+    "title": "Time to validate one million JSON rows",
+    "subtitle": "From UTF-8 bytes to report on Node.js 26.7.0, Apple M4 Pro",
+    "width": 1000,
+    "height": 960,
+    "theme": "dark",
+    "locale": "en"
+  },
+  "data": {
+    "columns": [
+      {
+        "id": "validator",
+        "type": "string",
+        "values": [
+          "Licanius",
+          "Typia",
+          "Ajv",
+          "Zod"
+        ]
+      },
+      {
+        "id": "elapsed",
+        "type": "number",
+        "unit": "ms",
+        "values": [
+          52.830875,
+          123.514709,
+          147.599042,
+          198.073833
+        ]
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "column": "validator",
+      "scale": "band",
+      "label": "Validator"
+    },
+    "y": {
+      "scale": "linear",
+      "zero": true,
+      "label": "Median time (ms)"
+    }
+  },
+  "series": [
+    {
+      "id": "time",
+      "mark": "bar",
+      "y": "elapsed",
+      "label": "Median time"
+    }
+  ]
+}

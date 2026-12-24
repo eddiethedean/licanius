@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1048" height="1089" viewBox="0 0 1048 1089" lang="en" data-theme="dark" data-palette="classic" data-palette-size="three" role="img" aria-labelledby="gc-title"><title id="gc-title">Time to validate one million JSON rows</title><style>
+:root {
+  --bg: #ffffff; --panel: #f8fafc; --ink: #0f172a; --muted: #64748b;
+  --grid: #e2e8f0; --border: #e2e8f0; --axis: #94a3b8; --tooltip-bg: #0f172a; --tooltip-ink: #f8fafc;
+  --cat-0: #2563eb; --cat-1: #059669; --cat-2: #d97706; --cat-3: #7c3aed; --cat-4: #db2777; --cat-5: #0891b2;
+  --role-primary: #2563eb; --role-comparison: #64748b; --role-positive: #059669;
+  --role-negative: #e11d48; --role-neutral: #748296; --role-highlight: #d97706;
+  --seq-0: #dbeafe; --seq-1: #bfdbfe; --seq-2: #93c5fd; --seq-3: #60a5fa; --seq-4: #3b82f6; --seq-5: #1d4ed8;
+  --seq-ink-0: #0f172a; --seq-ink-1: #0f172a; --seq-ink-2: #0f172a; --seq-ink-3: #0f172a; --seq-ink-4: #0f172a; --seq-ink-5: #f8fafc;
+  --div-0: #be123c; --div-1: #fb7185; --div-2: #fecdd3; --div-3: #a7f3d0; --div-4: #34d399; --div-5: #047857;
+  --div-ink-0: #fff1f2; --div-ink-1: #0f172a; --div-ink-2: #0f172a; --div-ink-3: #0f172a; --div-ink-4: #0f172a; --div-ink-5: #ecfdf5;
+}
+:root[data-theme="dark"] {
+  --bg: #020617; --panel: #0f172a; --ink: #f8fafc; --muted: #94a3b8;
+  --grid: #1e293b; --border: #1e293b; --axis: #475569; --tooltip-bg: #f8fafc; --tooltip-ink: #0f172a;
+  --cat-0: #60a5fa; --cat-1: #34d399; --cat-2: #fbbf24; --cat-3: #a78bfa; --cat-4: #f472b6; --cat-5: #22d3ee;
+  --role-primary: #60a5fa; --role-comparison: #94a3b8; --role-positive: #34d399;
+  --role-negative: #fb7185; --role-neutral: #64748b; --role-highlight: #fbbf24;
+  --seq-0: #0b2545; --seq-1: #123a63; --seq-2: #1b5183; --seq-3: #2a6ea8; --seq-4: #3f92cf; --seq-5: #60b8f2;
+  --seq-ink-0: #e2e8f0; --seq-ink-1: #e2e8f0; --seq-ink-2: #e2e8f0; --seq-ink-3: #ffffff; --seq-ink-4: #04121f; --seq-ink-5: #04121f;
+  --div-0: #9f1239; --div-1: #e11d48; --div-2: #fda4af; --div-3: #6ee7b7; --div-4: #10b981; --div-5: #065f46;
+  --div-ink-0: #fff1f2; --div-ink-1: #ffffff; --div-ink-2: #0f172a; --div-ink-3: #0f172a; --div-ink-4: #0f172a; --div-ink-5: #ecfdf5;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --bg: #020617; --panel: #0f172a; --ink: #f8fafc; --muted: #94a3b8;
+    --grid: #1e293b; --border: #1e293b; --axis: #475569; --tooltip-bg: #f8fafc; --tooltip-ink: #0f172a;
+    --cat-0: #60a5fa; --cat-1: #34d399; --cat-2: #fbbf24; --cat-3: #a78bfa; --cat-4: #f472b6; --cat-5: #22d3ee;
+    --role-primary: #60a5fa; --role-comparison: #94a3b8; --role-positive: #34d399;
+    --role-negative: #fb7185; --role-neutral: #64748b; --role-highlight: #fbbf24;
+    --seq-0: #0b2545; --seq-1: #123a63; --seq-2: #1b5183; --seq-3: #2a6ea8; --seq-4: #3f92cf; --seq-5: #60b8f2;
+    --seq-ink-0: #e2e8f0; --seq-ink-1: #e2e8f0; --seq-ink-2: #e2e8f0; --seq-ink-3: #ffffff; --seq-ink-4: #04121f; --seq-ink-5: #04121f;
+    --div-0: #9f1239; --div-1: #e11d48; --div-2: #fda4af; --div-3: #6ee7b7; --div-4: #10b981; --div-5: #065f46;
+    --div-ink-0: #fff1f2; --div-ink-1: #ffffff; --div-ink-2: #0f172a; --div-ink-3: #0f172a; --div-ink-4: #0f172a; --div-ink-5: #ecfdf5;
+  }
+}
+:root[data-palette="classic"] { --cat-0: #A2C9FB; --cat-1: #5996E7; --cat-2: #D5C4FC; --cat-3: #7563DB; --cat-4: #F6D147; --cat-5: #FBF19F; --seq-0: #A2C9FB; --seq-ink-0: #000000; --div-0: #A2C9FB; --div-ink-0: #000000; --seq-1: #5996E7; --seq-ink-1: #000000; --div-1: #5996E7; --div-ink-1: #000000; --seq-2: #D5C4FC; --seq-ink-2: #000000; --div-2: #D5C4FC; --div-ink-2: #000000; --seq-3: #7563DB; --seq-ink-3: #ffffff; --div-3: #7563DB; --div-ink-3: #ffffff; --seq-4: #F6D147; --seq-ink-4: #000000; --div-4: #F6D147; --div-ink-4: #000000; --seq-5: #FBF19F; --seq-ink-5: #000000; --div-5: #FBF19F; --div-ink-5: #000000; }
+:root[data-palette="classic"][data-palette-size="three"] { --cat-0: #5996E7; --cat-1: #8AA7F5; --cat-2: #F6D985; }
+:root[data-palette="cool"] { --cat-0: #CCE7C1; --cat-1: #AAD7BA; --cat-2: #88C7C6; --cat-3: #68ACCD; --cat-4: #5494C0; --cat-5: #417AB3; --seq-0: #CCE7C1; --seq-ink-0: #000000; --div-0: #CCE7C1; --div-ink-0: #000000; --seq-1: #AAD7BA; --seq-ink-1: #000000; --div-1: #AAD7BA; --div-ink-1: #000000; --seq-2: #88C7C6; --seq-ink-2: #000000; --div-2: #88C7C6; --div-ink-2: #000000; --seq-3: #68ACCD; --seq-ink-3: #000000; --div-3: #68ACCD; --div-ink-3: #000000; --seq-4: #5494C0; --seq-ink-4: #000000; --div-4: #5494C0; --div-ink-4: #000000; --seq-5: #417AB3; --seq-ink-5: #000000; --div-5: #417AB3; --div-ink-5: #000000; }
+:root[data-palette="cool"][data-palette-size="three"] { --cat-0: #AAD7BA; --cat-1: #68ACCD; --cat-2: #417AB3; }
+:root[data-palette="warm"] { --cat-0: #F6E287; --cat-1: #F8DB82; --cat-2: #F2B75C; --cat-3: #EE944B; --cat-4: #E85E38; --cat-5: #D03828; --seq-0: #F6E287; --seq-ink-0: #000000; --div-0: #F6E287; --div-ink-0: #000000; --seq-1: #F8DB82; --seq-ink-1: #000000; --div-1: #F8DB82; --div-ink-1: #000000; --seq-2: #F2B75C; --seq-ink-2: #000000; --div-2: #F2B75C; --div-ink-2: #000000; --seq-3: #EE944B; --seq-ink-3: #000000; --div-3: #EE944B; --div-ink-3: #000000; --seq-4: #E85E38; --seq-ink-4: #000000; --div-4: #E85E38; --div-ink-4: #000000; --seq-5: #D03828; --seq-ink-5: #ffffff; --div-5: #D03828; --div-ink-5: #ffffff; }
+:root[data-palette="warm"][data-palette-size="three"] { --cat-0: #F5D06C; --cat-1: #EE944B; --cat-2: #D03828; }
+:root[data-palette="primary"] { --cat-0: #E74C3C; --cat-1: #F06A5B; --cat-2: #F4D03F; --cat-3: #F7DC6F; --cat-4: #3498DB; --cat-5: #5DADE2; --seq-0: #E74C3C; --seq-ink-0: #000000; --div-0: #E74C3C; --div-ink-0: #000000; --seq-1: #F06A5B; --seq-ink-1: #000000; --div-1: #F06A5B; --div-ink-1: #000000; --seq-2: #F4D03F; --seq-ink-2: #000000; --div-2: #F4D03F; --div-ink-2: #000000; --seq-3: #F7DC6F; --seq-ink-3: #000000; --div-3: #F7DC6F; --div-ink-3: #000000; --seq-4: #3498DB; --seq-ink-4: #000000; --div-4: #3498DB; --div-ink-4: #000000; --seq-5: #5DADE2; --seq-ink-5: #000000; --div-5: #5DADE2; --div-ink-5: #000000; }
+:root[data-palette="primary"][data-palette-size="three"] { --cat-0: #E74C3C; --cat-1: #F4D03F; --cat-2: #3498DB; }
+:root { --sign-stock-positive: #059669; --sign-stock-neutral: #748296; --sign-stock-negative: #E11D48; }
+:root[data-theme="dark"] { --sign-stock-positive: #34D399; --sign-stock-neutral: #94A3B8; --sign-stock-negative: #FB7185; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --sign-stock-positive: #34D399; --sign-stock-neutral: #94A3B8; --sign-stock-negative: #FB7185; } }
+:root[data-palette="stock"] { --role-positive: var(--sign-stock-positive); --role-neutral: var(--sign-stock-neutral); --role-negative: var(--sign-stock-negative); }
+:root { --sign-blue-orange-positive: #2563EB; --sign-blue-orange-neutral: #748296; --sign-blue-orange-negative: #C2410C; }
+:root[data-theme="dark"] { --sign-blue-orange-positive: #60A5FA; --sign-blue-orange-neutral: #94A3B8; --sign-blue-orange-negative: #FB923C; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --sign-blue-orange-positive: #60A5FA; --sign-blue-orange-neutral: #94A3B8; --sign-blue-orange-negative: #FB923C; } }
+:root[data-palette="blue-orange"] { --role-positive: var(--sign-blue-orange-positive); --role-neutral: var(--sign-blue-orange-neutral); --role-negative: var(--sign-blue-orange-negative); }
+:root { --sign-teal-magenta-positive: #0F766E; --sign-teal-magenta-neutral: #748296; --sign-teal-magenta-negative: #BE185D; }
+:root[data-theme="dark"] { --sign-teal-magenta-positive: #2DD4BF; --sign-teal-magenta-neutral: #94A3B8; --sign-teal-magenta-negative: #F472B6; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --sign-teal-magenta-positive: #2DD4BF; --sign-teal-magenta-neutral: #94A3B8; --sign-teal-magenta-negative: #F472B6; } }
+:root[data-palette="teal-magenta"] { --role-positive: var(--sign-teal-magenta-positive); --role-neutral: var(--sign-teal-magenta-neutral); --role-negative: var(--sign-teal-magenta-negative); }
+text{font-family:system-ui,-apple-system,sans-serif}
+.gc-grid line{stroke:var(--grid)}
+.gc-axis{stroke:var(--axis)}
+.gc-yticks text,.gc-xticks text{fill:var(--muted);font-size:11px}
+.gc-axis-label{fill:var(--muted);font-size:11.5px;font-weight:600}
+.gc-series rect{fill:var(--sc)}
+.gc-line{fill:none;stroke:var(--sc);stroke-width:2.25;stroke-linejoin:round;stroke-linecap:round}
+.gc-point{fill:var(--sc)}
+.gc-annotations line{stroke:var(--annotation-color,var(--muted));stroke-dasharray:4 3}
+.gc-annotations text{fill:var(--annotation-color,var(--muted));font-size:10.5px}
+.gc-annotations .gc-event-strip rect{fill:var(--event-color);stroke:none}
+.gc-dot{fill:var(--sc);fill-opacity:.78}
+.gc-bin{fill:var(--sc)}
+.gc-area{fill:var(--sc);fill-opacity:.55;stroke:var(--sc);stroke-width:1.5;stroke-linejoin:round}
+.gc-range{fill:var(--sc);fill-opacity:.2;stroke:var(--sc);stroke-opacity:.65;stroke-width:1;stroke-linejoin:round}
+.gc-box .gc-box-body{fill:var(--sc);fill-opacity:.45;stroke:var(--sc);stroke-width:1.5}
+.gc-box .gc-whisker,.gc-box .gc-cap{stroke:var(--sc);stroke-width:1.5}
+.gc-box .gc-median{stroke:var(--sc);stroke-width:2.5}
+.gc-box .gc-outlier{fill:var(--sc);fill-opacity:.7}
+.gc-slice{fill:var(--sc);stroke:var(--panel);stroke-width:1.5}
+.gc-slice-label{fill:#f8fafc;font-size:11px;font-weight:700}
+.gc-donut-total{fill:var(--ink);font-size:20px;font-weight:700}
+.gc-donut-unit{fill:var(--muted);font-size:11px}
+.gc-cell{fill:var(--sc)}
+.gc-cell-empty{fill:var(--grid)}
+.gc-cell-label{fill:var(--ci);font-size:10.5px;font-weight:600}
+.gc-row-label{fill:var(--muted);font-size:11px}
+.gc-ramp rect{fill:var(--sc)}
+.gc-ramp text{fill:var(--muted);font-size:10px}
+.gc-zero-axis{stroke:var(--ink);stroke-width:1.5}
+.gc-value-ticks text{fill:var(--muted);font-size:10.5px}
+.gc-category-label{fill:var(--ink);font-size:11px}
+.gc-context-label{fill:var(--muted);font-size:11px;font-weight:600}
+.gc-bar-value{fill:var(--muted);font-size:10.5px;font-weight:600}
+.gc-diverging-bar{fill:var(--sc)}</style><rect width="1048" height="1089" fill="var(--bg)"/><text x="24" y="44" font-size="20" font-weight="700" fill="var(--ink)">Time to validate one million JSON rows</text><text x="24" y="67" font-size="14" font-weight="400" fill="var(--muted)">From UTF-8 bytes to report on Node.js 26.7.0, Apple M4 Pro</text><g class="gc-chart" transform="translate(24 87)"><g class="gc-grid"><line x1="38" y1="910" x2="980" y2="910"/><line x1="38" y1="691.5" x2="980" y2="691.5"/><line x1="38" y1="473" x2="980" y2="473"/><line x1="38" y1="254.5" x2="980" y2="254.5"/><line x1="38" y1="36" x2="980" y2="36"/></g><g class="gc-yticks"><text x="30" y="913.5" text-anchor="end">0</text><text x="30" y="695" text-anchor="end">50</text><text x="30" y="476.5" text-anchor="end">100</text><text x="30" y="258" text-anchor="end">150</text><text x="30" y="39.5" text-anchor="end">200</text></g><line class="gc-axis" x1="38" y1="910" x2="980" y2="910"/><g class="gc-xticks"><text x="154.9" y="926" text-anchor="middle">Licanius</text><text x="391" y="926" text-anchor="middle">Typia</text><text x="627" y="926" text-anchor="middle">Ajv</text><text x="863.1" y="926" text-anchor="middle">Zod</text></g><text class="gc-axis-label" x="38" y="26" text-anchor="start">Median time (ms)</text><text class="gc-axis-label" x="509" y="952" text-anchor="middle">Validator</text><g class="gc-series" data-series="time" style="--sc:var(--cat-0)"><rect x="78.7" y="679.1" width="152.3" height="230.9" rx="1.5"/><rect x="314.8" y="370.2" width="152.3" height="539.8" rx="1.5"/><rect x="550.9" y="265" width="152.3" height="645" rx="1.5"/><rect x="787" y="44.4" width="152.3" height="865.6" rx="1.5"/></g></g><g class="gc-export-legend"></g></svg>

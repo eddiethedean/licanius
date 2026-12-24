@@ -1,0 +1,1 @@
+{ rows: 1000000n, errorCount: 2006n, retained: 100, truncated: true }

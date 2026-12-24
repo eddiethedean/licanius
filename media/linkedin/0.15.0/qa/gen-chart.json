@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "command": "deliver",
+  "chart_type": "cartesian",
+  "quality": "showcase",
+  "errors": 0,
+  "warnings": 0,
+  "diagnostics": [],
+  "format": "svg",
+  "output": "data/chart.svg",
+  "bytes": {
+    "spec": 1039,
+    "svg": 11689
+  },
+  "sha256": {
+    "spec": "f9de78d1576b843af803a418cdc76ef86f37122d923454f7f64c5857b2fe9475",
+    "svg": "b663a937cd3c5227fcbacd2dc87be803ebc607699a6fa32215ae3302f4db23fd"
+  }
+}

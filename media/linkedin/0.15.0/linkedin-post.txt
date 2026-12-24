@@ -1,0 +1,28 @@
+🗡️ I brought Licanius to Node.js by reusing the Rust engine behind my Python package.
+
+On 1 million JSON rows, the Node.js package took a median of 52.8 ms.
+
+Licanius 0.15.0 is out, and for the first time I get to write this in a release post.
+
+npm install licanius
+
+My favorite line in the example below is this one.
+
+const report = Row.validateJson(bytes)
+
+I built a new API for JavaScript and TypeScript, but I’d already written the JSON reader and number parser in Rust. The Node.js addon calls the same code the Python package uses.
+
+That means I can validate a million rows straight from a buffer without first building a million JavaScript objects. And when I fix a bug in that parser, both packages get the fix.
+
+I timed the whole trip from UTF-8 bytes to a validation report on an Apple M4 Pro running Node.js 26.7.0.
+
+• Licanius — 52.8 ms
+• Typia — 123.5 ms
+• Ajv — 147.6 ms
+• Zod — 198.1 ms
+
+Those are median times. All four counted 2,006 errors across 1,003 invalid rows. The Typia, Ajv and Zod timings include JSON.parse() because I started with raw JSON.
+
+https://www.npmjs.com/package/licanius/v/0.15.0
+
+#Rust #NodeJS #TypeScript #Python #DataEngineering

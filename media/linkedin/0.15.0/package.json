@@ -1,0 +1,12 @@
+{
+  "name": "licanius-015-linkedin",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "check": "node epic/check.mjs graphic.html --width 1080 --height 1350 --json",
+    "render": "node epic/render.mjs graphic.html licanius-0.15.0-linkedin.png --width 1080 --height auto --scale 1"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
