@@ -166,13 +166,16 @@ publication of a new project. The workflow publishes the exact CI archives and
 checks the files downloaded from both registries. It stops on unexpected files or
 hash mismatches and resumes with only the missing files on a retry.
 
-For a new release, include these two lines in the protected annotated tag.
-Substitute the approved bundle's manifest digest and the successful CI run ID.
-Pushing that tag starts publication.
+For a new release, include the first two lines below in the protected annotated tag.
+When the Node package version matches the tag, also include the last two lines.
+Use the SHA-256 of each approved `manifest.json` and the corresponding successful
+workflow run ID. Pushing the tag starts publication.
 
 ```text
 Verified release manifest SHA-256 <approved-manifest-sha256>
 Release CI run: <approved-ci-run-id>
+Verified npm manifest SHA-256 <approved-node-manifest-sha256>
+Node candidate run: <approved-node-candidate-run-id>
 ```
 
 For an existing tag without a CI run ID in its annotation, use a manual run
@@ -185,6 +188,33 @@ gh workflow run coordinated-release.yml --ref main -f tag=v0.14.0 -f ci_run_id=5
 
 An authorized maintainer uses `-F publish=true` to upload after verification.
 Use the same tag, CI run and manifest when resuming a partial publication.
+
+### Trusted npm staging after bootstrap
+
+The [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
+`licanius` uses GitHub Actions, `eddiethedean/licanius`, `coordinated-release.yml`
+and the `pypi` environment. Keep direct publication and dist-tag management
+disabled. Only the separate npm job can request an OIDC token. It runs on
+hosted Linux without an npm secret.
+
+Before any upload, the workflow checks the Node candidate run on `main`, the
+tagged commit, the approved npm manifest, dependency locks and complete archive.
+An identical public version skips staging. A public mismatch stops the release.
+After the Python and Rust uploads succeed, the npm job rechecks the tag and
+tarball digest, then runs `npm stage publish` on those exact bytes.
+
+For a credential check on an existing combined release with retained CI
+artifacts, dispatch from `main` with the tag and `-F verify_npm_oidc=true`.
+Leave `publish` false. This tests package-scoped token exchange without
+uploading anything. Check the publisher status in npm Settings separately.
+
+An authorized maintainer completes [staged publishing](https://docs.npmjs.com/staged-publishing/)
+with two-factor authentication. Use `npm stage list licanius`, inspect the stage
+with `npm stage view <id>`, then use `npm stage download <id>` and compare the
+archive SHA-256 to the approved manifest. Only approve a matching stage with
+`npm stage approve <id>`. After an interruption, check existing stages and the
+public version before retrying. Finish with the public installation and docs
+checks below.
 
 ## Planned npm release gates
 

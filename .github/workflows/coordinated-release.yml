@@ -15,7 +15,11 @@ on:
         required: false
         type: string
       publish:
-        description: Upload verified files to crates.io and PyPI
+        description: Publish crates and Python packages, then stage npm for maintainer approval
+        type: boolean
+        default: false
+      verify_npm_oidc:
+        description: Test npm trusted publisher authentication without uploading any packages
         type: boolean
         default: false
 
@@ -37,6 +41,12 @@ jobs:
     runs-on: ubuntu-24.04
     environment: pypi
     timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      npm_run: ${{ steps.node.outputs.npm_run }}
+      npm_sha: ${{ steps.node.outputs.npm_sha }}
+      npm_public: ${{ steps.node.outputs.npm_public }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +65,10 @@ jobs:
         run: |
           python scripts/release_artifacts.py check-maintainer "$GITHUB_ACTOR" "$RELEASE_MAINTAINERS"
           python scripts/release_artifacts.py check-maintainer "$TRIGGERING_ACTOR" "$RELEASE_MAINTAINERS"
+          if [[ "${{ inputs.verify_npm_oidc }}" == true && "${{ inputs.publish }}" == true ]]; then
+            echo "Choose either the npm authentication test or publication" >&2
+            exit 1
+          fi
 
           tag="$REQUESTED_TAG"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -71,6 +85,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" --jq .merge_base_commit.sha)" = "$commit"
 
           message="$(jq -er .message <<< "$tag_data")"
+          printf '%s\n' "$message" > "$RUNNER_TEMP/approved-tag.txt"
           manifest_sha="$(sed -n 's/^Verified release manifest SHA-256 //p' <<< "$message")"
           [[ "$manifest_sha" =~ ^[0-9a-f]{64}$ ]]
           tag_run="$(sed -n 's/^Release CI run: //p' <<< "$message")"
@@ -90,6 +105,18 @@ jobs:
           ref: ${{ steps.release.outputs.commit }}
           path: release-source
           persist-credentials: false
+      - name: Verify the approved Node candidate and reconcile npm
+        id: node
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          python scripts/verify_npm_release.py --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" \
+            --message "$RUNNER_TEMP/approved-tag.txt" --source release-source
+          if [[ "${{ inputs.verify_npm_oidc }}" == true ]]; then
+            grep -q '^npm_run=' "$GITHUB_OUTPUT" || { echo "This tag has no npm release" >&2; exit 1; }
+          fi
       - name: Download the approved CI bundle
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,3 +162,56 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$RELEASE_COMMIT"
           python scripts/publish_distributions.py approved-bundle --tag "$RELEASE_TAG" \
             --commit "$RELEASE_COMMIT" --manifest-sha256 "$MANIFEST_SHA" --publish
+
+  npm:
+    needs: release
+    if: >-
+      needs.release.outputs.npm_run != '' &&
+      (inputs.verify_npm_oidc ||
+       ((github.event_name == 'push' || inputs.publish) && needs.release.outputs.npm_public == 'false'))
+    runs-on: ubuntu-24.04
+    environment: pypi
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Test package-scoped OIDC exchange without publishing
+        if: inputs.verify_npm_oidc
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const jwt = await core.getIDToken('npm:registry.npmjs.org')
+            const response = await fetch('https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/licanius', {
+              method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer ' + jwt }
+            })
+            if (!response.ok || !(await response.json()).token) {
+              throw new Error('npm OIDC exchange failed (HTTP ' + response.status + ')')
+            }
+            core.info('npm accepted the GitHub identity for licanius. No package uploaded.')
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: "!inputs.verify_npm_oidc"
+        with:
+          node-version: '26.7.0'
+      - name: Recheck the tag and download the exact verified tarball
+        if: "!inputs.verify_npm_oidc"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          NODE_RUN: ${{ needs.release.outputs.npm_run }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$RELEASE_COMMIT"
+          gh run download "$NODE_RUN" --repo "$GITHUB_REPOSITORY" --name node-release-candidate --dir node-dist
+      - name: Stage the approved archive using npm OIDC
+        if: "!inputs.verify_npm_oidc"
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          TARBALL_SHA: ${{ needs.release.outputs.npm_sha }}
+        run: |
+          test "$(npm --version)" = 11.19.0
+          archive="./node-dist/licanius-${RELEASE_TAG#v}.tgz"
+          printf '%s  %s\n' "$TARBALL_SHA" "$archive" | sha256sum -c
+          npm stage publish "$archive" --registry=https://registry.npmjs.org/ --access public --ignore-scripts
+          echo "Review the staged licanius $RELEASE_TAG tarball ($TARBALL_SHA) and approve it with npm 2FA." >> "$GITHUB_STEP_SUMMARY"
