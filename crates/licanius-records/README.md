@@ -1,5 +1,7 @@
 # licanius.records
 
+The [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md) covers `licanius.records==0.16.0`. The registry command below installs 0.15.0.
+
 Native validation for Python dictionaries and nested records in Licanius. Install `licanius.records` for standalone use. It pulls in matching `licanius.api` declarations and reports. The `licanius` facade also installs this adapter. Use `read_one()` for one dict, `read()` for an iterable of dicts or subclass `Reader` for a custom source.
 
 ```sh

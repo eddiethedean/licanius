@@ -1,14 +1,16 @@
 # Licanius for Node.js
 
-Define models in JavaScript or TypeScript, or load an exported Licanius version 1 contract to validate CPU Arrow data, JavaScript records and JSON. The Rust addon ships in the npm tarball. The IPC route needs no Apache Arrow JS installation. The table route uses the optional `apache-arrow@21.2.0` peer.
+Define a model in JavaScript or TypeScript and share it with Python. Version 0.16.0 adds columns, synchronous record readers, contract export and normalization across records, columns, JSON and Arrow. The npm tarball bundles the Rust addon.
 
 ## Install
+
+For the new examples use a build of this branch, or run `npm install licanius@0.16.0` after publication. See the [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md). To install the previous release, run
 
 ```sh
 npm install licanius@0.15.0
 ```
 
-Use Node.js 22.14+ within 22.x, 24.x or 26.x on Linux x64 or ARM64 with glibc 2.28+, macOS 15+ on Apple Silicon, or Windows x64. For `validateTable` only, also run `npm install apache-arrow@21.2.0`.
+Use Node.js 22.14+ within 22.x, 24.x or 26.x on Linux x64 or ARM64 with glibc 2.28+, macOS 15+ on Apple Silicon, or Windows x64. For `validateTable` and `normalizeTable`, also run `npm install apache-arrow@21.2.0`.
 
 ## Validate your first records
 
@@ -26,16 +28,40 @@ console.log(report.status, report.errorCount); // invalid 1n
 console.log(report.errors[0].row, report.errors[0].code); // 1n lower_bound
 ```
 
+## Convert and normalize in 0.16.0
+
+Use `validateRecords` with `coerce: true` to check conversion without producing rows. Use `normalizeRecords` for a new array. The default output uses declared names. Choose `names: 'alias'` to feed an external-only alias back to the same plan.
+
+```js
+import assert from 'node:assert/strict';
+import { lc, loadContract } from 'licanius';
+
+const Order = lc.objectEntries([
+  ['order_id', lc.uint64().alias('orderId', { accept: ['id'] })],
+]);
+const plan = loadContract(Order.exportContract());
+const rows = [{ id: '9007199254740993' }];
+assert.equal(plan.validateRecords(rows).valid, false);
+const { report, output } = plan.normalizeRecords(rows, { coerce: true, names: 'alias' });
+report.raiseForErrors();
+assert.equal(output[0].orderId, 9007199254740993n);
+assert.equal(plan.validateRecords(output).valid, true);
+```
+
 ## Choose an input
 
 | Method | Input | Limits on schema support |
 |---|---|---|
 | `validateRecord` / `validateRecords` | One plain object or a dense array of records | Use `bigint` for 64-bit integers. Binary fields accept byte views. |
-| `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary fields are unsupported. |
+| `validateColumns` | Object of equally long arrays | Even ignored columns must match the length. |
+| `readRecords(source).validate()` | Synchronous iterable or factory | Use a factory for a fresh iterator on each pass. |
+| `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary accepts only null on a nullable field. Other tokens give `type_mismatch`. |
 | `validateIpc` | One Arrow IPC stream | Use this for exact decimals, temporal and encoded layouts. |
 | `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#arrow). |
 
-Check `report.status` before using the count. A `valid` scan has `errorCount === 0n`. An `invalid` report contains a count and capped findings. An `unsupported` report has `errorCount === null` and `stage === null`. Inspect `report.unsupported.feature` to choose another input route. For example, records and JSON cannot execute Arrow-only storage, predicates or dataset rules. Node checks schema support before reading input. For example, a binary field makes `validateJson` return `unsupported` even for malformed JSON. An unsupported report gives no assurance about the syntax of the input.
+Check `report.status`. A valid scan has `errorCount === 0n`. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
+
+Use the matching `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc` or `normalizeTable` method for output. An invalid or unsupported report comes with null output. For `extra_field`, read the unexpected key from `sourceName`. The path identifies its parent.
 
 [Quickstart](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.15.0/)
 
@@ -103,7 +129,7 @@ Use `minLength`, `maxLength` and `exactLength` for code points, bytes or list el
 
 An object snapshots its field mapping in JavaScript own property order. Use enumerable string keys and schema values. Membership rules snapshot their arrays and binary values. Invalid literal types, getters, proxy mappings and incompatible declarations fail during construction or compilation. The native compiler checks combined constraints before input access.
 
-Compilation expands reused fields by value and applies the same `limits` as `loadContract`. The temporary version 1 JSON string and UTF-8 buffer are JavaScript allocations. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. For temporal, decimal, encoded, predicate, dataset and other declarations outside the builder subset, use `loadContract` with a portable contract.
+Compilation expands reused fields by value and applies the same `limits` as `loadContract`. The temporary version 1 JSON string and UTF-8 buffer are JavaScript allocations. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. In 0.16.0, use `lc.objectEntries` for explicit key order, `.exclude('ignore')` for projection and `.jsonFormat()` to decode a struct or list field in records or columns. Declare exact layouts directly with builders such as `lc.date32()`, `lc.timestamp('us', 'UTC')`, `lc.decimal128(12, 2)` and `lc.int32().dictionary('int8')`. Pass portable v1 rule arrays to `compile({ predicates, datasetRules })`.
 
 ## Loading a portable contract
 

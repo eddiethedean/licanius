@@ -10,11 +10,13 @@
 
 **Validate batches in Python, JavaScript and TypeScript.**
 
-Define a schema in your application or export a Python model for Node.js. Check records, UTF-8 JSON and CPU Arrow data with exact failure counts and an ordered sample of issues. Python also supports column input and optional conversion.
+Define a schema once and validate records, columns, UTF-8 JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. In 0.16.0, Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
 [Documentation](https://licanius.readthedocs.io/en/v0.15.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.15.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.15.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.15.0/docs/BENCHMARKS/)
 
 ## Install
+
+For the 0.16.0 examples, use matching builds from this branch. After publication, install `licanius@0.16.0` with npm or `licanius==0.16.0` with pip. The [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md) lists the target packages and installation commands. The commands below install the previous release.
 
 Licanius 0.15.0 is available on [PyPI](https://pypi.org/project/licanius/0.15.0/), [crates.io](https://crates.io/crates/licanius-core/0.15.0) and [npm](https://www.npmjs.com/package/licanius/v/0.15.0). [Release checksums](https://github.com/eddiethedean/licanius/releases/tag/v0.15.0)
 
@@ -22,7 +24,7 @@ Licanius 0.15.0 is available on [PyPI](https://pypi.org/project/licanius/0.15.0/
 npm install licanius@0.15.0
 ```
 
-Use Node.js 22.14 or later in the 22.x line, 24.x or 26.x. Only `validateTable` needs `apache-arrow@21.2.0`. [Node platforms and installation](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#nodejs)
+Use Node.js 22.14 or later in the 22.x line, 24.x or 26.x. Both `validateTable` and `normalizeTable` need `apache-arrow@21.2.0`. [Node platforms and installation](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/INSTALL/#nodejs)
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.15.0"
@@ -46,6 +48,20 @@ console.log(report.errorCount, report.errors[0].path); // 1n [ 'quantity' ]
 ```
 
 Use `bigint` for 64-bit integers in records. In TypeScript, `type OrderRow = lc.Infer<typeof Order>` infers the row type. [TypeScript example](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/#typescript) · [Reuse a Python contract](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/CONTRACTS/#load-in-nodejs) · [Reports and unsupported inputs](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#reports)
+
+### Normalize JavaScript columns in 0.16.0
+
+Keep identifiers as strings until conversion so a JavaScript Number cannot round them. A bad value anywhere in the batch leaves `output` null.
+
+```js
+import { lc } from 'licanius';
+
+const Order = lc.object({ id: lc.uint64() });
+const input = { id: ['9007199254740993'] };
+const { report, output } = Order.normalizeColumns(input, { coerce: true });
+report.raiseForErrors();
+console.log(output.id[0]); // 9007199254740993n
+```
 
 ## <a name="quick-start"></a>Read a source
 
@@ -157,7 +173,7 @@ except lc.ValidationError as exc:
 - **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for a schema check on Arrow or a column-name failure on columns, `data` for a completed scan and `None` for an unsupported request.
 - **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked. An unsupported request examines zero rows and has `error_count=None`.
 - **Samples.** `errors` keeps the first `max_errors` issues in a fixed order, and `truncated` tells you more were found. Each issue has a `row`, `field`, `path`, `code` and `message`, and `render_path()` prints nested paths such as `products[1].quantity`.
-- **Summaries.** With `summarize=True`, Arrow calls and records or columns calls without an embedded decoder count every issue by field and code in `failure_summary`. JSON calls and records or columns calls with an embedded decoder return an unsupported report for that option.
+- **Summaries.** Pass `options=lc.ValidationOptions(summarize=True)` for exact counts by field and code in `failure_summary`, even with `max_errors=0`. This works on Arrow, records, columns and, from 0.16.0, standalone JSON. Embedded JSON decoders still return an unsupported report for summaries.
 - **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
 - **Errors.** `raise_for_errors()` raises `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for a capability gap. Each exception carries the report.
 

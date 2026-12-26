@@ -1,5 +1,7 @@
 # licanius.columns
 
+The [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md) covers `licanius.columns==0.16.0`. The registry command below installs 0.15.0.
+
 Validate a Python dict of named, equal-length lists or tuples. Install the standalone adapter with its matching `licanius.api` dependency, or install the `licanius` facade to get both records and columns support.
 
 ```sh

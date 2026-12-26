@@ -1,5 +1,7 @@
 # licanius.arrow
 
+The [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md) covers `licanius.arrow==0.16.0`. The registry command below installs 0.15.0.
+
 Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
 
 For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.15.0"`. Use this route on Windows ARM64.
