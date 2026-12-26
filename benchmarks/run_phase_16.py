@@ -134,8 +134,18 @@ def control(folder, size, density, mode, repeats):
         emit("node", result)
     assert lc.export_contract(lc.load_contract((folder / "node.json").read_bytes())) == artifact
     if not failures:
-        with pa.ipc.open_stream(str(folder / "node.arrow")) as source:
-            check_arrow(source.read_all())
+        check_node_ipc(folder, repeats, check_arrow)
+
+
+def check_node_ipc(folder, repeats, check_arrow):
+    # Read one output at a time after the timed Node process has exited.
+    for summarize in (0, 1):
+        for cap in (0, 100):
+            for repeat in range(repeats):
+                path = folder / f"node-{summarize}-{cap}-{repeat}.arrow"
+                with pa.ipc.open_stream(str(path)) as source:
+                    check_arrow(source.read_all())
+                path.unlink()
 
 
 if __name__ == "__main__":

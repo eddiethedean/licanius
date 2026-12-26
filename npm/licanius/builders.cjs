@@ -51,7 +51,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     }
     if (/^(date|time|duration|decimal)/.test(kind)) {
       if (typeof value !== 'bigint' || BigInt.asIntN(320, value) !== value) invalid('Expected exact BigInt');
-      const tag = BigInt.asIntN(64, value) === value ? 'i64' : BigInt.asUintN(64, value) === value ? 'u64' : 'integer';
+      const tag = BigInt.asIntN(64, value) === value ? 'i64' : 'integer';
       return { kind: kind.startsWith('decimal') ? 'coefficient' : 'ticks', value: { kind: tag, value: String(value) } };
     }
     if (kind === 'bool') {

@@ -211,7 +211,8 @@ impl Parser<'_, '_, '_> {
         }
         self.workspace.close_object_keys(keys);
         self.reader = start;
-        self.scan.finish_names(fields, base, location)
+        self.scan.finish_names(base, fields.len());
+        Ok(())
     }
 
     fn node(&mut self, node: &Node, location: Location, base: usize) -> Result<()> {

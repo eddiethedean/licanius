@@ -51,7 +51,7 @@ for (const route of ['Records', 'Iterator', 'Columns', 'Json', 'Ipc']) {
       const { output } = result;
       if (normalize) {
         if (density !== 'valid') assert.equal(output, null);
-        else if (route === 'Ipc') fs.writeFileSync(join(dir, 'node.arrow'), output);
+        else if (route === 'Ipc') fs.writeFileSync(join(dir, `node-${Number(summarize)}-${maxErrors}-${repeat}.arrow`), output);
         else {
           const columns = route === 'Columns';
           const list = columns ? output.order_id : output;

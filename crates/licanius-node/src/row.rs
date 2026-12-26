@@ -98,6 +98,8 @@ const UNSEEN: u8 = 0;
 const READ: u8 = 1;
 const FORBIDDEN: u8 = 2;
 const DUPLICATE: u8 = 3;
+const REPORT_NEXT: u8 = 4;
+const REPORTED: u8 = 5;
 
 // Exact counts by root field, then code. The final group holds findings
 // without a field. Row and JSON findings include the naming codes that the
@@ -152,7 +154,7 @@ impl Location {
 struct Sample {
     row: u64,
     location: Location,
-    extra_name: Option<CapturedName>,
+    source_name: Option<CapturedName>,
     code: ErrorCode,
     sequence: u64,
 }
@@ -363,25 +365,14 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Record one finding per conflicting field and leave the others unread.
-    pub fn finish_names(
-        &mut self,
-        fields: &[licanius_core::nested::Field],
-        base: usize,
-        location: Location,
-    ) -> Result<()> {
-        for (index, field) in fields.iter().enumerate() {
-            let code = match self.seen[base + index] {
-                FORBIDDEN => ErrorCode::ForbiddenName,
-                DUPLICATE => ErrorCode::DuplicateField,
-                _ => {
-                    self.seen[base + index] = UNSEEN;
-                    continue;
-                }
-            };
-            self.record(location.field(field.name_id, index), code)?;
+    // Keep conflicts for the value pass, where the original spelling is
+    // available without reserving another name buffer per field.
+    pub fn finish_names(&mut self, base: usize, len: usize) {
+        for state in &mut self.seen[base..base + len] {
+            if *state == READ {
+                *state = UNSEEN;
+            }
         }
-        Ok(())
     }
 
     pub fn bindings(&self, node: &licanius_core::nested::Node, root: bool) -> &'a Bindings {
@@ -428,15 +419,24 @@ impl<'a> Scan<'a> {
                         Ok(Some((index, child(index))))
                     }
                     READ => self.request_replay(),
+                    DUPLICATE => {
+                        self.seen[base + index] = REPORT_NEXT;
+                        Ok(None)
+                    }
+                    REPORT_NEXT => {
+                        self.seen[base + index] = REPORTED;
+                        self.add(child(index), ErrorCode::DuplicateField, Some(key))?;
+                        Ok(None)
+                    }
                     // One naming error replaces the field's value checks.
                     _ => Ok(None),
                 }
             }
             NameBinding::Forbidden(index) => {
                 match self.seen[base + index] {
-                    UNSEEN => {
-                        self.seen[base + index] = FORBIDDEN;
-                        self.record(child(index), ErrorCode::ForbiddenName)?;
+                    UNSEEN | FORBIDDEN => {
+                        self.seen[base + index] = REPORTED;
+                        self.add(child(index), ErrorCode::ForbiddenName, Some(key))?;
                     }
                     READ => return self.request_replay(),
                     _ => {}
@@ -511,7 +511,7 @@ impl<'a> Scan<'a> {
         Ok(())
     }
 
-    fn add(&mut self, location: Location, code: ErrorCode, extra: Option<&str>) -> Result<()> {
+    fn add(&mut self, location: Location, code: ErrorCode, source: Option<&str>) -> Result<()> {
         self.count = self
             .count
             .checked_add(1)
@@ -531,14 +531,14 @@ impl<'a> Scan<'a> {
             row: self.row,
             location,
             code,
-            extra_name: None,
+            source_name: None,
             sequence: self.count,
         };
         let full = self.samples.len() == self.cap;
         if full && self.samples.peek().is_some_and(|last| &sample >= last) {
             return Ok(());
         }
-        sample.extra_name = extra.map(CapturedName::new);
+        sample.source_name = source.map(CapturedName::new);
         if full {
             *self.samples.peek_mut().expect("full sample heap") = sample;
         } else {
@@ -724,13 +724,13 @@ impl<'a> Scan<'a> {
         }
         // Only fixed field paths can share templates. Match the full
         // declaration path before any name truncation. A fallback row
-        // with an extra name or a non-field path disables compaction.
+        // with a source name or a non-field path disables compaction.
         let samples = self.samples.into_sorted_vec();
         let compact = used_issue_batch
             && samples.len() >= 8
             && samples.iter().all(|sample| {
                 sample.location.field.is_some()
-                    && sample.extra_name.is_none()
+                    && sample.source_name.is_none()
                     && sample.location.parts[..sample.location.depth]
                         .iter()
                         .all(|part| matches!(part, Segment::Field(_)))
@@ -767,8 +767,8 @@ impl<'a> Scan<'a> {
                 }
                 refs.push(next as u32);
             }
-            let extra = sample.extra_name.as_ref();
-            let scope = if extra.is_some() {
+            let extra = sample.code == ErrorCode::ExtraField;
+            let scope = if extra {
                 "row"
             } else if sample.location.rule.is_some() && sample.location.depth != 0 {
                 "item"
@@ -780,7 +780,7 @@ impl<'a> Scan<'a> {
             let mut issue = Issue::new(
                 self.contract,
                 Some(sample.row),
-                sample.location.field.filter(|_| extra.is_none()),
+                sample.location.field.filter(|_| !extra),
                 if sample.location.malformed {
                     "invalid_json"
                 } else {
@@ -803,7 +803,10 @@ impl<'a> Scan<'a> {
                     Segment::Extra | Segment::Empty => None,
                 });
             (issue.path, issue.path_truncated) = report::bounded_path(parts);
-            issue.source_name = extra.map(|name| name.display().to_owned());
+            issue.source_name = sample
+                .source_name
+                .as_ref()
+                .map(|name| name.display().to_owned());
             report.errors.push(issue);
         }
         if compact {

@@ -30,6 +30,14 @@ def phase16(target: Path) -> None:
 
     (target / "phase16-arrow-fields.json").write_bytes(lc.export_contract(ArrowFields.compile()))
 
+    class DecimalBounds(lc.arrow.Model):
+        a: Annotated[Decimal, lc.arrow.Decimal128(20, 2), lc.Eq(lc.Coefficient(9223372036854775807))]
+        b: Annotated[Decimal, lc.arrow.Decimal128(20, 2), lc.Eq(lc.Coefficient(9223372036854775808))]
+        c: Annotated[Decimal, lc.arrow.Decimal128(20, 2), lc.Eq(lc.Coefficient(18446744073709551615))]
+        d: Annotated[Decimal, lc.arrow.Decimal128(20, 2), lc.Eq(lc.Coefficient(18446744073709551616))]
+
+    (target / "decimal-bounds.json").write_bytes(lc.export_contract(DecimalBounds.compile()))
+
     class Order(lc.ValidationModel):
         order_id: Annotated[lc.UInt64, lc.Ge(1)]
 

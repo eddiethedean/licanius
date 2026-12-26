@@ -1144,3 +1144,38 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
     }
   }
 }
+
+{
+  const decimal = lc.decimal128(20, 2);
+  const schema = lc.object({
+    a: decimal.eq(2n ** 63n - 1n), b: decimal.eq(2n ** 63n),
+    c: decimal.eq(2n ** 64n - 1n), d: decimal.eq(2n ** 64n),
+  }).compile({ name: 'DecimalBounds' });
+  const expected = readFileSync(join(process.argv[2], 'decimal-bounds.json'));
+  assert.deepEqual(schema.exportContract(), expected);
+  assert.deepEqual(loadContract(expected).exportContract(), expected);
+}
+
+for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
+  const expected = readFileSync(join(process.argv[2], file));
+  const input = JSON.parse(expected);
+  for (const field of input.root.fields) {
+    if (input.family === 'arrow') delete field.family;
+    else field.family = 'base';
+  }
+  assert.deepEqual(loadContract(Buffer.from(JSON.stringify(input))).exportContract(), expected);
+}
+
+{
+  const model = lc.object({ x: lc.int32().alias('X', { accept: ['alt'] }) }).compile();
+  const rows = [{ X: 1, alt: 2 }, { alt: 2, X: 1 }, { x: 1 }, { X: 1, x: 2 }];
+  for (const report of [model.validateRecords(rows), model.validateJson(JSON.stringify(rows))]) {
+    assert.equal(report.errorCount, 4n);
+    assert.deepEqual(report.errors.map(e => [e.row, e.field, e.path, e.code, e.sourceName]), [
+      [0n, 'x', ['x'], 'duplicate_field', 'alt'],
+      [1n, 'x', ['x'], 'duplicate_field', 'X'],
+      [2n, 'x', ['x'], 'forbidden_name', 'x'],
+      [3n, 'x', ['x'], 'forbidden_name', 'x'],
+    ]);
+  }
+}

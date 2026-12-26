@@ -353,7 +353,7 @@ fn walk<'env>(
                 for position in (1..members.len()).step_by(2) {
                     scan.resolve_name(bindings, base, &get::<String>(&members, position)?);
                 }
-                scan.finish_names(fields, base, location)?;
+                scan.finish_names(base, fields.len());
             }
             for position in (1..members.len()).step_by(2) {
                 let key: String = get(&members, position)?;

@@ -95,7 +95,7 @@ fn required<'a>(entry: &'a Object, key: &str) -> Result<&'a Value> {
 
 pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     let mut budget = Budget::new(limits);
-    let parsed = budget.parse(input)?;
+    let mut parsed = budget.parse(input)?;
     let envelope = object(&parsed)?;
     if required(envelope, "version")?.as_u64() != Some(1) {
         return Err(fail(
@@ -120,13 +120,16 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         return Err(schema("invalid portable contract format"));
     }
     budget.check_metadata(&parsed)?;
-    let model_name = text(&envelope["model_name"])?;
-    let root_family = family(&envelope["family"])?;
+
+    let root_family = family(&envelope["family"])?.to_owned();
     let root = object(&envelope["root"])?;
     if tag(root)? != "struct" {
         return Err(schema("contract root must be a struct"));
     }
-    check_families(root, root_family, false, 1)?;
+    canonicalize_families(&mut parsed["root"], &root_family, false, 1)?;
+    let envelope = object(&parsed)?;
+    let model_name = text(&envelope["model_name"])?;
+    let root = object(&envelope["root"])?;
     let active = required(root, "fields")?;
     let nested = array(active)?
         .iter()
@@ -249,14 +252,28 @@ fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result
     })
 }
 
-fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) -> Result<()> {
+fn canonicalize_families(
+    entry: &mut Value,
+    context: &str,
+    in_json: bool,
+    depth: usize,
+) -> Result<()> {
     if depth > 16 {
         return Err(schema("contract exceeds the expanded schema limit"));
     }
     let typed = entry.get("typed_dict").and_then(Value::as_bool) == Some(true);
+    if entry.get("family").and_then(Value::as_str) == Some("base") && depth > 1 {
+        entry.as_object_mut().unwrap().remove("family");
+    }
     for key in ["fields", "excluded"] {
-        for field in array(required(entry, key)?)? {
-            let field = object(field)?;
+        let fields = entry
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| schema("expected field array"))?;
+        for field in fields {
+            let field = field
+                .as_object_mut()
+                .ok_or_else(|| schema("expected field object"))?;
             let declared = field.get("family").map(family).transpose()?;
             if let Some(declared) = declared
                 && declared != "base"
@@ -295,12 +312,18 @@ fn check_families(entry: &Object, context: &str, in_json: bool, depth: usize) ->
                 if family.is_some_and(|name| name != context && !(json && name == "json")) {
                     return Err(schema("nested struct is outside its declared model family"));
                 }
-                check_families(
-                    child,
-                    family.unwrap_or(context),
-                    json && family.is_none(),
-                    levels,
-                )?;
+                let context = family.unwrap_or(context).to_owned();
+                let in_json = json && family.is_none();
+                let mut nested = field.get_mut("type").unwrap();
+                for _ in depth + 1..levels {
+                    nested = &mut nested["item"]["type"];
+                }
+                canonicalize_families(nested, &context, in_json, levels)?;
+            }
+            if inferred_arrow {
+                field.insert("family".into(), Value::from("arrow"));
+            } else if field.get("family").and_then(Value::as_str) == Some("base") {
+                field.remove("family");
             }
         }
     }
