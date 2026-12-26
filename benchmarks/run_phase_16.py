@@ -143,7 +143,7 @@ def check_node_ipc(folder, repeats, check_arrow):
         for cap in (0, 100):
             for repeat in range(repeats):
                 path = folder / f"node-{summarize}-{cap}-{repeat}.arrow"
-                with pa.ipc.open_stream(str(path)) as source:
+                with path.open("rb") as stream, pa.ipc.open_stream(stream) as source:
                     check_arrow(source.read_all())
                 path.unlink()
 
