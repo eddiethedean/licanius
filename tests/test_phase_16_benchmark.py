@@ -16,7 +16,7 @@ def test_node_ipc_checks_every_sample(tmp_path, bad_first):
                 value = -1 if bad_first and (summary, cap, repeat) == (0, 0, 0) else 1
                 table = pa.table({"id": [value]})
                 path = tmp_path / f"node-{summary}-{cap}-{repeat}.arrow"
-                with pa.ipc.new_stream(str(path), table.schema) as writer:
+                with path.open("wb") as stream, pa.ipc.new_stream(stream, table.schema) as writer:
                     writer.write_table(table)
 
     def check(table):
