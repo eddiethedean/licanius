@@ -90,7 +90,7 @@ assert.equal(Alias.validateJson('[{"extra":false,"entry":{"X":3}}]').valid, true
 assert.throws(() => Alias.validateJson('[{"extra":{"a":0,"a":1},"entry":{"X":3}}]'), { code: 'invalid_json' });
 const aliases = Alias.validateJson('[{"entry":{"y":0,"x":-1}}]');
 assert.deepEqual(aliases.errors.map(e => [e.path, e.code]), [
-  [['entry', 'x'], 'forbidden_name'], [['entry', 'y'], 'extra_field'],
+  [['entry', 'x'], 'forbidden_name'], [['entry'], 'extra_field'],
 ]);
 
 // A naming error replaces every value finding for its field, in any key
@@ -133,7 +133,7 @@ const namingFindings = [
   [3n, 'strict', 'duplicate_field'],
   [4n, 'strict', 'forbidden_name'],
   [5n, 'strict', 'forbidden_name'], [5n, 'child', 'x', 'forbidden_name'], [5n, 'last', 'lower_bound'],
-  [6n, 'child', 'x', 'forbidden_name'], [6n, 'other', 'extra_field'],
+  [6n, 'child', 'x', 'forbidden_name'], [6n, 'extra_field'],
 ];
 const namingSummary = [
   ['strict', 'duplicate_field', 1n], ['strict', 'forbidden_name', 4n], ['open', 'duplicate_field', 2n],
@@ -187,7 +187,7 @@ const expectedMixed = [
   [1365n, 'sequence', 'out_of_range'], [1365n, 'value', 'non_finite'], [1365n, 'active', 'null_not_allowed'],
   [1366n, 'sequence', 'type_mismatch'], [1366n, 'value', 'missing_field'],
   [1367n, 'sequence', 'type_mismatch'], [1367n, 'value', 'type_mismatch'],
-  [1368n, 'other', 'extra_field'],
+  [1368n, 'extra_field'],
   [2799n, 'sequence', 'null_not_allowed'], [2799n, 'value', 'non_finite'], [2799n, 'active', 'type_mismatch'],
 ];
 for (const maxErrors of [0, 1, 7, 100]) {
@@ -273,7 +273,7 @@ const trustedExpected = [
   [1n, 'id', 'lower_bound'], [1n, 'score', 'upper_bound'],
   [3n, 'id', 'type_mismatch'], [3n, 'score', 'lower_bound'], [3n, 'active', 'type_mismatch'],
   [4n, 'id', 'lower_bound'], [4n, 'score', 'type_mismatch'],
-  [5n, 'id', 'lower_bound'], [5n, 'score', 'missing_field'], [6n, 'x', 'extra_field'],
+  [5n, 'id', 'lower_bound'], [5n, 'score', 'missing_field'], [6n, 'extra_field'],
   [7n, 'invalid_row'], [9n, 'id', 'out_of_range'], [9n, 'score', 'non_finite'],
   [10n, 'active', 'null_not_allowed'],
 ];
@@ -390,7 +390,7 @@ function checkTrustedNestedValues() {
   assert.deepEqual(report.errors.map(e => [e.row, ...e.path, e.code]), [
     [1n, 'items', 1, 'sku', 'invalid_unicode'],
     [2n, 'items', 0, 'sku', 'missing_field'],
-    [3n, 'items', 0, 'extra', 'extra_field'],
+    [3n, 'items', 0, 'extra_field'],
     [4n, 'id', 'out_of_range'],
   ]);
   const accessor = { get sku() { assert.fail('nested getter read'); }, qty: 4n };
@@ -478,7 +478,7 @@ assert.deepEqual(labels.validateRecords(labelRows, { trusted: true }).errors.map
   e => [e.row, e.path[0], e.code]), [
   [256n, 'name', 'min_length'], [256n, 'city', 'min_length'],
   [512n, 'name', 'invalid_unicode'], [512n, 'city', 'invalid_unicode'],
-  [769n, 'city', 'missing_field'], [769n, 'other', 'extra_field'],
+  [769n, 'city', 'missing_field'], [769n, undefined, 'extra_field'],
   [1024n, 'city', 'min_length'],
 ]);
 for (const width of [1, 8, 9]) {
@@ -946,7 +946,8 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
     for (const report of [model.validateRecords([{ m }], opts), model.validateColumns({ m: [m] }, opts),
       model.validateJson(JSON.stringify([{ m }]), opts)]) {
       assert.deepEqual(report.failureSummary.map(g => [g.field, g.code, g.count]), [[null, 'extra_field', 1n]]);
-      assert.deepEqual(report.errors.map(e => e.path), maxErrors ? [['m', 'z']] : []);
+      assert.deepEqual(report.errors.map(e => [e.path, e.scope, e.field, e.fieldIndex, e.sourceName]),
+        maxErrors ? [[['m'], 'row', null, null, 'z']] : []);
     }
   }
 }
@@ -1038,4 +1039,53 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
   const owned = model.readRecords(() => [][Symbol.iterator](), { release() { released++; } });
   assert.equal(owned.validate().valid, true);
   assert.equal(released, 1);
+}
+
+// Compare independently authored declarations with the installed Python export.
+{
+  const expected = readFileSync(join(process.argv[2], 'phase16-arrow-fields.json'));
+  const schema = lc.object({
+    text: lc.largeString(), blob: lc.largeBinary(),
+    labels: lc.list(lc.list(lc.largeString())), amounts: lc.list(lc.decimal32(7, 2)),
+  }).compile({ name: 'ArrowFields' });
+  assert.deepEqual(schema.exportContract(), expected);
+  assert.deepEqual(loadContract(expected).exportContract(), expected);
+  for (const encoded of [lc.int32().dictionary('int8'), lc.int32().runEnd('int16')]) {
+    assert.equal(lc.object({ x: encoded }).validateRecord({ x: 1 }).valid, true);
+    for (const x of [lc.list(encoded), lc.object({ value: encoded })]) {
+      assert.throws(() => lc.object({ x }).compile(), { code: 'invalid_contract' });
+    }
+  }
+}
+{
+  const payload = lc.object({ x: lc.int32() }).jsonFormat();
+  const nested = lc.object({ payload });
+  let opens = 0;
+  const overlap = lc.object({ outer: nested.jsonFormat() });
+  assert.throws(() => overlap.readRecords(() => { opens++; return []; }).validate(),
+    { code: 'invalid_contract' });
+  assert.equal(opens, 0);
+  const model = lc.object({ outer: nested, sibling: payload });
+  assert.equal(model.validateRecord({ outer: { payload: '{"x":1}' }, sibling: '{"x":2}' }).valid, true);
+  for (const reason of [model.checkSupport('json').reason, model.estimateWorkspace('json').reason,
+    model.validateJson('[]').unsupported, model.normalizeJson('[]').report.unsupported]) {
+    assert.equal(reason.feature, 'embedded_format');
+    assert.deepEqual(reason.path, ['outer', 'payload']);
+  }
+}
+{
+  const model = lc.object({ i: lc.int32(), f: lc.float64(), b: lc.boolean(), d: lc.date32(), t: lc.string() });
+  const row = Object.fromEntries(['i', 'f', 'b', 'd', 't'].map(k => [k, '\ud800']));
+  const columns = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, [v]]));
+  for (const coerce of [false, true]) {
+    const code = coerce ? 'invalid_token' : 'type_mismatch';
+    for (const result of [model.normalizeRecord(row, { coerce }), model.normalizeColumns(columns, { coerce }),
+      model.normalizeJson(JSON.stringify([row]), { coerce })]) {
+      assert.equal(result.output, null);
+      assert.equal(result.report.errorCount, 5n);
+      assert.deepEqual(result.report.errors.map(e => e.code), [code, code, code, code, 'invalid_unicode']);
+    }
+  }
+  const extra = lc.object({ x: lc.int32() }).validateColumns({ x: [1], z: [2] });
+  assert.deepEqual(extra.errors.map(e => [e.path, e.field, e.sourceName]), [[[], null, 'z']]);
 }

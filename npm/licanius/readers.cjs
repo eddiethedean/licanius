@@ -209,10 +209,9 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     function issue(fieldIndex, field, code, sourceName) {
       count++;
       if (errors.length < validation.maxErrors) {
-        const name = field ?? sourceName;
-        const clipped = clip(name);
-        errors.push({ fieldIndex, field: clip(field), scope: 'schema', code,
-          path: [clipped], pathTruncated: clipped !== name, sourceName: clip(sourceName) });
+        const clipped = clip(field);
+        errors.push({ fieldIndex, field: clipped, scope: 'schema', code,
+          path: field === null ? [] : [clipped], pathTruncated: clipped !== field, sourceName: clip(sourceName) });
       }
       if (validation.summarize) {
         if (field === null && groups.at(-1)?.field === null) groups.at(-1).count++;

@@ -495,6 +495,10 @@ fn scalar<'env>(
     let field = scan.contract.schema.field(index).expect("compiled field");
     let ty = field.spec().primitive;
     let value_type = value.get_type()?;
+    // Snapshot tag 2 preserves an unpaired surrogate without lossy UTF-8 conversion.
+    if scan.coerce && !ty.is_variable() && matches!(container, Some((2, _))) {
+        return Ok(Some(InvalidToken));
+    }
     if let Some(rules) = scan.contract.schema.exact_rules(index) {
         if let Some((9, descriptor)) = &container {
             let format: String = get(descriptor, 1)?;

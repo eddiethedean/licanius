@@ -361,7 +361,11 @@ impl Parser<'_, '_, '_> {
             }
             let result = self.reader.parse_string(&mut self.workspace, false)?;
             if result.invalid_unicode.is_some() {
-                return Ok(Some(ErrorCode::InvalidUnicode));
+                return Ok(Some(if primitive.is_text() {
+                    ErrorCode::InvalidUnicode
+                } else {
+                    ErrorCode::InvalidToken
+                }));
             }
             let value = std::str::from_utf8(&self.workspace.string_scratch)
                 .map_err(|_| fail("invalid_json", "invalid UTF-8 in string"))?;

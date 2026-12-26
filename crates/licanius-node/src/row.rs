@@ -215,7 +215,7 @@ impl<'a> Scan<'a> {
         options: &RowOptions,
         input_workspace: usize,
     ) -> Result<(usize, usize)> {
-        let input_workspace = if contract.host.embedded {
+        let input_workspace = if contract.host.embedded.is_some() {
             let (strings, keys, frames) =
                 licanius_engine::json_reader::ReaderWorkspace::planned_bytes()
                     .ok_or(CoreError::WorkspaceOverflow)?;
@@ -286,6 +286,7 @@ impl<'a> Scan<'a> {
             embedded_parser: contract
                 .host
                 .embedded
+                .is_some()
                 .then(licanius_engine::json_reader::ReaderWorkspace::try_new)
                 .transpose()
                 .map_err(|_| allocation_error())?,
@@ -340,7 +341,7 @@ impl<'a> Scan<'a> {
     /// Resolve aliases on replay, or immediately if a tentative subtree
     /// might invoke a decoder with its own fatal input limits.
     pub fn names_first(&self, bindings: &Bindings) -> bool {
-        (self.names_first || self.contract.host.embedded)
+        (self.names_first || self.contract.host.embedded.is_some())
             && bindings.aliases.len() > bindings.fields.len()
     }
 
@@ -749,7 +750,10 @@ impl<'a> Scan<'a> {
                 }
                 refs.push(next as u32);
             }
-            let scope = if sample.location.rule.is_some() && sample.location.depth != 0 {
+            let extra = sample.extra_name.as_ref();
+            let scope = if extra.is_some() {
+                "row"
+            } else if sample.location.rule.is_some() && sample.location.depth != 0 {
                 "item"
             } else if sample.location.depth == 0 {
                 "row"
@@ -759,7 +763,7 @@ impl<'a> Scan<'a> {
             let mut issue = Issue::new(
                 self.contract,
                 Some(sample.row),
-                sample.location.field,
+                sample.location.field.filter(|_| extra.is_none()),
                 if sample.location.malformed {
                     "invalid_json"
                 } else {
@@ -779,17 +783,10 @@ impl<'a> Scan<'a> {
                         Some(Either::A(self.contract.host.names[*id as usize].as_str()))
                     }
                     Segment::Index(index) => Some(Either::B(*index as u32)),
-                    Segment::Extra => sample
-                        .extra_name
-                        .as_ref()
-                        .map(|name| Either::A(name.display())),
-                    Segment::Empty => None,
+                    Segment::Extra | Segment::Empty => None,
                 });
             (issue.path, issue.path_truncated) = report::bounded_path(parts);
-            issue.path_truncated |= sample
-                .extra_name
-                .as_ref()
-                .is_some_and(|name| name.truncated());
+            issue.source_name = extra.map(|name| name.display().to_owned());
             report.errors.push(issue);
         }
         if compact {

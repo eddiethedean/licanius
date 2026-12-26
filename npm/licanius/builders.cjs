@@ -144,7 +144,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   function list(item) {
     const child = node(item);
     if (child.alias !== null || child.excluded || child.format) invalid('A list item cannot have a field alias');
-    return build({ kind: 'list', item: child });
+    return build({ kind: 'list', item: child, arrow: child.arrow });
   }
 
   // Expand shared descriptors by value. Charge fields and rule payloads
@@ -178,7 +178,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       charge(child.ruleBytes);
       const { kind, rules, nullable } = child;
       let type = { kind, ...child.parameters };
-      if (child.arrow || kind === 'largeutf8' || kind === 'largebinary') arrow = true;
+      if (child.arrow) arrow = true;
       if (kind === 'struct') type = structure(child.fields, depth + 1, 'forbid');
       if (kind === 'list') type.item = field(child.item, depth + 1);
       return { type, rules, nullable };
@@ -331,9 +331,9 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   }
   lc.boolean = () => build({ kind: 'bool' });
   lc.string = () => build({ kind: 'utf8' });
-  lc.largeString = () => build({ kind: 'largeutf8' });
+  lc.largeString = () => build({ kind: 'largeutf8', arrow: true });
   lc.binary = () => build({ kind: 'binary' });
-  lc.largeBinary = () => build({ kind: 'largebinary' });
+  lc.largeBinary = () => build({ kind: 'largebinary', arrow: true });
   for (const [key, factory] of Object.entries(lc)) lc[key] = checked(factory);
   return Object.freeze(lc);
 }

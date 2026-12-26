@@ -216,15 +216,16 @@ impl NativeContract {
         options: RowValidationOptions,
         json: bool,
     ) -> napi::Result<Option<Report>> {
-        if self.0.host.embedded && (json || options.summarize) {
-            return Ok(Some(Report::unsupported(&contract::Unsupported {
-                feature: if json {
-                    "embedded_format"
-                } else {
-                    "embedded_summary"
-                },
-                path: vec![],
-            })));
+        if let Some(reason) = &self.0.host.embedded {
+            if json {
+                return Ok(Some(Report::unsupported(reason)));
+            }
+            if options.summarize {
+                return Ok(Some(Report::unsupported(&contract::Unsupported {
+                    feature: "embedded_summary",
+                    path: vec![],
+                })));
+            }
         }
         RowOptions::try_from(options)?;
         Ok(row::unsupported(&self.0, json).map(Report::unsupported))
@@ -232,7 +233,7 @@ impl NativeContract {
 
     #[napi]
     pub fn embedded(&self) -> bool {
-        self.0.host.embedded
+        self.0.host.embedded.is_some()
     }
 
     #[napi]

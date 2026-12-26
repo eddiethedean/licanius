@@ -22,6 +22,14 @@ ARCHIVE_SHA256 = "81f986056717a12538c2bf3b45f5db3af46c92577ae2c6b6f9c039e7e4cf84
 
 
 def phase16(target: Path) -> None:
+    class ArrowFields(lc.arrow.Model):
+        text: lc.arrow.LargeUtf8
+        blob: lc.arrow.LargeBinary
+        labels: list[list[lc.arrow.LargeUtf8]]
+        amounts: list[Annotated[Decimal, lc.arrow.Decimal32(7, 2)]]
+
+    (target / "phase16-arrow-fields.json").write_bytes(lc.export_contract(ArrowFields.compile()))
+
     class Order(lc.ValidationModel):
         order_id: Annotated[lc.UInt64, lc.Ge(1)]
 

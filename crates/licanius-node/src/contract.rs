@@ -33,7 +33,7 @@ pub struct Contract {
 
 pub struct HostPlan {
     pub json_unsupported: Option<Unsupported>,
-    pub embedded: bool,
+    pub embedded: Option<Unsupported>,
     pub trusted: Option<String>,
     pub tree: Arc<Node>,
     pub names: Vec<String>,
@@ -76,6 +76,8 @@ struct Builder<'a, 'b> {
     names: Vec<String>,
     physical_names: Vec<String>,
     nested: bool,
+    embedded: Option<Unsupported>,
+    inside_embedded: bool,
     unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
@@ -136,6 +138,8 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         names: Vec::new(),
         physical_names: Vec::new(),
         nested,
+        embedded: None,
+        inside_embedded: false,
         unsupported: None,
         table_unsupported: None,
         host_bindings: HashMap::new(),
@@ -179,16 +183,13 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
             .map_err(|_| schema("invalid portable dataset declarations"))?;
         compiled.set_dataset(plan);
     }
-    let embedded = std::iter::once(&bindings)
-        .chain(builder.host_bindings.values())
-        .any(|b| b.fields.iter().any(|f| f.embedded));
     let host = HostPlan {
-        embedded,
-        trusted: if !embedded && compiled.predicates().is_none() {
+        trusted: if builder.embedded.is_none() && compiled.predicates().is_none() {
             trusted
         } else {
             None
         },
+        embedded: builder.embedded,
         tree,
         names: builder.names,
         nested_bindings: builder.host_bindings,
@@ -445,12 +446,18 @@ impl Builder<'_, '_> {
                 }
             }
             let data_type = object(&field["type"])?;
+            let parent_embedded = self.inside_embedded;
             if let Some(format) = field.get("format").filter(|format| !format.is_null()) {
                 if format.as_str() != Some("json") || !matches!(tag(data_type)?, "struct" | "list")
                 {
                     return Err(schema("invalid portable field format"));
                 }
                 if retained && is_active {
+                    if parent_embedded {
+                        return Err(schema("formats target overlapping fields"));
+                    }
+                    self.inside_embedded = true;
+                    Self::reject_host(&mut self.embedded, "embedded_format", path);
                     self.reject("arrow_embedded_format", path);
                 }
             }
@@ -470,6 +477,7 @@ impl Builder<'_, '_> {
                 path,
                 retained && is_active,
             )?;
+            self.inside_embedded = parent_embedded;
             path.pop();
             if is_active {
                 let name_id = self.names.len() as u32;
@@ -611,7 +619,7 @@ impl Builder<'_, '_> {
                         Self::reject_host(&mut self.json_unsupported, "encoded_json_field", path);
                     }
                     if self.nested && storage != ArrowStorage::Flat {
-                        self.reject("arrow_nested_storage", path);
+                        return Err(schema("nested Arrow scalar storage must be unencoded"));
                     }
                     if self.table_unsupported.is_none()
                         && (storage != ArrowStorage::Flat
