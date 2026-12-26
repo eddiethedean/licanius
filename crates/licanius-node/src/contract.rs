@@ -21,6 +21,7 @@ use crate::{
 
 pub struct Contract {
     pub model_name: String,
+    pub artifact: Vec<u8>,
     pub schema: CompiledSchema,
     pub nested: Option<NestedSchema>,
     pub bindings: Bindings,
@@ -31,12 +32,12 @@ pub struct Contract {
 }
 
 pub struct HostPlan {
+    pub embedded: bool,
     pub trusted: Option<String>,
     pub tree: Arc<Node>,
     pub names: Vec<String>,
     pub nested_bindings: HashMap<usize, Bindings>,
     pub unsupported: Option<Unsupported>,
-    pub json_unsupported: Option<Unsupported>,
 }
 
 pub struct Unsupported {
@@ -51,6 +52,7 @@ pub struct Bindings {
 }
 
 pub struct FieldBinding {
+    pub embedded: bool,
     pub name: String,
     pub primary: String,
     pub plain_json_key: bool,
@@ -77,7 +79,6 @@ struct Builder<'a, 'b> {
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
     host_unsupported: Option<Unsupported>,
-    json_unsupported: Option<Unsupported>,
 }
 
 // Version and family checks run before the full member lists are validated.
@@ -138,17 +139,20 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         table_unsupported: None,
         host_bindings: HashMap::new(),
         host_unsupported: None,
-        json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
-    let trusted = crate::trusted::project(
-        builder.budget,
-        &tree,
-        &bindings,
-        &builder.host_bindings,
-        &builder.fields,
-        &builder.scalar,
-    );
+    let trusted = if builder.exact.iter().any(Option::is_some) {
+        None
+    } else {
+        crate::trusted::project(
+            builder.budget,
+            &tree,
+            &bindings,
+            &builder.host_bindings,
+            &builder.fields,
+            &builder.scalar,
+        )
+    };
     let mut compiled =
         CompiledSchema::with_scalar_rules(builder.fields, builder.storage, builder.scalar)
             .map_err(|_| schema("invalid or conflicting portable scalar rules"))?;
@@ -174,20 +178,34 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
             .map_err(|_| schema("invalid portable dataset declarations"))?;
         compiled.set_dataset(plan);
     }
+    let embedded = std::iter::once(&bindings)
+        .chain(builder.host_bindings.values())
+        .any(|b| b.fields.iter().any(|f| f.embedded));
     let host = HostPlan {
-        trusted,
+        embedded,
+        trusted: if !embedded && compiled.predicates().is_none() {
+            trusted
+        } else {
+            None
+        },
         tree,
         names: builder.names,
         nested_bindings: builder.host_bindings,
         unsupported: builder.host_unsupported.or_else(|| {
-            (compiled.predicates().is_some() || compiled.dataset().is_some()).then(|| Unsupported {
+            compiled.dataset().is_some().then(|| Unsupported {
                 feature: "record_predicates_or_dataset_rules",
                 path: Vec::new(),
             })
         }),
-        json_unsupported: builder.json_unsupported,
     };
+    // Retain only the canonical UTF-8 artifact, independent of the caller's
+    // buffer. The v1 envelope has fixed ASCII keys and sorted object maps.
+    let artifact = serde_json::to_vec(&parsed).map_err(|_| schema("contract encoding failed"))?;
+    if artifact.len() > limits.artifact {
+        return Err(crate::error::limit("maxArtifactBytes", limits.artifact));
+    }
     Ok(Contract {
+        artifact,
         model_name: model_name.to_owned(),
         schema: compiled,
         nested,
@@ -434,7 +452,6 @@ impl Builder<'_, '_> {
                 }
                 if retained && is_active {
                     self.reject("arrow_embedded_format", path);
-                    Self::reject_host(&mut self.host_unsupported, "embedded_format", path);
                 }
             }
             if !root && retained && (ignore_extras || !excluded.is_empty()) {
@@ -465,6 +482,7 @@ impl Builder<'_, '_> {
                     node: field_node,
                 });
                 binding.fields.push(FieldBinding {
+                    embedded: field.get("format").is_some_and(|f| !f.is_null()),
                     name: name.to_owned(),
                     primary: primary.to_owned(),
                     plain_json_key: !primary.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')),
@@ -589,16 +607,15 @@ impl Builder<'_, '_> {
                 };
                 if retained {
                     if storage != ArrowStorage::Flat
-                        || exact.is_some()
+                        || exact.as_ref().is_some_and(|rules| {
+                            !licanius_core::text_conversion::supports_rich(rules.layout())
+                        })
                         || matches!(
                             primitive,
                             PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary
                         )
                     {
                         Self::reject_host(&mut self.host_unsupported, "arrow_only_storage", path);
-                    }
-                    if matches!(primitive, PrimitiveType::Binary) {
-                        Self::reject_host(&mut self.json_unsupported, "json_binary", path);
                     }
                     if self.nested && storage != ArrowStorage::Flat {
                         self.reject("arrow_nested_storage", path);

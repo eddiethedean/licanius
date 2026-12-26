@@ -60,6 +60,7 @@ pub(super) fn render(
         effective: usize::from(workspace.rows_examined != 0),
         layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
+            summary: workspace.summary.bytes(),
             report: report_bytes,
             fields: field_view_bytes,
             samples: sample_bytes,
@@ -72,7 +73,14 @@ pub(super) fn render(
             ..Default::default()
         },
     }
-    .pack(errors, &[], None, Some(&schema.report_capacities))
+    .pack(
+        errors,
+        &[],
+        workspace
+            .summary
+            .render(py, |i| Some(&schema.fields()[i].name))?,
+        Some(&schema.report_capacities),
+    )
 }
 
 pub(super) fn render_nested(
@@ -98,6 +106,7 @@ pub(super) fn render_nested(
         effective: usize::from(workspace.rows_examined != 0),
         layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
+            summary: workspace.summary.bytes(),
             report: size_of::<Workspace>(),
             samples: full_sample_bytes - path_bytes,
             nested_path: path_bytes + workspace.path.capacity() * size_of::<Segment>(),
@@ -111,5 +120,12 @@ pub(super) fn render_nested(
             ..Default::default()
         },
     }
-    .pack(errors, &[], None, None)
+    .pack(
+        errors,
+        &[],
+        workspace
+            .summary
+            .render(py, |i| nested.root_field_name(i))?,
+        None,
+    )
 }

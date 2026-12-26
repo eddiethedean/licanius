@@ -9,7 +9,32 @@ use licanius_core::{
     CoreError, ErrorCode, PatternScratch,
     nested::{MAX_SCHEMA_DEPTH, Segment},
 };
+use licanius_core::{
+    ScalarValue,
+    predicate::{self, Capture, Operand},
+};
 use licanius_engine::nested::CapturedName;
+type Value = Operand<Vec<u8>>;
+
+fn operand_bytes(contract: &Contract) -> usize {
+    if contract.schema.predicates().is_none() {
+        return 0;
+    }
+    predicate::stack_bytes(&contract.schema)
+        + contract
+            .schema
+            .fields()
+            .iter()
+            .map(|field| {
+                size_of::<Value>()
+                    + if field.primitive.is_variable() {
+                        1 << 20
+                    } else {
+                        0
+                    }
+            })
+            .sum::<usize>()
+}
 use napi::bindgen_prelude::Either;
 
 use crate::{
@@ -25,6 +50,7 @@ pub struct RowValidationOptions {
     pub memory_budget_bytes: f64,
     pub max_rows: f64,
     pub summarize: bool,
+    pub coerce: bool,
 }
 
 pub struct RowOptions {
@@ -32,6 +58,7 @@ pub struct RowOptions {
     pub memory_budget: usize,
     pub max_rows: usize,
     pub summarize: bool,
+    pub coerce: bool,
 }
 
 impl TryFrom<RowValidationOptions> for RowOptions {
@@ -49,18 +76,13 @@ impl TryFrom<RowValidationOptions> for RowOptions {
             memory_budget: size(value.memory_budget_bytes)?,
             max_rows: size(value.max_rows)?,
             summarize: value.summarize,
+            coerce: value.coerce,
         })
     }
 }
 
-pub fn unsupported(contract: &Contract, json: bool) -> Option<&Unsupported> {
-    contract.host.unsupported.as_ref().or({
-        if json {
-            contract.host.json_unsupported.as_ref()
-        } else {
-            None
-        }
-    })
+pub fn unsupported(contract: &Contract) -> Option<&Unsupported> {
+    contract.host.unsupported.as_ref()
 }
 
 pub const MAX_FIELDS: usize = 4096;
@@ -96,6 +118,8 @@ pub struct Location {
     order: [u32; MAX_SCHEMA_DEPTH],
     pub depth: usize,
     field: Option<u32>,
+    rule: Option<u8>,
+    malformed: bool,
 }
 
 impl Location {
@@ -134,11 +158,21 @@ impl Sample {
 
 impl Ord for Sample {
     fn cmp(&self, other: &Self) -> Ordering {
-        (self.row, self.path_order(), self.sequence).cmp(&(
-            other.row,
-            other.path_order(),
-            other.sequence,
-        ))
+        self.row.cmp(&other.row).then_with(|| {
+            // Scope findings follow all descendants of that scope.
+            let left = self.path_order();
+            let right = other.path_order();
+            if left.len() < right.len() && right.starts_with(left) && self.location.rule.is_some() {
+                Ordering::Greater
+            } else if right.len() < left.len()
+                && left.starts_with(right)
+                && other.location.rule.is_some()
+            {
+                Ordering::Less
+            } else {
+                left.cmp(right).then(self.sequence.cmp(&other.sequence))
+            }
+        })
     }
 }
 impl PartialOrd for Sample {
@@ -154,9 +188,13 @@ impl PartialEq for Sample {
 impl Eq for Sample {}
 
 pub struct Scan<'a> {
+    pub coerce: bool,
     pub contract: &'a Contract,
     pub row: u64,
+    operands: Vec<Value>,
     managed: usize,
+    base: usize,
+    budget: usize,
     count: u64,
     cap: usize,
     samples: BinaryHeap<Sample>,
@@ -176,11 +214,11 @@ fn allocation_error() -> crate::error::Failure {
 }
 
 impl<'a> Scan<'a> {
-    pub fn new(
+    pub fn estimate(
         contract: &'a Contract,
         options: &RowOptions,
         input_workspace: usize,
-    ) -> Result<Self> {
+    ) -> Result<(usize, usize)> {
         let roots = contract.bindings.fields.len();
         let states = contract.schema.max_pattern_states();
         // Native report staging includes bounded path strings and JS-facing issues.
@@ -192,10 +230,26 @@ impl<'a> Scan<'a> {
         };
         let summary_bytes = groups * (size_of::<u64>() + 512);
         let managed = sample_bytes
-            .and_then(|n| n.checked_add(input_workspace))
+            .and_then(|n| {
+                n.checked_add(
+                    input_workspace
+                        + operand_bytes(contract)
+                        + licanius_core::exact::arithmetic_bytes(&contract.schema),
+                )
+            })
             .and_then(|n| n.checked_add(summary_bytes + MAX_FIELDS + 4096))
             .and_then(|n| n.checked_add(PatternScratch::required_bytes(states)?))
             .ok_or(CoreError::WorkspaceOverflow)?;
+        Ok((managed, groups))
+    }
+
+    pub fn new(
+        contract: &'a Contract,
+        options: &RowOptions,
+        input_workspace: usize,
+    ) -> Result<Self> {
+        let (managed, groups) = Self::estimate(contract, options, input_workspace)?;
+        let states = contract.schema.max_pattern_states();
         reserve(managed, options.memory_budget)?;
         let mut samples = BinaryHeap::new();
         samples
@@ -203,8 +257,18 @@ impl<'a> Scan<'a> {
             .map_err(|_| allocation_error())?;
         Ok(Self {
             contract,
+            operands: if contract.schema.predicates().is_some() {
+                (0..contract.schema.fields().len())
+                    .map(|_| Operand::Unavailable)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            coerce: options.coerce,
             row: 0,
             managed,
+            base: managed,
+            budget: options.memory_budget,
             count: 0,
             cap: options.max_errors,
             samples,
@@ -221,20 +285,30 @@ impl<'a> Scan<'a> {
     }
 
     /// Start a row that may need a replay to resolve conflicting names.
+    #[inline]
     pub fn begin_row(&mut self) {
         if let Some(summary) = &mut self.summary {
             summary.commit();
         }
+        self.operands.fill_with(|| Operand::Unavailable);
         self.row_start_count = self.count;
         self.names_first = false;
     }
 
     /// Discard the current row if a second spelling arrived after the field's
     /// value was checked. Returns true when the caller must read it again.
+    #[inline]
     pub fn restart_row(&mut self) -> bool {
         if !std::mem::take(&mut self.replay) {
             return false;
         }
+        self.operands.fill_with(|| Operand::Unavailable);
+        self.rollback_row();
+        self.names_first = true;
+        true
+    }
+
+    pub fn rollback_row(&mut self) {
         self.count = self.row_start_count;
         if let Some(summary) = &mut self.summary {
             summary.pending.clear();
@@ -244,8 +318,6 @@ impl<'a> Scan<'a> {
         while self.samples.peek().is_some_and(|last| last.row == self.row) {
             self.samples.pop();
         }
-        self.names_first = true;
-        true
     }
 
     fn request_replay<T>(&mut self) -> Result<T> {
@@ -385,6 +457,10 @@ impl<'a> Scan<'a> {
 
     // At a row boundary no subsequent finding can replace a retained
     // sample from an earlier row. Summaries still require per-field codes.
+    pub fn valid_so_far(&self) -> bool {
+        self.count == 0
+    }
+
     pub fn count_only(&self) -> bool {
         self.summary.is_none() && self.samples.len() == self.cap
     }
@@ -453,7 +529,109 @@ impl<'a> Scan<'a> {
         Ok(())
     }
 
+    pub fn embedded_workspace(&mut self, bytes: usize) -> Result<()> {
+        let peak = self
+            .base
+            .checked_add(bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        reserve(peak, self.budget)?;
+        self.managed = self.managed.max(peak);
+        Ok(())
+    }
+    pub fn malformed(&mut self, mut loc: Location) -> Result<()> {
+        // Embedded decoding never enables grouped counts. Keep the public
+        // diagnostic local to the adapter, outside the shared scalar catalog.
+        loc.malformed = true;
+        self.record(loc, ErrorCode::TypeMismatch)
+    }
+    pub fn null(&mut self, loc: Location) {
+        let Some(plan) = self.contract.schema.predicates() else {
+            return;
+        };
+        let path = &loc.parts[..loc.depth];
+        if let Some((row, capture)) = plan.capture(path) {
+            match capture {
+                Capture::Leaf { leaf, .. } => self.operands[*leaf] = Operand::Null,
+                Capture::NullableStruct(slots) => {
+                    let scope = if row {
+                        plan.row()
+                    } else {
+                        let Some(scope) = (1..=path.len()).find_map(|n| plan.item(&path[..n]))
+                        else {
+                            return;
+                        };
+                        scope
+                    };
+                    for &slot in slots {
+                        self.operands[scope.references()[slot].leaf] = Operand::Null;
+                    }
+                }
+            }
+        }
+    }
+    pub fn evaluate(&mut self, mut loc: Location) -> Result<()> {
+        let Some(plan) = self.contract.schema.predicates() else {
+            return Ok(());
+        };
+        let scope = if loc.depth == 0 {
+            plan.row()
+        } else {
+            let Some(scope) = plan.item(&loc.parts[..loc.depth]) else {
+                return Ok(());
+            };
+            scope
+        };
+        let mut operands = std::mem::take(&mut self.operands);
+        let get = |slot: usize| operands[scope.references()[slot].leaf].as_ref();
+        let result = scope.evaluate(
+            |op, a, b| get(a).compare(get(b), op, |a, b| Ok(a.cmp(b))),
+            |id, code| {
+                loc.rule = Some(id);
+                self.record(loc, code)
+            },
+        );
+        for reference in scope.references() {
+            operands[reference.leaf] = Operand::Unavailable;
+        }
+        self.operands = operands;
+        result
+    }
+
+    pub fn scalar(&mut self, index: usize, value: ScalarValue) -> Option<ErrorCode> {
+        let field = self.contract.schema.field(index).expect("compiled field");
+        let code = field.check_scalar(value);
+        if !self.operands.is_empty() && !code.is_some_and(predicate::representation_failure) {
+            self.operands[index] = Operand::Scalar(value);
+        }
+        code
+    }
+    pub fn converted_text(&mut self, index: usize, value: &str) -> Option<ErrorCode> {
+        let schema = &self.contract.schema;
+        if let Some(rules) = schema.exact_rules(index) {
+            let parsed = licanius_core::text_conversion::parse_rich(value, rules, true);
+            if !self.operands.is_empty()
+                && let Ok(v) = licanius_core::text_conversion::parse_predicate(value, rules, true)
+            {
+                self.operands[index] = Operand::Exact(v.into());
+            }
+            return parsed.err();
+        }
+        match licanius_engine::scalar_conversion::parse_text_value(
+            value,
+            schema.fields()[index].primitive.into(),
+        ) {
+            Ok(v) => self.scalar(index, v),
+            Err(code) => Some(code),
+        }
+    }
+    pub fn capture_bytes(&mut self, index: usize, value: &[u8]) {
+        if !self.operands.is_empty() {
+            self.operands[index] = Operand::Text(value.to_vec());
+        }
+    }
+
     pub fn text(&mut self, index: usize, value: &str) -> Result<Option<ErrorCode>> {
+        self.capture_bytes(index, value.as_bytes());
         let Some(rules) = self.contract.schema.scalar_rules(index) else {
             return Ok(None);
         };
@@ -528,7 +706,9 @@ impl<'a> Scan<'a> {
                 }
                 refs.push(next as u32);
             }
-            let scope = if sample.location.depth == 0 {
+            let scope = if sample.location.rule.is_some() && sample.location.depth != 0 {
+                "item"
+            } else if sample.location.depth == 0 {
                 "row"
             } else {
                 "field"
@@ -537,9 +717,17 @@ impl<'a> Scan<'a> {
                 self.contract,
                 Some(sample.row),
                 sample.location.field,
-                sample.code.as_str(),
+                if sample.location.malformed {
+                    "invalid_json"
+                } else {
+                    sample.code.as_str()
+                },
                 scope,
             );
+            issue.rule_id = sample
+                .location
+                .rule
+                .map(|id| self.contract.schema.predicates().unwrap().id(id).to_owned());
             let parts = sample.location.parts[..sample.location.depth]
                 .iter()
                 .filter_map(|part| match part {

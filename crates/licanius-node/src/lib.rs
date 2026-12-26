@@ -9,6 +9,7 @@ mod error;
 mod ipc;
 mod json;
 mod json_data;
+mod output;
 mod records;
 mod report;
 mod row;
@@ -50,6 +51,11 @@ pub(crate) struct ContractLimits {
 
 #[napi(object, object_to_js = false)]
 pub struct ValidationOptions {
+    pub workers: f64,
+    pub text_layouts: Option<Vec<u32>>,
+    pub output_limit: Option<f64>,
+    pub alias_output: Option<bool>,
+    pub metadata_only: Option<bool>,
     pub max_errors: f64,
     pub memory_budget_bytes: f64,
     pub max_ipc_bytes: f64,
@@ -59,6 +65,7 @@ pub struct ValidationOptions {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Options {
+    workers: usize,
     max_errors: usize,
     memory_budget: usize,
     max_ipc_bytes: usize,
@@ -82,6 +89,10 @@ fn size(value: f64) -> Result<usize> {
 impl TryFrom<ValidationOptions> for Options {
     type Error = error::Failure;
     fn try_from(options: ValidationOptions) -> Result<Self> {
+        let workers = size(options.workers)?;
+        if !(1..=64).contains(&workers) {
+            return Err(fail("invalid_options", "workers must be between 1 and 64"));
+        }
         let max_errors = size(options.max_errors)?;
         if max_errors >= u32::MAX as usize {
             return Err(fail(
@@ -90,6 +101,7 @@ impl TryFrom<ValidationOptions> for Options {
             ));
         }
         Ok(Self {
+            workers,
             max_errors,
             memory_budget: size(options.memory_budget_bytes)?,
             max_ipc_bytes: size(options.max_ipc_bytes)?,
@@ -133,6 +145,43 @@ pub fn load_native(
 
 #[napi]
 impl NativeContract {
+    #[napi]
+    pub fn export_contract(&self) -> napi::bindgen_prelude::Buffer {
+        self.0.artifact.clone().into()
+    }
+
+    #[napi]
+    pub fn estimate_rows(&self, options: RowValidationOptions, json: bool) -> napi::Result<f64> {
+        let options = RowOptions::try_from(options)?;
+        let workspace = if json {
+            let (strings, keys, frames) =
+                licanius_engine::json_reader::ReaderWorkspace::planned_bytes()
+                    .ok_or_else(|| error::Failure::from(CoreError::WorkspaceOverflow))?;
+            strings + keys + frames
+        } else {
+            records::workspace(&self.0)
+        };
+        Ok(row::Scan::estimate(&self.0, &options, workspace)?.0 as f64)
+    }
+
+    #[napi]
+    pub fn exact_value(&self, index: u32, token: String) -> napi::Result<Vec<String>> {
+        use licanius_core::text_conversion::{RichValue, parse_rich};
+        let rules = self
+            .0
+            .schema
+            .exact_rules(index as usize)
+            .ok_or_else(|| fail("execution", "missing exact field"))?;
+        let value = match parse_rich(&token, rules, true)
+            .map_err(|_| fail("execution", "invalid checked token"))?
+        {
+            RichValue::Date(v) => v.to_string(),
+            RichValue::Timestamp { ticks, .. } => ticks.to_string(),
+            RichValue::Decimal { coefficient, .. } => coefficient.to_string(),
+        };
+        Ok(vec![rules.format().to_owned(), value])
+    }
+
     #[napi(getter)]
     pub fn model_name(&self) -> &str {
         &self.0.model_name
@@ -144,7 +193,11 @@ impl NativeContract {
         options: ValidationOptions,
         table: bool,
     ) -> napi::Result<Option<Report>> {
+        let layouts = selection(&self.0, &options)?;
         let options = Options::try_from(options)?;
+        if let Some(reason) = blocked(&self.0, &layouts) {
+            return Ok(Some(reason));
+        }
         let unsupported = self
             .0
             .unsupported
@@ -153,7 +206,7 @@ impl NativeContract {
         if let Some(reason) = unsupported {
             return Ok(Some(Report::unsupported(reason)));
         }
-        reservation(&self.0, options)?;
+        reservation(&self.0, options, &layouts)?;
         Ok(None)
     }
 
@@ -163,8 +216,23 @@ impl NativeContract {
         options: RowValidationOptions,
         json: bool,
     ) -> napi::Result<Option<Report>> {
+        if self.0.host.embedded && (json || options.summarize) {
+            return Ok(Some(Report::unsupported(&contract::Unsupported {
+                feature: if json {
+                    "embedded_format"
+                } else {
+                    "embedded_summary"
+                },
+                path: vec![],
+            })));
+        }
         RowOptions::try_from(options)?;
-        Ok(row::unsupported(&self.0, json).map(Report::unsupported))
+        Ok(row::unsupported(&self.0).map(Report::unsupported))
+    }
+
+    #[napi]
+    pub fn embedded(&self) -> bool {
+        self.0.host.embedded
     }
 
     #[napi]
@@ -182,12 +250,12 @@ impl NativeContract {
         &self,
         env: Env,
         options: RowValidationOptions,
-        length: u32,
+        length: Option<u32>,
         trusted: bool,
-        snapshot: Function<'env, FnArgs<(u32, bool)>, Unknown<'env>>,
+        snapshot: Function<'env, FnArgs<(u32, bool, bool)>, Unknown<'env>>,
     ) -> napi::Result<Report> {
         let options = RowOptions::try_from(options)?;
-        if let Some(reason) = row::unsupported(&self.0, false) {
+        if let Some(reason) = row::unsupported(&self.0) {
             return Ok(Report::unsupported(reason));
         }
         records::validate(&self.0, &options, env, length, trusted, snapshot)
@@ -203,7 +271,7 @@ impl NativeContract {
         buffer: ArrayBuffer<'_>,
     ) -> napi::Result<Report> {
         let options = RowOptions::try_from(options)?;
-        if let Some(reason) = row::unsupported(&self.0, true) {
+        if let Some(reason) = row::unsupported(&self.0) {
             return Ok(Report::unsupported(reason));
         }
         let limit = size(max_json_bytes)?;
@@ -222,7 +290,14 @@ impl NativeContract {
         length: f64,
         buffer: ArrayBuffer<'_>,
     ) -> napi::Result<Report> {
+        let layouts = selection(&self.0, &options)?;
+        let ceiling = options.output_limit.map(size).transpose()?;
+        let alias = options.alias_output.unwrap_or(false);
+        let metadata = options.metadata_only.unwrap_or(false);
         let options = Options::try_from(options)?;
+        if let Some(reason) = blocked(&self.0, &layouts) {
+            return Ok(reason);
+        }
         if let Some(reason) = &self.0.unsupported {
             return Ok(Report::unsupported(reason));
         }
@@ -230,13 +305,64 @@ impl NativeContract {
         // JS values are converted before the synchronous read, with the
         // buffer argument last. The borrow cannot outlive this call.
         let bytes = view(&buffer, offset, length)?;
-        catch_unwind(AssertUnwindSafe(|| validate(&self.0, options, bytes)))
-            .map_err(|_| input("IPC decoder rejected the stream"))?
-            .map_err(Into::into)
+        catch_unwind(AssertUnwindSafe(|| {
+            let mut report = validate(&self.0, options, bytes, &layouts, metadata)?;
+            if let Some(limit) = ceiling.filter(|_| {
+                !metadata
+                    && report
+                        .error_count
+                        .as_ref()
+                        .is_some_and(|n| n.get_u64().1 == 0)
+            }) {
+                report.copied_ipc_bytes += bytes.len() as f64;
+                report.output =
+                    Some(output::encode(&self.0, options, bytes, &layouts, limit, alias)?.into());
+            }
+            Ok::<_, error::Failure>(report)
+        }))
+        .map_err(|_| input("IPC decoder rejected the stream"))?
+        .map_err(Into::into)
     }
 }
 
-fn reservation(contract: &Contract, options: Options) -> Result<(usize, usize)> {
+use licanius_core::PrimitiveType;
+type Layouts = [Option<PrimitiveType>];
+
+fn selection(
+    contract: &Contract,
+    options: &ValidationOptions,
+) -> Result<Vec<Option<PrimitiveType>>> {
+    let Some(values) = &options.text_layouts else {
+        return Ok(Vec::new());
+    };
+    if values.len() != contract.bindings.fields.len() || values.iter().all(|&n| n == 0) {
+        return Err(fail("invalid_options", "invalid text selection"));
+    }
+    values
+        .iter()
+        .map(|n| match n {
+            0 => Ok(None),
+            1 => Ok(Some(PrimitiveType::Utf8)),
+            2 => Ok(Some(PrimitiveType::LargeUtf8)),
+            _ => Err(fail("invalid_options", "invalid text layout")),
+        })
+        .collect()
+}
+fn blocked(contract: &Contract, layouts: &Layouts) -> Option<Report> {
+    if layouts.is_empty() {
+        return None;
+    }
+    let reject = |feature, path| Report::unsupported(&contract::Unsupported { feature, path });
+    if contract.nested.is_some() || contract.schema.dataset().is_some() {
+        return Some(reject("arrow_text_plan", Vec::new()));
+    }
+    layouts.iter().enumerate().find_map(|(i, kind)| {
+        licanius_core::text_output::column_blocker(&contract.schema, i, kind.is_some())
+            .map(|feature| reject(feature, vec![contract.bindings.fields[i].name.clone()]))
+    })
+}
+
+fn reservation(contract: &Contract, options: Options, layouts: &Layouts) -> Result<(usize, usize)> {
     let schema = &contract.schema;
     let roots = contract.bindings.fields.len();
     let scan = match &contract.nested {
@@ -251,8 +377,13 @@ fn reservation(contract: &Contract, options: Options) -> Result<(usize, usize)> 
             .required_bytes
         }
         None => {
-            WorkspacePlan::for_arrow_schema(schema, options.max_errors, 1, options.summarize)?
-                .required_bytes
+            WorkspacePlan::for_arrow_schema(
+                schema,
+                options.max_errors,
+                options.workers,
+                options.summarize,
+            )?
+            .required_bytes
         }
     };
     let dataset = schema
@@ -266,7 +397,24 @@ fn reservation(contract: &Contract, options: Options) -> Result<(usize, usize)> 
         .max_errors
         .checked_mul(1536)
         .ok_or(CoreError::WorkspaceOverflow)?;
+    let staging = layouts
+        .iter()
+        .enumerate()
+        .try_fold(0usize, |bytes, (i, _)| {
+            let zone = schema
+                .exact_rules(i)
+                .and_then(|r| r.layout().zone)
+                .map_or(0, str::len);
+            bytes
+                .checked_add(
+                    1024 + size_of::<Option<PrimitiveType>>()
+                        + 4 * (schema.fields()[i].name.len() + zone),
+                )
+                .ok_or(CoreError::WorkspaceOverflow)
+        })?;
     let total = scan
+        .checked_add(staging)
+        .ok_or(CoreError::WorkspaceOverflow)?
         .checked_add(dataset)
         .and_then(|n| n.checked_add(render))
         .ok_or(CoreError::WorkspaceOverflow)?;
@@ -279,8 +427,14 @@ enum Execution<'a> {
     Nested(nested_arrow::Workspace),
 }
 
-fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Report> {
-    let (scan, mut total) = reservation(contract, options)?;
+fn validate(
+    contract: &Contract,
+    options: Options,
+    input: &[u8],
+    layouts: &Layouts,
+    metadata: bool,
+) -> Result<Report> {
+    let (scan, mut total) = reservation(contract, options, layouts)?;
     let mut execution = if contract.nested.is_some() {
         Execution::Nested(nested_arrow::Workspace::new(
             &contract.schema,
@@ -295,7 +449,7 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
         let (execution, _) = ArrowExecution::try_new(
             &contract.schema,
             options.max_errors,
-            1,
+            options.workers,
             options.summarize,
             scan,
         )?;
@@ -307,7 +461,8 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
     reserve(total, options.memory_budget)?;
     let mut stream = Stream::open(input, options, total)?;
     let source = stream.source_schema();
-    let binding = Binding::new(contract, source.fields());
+    let mut binding = Binding::new(contract, source.fields());
+    binding.map_text(layouts);
     let comparison = binding.compare(options, total, stream.metadata_bytes)?;
     stream.peak_managed_bytes = stream.peak_managed_bytes.max(
         total
@@ -315,7 +470,7 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
             .and_then(|n| n.checked_add(comparison.managed_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?,
     );
-    if comparison.issue_count != 0 {
+    if metadata || comparison.issue_count != 0 {
         stream.finish_metadata()?;
         let mut report =
             Report::metadata(contract, comparison, options, stream.peak_managed_bytes)?;
@@ -340,6 +495,9 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
             dataset.scan(plan, &contract.schema, &batch, &mut || true)?;
         }
         match &mut execution {
+            Execution::Flat(execution) if !layouts.is_empty() => {
+                execution.add_text_batch(&batch, layouts)?
+            }
             Execution::Flat(execution) => execution.add_imported_batch(&batch)?,
             Execution::Nested(workspace) => nested_arrow::scan_batch(
                 &batch,
@@ -369,6 +527,12 @@ fn validate(contract: &Contract, options: Options, input: &[u8]) -> Result<Repor
                 options.summarize,
                 managed,
             );
+            output.effective_workers = report.effective_workers as u32;
+            output.simd_backends = report
+                .simd_backends()
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
             if let Some(summary) = report.summary.as_ref() {
                 output.failure_summary = Some(report::summary(
                     contract,

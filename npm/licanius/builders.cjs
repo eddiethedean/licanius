@@ -39,6 +39,21 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   }
 
   function literal(kind, value) {
+    if (kind.endsWith('interval')) {
+      const [tag, keys] = {
+        yearmonthinterval: ['year_month_interval', ['months']],
+        daytimeinterval: ['day_time_interval', ['days', 'milliseconds']],
+        monthdaynanointerval: ['month_day_nano_interval', ['months', 'days', 'nanoseconds']],
+      }[kind];
+      const parts = sequence(value, keys.length, item => literal('int64', item));
+      if (parts.length !== keys.length) invalid('Invalid interval components');
+      return { kind: tag, ...Object.fromEntries(keys.map((key, i) => [key, parts[i]])) };
+    }
+    if (/^(date|time|duration|decimal)/.test(kind)) {
+      if (typeof value !== 'bigint' || BigInt.asIntN(320, value) !== value) invalid('Expected exact BigInt');
+      const tag = BigInt.asIntN(64, value) === value ? 'i64' : BigInt.asUintN(64, value) === value ? 'u64' : 'integer';
+      return { kind: kind.startsWith('decimal') ? 'coefficient' : 'ticks', value: { kind: tag, value: String(value) } };
+    }
     if (kind === 'bool') {
       if (typeof value !== 'boolean') invalid('Expected a boolean');
       return value;
@@ -106,15 +121,35 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     return build({ kind: 'struct', fields });
   }
 
+  function sequence(input, limit, transform) {
+    if (types.isProxy(input) || !Array.isArray(input) || input.length > limit
+      || Reflect.ownKeys(input).length !== input.length + 1) invalid('Expected a bounded dense array');
+    return Array.from({ length: input.length }, (_, i) => transform(read(input, String(i))));
+  }
+
+  function objectEntries(entries) {
+    const names = new Set();
+    const fields = sequence(entries, 4096, pair => {
+      const values = sequence(pair, 2, value => value);
+      if (values.length !== 2) invalid('Expected a field name and schema');
+      const name = text(values[0]);
+      if (!name || names.has(name)) invalid('Empty or duplicate field name');
+      names.add(name);
+      return [name, node(values[1])];
+    });
+    if (!fields.length) invalid('Expected at least one field');
+    return build({ kind: 'struct', fields });
+  }
+
   function list(item) {
     const child = node(item);
-    if (child.alias !== null) invalid('A list item cannot have a field alias');
+    if (child.alias !== null || child.excluded || child.format) invalid('A list item cannot have a field alias');
     return build({ kind: 'list', item: child });
   }
 
   // Expand shared descriptors by value. Charge fields and rule payloads
   // before serializing the complete tree, including every repeated use.
-  function encode(root, name, extra, limits) {
+  function encode(root, name, extra, limits, family, predicates, datasetRules) {
     let fields = 0;
     let remaining = limits.maxArtifactBytes;
     function charge(size) {
@@ -125,27 +160,35 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       fields += source.length;
       if (fields > limits.maxFields) exceeded('maxFields');
       if (fields > 4096) invalid('Too many expanded model fields');
-      return {
-        kind: 'struct', extra: policy, excluded: [],
-        fields: source.map(([key, child]) => {
-          charge(Buffer.byteLength(key) + Buffer.byteLength(child.alias ?? ''));
-          return { name: key, alias: child.alias, accept: [], allow_name: false, ...field(child, depth) };
-        }),
-      };
+      const result = { kind: 'struct', extra: policy, excluded: [], fields: [] };
+      for (const [position, [key, child]] of source.entries()) {
+        charge(Buffer.byteLength(key) + Buffer.byteLength(child.alias ?? ''));
+        for (const alt of child.accept ?? []) charge(Buffer.byteLength(alt));
+        const entry = { name: key, alias: child.alias, accept: child.accept ?? [],
+          allow_name: child.allowName ?? false, ...field(child, depth) };
+        if (child.format) entry.format = child.format;
+        if (child.arrow) entry.family = 'arrow';
+        if (child.excluded) result.excluded.push({ ...entry, position: integer(position), if_present: child.ifPresent });
+        else result.fields.push(entry);
+      }
+      return result;
     }
     function field(child, depth) {
       if (depth > 16) invalid('Excessive model depth');
       charge(child.ruleBytes);
       const { kind, rules, nullable } = child;
-      let type = { kind };
+      let type = { kind, ...child.parameters };
+      if (child.arrow || kind === 'largeutf8' || kind === 'largebinary') arrow = true;
       if (kind === 'struct') type = structure(child.fields, depth + 1, 'forbid');
       if (kind === 'list') type.item = field(child.item, depth + 1);
       return { type, rules, nullable };
     }
     charge(Buffer.byteLength(name));
+    let arrow = false;
+    const declaration = structure(root.fields, 1, extra);
     const json = JSON.stringify({
-      format: 'licanius', version: 1, family: 'arrow', model_name: name,
-      root: structure(root.fields, 1, extra), predicates: [], dataset_rules: [],
+      format: 'licanius', version: 1, family: family ?? (arrow ? 'arrow' : 'base'), model_name: name,
+      root: declaration, predicates, dataset_rules: datasetRules,
     });
     if (Buffer.byteLength(json) > limits.maxArtifactBytes) exceeded('maxArtifactBytes');
     return Buffer.from(json);
@@ -159,27 +202,70 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     }
     const schema = {
       nullable: () => build({ ...state, nullable: true }),
-      alias: name => build({ ...state, alias: text(name) }),
+      alias(...args) {
+        if (args.length < 1 || args.length > 2) invalid('Expected name and optional alias settings');
+        const [name, options = {}] = args;
+        if (!options || typeof options !== 'object' || types.isProxy(options)
+          || ![Object.prototype, null].includes(Object.getPrototypeOf(options))) invalid('Invalid alias options');
+        let accept = [], allowName = false;
+        for (const key of Reflect.ownKeys(options)) {
+          if (key === 'accept') accept = sequence(read(options, key), 4096, text);
+          else if (key === 'allowName') allowName = read(options, key);
+          else invalid('Unknown alias option');
+        }
+        if (typeof allowName !== 'boolean' || !text(name)) invalid('Invalid alias');
+        return build({ ...state, alias: name, accept, allowName });
+      },
+      exclude(...args) {
+        const [ifPresent = null] = args;
+        if (args.length > 1 || ![null, 'ignore', 'forbid'].includes(ifPresent)) invalid('Invalid exclusion');
+        return build({ ...state, excluded: true, ifPresent });
+      },
+      jsonFormat: () => build({ ...state, format: 'json' }),
     };
     const string = kind === 'utf8' || kind === 'largeutf8';
     const binary = kind === 'binary' || kind === 'largebinary';
     const scalar = kind !== 'struct' && kind !== 'list';
-    if (kind === 'struct' && !nullable && alias === null) {
+    if (kind === 'struct' && !nullable && alias === null && !state.excluded && !state.format) {
       let cached;
-      const encodeRoot = (name, policy, limits) => encode(state, name, policy, limits);
+      const encodeRoot = (...args) => encode(state, ...args);
       schema.compile = options => {
         if (options !== undefined) return compile(encodeRoot, options);
         return cached ??= compile(encodeRoot);
       };
+      for (const key of ['normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
+        schema[key] = (...args) => schema.compile()[key](...args);
+      }
       schema.validateIpc = (input, options) => schema.compile().validateIpc(input, options);
       schema.validateTable = (input, options) => schema.compile().validateTable(input, options);
       schema.validateRecord = (input, options) => schema.compile().validateRecord(input, options);
       schema.validateRecords = (input, options) => schema.compile().validateRecords(input, options);
       schema.validateJson = (input, options) => schema.compile().validateJson(input, options);
     }
+    if (scalar && !string && !binary && !state.exact) {
+      for (const [method, encoding, property] of [
+        ['dictionary', 'dictionary', 'index_type'], ['runEnd', 'run_end', 'run_end_type'],
+      ]) {
+        schema[method] = width => {
+          const marker = { kind: encoding, [property]: { kind: 'physical_type', name: text(width) } };
+          return build({ ...state, arrow: true, rules: [marker, ...rules],
+            ruleBytes: ruleBytes + Buffer.byteLength(JSON.stringify(marker)) });
+        };
+      }
+    }
+    if (kind.endsWith('interval')) {
+      schema.component = (name, constraint) => {
+        const check = node(constraint);
+        if (!['int32', 'int64'].includes(check.kind) || check.rules.length !== 1
+          || check.nullable || check.alias || check.excluded || check.format || check.arrow) {
+          invalid('Expected one integer component rule');
+        }
+        return add({ kind: 'component', name: text(name), rule: check.rules[0] });
+      };
+    }
     if (scalar) schema.oneOf = values => add({ kind: 'one_of', values: members(kind, values) });
     if (scalar && !string && !binary) {
-      const numeric = kind !== 'bool';
+      const numeric = kind !== 'bool' && !kind.endsWith('interval');
       const ops = numeric ? ['eq', 'ne', 'gt', 'ge', 'lt', 'le'] : ['eq', 'ne'];
       for (const op of ops) schema[op] = value => add({ kind: op, value: literal(kind, value) });
       if (numeric) {
@@ -187,7 +273,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         schema.between = (lower, upper) => add({
           kind: 'range', lower: literal(kind, lower), upper: literal(kind, upper),
         });
-        const zero = kind === 'int64' || kind === 'uint64' ? 0n : 0;
+        const zero = state.exact || kind === 'int64' || kind === 'uint64' ? 0n : 0;
         schema.positive = () => schema.gt(zero);
         schema.nonnegative = () => schema.ge(zero);
       }
@@ -202,6 +288,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       schema.startsWith = value => add({ kind: 'starts_with', value: ruleText(value) });
       schema.endsWith = value => add({ kind: 'ends_with', value: ruleText(value) });
       schema.contains = value => add({ kind: 'contains', value: ruleText(value) });
+      schema.fullMatch = expr => add({ kind: 'pattern', expr: ruleText(expr), mode: 'full' });
       schema.pattern = expr => add({ kind: 'pattern', expr: ruleText(expr), mode: 'search' });
       schema.notBlank = () => add({ kind: 'not_blank' });
       for (const format of ['email', 'url', 'uuid']) schema[format] = () => add({ kind: format });
@@ -209,7 +296,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     // JavaScript normally discards surplus arguments. Reject them on
     // schema methods so an unsupported constraint cannot vanish silently.
     for (const [key, method] of Object.entries(schema)) {
-      if (key !== 'compile' && !key.startsWith('validate')) schema[key] = checked(method);
+      if (!['checkSchemaIpc', 'readRecords', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
     }
     nodes.set(schema, state);
     return Object.freeze(schema);
@@ -222,7 +309,23 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     };
   }
 
-  const lc = { object, list };
+  const lc = { object, objectEntries, list };
+  for (const kind of ['date32', 'date64', 'yearMonthInterval', 'dayTimeInterval', 'monthDayNanoInterval']) {
+    lc[kind] = () => build({ kind: kind.toLowerCase(), exact: true });
+  }
+  for (const kind of ['time32', 'time64', 'duration']) {
+    lc[kind] = unit => build({ kind, exact: true, parameters: { unit: text(unit) } });
+  }
+  lc.timestamp = (unit, timezone) => build({ kind: 'timestamp', exact: true,
+    parameters: { unit: text(unit), timezone: timezone === null ? null : text(timezone) } });
+  for (const width of ['', 32, 64, 128, 256]) {
+    lc['decimal' + width] = (precision, scale) => {
+      if (!Number.isSafeInteger(scale)) invalid('Invalid decimal scale');
+      return build({ kind: 'decimal' + (width || (precision <= 38 ? 128 : 256)),
+        exact: true, arrow: !!width, parameters: { precision: integer(precision),
+          scale: { kind: 'i64', value: String(scale) } } });
+    };
+  }
   for (const kind of ['int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float32', 'float64']) {
     lc[kind] = () => build({ kind });
   }

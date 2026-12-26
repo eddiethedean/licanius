@@ -578,3 +578,19 @@ async function checkWorkerIsolation() {
 checkTableBudget();
 await checkWorkerIsolation();
 console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership and worker isolation');
+
+{
+  const order = lc.object({ order_id: lc.uint64().ge(1n) });
+  const input = arrow.tableFromIPC(fixture('phase16-orders-pass-Utf8.arrow'));
+  const opts = { coerce: true, textSources: { order_id: 'Utf8' }, workers: 2 };
+  const { output, report } = order.normalizeTable(input, opts);
+  report.raiseForErrors();
+  assert.equal(report.execution.requestedWorkers, 2);
+  assert.deepEqual([...output.getChildAt(0)], [9007199254740992n, 9007199254740993n]);
+  assert.equal(order.validateTable(output).valid, true);
+  const mismatch = order.validateTable(input);
+  assert.throws(() => mismatch.raiseForErrors(), e => e.report === mismatch && e.code === 'schema_mismatch');
+  const invalid = order.normalizeIpc(fixture('phase16-orders-Utf8.arrow'), opts).report;
+  assert.throws(() => invalid.raiseForErrors(), e => e.report === invalid && e.code === 'validation');
+  assert.throws(() => order.validateTable(input, { workers: 0 }), { code: 'invalid_options' });
+}

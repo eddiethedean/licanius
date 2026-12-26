@@ -67,6 +67,27 @@ impl<'a> Binding<'a> {
         binding
     }
 
+    pub fn map_text(&mut self, sources: &[Option<licanius_core::PrimitiveType>]) {
+        if sources.is_empty() {
+            return;
+        }
+        let fields: Vec<_> = self
+            .expected
+            .fields()
+            .iter()
+            .zip(sources)
+            .map(|(field, source)| match source {
+                Some(kind) => Arc::new(Field::new(
+                    field.name(),
+                    kind.arrow_type(),
+                    field.is_nullable(),
+                )),
+                None => Arc::clone(field),
+            })
+            .collect();
+        self.expected = Arc::new(Schema::new(fields));
+    }
+
     pub fn compare(
         &self,
         options: Options,
@@ -351,7 +372,7 @@ fn imported_field(expected: &Field, actual: &Field) -> (Field, bool) {
     )
 }
 
-fn byte_view(array: &ArrayRef, kind: &DataType) -> Result<ArrayRef> {
+pub fn byte_view(array: &ArrayRef, kind: &DataType) -> Result<ArrayRef> {
     fn retype(data: ArrayData, kind: &DataType) -> Result<ArrayData> {
         let children = match kind {
             DataType::List(field) => vec![retype(data.child_data()[0].clone(), field.data_type())?],

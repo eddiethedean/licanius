@@ -317,4 +317,8 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   return report;
 }
 
-module.exports = { validateTable };
+function decode(input, ErrorType, bytes) {
+  return arrowFor(input, ErrorType).tableFromIPC(bytes);
+}
+
+module.exports = { validateTable, decode };

@@ -132,7 +132,9 @@ def test_installed_workflow_boundaries() -> None:
     rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 0}]
     payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":0}]'
     summary = lc.ValidationOptions(summarize=True)
-    assert lc.json.read(payload).validate(plan, options=summary).status == "unsupported"
+    assert lc.json.read(payload).validate(plan, options=summary).failure_summary == (
+        lc.records.read(rows).validate(plan, options=summary).failure_summary
+    )
     assert lc.records.read(rows).validate(plan, options=summary).failure_summary is not None
 
 

@@ -37,3 +37,16 @@ compiled.validateRecords([], { trusted: true });
 sources.validateRecords([], { trusted: 'true' });
 // @ts-expect-error Trusted reads apply to JavaScript records only.
 compiled.validateJson('[]', { trusted: true });
+
+const orderEntries = lc.objectEntries([['order_id', lc.uint64().ge(1n).alias('orderId')]]);
+const orderPlan = orderEntries.compile();
+const order: licanius.lc.Infer<typeof orderPlan> = { order_id: 1n };
+// @ts-expect-error required field
+const absent: licanius.lc.Infer<typeof orderEntries> = {};
+// @ts-expect-error Number bound
+lc.uint64().ge(1);
+// @ts-expect-error Number input
+const rounded: licanius.lc.Infer<typeof orderPlan> = { order_id: 1 };
+const aliasOutput: { orderId: bigint } | null = orderPlan.normalizeRecord({}, { names: 'alias' }).output;
+const declaredOutput: typeof order | null = orderEntries.normalizeRecord({}).output;
+void [absent, rounded, aliasOutput, declaredOutput];

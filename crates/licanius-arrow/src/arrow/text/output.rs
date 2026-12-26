@@ -1,12 +1,11 @@
 //! Stage only owned converted output and references to strict input columns.
 use std::sync::Arc;
 
+use arrow_array::RecordBatch;
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
-use arrow_array::{Array, ArrayRef, BooleanArray, FixedSizeBinaryArray, RecordBatch};
-use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer};
 use arrow_schema::{Field, ffi::Flags};
-use licanius_core::text_conversion::{Converted, RichValue};
-use licanius_core::{CompiledSchema, CoreError, PrimitiveType, ScalarValue};
+use licanius_core::text_output::{convert_column, width};
+use licanius_core::{CompiledSchema, CoreError, PrimitiveType};
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyList, PyModule};
@@ -125,7 +124,13 @@ impl<'py> Table<'py> {
         for (index, source) in mapping.iter().enumerate() {
             let input = input.column(index);
             let column = if source.is_some() {
-                py.detach(|| convert_column(schema, index, input))?
+                py.detach(|| convert_column(schema, index, input))
+                    .map_err(|err| match err {
+                        CoreError::Reservation(_) => {
+                            PyMemoryError::new_err("could not allocate Arrow output buffer")
+                        }
+                        _ => internal_error("could not materialize validated Arrow column"),
+                    })?
             } else {
                 Arc::clone(input)
             };
@@ -165,116 +170,6 @@ impl<'py> Table<'py> {
             .getattr("Table")?
             .call_method1("from_batches", (self.batches, schema))
             .map(Bound::unbind)
-    }
-}
-
-fn width(schema: &CompiledSchema, index: usize) -> usize {
-    use PrimitiveType::*;
-    if let Some(exact) = schema.exact_rules(index) {
-        return exact.layout().kind.stride();
-    }
-    match schema.fields()[index].primitive {
-        Bool => 0,
-        Int8 | UInt8 => 1,
-        Int16 | UInt16 => 2,
-        Int32 | UInt32 | Float32 => 4,
-        Int64 | UInt64 | Float64 => 8,
-        _ => unreachable!("validated text output type"),
-    }
-}
-
-fn zeros(len: usize) -> PyResult<MutableBuffer> {
-    let mut buffer = MutableBuffer::new(0);
-    buffer
-        .try_resize(len, 0)
-        .map_err(|_| PyMemoryError::new_err("could not allocate Arrow output buffer"))?;
-    Ok(buffer)
-}
-
-fn convert_column(schema: &CompiledSchema, index: usize, input: &ArrayRef) -> PyResult<ArrayRef> {
-    let rows = input.len();
-    let stride = width(schema, index);
-    let bitmap = rows.div_ceil(8);
-    let payload = if stride == 0 { bitmap } else { rows * stride };
-    // The output charge checked the multiplication before staging.
-    let mut values = zeros(payload)?;
-    let mut validity = (input.null_count() != 0)
-        .then(|| zeros(bitmap))
-        .transpose()?;
-    for row in 0..rows {
-        let value = licanius_core::converted_value(schema, index, input.as_ref(), row)
-            .map_err(|_| internal_error("Arrow text changed during materialization"))?
-            .map_err(|_| internal_error("validated token changed during materialization"))?;
-        let Some(value) = value else {
-            continue;
-        };
-        if let Some(bits) = &mut validity {
-            set_bit(bits, row);
-        }
-        if stride == 0 {
-            if let Converted::Scalar(ScalarValue::Boolean(true)) = value {
-                set_bit(&mut values, row);
-            }
-        } else {
-            write_value(&mut values[row * stride..(row + 1) * stride], value);
-        }
-    }
-    let nulls = validity.map(|bits| NullBuffer::new(BooleanBuffer::new(bits.into(), 0, rows)));
-    if stride == 0 {
-        Ok(Arc::new(BooleanArray::new(
-            BooleanBuffer::new(values.into(), 0, rows),
-            nulls,
-        )))
-    } else {
-        FixedSizeBinaryArray::try_new(stride as i32, values.into(), nulls)
-            .map(|array| Arc::new(array) as ArrayRef)
-            .map_err(|_| internal_error("could not assemble converted Arrow values"))
-    }
-}
-
-fn set_bit(buffer: &mut MutableBuffer, row: usize) {
-    buffer[row / 8] |= 1 << (row % 8);
-}
-
-fn write_value(out: &mut [u8], value: Converted) {
-    // Numeric storage uses native byte order. Arrow decimals use the
-    // same byte layout as the strict fixed-width exact import path.
-    match value {
-        Converted::Scalar(ScalarValue::Signed(value)) => write_integer(out, i128::from(value)),
-        Converted::Scalar(ScalarValue::Unsigned(value)) => write_integer(out, i128::from(value)),
-        Converted::Scalar(ScalarValue::Float(value)) if out.len() == 4 => {
-            out.copy_from_slice(&(value as f32).to_ne_bytes());
-        }
-        Converted::Scalar(ScalarValue::Float(value)) => out.copy_from_slice(&value.to_ne_bytes()),
-        Converted::Rich(RichValue::Date(days)) => out.copy_from_slice(&days.to_ne_bytes()),
-        Converted::Rich(RichValue::Timestamp { ticks, .. }) => {
-            out.copy_from_slice(&ticks.to_ne_bytes())
-        }
-        Converted::Rich(RichValue::Decimal { coefficient, .. }) if out.len() == 32 => {
-            if cfg!(target_endian = "little") {
-                out.copy_from_slice(&coefficient.to_le_bytes());
-            } else {
-                out.copy_from_slice(&coefficient.to_be_bytes());
-            }
-        }
-        Converted::Rich(RichValue::Decimal { coefficient, .. }) => {
-            write_integer(
-                out,
-                coefficient
-                    .to_i128()
-                    .expect("coefficient fits declared width"),
-            );
-        }
-        Converted::Scalar(ScalarValue::Boolean(_)) => unreachable!("boolean output is bit packed"),
-    }
-}
-
-fn write_integer(out: &mut [u8], value: i128) {
-    let bytes = value.to_ne_bytes();
-    if cfg!(target_endian = "little") {
-        out.copy_from_slice(&bytes[..out.len()]);
-    } else {
-        out.copy_from_slice(&bytes[bytes.len() - out.len()..]);
     }
 }
 

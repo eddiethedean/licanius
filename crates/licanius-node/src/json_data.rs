@@ -40,6 +40,18 @@ pub fn validate(contract: &Contract, options: &RowOptions, bytes: &[u8]) -> Resu
             .map_err(|_| fail("memory_budget", "could not allocate JSON workspace"))?,
         scan: &mut scan,
     };
+    // Flat numeric declarations need neither path construction nor operand
+    // capture when the producer emits every primary spelling in order.
+    let mut flat = !options.coerce
+        && contract.nested.is_none()
+        && contract.schema.predicates().is_none()
+        && !contract.schema.has_exact_rules()
+        && contract
+            .schema
+            .fields()
+            .iter()
+            .all(|f| !f.primitive.is_variable() && f.primitive != PrimitiveType::Bool)
+        && contract.bindings.fields.iter().all(|f| f.plain_json_key);
     if parser.reader.begin_document()? {
         loop {
             let row = parser.scan.row;
@@ -48,8 +60,21 @@ pub fn validate(contract: &Contract, options: &RowOptions, bytes: &[u8]) -> Resu
                 row as usize,
                 Some(options.max_rows),
             )?;
-            let location = Location::default();
             parser.scan.begin_row();
+            if flat && matches!(kind, RecordKind::Object) {
+                if parser.ordered_numbers(contract)? {
+                    parser.scan.row += 1;
+                    if !parser.reader.finish_record()? {
+                        break;
+                    }
+                    continue;
+                }
+                // Avoid repeated speculation on unordered or mixed-shape documents.
+                flat = false;
+                parser.workspace.begin_row();
+                parser.scan.rollback_row();
+            }
+            let location = Location::default();
             if matches!(kind, RecordKind::Object) {
                 let start = parser.reader.clone();
                 let mut result = parser.node(&contract.host.tree, location, 0);
@@ -59,6 +84,9 @@ pub fn validate(contract: &Contract, options: &RowOptions, bytes: &[u8]) -> Resu
                     result = parser.node(&contract.host.tree, location, 0);
                 }
                 result?;
+                if contract.schema.predicates().is_some() {
+                    parser.scan.evaluate(location)?;
+                }
             } else {
                 parser.reader.skip_value(&mut parser.workspace, 1)?;
                 parser.scan.record(location, ErrorCode::InvalidRow)?;
@@ -72,13 +100,94 @@ pub fn validate(contract: &Contract, options: &RowOptions, bytes: &[u8]) -> Resu
     scan.finish()
 }
 
-struct Parser<'a, 'b> {
-    reader: JsonReader<'a>,
-    workspace: ReaderWorkspace,
-    scan: &'b mut Scan<'a>,
+pub fn embedded(
+    scan: &mut Scan<'_>,
+    node: &Node,
+    bytes: &[u8],
+    loc: Location,
+    base: usize,
+) -> Result<()> {
+    let (strings, keys, frames) =
+        ReaderWorkspace::planned_bytes().ok_or(CoreError::WorkspaceOverflow)?;
+    scan.embedded_workspace(strings + keys + frames + bytes.len())?;
+    let mut workspace = ReaderWorkspace::try_new().map_err(|_| {
+        fail(
+            "memory_budget",
+            "could not allocate embedded JSON workspace",
+        )
+    })?;
+    // Do not emit inner findings until the entire payload is well formed.
+    let mut reader = JsonReader::new(bytes);
+    let checked = (|| {
+        reader.begin_embedded(&mut workspace)?;
+        reader.skip_value(&mut workspace, 1)?;
+        reader.finish_embedded()
+    })();
+    match checked {
+        Err(ReadError::Document { .. }) => return scan.malformed(loc),
+        Err(error) => return Err(error.into()),
+        Ok(()) => {}
+    }
+    let mut reader = JsonReader::new(bytes);
+    reader.begin_embedded(&mut workspace)?;
+    let mut parser = Parser {
+        reader,
+        workspace,
+        scan,
+    };
+    parser.node(node, loc, base)?;
+    parser.reader.finish_embedded()?;
+    Ok(())
 }
 
-impl Parser<'_, '_> {
+struct Parser<'a, 'b, 'c> {
+    reader: JsonReader<'a>,
+    workspace: ReaderWorkspace,
+    scan: &'b mut Scan<'c>,
+}
+
+impl Parser<'_, '_, '_> {
+    // Only commit a full ordered object. The caller rolls back provisional
+    // findings if a later spelling, extra key or null needs general binding.
+    fn ordered_numbers(&mut self, contract: &Contract) -> Result<bool> {
+        let mut reader = self.reader.clone();
+        let (keys, mut closed) = reader.begin_object(&mut self.workspace, 1)?;
+        for (index, (binding, field)) in contract
+            .bindings
+            .fields
+            .iter()
+            .zip(contract.schema.compiled_fields())
+            .enumerate()
+        {
+            if closed || reader.match_key(&binding.primary)?.is_none() {
+                return Ok(false);
+            }
+            reader.require_colon()?;
+            if !matches!(reader.peek(), Some(b'-' | b'0'..=b'9')) {
+                return Ok(false);
+            }
+            let code = match json_number::read(&mut reader, field.spec().primitive.into(), false)? {
+                Ok(value) => field.check_scalar(value),
+                Err(code) => Some(code),
+            };
+            if let Some(code) = code {
+                let Node::Struct { fields, .. } = contract.host.tree.as_ref() else {
+                    unreachable!("validated root")
+                };
+                self.scan.record(
+                    Location::default().field(fields[index].name_id, index),
+                    code,
+                )?;
+            }
+            closed = reader.finish_object_member(&mut self.workspace)?;
+        }
+        if closed {
+            self.workspace.close_object_keys(keys);
+            self.reader = reader;
+        }
+        Ok(closed)
+    }
+
     // Resolve every key of an object, then return to its opening brace.
     fn names(
         &mut self,
@@ -112,7 +221,9 @@ impl Parser<'_, '_> {
         if let Node::Nullable { nullable, inner } = node {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
-                if !nullable {
+                if *nullable {
+                    self.scan.null(location);
+                } else {
                     self.scan.record(location, ErrorCode::NullNotAllowed)?;
                 }
                 return Ok(());
@@ -205,6 +316,9 @@ impl Parser<'_, '_> {
                 let mut len = 0;
                 while !closed {
                     self.node(item, location.item(len), base)?;
+                    if self.scan.contract.schema.predicates().is_some() {
+                        self.scan.evaluate(location.item(len))?;
+                    }
                     len += 1;
                     closed = self.reader.finish_array_item(&mut self.workspace)?;
                 }
@@ -236,10 +350,15 @@ impl Parser<'_, '_> {
             let value = token == Some(b't');
             self.reader
                 .parse_literal(if value { b"true" } else { b"false" })?;
-            return Ok(field.check_scalar(ScalarValue::Boolean(value)));
+            return Ok(self.scan.scalar(index, ScalarValue::Boolean(value)));
         }
-        if primitive.is_text() && token == Some(b'"') {
+        if (primitive.is_text() || (self.scan.coerce && !primitive.is_variable()))
+            && token == Some(b'"')
+        {
             if let Some(value) = self.reader.try_borrow_string() {
+                if !primitive.is_text() {
+                    return Ok(self.scan.converted_text(index, value));
+                }
                 return self.scan.text(index, value);
             }
             let result = self.reader.parse_string(&mut self.workspace, false)?;
@@ -248,15 +367,22 @@ impl Parser<'_, '_> {
             }
             let value = std::str::from_utf8(&self.workspace.string_scratch)
                 .map_err(|_| fail("invalid_json", "invalid UTF-8 in string"))?;
+            if !primitive.is_text() {
+                return Ok(self.scan.converted_text(index, value));
+            }
             return self.scan.text(index, value);
         }
-        if !primitive.is_variable()
-            && primitive != PrimitiveType::Bool
+        if self.scan.contract.schema.exact_rules(index).is_none()
+            && !primitive.is_variable()
+            && (self.scan.coerce || primitive != PrimitiveType::Bool)
             && matches!(token, Some(b'-' | b'0'..=b'9'))
         {
             return Ok(
-                match json_number::read(&mut self.reader, primitive.into(), false)? {
-                    Ok(value) => field.check_scalar(value),
+                match json_number::read(&mut self.reader, primitive.into(), self.scan.coerce)? {
+                    Ok(value) if self.scan.contract.schema.predicates().is_none() => {
+                        field.check_scalar(value)
+                    }
+                    Ok(value) => self.scan.scalar(index, value),
                     Err(code) => Some(code),
                 },
             );
