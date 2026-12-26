@@ -83,14 +83,14 @@ assert.equal(Scalars.validateRecord({ i: 2n ** 10000n, f: 1, t: '🧪' }).errors
 
 const Blob = lc.object({ value: lc.binary().oneOf([Uint8Array.of(1, 2)]) });
 assert.equal(Blob.validateRecord({ value: Uint8Array.of(1, 2) }).valid, true);
-assert.equal(Blob.validateJson(null).unsupported.adapter, 'json');
+assert.equal(Blob.validateJson('[{"value":"b"}]').errors[0].code, 'type_mismatch');
 const Alias = lc.object({ entry: lc.object({ x: lc.int32().alias('X') }) }).compile({ extra: 'ignore' });
 assert.equal(Alias.validateRecord({ extra: false, entry: { X: 3 } }).valid, true);
 assert.equal(Alias.validateJson('[{"extra":false,"entry":{"X":3}}]').valid, true);
 assert.throws(() => Alias.validateJson('[{"extra":{"a":0,"a":1},"entry":{"X":3}}]'), { code: 'invalid_json' });
 const aliases = Alias.validateJson('[{"entry":{"y":0,"x":-1}}]');
 assert.deepEqual(aliases.errors.map(e => [e.path, e.code]), [
-  [['entry', 'x'], 'forbidden_name'], [['entry', 'y'], 'extra_field'],
+  [['entry', 'x'], 'forbidden_name'], [['entry'], 'extra_field'],
 ]);
 
 // A naming error replaces every value finding for its field, in any key
@@ -133,7 +133,7 @@ const namingFindings = [
   [3n, 'strict', 'duplicate_field'],
   [4n, 'strict', 'forbidden_name'],
   [5n, 'strict', 'forbidden_name'], [5n, 'child', 'x', 'forbidden_name'], [5n, 'last', 'lower_bound'],
-  [6n, 'child', 'x', 'forbidden_name'], [6n, 'other', 'extra_field'],
+  [6n, 'child', 'x', 'forbidden_name'], [6n, 'extra_field'],
 ];
 const namingSummary = [
   ['strict', 'duplicate_field', 1n], ['strict', 'forbidden_name', 4n], ['open', 'duplicate_field', 2n],
@@ -187,7 +187,7 @@ const expectedMixed = [
   [1365n, 'sequence', 'out_of_range'], [1365n, 'value', 'non_finite'], [1365n, 'active', 'null_not_allowed'],
   [1366n, 'sequence', 'type_mismatch'], [1366n, 'value', 'missing_field'],
   [1367n, 'sequence', 'type_mismatch'], [1367n, 'value', 'type_mismatch'],
-  [1368n, 'other', 'extra_field'],
+  [1368n, 'extra_field'],
   [2799n, 'sequence', 'null_not_allowed'], [2799n, 'value', 'non_finite'], [2799n, 'active', 'type_mismatch'],
 ];
 for (const maxErrors of [0, 1, 7, 100]) {
@@ -252,8 +252,8 @@ for (const report of [plan.validateRecords(portableRows), plan.validateJson(port
   ]);
 }
 const encoded = loadContract(readFileSync(join(process.argv[2], 'encoded.json')));
-assert.equal(encoded.validateRecords(null).unsupported.adapter, 'records');
-assert.equal(encoded.validateJson(null).unsupported.feature, 'arrow_only_storage');
+assert.equal(encoded.validateRecords([{ dictionary: 1n, runs: 1n }]).valid, true);
+assert.equal(encoded.validateJson(null).unsupported.feature, 'encoded_json_field');
 // Trusted reads share the checked report and may resume after irregular
 // shapes. The first invalid row exceeds a one-issue prefix on its own.
 const trustedModel = lc.object({
@@ -273,7 +273,7 @@ const trustedExpected = [
   [1n, 'id', 'lower_bound'], [1n, 'score', 'upper_bound'],
   [3n, 'id', 'type_mismatch'], [3n, 'score', 'lower_bound'], [3n, 'active', 'type_mismatch'],
   [4n, 'id', 'lower_bound'], [4n, 'score', 'type_mismatch'],
-  [5n, 'id', 'lower_bound'], [5n, 'score', 'missing_field'], [6n, 'x', 'extra_field'],
+  [5n, 'id', 'lower_bound'], [5n, 'score', 'missing_field'], [6n, 'extra_field'],
   [7n, 'invalid_row'], [9n, 'id', 'out_of_range'], [9n, 'score', 'non_finite'],
   [10n, 'active', 'null_not_allowed'],
 ];
@@ -338,7 +338,7 @@ const custom = lc.object({ x: lc.int32().oneOf([2, 4]) });
 assert.equal(custom.validateRecords([{ x: 3 }], { maxErrors: 0, trusted: true }).errorCount, 1n);
 assert.deepEqual(host.validateRecords(records, { trusted: true }), host.validateRecords(records));
 assert.deepEqual(plan.validateRecords(portableRows, { trusted: true }), plan.validateRecords(portableRows));
-assert.equal(encoded.validateRecords(null, { trusted: true }).unsupported.adapter, 'records');
+assert.equal(encoded.validateRecords([{ dictionary: 0n, runs: 0n }], { trusted: true }).errorCount, 2n);
 
 // A list can contribute a length failure and multiple nested findings to
 // the same top-level field. Check ordering across fast runs and fallback.
@@ -390,7 +390,7 @@ function checkTrustedNestedValues() {
   assert.deepEqual(report.errors.map(e => [e.row, ...e.path, e.code]), [
     [1n, 'items', 1, 'sku', 'invalid_unicode'],
     [2n, 'items', 0, 'sku', 'missing_field'],
-    [3n, 'items', 0, 'extra', 'extra_field'],
+    [3n, 'items', 0, 'extra_field'],
     [4n, 'id', 'out_of_range'],
   ]);
   const accessor = { get sku() { assert.fail('nested getter read'); }, qty: 4n };
@@ -478,7 +478,7 @@ assert.deepEqual(labels.validateRecords(labelRows, { trusted: true }).errors.map
   e => [e.row, e.path[0], e.code]), [
   [256n, 'name', 'min_length'], [256n, 'city', 'min_length'],
   [512n, 'name', 'invalid_unicode'], [512n, 'city', 'invalid_unicode'],
-  [769n, 'city', 'missing_field'], [769n, 'other', 'extra_field'],
+  [769n, 'city', 'missing_field'], [769n, undefined, 'extra_field'],
   [1024n, 'city', 'min_length'],
 ]);
 for (const width of [1, 8, 9]) {
@@ -718,3 +718,429 @@ assert.throws(() => strings.validateRecord({ x: ['a'.repeat(1048576)] }, directC
 assert.throws(() => strings.validateRecord({ x: ['', '🧪'.repeat(262144)] }, directCount), { code: 'limit_exceeded' });
 
 console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');
+
+// Phase 0.16 portable conversion and ownership, with the peer absent.
+{
+  const ids = ['9007199254740992', '9007199254740993', '0', '18446744073709551616', 'bad'];
+  const rows = ids.map(order_id => ({ order_id }));
+  const first = [9007199254740992n, 9007199254740993n];
+  const order = lc.objectEntries([['order_id', lc.uint64().ge(1n)]]).compile({ name: 'Order' });
+  assert.deepEqual(order.exportContract(), readFileSync(join(process.argv[2], 'phase16-order.json')));
+  const loaded = loadContract(order.exportContract());
+  const copy = order.exportContract();
+  copy.fill(0);
+  assert.deepEqual(loaded.exportContract(), order.exportContract());
+  assert.deepEqual(lc.objectEntries([['10', lc.int32()], ['2', lc.int32()]]).outputKeys(), ['10', '2']);
+  assert.throws(() => lc.objectEntries([['a', lc.int32()], ['a', lc.int32()]]), { code: 'invalid_contract' });
+  const opts = { coerce: true, summarize: true };
+  const codes = ['lower_bound', 'out_of_range', 'invalid_token'];
+  function check(run) {
+    for (const maxErrors of [0, 1, 2, 4, 100]) {
+      const { report, output } = run({ ...opts, maxErrors });
+      assert.equal(output, null);
+      assert.equal(report.rowsExamined, 5n);
+      assert.equal(report.errorCount, 3n);
+      assert.equal(report.truncated, maxErrors < 3);
+      assert.deepEqual(report.errors.map(e => e.code), codes.slice(0, maxErrors));
+      assert.deepEqual(report.errors.map(e => e.row), [2n, 3n, 4n].slice(0, maxErrors));
+      assert.deepEqual(report.failureSummary.map(e => e.code), [...codes].sort());
+    }
+  }
+  for (const model of [order, loaded]) {
+    for (const [normalize, source] of [[model.normalizeRecords, rows],
+      [model.normalizeColumns, { order_id: ids }], [model.normalizeJson, JSON.stringify(rows)]]) {
+      assert.deepEqual(normalize(source).report.errors.map(e => e.code), Array(5).fill('type_mismatch'));
+      check(config => normalize(source, config));
+    }
+    check(config => model.readRecords(() => rows.values()).normalize(config));
+    assert.deepEqual(model.normalizeRecords(rows.slice(0, 2), opts).output.map(x => x.order_id), first);
+    assert.deepEqual(model.normalizeColumns({ order_id: ids.slice(0, 2) }, opts).output.order_id, first);
+    assert.deepEqual(model.normalizeJson('[{"order_id":9007199254740992},{"order_id":9007199254740993}]').output.map(x => x.order_id), first);
+    assert.equal(model.validateRecord({ order_id: 1 }).valid, false);
+    for (const width of ['Utf8', 'LargeUtf8']) {
+      const read = label => readFileSync(join(process.argv[2], 'phase16-' + label + '-' + width + '.arrow'));
+      const source = read('orders');
+      const textSources = { order_id: width };
+      assert.equal(model.validateIpc(source, { textSources }).errors[0].code, 'physical_type');
+      check(config => model.normalizeIpc(source, { ...config, textSources }));
+      const controls = model.normalizeIpc(read('controls'), { ...opts, textSources });
+      assert.deepEqual(controls.report.errors.map(e => e.row), [3n, 4n, 5n]);
+      assert.equal(controls.output, null);
+      const good = read('orders-pass');
+      const config = { ...opts, textSources };
+      assert.equal(model.checkSchemaIpc(good, config).rowsExamined, 0n);
+      const output = model.normalizeIpc(good, config).output;
+      assert.throws(() => model.normalizeIpc(good, { ...config, maxOutputBytes: output.length - 1 }), { code: 'limit_exceeded' });
+      good.fill(0);
+      assert.equal(model.validateIpc(output).valid, true);
+    }
+  }
+  const named = lc.object({ order_id: lc.uint64().alias('orderId', { accept: ['id'] }) });
+  const input = { id: ids[1] };
+  const declared = named.normalizeRecord(input, opts).output;
+  const alias = named.normalizeRecord(input, { ...opts, names: 'alias' }).output;
+  assert.equal(declared.order_id, first[1]);
+  assert.equal(alias.orderId, first[1]);
+  assert.equal(named.validateRecord(declared).errors[0].code, 'forbidden_name');
+  assert.equal(named.validateRecord(alias).valid, true);
+  let reads = 0;
+  const column = [0];
+  Object.defineProperty(column, '0', { get() { reads++; } });
+  assert.throws(() => named.validateColumns({ orderId: column, ignored: [] }), { code: 'invalid_records' });
+  assert.equal(reads, 0);
+  const log = [];
+  const reader = order.readRecords(() => {
+    log.push('acquire');
+    return (function* () { for (const row of rows) { log.push('pull'); yield row; } })();
+  }, { release() { log.push('release'); } });
+  assert.equal(reader.checkSupport().supported, true);
+  const estimate = reader.estimateWorkspace();
+  assert.throws(() => reader.validate({ memoryBudgetBytes: estimate.requiredBytes - 1 }), { code: 'memory_budget' });
+  assert.throws(() => reader.normalize({ maxOutputBytes: 63 }), { code: 'limit_exceeded' });
+  assert.deepEqual(log, []);
+  assert.throws(() => reader.validate({ ...opts, maxRows: 2 }), { code: 'limit_exceeded' });
+  assert.deepEqual(log.splice(0), ['acquire', 'pull', 'pull', 'pull', 'release']);
+  reader.open();
+  assert.throws(() => reader.normalize({ ...opts, maxOutputBytes: 64 }), { code: 'limit_exceeded' });
+  assert.throws(() => reader.validate(), { code: 'reader_state' });
+  reader.close();
+  assert.deepEqual(log, ['acquire', 'pull', 'release']);
+  const failure = new Error('producer failed');
+  const producer = order.readRecords(function* () { yield rows[0]; yield rows[1]; throw failure; });
+  assert.throws(() => producer.validate({ ...opts, maxRows: 2 }), e => e === failure);
+  assert.equal(order.readRecords([rows[4], rows[0]]).normalize({ ...opts, maxOutputBytes: 64 }).report.errorCount, 1n);
+}
+{
+  const entry = lc.object({ issued: lc.date32(), posted: lc.timestamp('ns', 'UTC'), amount: lc.decimal(18, 2) });
+  const good = { issued: '1969-12-31', posted: '1969-12-31T23:59:59.999999Z', amount: '90071992547409.93' };
+  const bad = { issued: '2025-02-29', posted: '1969-12-31T23:59:59.999999999Z', amount: '1.001' };
+  const opts = { coerce: true };
+  assert.equal(entry.validateRecord(good).errorCount, 3n);
+  const result = entry.normalizeRecord(good, opts).output;
+  assert.equal(result.issued.days, -1n);
+  assert.equal(result.posted.ticks, -1000n);
+  assert.equal(result.amount.coefficient, 9007199254740993n);
+  assert.equal(entry.validateRecord(result).valid, true);
+  for (const normalized of [entry.normalizeRecords([good, bad], opts),
+    entry.normalizeColumns(Object.fromEntries(Object.keys(good).map(k => [k, [good[k], bad[k]]])), opts),
+    entry.normalizeJson(JSON.stringify([good, bad]), opts)]) {
+    assert.equal(normalized.output, null);
+    assert.deepEqual(normalized.report.errors.map(e => e.code), ['invalid_token', 'precision_loss', 'precision_loss']);
+  }
+  for (const width of ['Utf8', 'LargeUtf8']) {
+    const source = readFileSync(join(process.argv[2], 'phase16-entry-' + width + '.arrow'));
+    const textSources = Object.fromEntries(Object.keys(good).map(key => [key, width]));
+    const output = entry.normalizeIpc(source, { ...opts, textSources }).output;
+    source.fill(0);
+    assert.equal(entry.validateIpc(output).valid, true);
+  }
+}
+{
+  const { predicates } = JSON.parse(readFileSync(join(process.argv[2], 'rules.json')));
+  const model = lc.object({ left: lc.int32(), right: lc.int32() }).compile({ predicates });
+  const rows = [{ left: 0, right: 1 }, { left: 2, right: 1 }];
+  for (const report of [model.validateRecords(rows), model.validateJson(JSON.stringify(rows)),
+    model.validateColumns({ left: [0, 2], right: [1, 1] })]) {
+    assert.equal(report.errorCount, 1n);
+    assert.equal(report.errors[0].row, 1n);
+    assert.equal(report.errors[0].ruleId, 'less');
+  }
+}
+{
+  const schema = lc.object({ items: lc.list(lc.object({ n: lc.int32().positive() })).jsonFormat() });
+  const json = '[{"n":2}]';
+  const values = [json, '[{"n":0}]', '[{"n":0},', Buffer.from(json)];
+  for (const result of [schema.normalizeRecords(values.map(items => ({ items }))),
+    schema.normalizeColumns({ items: values })]) {
+    assert.equal(result.output, null);
+    assert.deepEqual(result.report.errors.map(e => [e.row, e.code, e.path]), [
+      [1n, 'lower_bound', ['items', 0, 'n']], [2n, 'invalid_json', ['items']],
+    ]);
+  }
+  assert.equal(schema.normalizeRecord({ items: json }).output.items[0].n, 2);
+  assert.equal(schema.normalizeColumns({ items: [Buffer.from(json)] }).output.items[0][0].n, 2);
+  assert.equal(schema.estimateWorkspace('columns').estimate, 'unknown');
+  assert.equal(schema.validateColumns(null, { summarize: true }).unsupported.feature, 'embedded_summary');
+}
+{
+  const exact = loadContract(readFileSync(join(process.argv[2], 'exact.json')));
+  const source = readFileSync(join(process.argv[2], 'phase16-wide.arrow'));
+  const output = exact.normalizeIpc(source).output;
+  source.fill(0);
+  assert.equal(exact.validateIpc(output).valid, true);
+  const interval = lc.monthDayNanoInterval().component('days', lc.int32().ge(0));
+  assert.equal(lc.object({ interval }).inspect().root.fields[0].rules[0].kind, 'component');
+  const { predicates } = JSON.parse(readFileSync(join(process.argv[2], 'rules.json')));
+  const rule = { ...predicates[0], kind: 'item', scope: { kind: 'field', path: ['items'] } };
+  const model = lc.object({ items: lc.list(lc.object({ left: lc.int32().positive(), right: lc.int32() })) })
+    .compile({ predicates: [rule] });
+  const items = [{ left: 0, right: 0 }, { left: 2, right: 1 }, { left: 'bad', right: 1 }];
+  const opts = { coerce: true, summarize: true };
+  const rows = [{ items }];
+  const workspace = model.estimateWorkspace('columns', opts).requiredBytes;
+  assert.throws(() => model.validateColumns({ items: [items] }, { ...opts, memoryBudgetBytes: workspace - 1 }),
+    { code: 'memory_budget' });
+  const columns = model.validateColumns({ items: [items] }, { ...opts, memoryBudgetBytes: workspace });
+  assert.equal(columns.managedBytes, workspace);
+  for (const result of [columns, model.validateRecords(rows, opts), model.validateJson(JSON.stringify(rows), opts)]) {
+    assert.deepEqual(result.errors.map(e => [e.ruleId, e.path]), [
+      ['less', ['items', 0]], [null, ['items', 0, 'left']], ['less', ['items', 1]], [null, ['items', 2, 'left']],
+    ]);
+  }
+}
+{
+  const schema = lc.object({ order_id: lc.uint64().positive() });
+  const data = [{ order_id: 1n }, { order_id: 2n }];
+  assert.throws(() => schema.normalizeRecords(data.slice(0, 1), { maxOutputBytes: 223 }), { code: 'limit_exceeded' });
+  assert.equal(schema.normalizeRecords(data.slice(0, 1), { maxOutputBytes: 224 }).output[0].order_id, 1n);
+  const borrowed = data.values();
+  const single = schema.readRecords(borrowed);
+  assert.throws(() => single.validate({ maxRows: 0 }), { code: 'limit_exceeded' });
+  assert.equal(borrowed.next().value.order_id, 2n);
+  assert.throws(() => single.validate(), { code: 'reader_state' });
+  const reusable = schema.readRecords(data).open();
+  assert.equal(reusable.validate().rowsExamined, 2n);
+  assert.equal(reusable.validate().rowsExamined, 2n);
+  reusable.close();
+  const factory = schema.readRecords(function* () {
+    const shared = { order_id: 1n };
+    yield shared;
+    shared.order_id++;
+    yield shared;
+  });
+  assert.deepEqual(factory.normalize({ maxRows: 2 }).output.map(row => row.order_id), [1n, 2n]);
+  assert.equal(factory.validate().rowsExamined, 2n);
+  assert.equal(schema.readRecords([].values()).validate({ maxRows: 0 }).rowsExamined, 0n);
+  const aliased = lc.object({ x: lc.int32().positive().alias('X', { accept: ['alt'] }), y: lc.int32() });
+  const opts = { summarize: true };
+  const conflict = aliased.validateJson('[{"X":0,"y":1,"alt":2}]', opts);
+  assert.deepEqual(conflict.failureSummary.map(g => g.code), ['duplicate_field']);
+  const metadata = aliased.validateColumns({ X: [0], alt: [2], y: ['bad'] }, opts);
+  assert.equal(metadata.rowsExamined, 0n);
+  assert.deepEqual(metadata.errors.map(e => e.code), ['duplicate_field']);
+}
+{
+  const opts = { coerce: true };
+  const flag = lc.object({ x: lc.boolean() });
+  for (const x of [2, 2n, -1, -1n]) {
+    assert.equal(flag.validateRecord({ x }, opts).errors[0].code, 'out_of_range');
+  }
+  assert.equal(flag.validateRecord({ x: '2' }, opts).errors[0].code, 'invalid_token');
+  for (const field of [lc.int32(), lc.uint32(), lc.float32(), lc.float64(), lc.boolean()]) {
+    const model = lc.object({ x: field });
+    for (const x of [2n ** 64n, -(2n ** 63n) - 1n]) {
+      assert.equal(model.validateRecord({ x }, opts).errors[0].code, 'out_of_range');
+      assert.equal(model.validateRecord({ x }).errors[0].code, 'type_mismatch');
+    }
+  }
+  const floats = lc.object({ x: lc.float64() });
+  const result = floats.normalizeJson('[{"x":-0},{"x":-0.0},{"x":-0e0},{"x":"-0"}]', opts);
+  result.report.raiseForErrors();
+  assert.deepEqual(result.output.map(row => row.x), [0, -0, -0, -0]);
+}
+{
+  const model = lc.object({ m: lc.object({ a: lc.int32() }) });
+  const m = { a: 1, z: 2 };
+  for (const maxErrors of [0, 1]) {
+    const opts = { summarize: true, maxErrors };
+    for (const report of [model.validateRecords([{ m }], opts), model.validateColumns({ m: [m] }, opts),
+      model.validateJson(JSON.stringify([{ m }]), opts)]) {
+      assert.deepEqual(report.failureSummary.map(g => [g.field, g.code, g.count]), [[null, 'extra_field', 1n]]);
+      assert.deepEqual(report.errors.map(e => [e.path, e.scope, e.field, e.fieldIndex, e.sourceName]),
+        maxErrors ? [[['m'], 'row', null, null, 'z']] : []);
+    }
+  }
+}
+
+// Scope findings precede the leaf findings even if only one detail fits.
+{
+  const { predicates } = JSON.parse(readFileSync(join(process.argv[2], 'rules.json')));
+  const fields = lc.object({ left: lc.int32().positive(), right: lc.int32() });
+  const row = { left: 0, right: 0 };
+  const plan = fields.compile({ predicates });
+  const nested = lc.object({ items: lc.list(fields) }).compile({ predicates: [
+    { ...predicates[0], kind: 'item', scope: { kind: 'field', path: ['items'] } },
+  ] });
+  for (const maxErrors of [0, 1, 2, 100]) {
+    const options = { maxErrors, summarize: true };
+    for (const report of [
+      plan.validateRecords([row], options), plan.validateJson(JSON.stringify([row]), options),
+      plan.validateColumns({ left: [0], right: [0] }, options),
+      nested.validateRecord({ items: [row] }, options),
+    ]) {
+      assert.equal(report.errorCount, 2n);
+      assert.deepEqual(report.errors.map(e => e.code), ['predicate_failed', 'lower_bound'].slice(0, maxErrors));
+    }
+  }
+}
+
+// Logical record domains and JSON nulls do not require a text conversion.
+{
+  for (const [field, x] of [
+    [lc.date64(), -86400000n], [lc.time32('s'), 1n], [lc.time64('us'), 2n],
+    [lc.duration('ns'), -1000n], [lc.yearMonthInterval(), [4n]],
+    [lc.dayTimeInterval(), [2n, 3n]], [lc.monthDayNanoInterval(), [1n, 2n, 3n]],
+    [lc.largeString(), 'héllo'], [lc.largeBinary(), new Uint8Array([1, 2])],
+  ]) {
+    const plan = loadContract(lc.object({ x: field.nullable() }).exportContract());
+    const rows = plan.normalizeRecords([{ x }, { x: null }]).output;
+    assert.deepEqual(rows.map(r => r.x), [x, null]);
+    if (typeof x === 'object') assert.notEqual(rows[0].x, x);
+    assert.equal(plan.validateRecords(rows).valid, true);
+    assert.deepEqual(plan.normalizeColumns({ x: [x] }).output.x, [x]);
+    assert.equal(plan.normalizeJson('[{"x":null}]').output[0].x, null);
+    assert.equal(plan.validateJson('[{"x":0}]').errors[0].code, 'type_mismatch');
+  }
+  assert.equal(lc.object({ x: lc.date64() }).validateRecord({ x: 1n }).errors[0].code, 'out_of_range');
+  assert.equal(lc.object({ x: lc.time32('s') }).validateRecord({ x: 86400n }).errors[0].code, 'out_of_range');
+  const interval = lc.object({ x: lc.dayTimeInterval().component('days', lc.int32().positive()) });
+  assert.equal(interval.validateRecord({ x: [0n, 2n] }).errors[0].component, 'days');
+  assert.equal(interval.validateRecord({ x: [1n] }).errors[0].code, 'type_mismatch');
+  assert.equal(lc.object({ x: lc.largeString() }).normalizeJson('[{"x":"abc"}]').output[0].x, 'abc');
+}
+
+// Resolve the entire outer object before decoding any tentative spelling.
+{
+  const model = lc.object({ x: lc.object({ a: lc.int32() }).jsonFormat().alias('X', { accept: ['alt'] }) });
+  const X = '{"a":' + '1'.repeat(1025) + '}';
+  assert.throws(() => model.validateRecord({ X }), { code: 'limit_exceeded' });
+  for (const [other, code] of [[{ alt: '{}' }, 'duplicate_field'], [{ x: '{}' }, 'forbidden_name']]) {
+    for (const row of [{ X, ...other }, { ...other, X }]) {
+      const result = model.normalizeRecord(row);
+      assert.equal(result.output, null);
+      assert.deepEqual(result.report.errors.map(e => e.code), [code]);
+    }
+  }
+  const minimum = model.validateRecords([]).managedBytes;
+  const log = [];
+  const reader = model.readRecords(() => {
+    log.push('open');
+    return (function* () { log.push('pull'); yield { X: '{}' }; })();
+  });
+  assert.throws(() => reader.validate({ memoryBudgetBytes: minimum - 1 }), { code: 'memory_budget' });
+  assert.deepEqual(log, []);
+  assert.throws(() => reader.validate({ memoryBudgetBytes: minimum }), { code: 'memory_budget' });
+  assert.deepEqual(log, ['open', 'pull']);
+}
+{
+  const model = lc.object({ x: lc.int32() });
+  for (const explicit of [true, false]) {
+    for (const [method, config] of [['validate', { maxRows: 0 }], ['normalize', { maxOutputBytes: 64 }]]) {
+      let closed = 0;
+      function* source() { try { yield { x: 1 }; } finally { closed++; } }
+      const reader = model.readRecords(source);
+      if (explicit) reader.open();
+      assert.throws(() => reader[method](config), { code: 'limit_exceeded' });
+      reader.close();
+      assert.equal(closed, 1);
+    }
+  }
+  let released = 0;
+  const owned = model.readRecords(() => [][Symbol.iterator](), { release() { released++; } });
+  assert.equal(owned.validate().valid, true);
+  assert.equal(released, 1);
+}
+
+// Compare independently authored declarations with the installed Python export.
+{
+  const expected = readFileSync(join(process.argv[2], 'phase16-arrow-fields.json'));
+  const schema = lc.object({
+    text: lc.largeString(), blob: lc.largeBinary(),
+    labels: lc.list(lc.list(lc.largeString())), amounts: lc.list(lc.decimal32(7, 2)),
+  }).compile({ name: 'ArrowFields' });
+  assert.deepEqual(schema.exportContract(), expected);
+  assert.deepEqual(loadContract(expected).exportContract(), expected);
+  for (const encoded of [lc.int32().dictionary('int8'), lc.int32().runEnd('int16')]) {
+    assert.equal(lc.object({ x: encoded }).validateRecord({ x: 1 }).valid, true);
+    for (const x of [lc.list(encoded), lc.object({ value: encoded })]) {
+      assert.throws(() => lc.object({ x }).compile(), { code: 'invalid_contract' });
+    }
+  }
+}
+{
+  const payload = lc.object({ x: lc.int32() }).jsonFormat();
+  const nested = lc.object({ payload });
+  let opens = 0;
+  const overlap = lc.object({ outer: nested.jsonFormat() });
+  assert.throws(() => overlap.readRecords(() => { opens++; return []; }).validate(),
+    { code: 'invalid_contract' });
+  assert.equal(opens, 0);
+  const model = lc.object({ outer: nested, sibling: payload });
+  assert.equal(model.validateRecord({ outer: { payload: '{"x":1}' }, sibling: '{"x":2}' }).valid, true);
+  for (const reason of [model.checkSupport('json').reason, model.estimateWorkspace('json').reason,
+    model.validateJson('[]').unsupported, model.normalizeJson('[]').report.unsupported]) {
+    assert.equal(reason.feature, 'embedded_format');
+    assert.deepEqual(reason.path, ['outer', 'payload']);
+  }
+}
+{
+  const model = lc.object({ i: lc.int32(), f: lc.float64(), b: lc.boolean(), d: lc.date32(), t: lc.string() });
+  const row = Object.fromEntries(['i', 'f', 'b', 'd', 't'].map(k => [k, '\ud800']));
+  const columns = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, [v]]));
+  for (const coerce of [false, true]) {
+    const code = coerce ? 'invalid_token' : 'type_mismatch';
+    for (const result of [model.normalizeRecord(row, { coerce }), model.normalizeColumns(columns, { coerce }),
+      model.normalizeJson(JSON.stringify([row]), { coerce })]) {
+      assert.equal(result.output, null);
+      assert.equal(result.report.errorCount, 5n);
+      assert.deepEqual(result.report.errors.map(e => e.code), [code, code, code, code, 'invalid_unicode']);
+    }
+  }
+  const extra = lc.object({ x: lc.int32() }).validateColumns({ x: [1], z: [2] });
+  assert.deepEqual(extra.errors.map(e => [e.path, e.field, e.sourceName]), [[[], null, 'z']]);
+}
+
+// A named zone blocks host timestamps before acquisition. JSON still checks tokens.
+{
+  const model = lc.object({ event: lc.object({ at: lc.timestamp('us', 'Europe/Paris') }) });
+  for (const coerce of [false, true]) {
+    const options = { coerce };
+    for (const route of ['record', 'records', 'columns']) {
+      for (const result of [model.checkSupport(route, options), model.estimateWorkspace(route, options)]) {
+        assert.equal(result.supported, false);
+        assert.equal(result.reason.feature, 'record_timestamp_timezone');
+        assert.deepEqual(result.reason.path, ['event', 'at']);
+      }
+    }
+    let opens = 0;
+    const reader = model.readRecords(() => { opens++; return []; });
+    for (const result of [reader.normalize(options), model.normalizeColumns(null, options)]) {
+      assert.equal(result.output, null);
+      assert.equal(result.report.rowsExamined, 0n);
+      assert.equal(result.report.unsupported.feature, 'record_timestamp_timezone');
+    }
+    assert.equal(opens, 0);
+    assert.equal(model.checkSupport('json', options).supported, true);
+    assert.equal(model.validateJson(JSON.stringify([{ event: { at: '\ud800' } }]), options)
+      .errors[0].code, 'type_mismatch');
+  }
+  for (const timezone of [null, 'UTC']) {
+    assert.equal(lc.object({ at: lc.timestamp('us', timezone) }).checkSupport('records').supported, true);
+  }
+}
+{
+  const model = lc.object({ x: lc.boolean() });
+  const values = [0, 1, 1.5, -0.5, 2];
+  const rows = values.map(x => ({ x }));
+  const options = { coerce: true };
+  for (const report of [model.validateRecords(rows, options), model.validateColumns({ x: values }, options),
+    model.validateJson(JSON.stringify(rows), options)]) {
+    assert.equal(report.errorCount, 3n);
+    assert.deepEqual(report.errors.map(e => [e.row, e.code]), [
+      [2n, 'type_mismatch'], [3n, 'type_mismatch'], [4n, 'out_of_range'],
+    ]);
+  }
+}
+{
+  const options = { coerce: true };
+  for (const field of [lc.date64(), lc.time32('s'), lc.time64('us'), lc.duration('ns'),
+    lc.yearMonthInterval(), lc.dayTimeInterval(), lc.monthDayNanoInterval(), lc.decimal32(7, -2)]) {
+    const model = lc.object({ x: field });
+    const values = ['bad', '\ud800'];
+    const rows = values.map(x => ({ x }));
+    for (const report of [model.validateRecords(rows, options), model.validateColumns({ x: values }, options),
+      model.validateJson(JSON.stringify(rows), options)]) {
+      assert.deepEqual(report.errors.map(e => e.code), ['type_mismatch', 'type_mismatch']);
+    }
+  }
+}

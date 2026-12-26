@@ -37,3 +37,42 @@ compiled.validateRecords([], { trusted: true });
 sources.validateRecords([], { trusted: 'true' });
 // @ts-expect-error Trusted reads apply to JavaScript records only.
 compiled.validateJson('[]', { trusted: true });
+
+const orderEntries = lc.objectEntries([['order_id', lc.uint64().ge(1n).alias('orderId')]]);
+const orderPlan = orderEntries.compile();
+const order: licanius.lc.Infer<typeof orderPlan> = { order_id: 1n };
+// @ts-expect-error required field
+const absent: licanius.lc.Infer<typeof orderEntries> = {};
+// @ts-expect-error Number bound
+lc.uint64().ge(1);
+// @ts-expect-error Number input
+const rounded: licanius.lc.Infer<typeof orderPlan> = { order_id: 1 };
+const aliasOutput: { orderId: bigint } | null = orderPlan.normalizeRecord({}, { names: 'alias' }).output;
+const declaredOutput: typeof order | null = orderEntries.normalizeRecord({}).output;
+void [absent, rounded, aliasOutput, declaredOutput];
+
+const embeddedAliases = lc.object({ o: lc.object({ k: lc.int32().alias('K') }).jsonFormat() });
+const embeddedResult = embeddedAliases.normalizeRecord({ o: '{"K":1}' }, { names: 'alias' });
+if (embeddedResult.output) {
+  const value: number = embeddedResult.output.o.K;
+  void value;
+  // @ts-expect-error alias output omits the declared key
+  embeddedResult.output.o.k;
+}
+
+const dynamicOptions: licanius.NormalizeOptions = { names: 'alias' };
+const dynamicRow = orderPlan.normalizeRecord({ orderId: 1n }, dynamicOptions).output;
+if (dynamicRow) {
+  // @ts-expect-error A runtime naming mode cannot guarantee a declared key.
+  const id: bigint = dynamicRow.order_id;
+  const safe: bigint = 'orderId' in dynamicRow ? dynamicRow.orderId : dynamicRow.order_id;
+  void [id, safe];
+}
+const dynamicColumns = orderPlan.normalizeColumns({}, dynamicOptions).output;
+// @ts-expect-error Alias output may omit the declared column.
+dynamicColumns?.order_id;
+for (const batch of [orderPlan.normalizeRecords([], dynamicOptions), orderPlan.normalizeJson('[]', dynamicOptions),
+  orderPlan.readRecords([]).normalize(dynamicOptions)]) {
+  // @ts-expect-error Alias output may omit the declared key.
+  batch.output?.[0].order_id;
+}

@@ -109,7 +109,8 @@ fn json_capture_lookups_scale_with_visited_fields() -> PyResult<()> {
             WORK.take();
             // Exclude hashes used to build the compiled index.
             licanius_engine::predicate::capture_index_test::take_hash_count();
-            let report = schema.validate_json(source.as_any(), CAP, usize::MAX, None, false)?;
+            let report =
+                schema.validate_json(source.as_any(), CAP, usize::MAX, None, false, false)?;
             assert_eq!(
                 licanius_engine::predicate::capture_index_test::take_hash_count(),
                 if distinct { WIDTH + 1 } else { 0 },
@@ -171,6 +172,7 @@ fn json_checks_long_text_once_when_compared_repeatedly_with_null() -> PyResult<(
             0,
             usize::MAX,
             None,
+            false,
             false,
         )?;
         assert_eq!(report.bind(py).get_item(2)?.extract::<usize>()?, RULES);

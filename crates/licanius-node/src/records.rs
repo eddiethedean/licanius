@@ -26,13 +26,15 @@ const BATCH_WORKSPACE: usize = 128 * 1024;
 
 fn batchable(contract: &Contract) -> bool {
     let bindings = &contract.bindings.fields;
-    bindings.len() <= 256
+    contract.schema.predicates().is_none()
+        && bindings.len() <= 256
         && bindings
             .iter()
             .map(|field| field.primary.len())
             .sum::<usize>()
             <= 16 * 1024
         && contract.nested.is_none()
+        && (0..bindings.len()).all(|i| contract.schema.exact_rules(i).is_none())
         && contract.schema.compiled_fields().all(|field| {
             let ty = field.spec().primitive;
             !ty.is_variable() && !matches!(ty, PrimitiveType::Int64 | PrimitiveType::UInt64)
@@ -50,25 +52,47 @@ pub fn batch_keys(contract: &Contract) -> Option<Vec<&str>> {
     })
 }
 
+pub fn workspace(contract: &Contract) -> usize {
+    RECORD_WORKSPACE
+        + if batchable(contract) {
+            BATCH_WORKSPACE
+        } else {
+            0
+        }
+}
+
 pub fn validate<'env>(
     contract: &Contract,
     options: &RowOptions,
     env: Env,
-    length: u32,
+    length: Option<u32>,
     trusted: bool,
-    snapshot: Function<'env, FnArgs<(u32, bool)>, Unknown<'env>>,
+    snapshot: Function<'env, FnArgs<(u32, bool, bool)>, Unknown<'env>>,
 ) -> napi::Result<Report> {
-    row::check_count(length as usize, options.max_rows)?;
+    let stream = length.is_none();
+    if let Some(length) = length {
+        row::check_count(length as usize, options.max_rows)?;
+    }
+    let length = length.unwrap_or(u32::MAX);
+    let mut ended = false;
     let batch = batchable(contract);
-    let workspace = RECORD_WORKSPACE + if batch { BATCH_WORKSPACE } else { 0 };
+    let workspace = workspace(contract);
     let mut scan = Scan::new(contract, options, workspace)?;
     let mut used_issue_batch = false;
-    while scan.row < u64::from(length) {
+    while !ended && (stream || scan.row < u64::from(length)) {
         let index = scan.row as u32;
         env.run_in_scope(|| {
             let count_only = scan.count_only();
-            let input = snapshot.call((index, count_only).into())?;
+            let input = snapshot.call((index, count_only, scan.valid_so_far()).into())?;
             let container = descriptor(input)?;
+            if stream {
+                if matches!(container, Some((10, _))) {
+                    ended = true;
+                    return Ok(());
+                }
+                // Probe once past the ceiling without inspecting the excess row.
+                row::check_count(index as usize + 1, options.max_rows.min(u32::MAX as usize))?;
+            }
             if let Some((tag @ (7 | 8), run)) = container {
                 let rows = get::<u32>(&run, 1)?;
                 if !trusted
@@ -131,6 +155,9 @@ pub fn validate<'env>(
                     result = walk(&mut scan, tree, input, container, Location::default(), 0);
                 }
                 result?;
+                if contract.schema.predicates().is_some() {
+                    scan.evaluate(Location::default())?;
+                }
             } else {
                 scan.record(Location::default(), ErrorCode::InvalidRow)?;
             }
@@ -309,7 +336,9 @@ fn walk<'env>(
 ) -> napi::Result<()> {
     if let Node::Nullable { nullable, inner } = node {
         if value.get_type()? == ValueType::Null {
-            if !nullable {
+            if *nullable {
+                scan.null(location);
+            } else {
                 scan.record(location, ErrorCode::NullNotAllowed)?;
             }
             return Ok(());
@@ -329,7 +358,35 @@ fn walk<'env>(
             for position in (1..members.len()).step_by(2) {
                 let key: String = get(&members, position)?;
                 if let Some((index, child)) = scan.member(fields, bindings, base, location, &key)? {
-                    let value = get(&members, position + 1)?;
+                    let value: Unknown<'_> = get(&members, position + 1)?;
+                    if bindings.fields[index].embedded {
+                        let decode = |scan: &mut Scan<'_>, data: &[u8]| {
+                            crate::json_data::embedded(
+                                scan,
+                                &fields[index].node,
+                                data,
+                                child,
+                                base + fields.len(),
+                            )
+                        };
+                        if value.get_type()? == ValueType::String {
+                            let text: JsString<'_> = read(value, ValueType::String)?;
+                            decode(scan, text.into_utf8()?.as_str()?.as_bytes())?;
+                            continue;
+                        }
+                        match descriptor(value)? {
+                            Some((2, _)) => {
+                                scan.malformed(child)?;
+                                continue;
+                            }
+                            Some((4, bytes)) => {
+                                let data: Uint8ArraySlice<'_> = get(&bytes, 1)?;
+                                decode(scan, &data)?;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     walk(
                         scan,
                         &fields[index].node,
@@ -361,9 +418,50 @@ fn walk<'env>(
                     location.item(index as usize - 1),
                     base,
                 )?;
+                if scan.contract.schema.predicates().is_some() {
+                    scan.evaluate(location.item(index as usize - 1))?;
+                }
             }
         }
         (Node::Scalar { index }, _) => {
+            if let Some(rules) = scan.contract.schema.exact_rules(*index) {
+                use licanius_core::exact::{ExactKind::*, IntervalKind::*};
+                use licanius_core::predicate::ExactValue;
+                let raw = match rules.layout().kind {
+                    Date64 | Time32(_) | Time64(_) | Duration(_) => {
+                        Some(tick(value)?.map(ExactValue::Ticks))
+                    }
+                    Interval(kind) => {
+                        let count = match kind {
+                            YearMonth => 1,
+                            DayTime => 2,
+                            MonthDayNano => 3,
+                        };
+                        let Some((0, parts)) = &container else {
+                            return Ok(scan.record(location, ErrorCode::TypeMismatch)?);
+                        };
+                        if parts.len() != count + 1 {
+                            return Ok(scan.record(location, ErrorCode::TypeMismatch)?);
+                        }
+                        let mut result = [0; 3];
+                        for i in 0..count {
+                            match tick(get(parts, i + 1)?)? {
+                                Ok(v) => result[i as usize] = v,
+                                Err(code) => return Ok(scan.record(location, code)?),
+                            }
+                        }
+                        Some(Ok(ExactValue::Interval(result)))
+                    }
+                    _ => None,
+                };
+                if let Some(raw) = raw {
+                    match raw {
+                        Ok(value) => scan.exact(*index, location, value)?,
+                        Err(code) => scan.record(location, code)?,
+                    }
+                    return Ok(());
+                }
+            }
             if let Some(code) = scalar(scan, *index, value, container)? {
                 scan.record(location, code)?;
             }
@@ -371,6 +469,19 @@ fn walk<'env>(
         _ => scan.record(location, ErrorCode::TypeMismatch)?,
     }
     Ok(())
+}
+
+fn tick(value: Unknown<'_>) -> napi::Result<Result<i64, ErrorCode>> {
+    if value.get_type()? != ValueType::BigInt {
+        return Ok(Err(if matches!(descriptor(value)?, Some((3, _))) {
+            ErrorCode::OutOfRange
+        } else {
+            ErrorCode::TypeMismatch
+        }));
+    }
+    let big: BigInt = read(value, ValueType::BigInt)?;
+    let (v, exact) = big.get_i64();
+    Ok(exact.then_some(v).ok_or(ErrorCode::OutOfRange))
 }
 
 fn scalar<'env>(
@@ -384,25 +495,94 @@ fn scalar<'env>(
     let field = scan.contract.schema.field(index).expect("compiled field");
     let ty = field.spec().primitive;
     let value_type = value.get_type()?;
+    // Snapshot tag 2 preserves an unpaired surrogate without lossy UTF-8 conversion.
+    if scan.coerce && !ty.is_variable() && matches!(container, Some((2, _))) {
+        return Ok(Some(scan.invalid_conversion_text(index)));
+    }
+    if let Some(rules) = scan.contract.schema.exact_rules(index) {
+        if let Some((9, descriptor)) = &container {
+            let format: String = get(descriptor, 1)?;
+            if format == rules.format() {
+                let token: JsString<'_> = get(descriptor, 2)?;
+                return Ok(scan.converted_text(index, token.into_utf8()?.as_str()?));
+            }
+        }
+        if !scan.coerce || value_type != ValueType::String {
+            return Ok(Some(TypeMismatch));
+        }
+    }
     let parsed = match (ty, value_type) {
-        (Utf8, ValueType::String) => {
+        (_, ValueType::String) if scan.coerce && !ty.is_variable() => {
+            let text: JsString<'_> = read(value, ValueType::String)?;
+            return Ok(scan.converted_text(index, text.into_utf8()?.as_str()?));
+        }
+        (Utf8 | LargeUtf8, ValueType::String) => {
             let text: JsString<'_> = read(value, ValueType::String)?;
             return Ok(scan.text(index, text.into_utf8()?.as_str()?)?);
         }
-        (Utf8, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 2) => {
+        (Utf8 | LargeUtf8, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 2) => {
             return Ok(Some(InvalidUnicode));
         }
-        (Binary, ValueType::Object) => {
+        (Binary | LargeBinary, ValueType::Object) => {
             let Some((4, bytes)) = container else {
                 return Ok(Some(TypeMismatch));
             };
             let bytes: Uint8ArraySlice<'_> = get(&bytes, 1)?;
+            scan.capture_bytes(index, &bytes);
             return Ok(field
                 .scalar_rules()
                 .and_then(|rules| rules.check_binary(&bytes)));
         }
         (Bool, ValueType::Boolean) => ScalarValue::Boolean(read(value, value_type)?),
-        (_, ValueType::Number) => return Ok(number(field, read(value, value_type)?)),
+        (_, ValueType::Number) if scan.coerce && !ty.is_variable() => {
+            let n: f64 = read(value, value_type)?;
+            if !n.is_finite() {
+                return Ok(Some(NonFinite));
+            }
+            match ty {
+                Float32 | Float64 => ScalarValue::Float(n),
+                Bool if n == 0.0 || n == 1.0 => ScalarValue::Boolean(n == 1.0),
+                Bool if n.fract() != 0.0 => return Ok(Some(TypeMismatch)),
+                Bool => return Ok(Some(OutOfRange)),
+                _ => match licanius_engine::scalar_conversion::float_to_integer(n, ty.into()) {
+                    Ok(v) => v,
+                    Err(code) => return Ok(Some(code)),
+                },
+            }
+        }
+        (_, ValueType::BigInt) if scan.coerce && !ty.is_variable() => {
+            let big: BigInt = read(value, value_type)?;
+            let (signed, exact) = big.get_i64();
+            let integer = if exact {
+                signed as i128
+            } else {
+                let (negative, n, ok) = big.get_u64();
+                if negative || !ok {
+                    return Ok(Some(OutOfRange));
+                }
+                n as i128
+            };
+            match ty {
+                Bool if matches!(integer, 0 | 1) => ScalarValue::Boolean(integer == 1),
+                Bool => return Ok(Some(OutOfRange)),
+                Float32 | Float64 => {
+                    let f = integer as f64;
+                    if f as i128 != integer {
+                        return Ok(Some(PrecisionLoss));
+                    }
+                    ScalarValue::Float(f)
+                }
+                UInt8 | UInt16 | UInt32 | UInt64 if integer >= 0 => {
+                    ScalarValue::Unsigned(integer as u64)
+                }
+                Int8 | Int16 | Int32 | Int64 if exact => ScalarValue::Signed(signed),
+                _ => return Ok(Some(OutOfRange)),
+            }
+        }
+        (_, ValueType::Number) => match parse_number(field, read(value, value_type)?) {
+            Ok(n) => n,
+            Err(code) => return Ok(Some(code)),
+        },
         (Int64 | UInt64, ValueType::BigInt) => {
             let big: BigInt = read(value, value_type)?;
             if ty == Int64 {
@@ -419,15 +599,24 @@ fn scalar<'env>(
                 ScalarValue::Unsigned(n)
             }
         }
-        (Int64 | UInt64, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 3) => {
+        (_, ValueType::Object)
+            if container.is_some_and(|(tag, _)| tag == 3)
+                && (matches!(ty, Int64 | UInt64) || (scan.coerce && !ty.is_variable())) =>
+        {
             return Ok(Some(OutOfRange));
         }
         _ => return Ok(Some(TypeMismatch)),
     };
-    Ok(field.check_scalar(parsed))
+    Ok(scan.scalar(index, parsed))
 }
 
 fn number(field: CompiledField<'_>, n: f64) -> Option<ErrorCode> {
+    match parse_number(field, n) {
+        Ok(v) => field.check_scalar(v),
+        Err(code) => Some(code),
+    }
+}
+fn parse_number(field: CompiledField<'_>, n: f64) -> Result<ScalarValue, ErrorCode> {
     use ErrorCode::*;
     use PrimitiveType::*;
     let ty = field.spec().primitive;
@@ -435,23 +624,23 @@ fn number(field: CompiledField<'_>, n: f64) -> Option<ErrorCode> {
         Float32 | Float64 => ScalarValue::Float(n),
         Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 => {
             if !n.is_finite() {
-                return Some(NonFinite);
+                return Err(NonFinite);
             }
             if n.fract() != 0.0 {
-                return Some(TypeMismatch);
+                return Err(TypeMismatch);
             }
             if !(i32::MIN as f64..=u32::MAX as f64).contains(&n) {
-                return Some(OutOfRange);
+                return Err(OutOfRange);
             }
             if matches!(ty, Int8 | Int16 | Int32) {
                 ScalarValue::Signed(n as i64)
             } else if n < 0.0 {
-                return Some(OutOfRange);
+                return Err(OutOfRange);
             } else {
                 ScalarValue::Unsigned(n as u64)
             }
         }
-        _ => return Some(TypeMismatch),
+        _ => return Err(TypeMismatch),
     };
-    field.check_scalar(value)
+    Ok(value)
 }

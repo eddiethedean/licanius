@@ -102,7 +102,7 @@ Arrow schema mismatches and columns name failures return an invalid report at th
 
 ## Exact failure summaries
 
-`summarize=True` counts each primary code by declared field for Arrow, records and columns calls, including supported coercibility checks and normalization. JSON calls and records or columns calls with embedded decoders return an unsupported report when summaries are requested. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
+`summarize=True` counts each primary code by declared field for Arrow, records and columns calls, including supported coercibility checks and normalization. In 0.15, JSON calls also return an unsupported report when summaries are requested. The [unreleased 0.16 implementation](../phases/0.16.md#implementation-notes) adds summaries for standalone JSON arrays. Embedded decoders still reject summaries. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
 
 ```python
 import licanius as lc

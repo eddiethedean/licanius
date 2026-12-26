@@ -811,6 +811,7 @@ def prepare_records(
             assert stream_normalizer is not None
             builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
             column_output: ColumnOutput | None = None
+            write_record = builder.record_writer(root)
             if not columns:
                 builder.budget.charge(LIST_BASE)
             built: list[dict[str, object]] = []
@@ -832,7 +833,7 @@ def prepare_records(
                             column_output = ColumnOutput(builder, root)
                         column_output.append(row)
                     else:
-                        built.append(builder.record_growth(row, root))
+                        built.append(write_record(row))
                 except LimitExceededError as error:
                     discard()
                     if not columns and type(source) is not list:
@@ -991,8 +992,6 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     if schema._dataset_rules:
         rule = schema._dataset_rules[0]
         return _reason(adapter, op, "ordered_dataset", rule_id=rule.rule_id)
-    if req.summarize:
-        return _reason(adapter, op, "json_summary")
     formats = effective_formats(schema._binding, getattr(settings, "formats", None))
     if formats:
         return _reason(adapter, op, "embedded_format", path=next(iter(formats)))
@@ -1010,6 +1009,9 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     # large result stops before it is complete; the copy below is exact.
     coerce_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": row_limit,
                       "large_string_cache": cache, "max_output_bytes": req.max_output_bytes, "coerce": req.coerce}
+    if req.summarize:
+        validate_options["summarize"] = True
+        coerce_options["summarize"] = True
     check = _native(schema, mode, adapter, "validate", validate_options)
     if isinstance(check, _Rejected):
         # Use Python names before the native adapter clips an unsupported path.
@@ -1022,11 +1024,11 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     estimate_mode = "json_output" if normalize else ("json_coerce" if req.coerce else "json")
     estimate = _estimate(
         schema, mode, adapter,
-        {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache, "coerce": req.coerce}, 1,
+        {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache, "coerce": req.coerce, "summarize": req.summarize}, 1,
     )
     translator = Translator(root, mode, schema)
     if not normalize:
-        direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
+        direct_report = prepare_validation_report(translator, req.cap, 1, req.budget, summarize=req.summarize)
 
         def scan(source: object) -> ValidationReport:
             if type(source) is not bytes:

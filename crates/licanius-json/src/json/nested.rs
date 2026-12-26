@@ -74,6 +74,7 @@ pub(super) struct Workspace {
     pub(super) reader: ReaderWorkspace,
     pub(super) pattern: PatternScratch,
     pub(super) rows_examined: u64,
+    pub(super) summary: super::summary::Summary,
     pub(super) error_count: u64,
     max_errors: usize,
     pub(super) managed_bytes: usize,
@@ -145,6 +146,7 @@ pub(super) fn estimate_workspace(
     let text_scratch = PatternScratch::required_bytes(schema.max_pattern_states())
         .ok_or("nested text workspace size overflow")?;
     let plan = JsonComponents {
+        summary: 0,
         max_errors,
         field_capacity,
         seen_capacity: 0,
@@ -240,6 +242,7 @@ impl Workspace {
             reader: ReaderWorkspace::try_new().map_err(|_| budget_failure(required))?,
             pattern: PatternScratch::try_new(schema.max_pattern_states())?,
             rows_examined: 0,
+            summary: super::summary::Summary::new(plan.summary, json.checkpoints.len())?,
             error_count: 0,
             max_errors: plan.max_errors,
             managed_bytes: 0,
@@ -268,6 +271,7 @@ impl Workspace {
             self.predicate_bytes()?,
             self.reader.managed_bytes(),
             self.exact_bytes,
+            self.summary.bytes(),
             self.pattern.bytes(),
             self.output_scratch,
         ]
@@ -511,6 +515,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
 
     fn record(&mut self, location: Location, code: ErrorCode) -> Result<(), JsonError<O::Error>> {
         self.count_finding()?;
+        self.workspace.summary.add(location.root_field, code, 1);
         if self.workspace.can_retain() {
             let issue = self.issue(location, code);
             self.workspace.insert(self.workspace.cursor, issue);
@@ -622,6 +627,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 };
                 if let Some(code) = code {
                     self.count_finding()?;
+                    self.workspace.summary.add(location.root_field, code, 1);
                     if position < self.workspace.max_errors {
                         // Children only write below this list's path. The list
                         // can still replace a child in a now-full prefix.
@@ -975,6 +981,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 }
                 self.workspace.cursor = end;
                 self.count_finding()?;
+                self.workspace.summary.add(None, ErrorCode::ExtraField, 1);
                 if self.workspace.can_retain() {
                     let mut issue = self.issue(context.location, ErrorCode::ExtraField);
                     if usize::from(issue.path_len) < MAX_PATH {
@@ -1016,6 +1023,9 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     self.workspace.error_count =
                         checked_count_add(self.workspace.error_count, checkpoint.count)
                             .ok_or(JsonError::CountOverflow)?;
+                    self.workspace
+                        .summary
+                        .commit(slot, context.location.root_field.unwrap_or(index as u32));
                     let take = checkpoint
                         .issues
                         .len()
@@ -1078,6 +1088,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let checkpoint = &mut ws.checkpoints[slot];
         std::mem::swap(&mut ws.issues, &mut checkpoint.issues);
         std::mem::swap(&mut ws.error_count, &mut checkpoint.count);
+        let parent_slot = ws.summary.active.replace(slot);
         let previous = checkpoint.conflict;
         let child = self.descend(
             parent,
@@ -1094,6 +1105,8 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 self.workspace.checkpoints[slot].conflict = Some(code);
                 self.workspace.issues.clear();
                 self.workspace.error_count = 1;
+                self.workspace.summary.clear_slot(slot);
+                self.workspace.summary.add(child.root_field, code, 1);
                 self.discard_output();
                 if self.workspace.can_retain() {
                     let mut issue = self.issue(child, code);
@@ -1114,6 +1127,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let checkpoint = &mut ws.checkpoints[slot];
         std::mem::swap(&mut ws.issues, &mut checkpoint.issues);
         std::mem::swap(&mut ws.error_count, &mut checkpoint.count);
+        ws.summary.active = parent_slot;
         ws.cursor = cursor;
         Ok(result)
     }
@@ -1223,6 +1237,9 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             self.workspace.error_count =
                 checked_count_add(self.workspace.error_count, count as u64)
                     .ok_or(JsonError::CountOverflow)?;
+            for &(_, code) in &findings[..count] {
+                self.workspace.summary.add(location.root_field, code, 1);
+            }
             self.discard_output();
             if position < self.workspace.max_errors {
                 let template = self.issue(location, findings[0].1);

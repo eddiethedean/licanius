@@ -163,7 +163,7 @@ def test_support_and_workspace_preflight_preserve_pass(rows, cap, normalize, exp
 def test_json_unsupported_policy(values, summarize):
     payload = json.dumps([{"x": value} for value in values]).encode()
     reader = lc.json.read(payload)
-    model = Row if summarize else ORDERED
+    model = ORDERED
     options = lc.ValidationOptions(summarize=summarize)
     support = reader.check_support(model, options=options)
     assert not support.supported

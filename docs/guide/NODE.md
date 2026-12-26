@@ -94,19 +94,19 @@ If you already have IPC stream bytes, pass them directly to `validateIpc` withou
 
 Check `status` first. Only `valid` means the batch passed. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
 
-Node checks schema support before it parses JSON. The same incomplete document produces an unsupported report for a binary field and a syntax error for a string field.
+A zero detail cap preserves the failure count. Malformed JSON still raises an exception.
 
 ```js
 import assert from 'node:assert/strict';
 import { lc, LicaniusError } from 'licanius';
 
 const incomplete = '[{';
-const report = lc.object({ payload: lc.binary() }).validateJson(incomplete);
-assert.equal(report.status, 'unsupported');
-assert.equal(report.rowsExamined, 0n);
-assert.equal(report.unsupported.feature, 'json_binary');
-
 const TextRow = lc.object({ payload: lc.string() });
+const report = TextRow.validateJson('[{"payload":42}]', { maxErrors: 0 });
+assert.equal(report.status, 'invalid');
+assert.equal(report.errorCount, 1n);
+assert.equal(report.errors.length, 0);
+
 assert.throws(
   () => TextRow.validateJson(incomplete),
   error => error instanceof LicaniusError && error.code === 'invalid_json',

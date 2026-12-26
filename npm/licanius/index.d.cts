@@ -7,6 +7,9 @@ export interface ContractLimits {
 }
 
 export interface ValidationOptions {
+  workers?: number;
+  coerce?: boolean;
+  textSources?: Readonly<Record<string, 'Utf8' | 'LargeUtf8'>>;
   maxErrors?: number;
   memoryBudgetBytes?: number;
   maxIpcBytes?: number;
@@ -14,7 +17,8 @@ export interface ValidationOptions {
   summarize?: boolean;
 }
 
-interface RowValidationOptions {
+export interface RowValidationOptions {
+  coerce?: boolean;
   maxErrors?: number;
   memoryBudgetBytes?: number;
   maxRows?: number;
@@ -56,8 +60,8 @@ export interface FailureCount {
 }
 
 export interface UnsupportedReason {
-  readonly adapter: 'arrow' | 'records' | 'json';
-  readonly operation: 'validate';
+  readonly adapter: 'arrow' | 'records' | 'columns' | 'json';
+  readonly operation: 'validate' | 'normalize' | 'check_schema';
   readonly feature: string;
   readonly path: DiagnosticPath;
   readonly pathTruncated: boolean;
@@ -70,7 +74,9 @@ interface ReportFields {
   readonly failureSummary: readonly FailureCount[] | null;
   readonly truncated: boolean;
   readonly managedBytes: number;
-  readonly effectiveWorkers: 0 | 1;
+  readonly effectiveWorkers: number;
+  readonly execution: { readonly requestedWorkers: number; readonly effectiveWorkers: number; readonly simdBackends: readonly string[] };
+  raiseForErrors(): void;
   readonly encodedIpcBytes: number;
   readonly copiedIpcBytes: number;
   readonly alignmentCopyUpperBoundBytes: number;
@@ -89,13 +95,67 @@ export interface ArrowTable {
   readonly batches: readonly object[];
 }
 
-export interface CompiledContract {
-  readonly modelName: string;
+export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
+export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
+  | { readonly supported: true; readonly reason: null };
+export type Estimate = Extract<Support, { supported: false }> | {
+  readonly supported: true; readonly estimate: 'exact' | 'unknown'; readonly requiredBytes: number | null;
+  readonly categories: readonly { readonly name: string; readonly bytes: number }[];
+};
+export interface NormalizeOptions extends RowValidationOptions {
+  names?: 'declared' | 'alias';
+  maxOutputBytes?: number;
+}
+type NormalizedReport<V extends boolean> = Omit<Extract<ValidationReport, { valid: V }>, 'operation'> &
+  { readonly operation: 'normalize' };
+export type Normalized<T> =
+  | { readonly report: NormalizedReport<true>; readonly output: T }
+  | { readonly report: NormalizedReport<false>; readonly output: null };
+type Columns<T> = { [K in keyof T]: T[K][] };
+export interface RecordReader<T, A> {
+  open(): this;
+  close(): void;
+  checkSupport(options?: RowValidationOptions): Support;
+  estimateWorkspace(options?: RowValidationOptions): Estimate;
+  validate(options?: RowValidationOptions): ValidationReport;
+  normalize(options: NormalizeOptions & { names: 'alias' }): Normalized<A[]>;
+  normalize(options?: NormalizeOptions & { names?: 'declared' }): Normalized<T[]>;
+  normalize(options?: NormalizeOptions): Normalized<T[] | A[]>;
+}
+interface Operations<T,A> {
+  readRecords<S extends Iterable<unknown>>(source: S | (() => S), config?: {
+    reusable?: boolean; reopenable?: boolean; release?: (source: S) => void;
+  }): RecordReader<T,A>;
+  exportContract(): Uint8Array;
+  inspect(): { model_name: string; family: string; root: { fields: { name: string; type: { kind: string } }[] } };
+  outputKeys(path?: readonly string[], names?: 'declared' | 'alias'): readonly string[];
+  checkSupport(route: Route, options?: RecordValidationOptions | JsonValidationOptions | ValidationOptions): Support;
+  estimateWorkspace(route: Route, options?: RecordValidationOptions | JsonValidationOptions | ValidationOptions): Estimate;
+  normalizeIpc(bytes: Uint8Array, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<Uint8Array>;
+  normalizeTable(table: ArrowTable, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<ArrowTable>;
+  checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
+  validateColumns(input: unknown, options?: RowValidationOptions): ValidationReport;
+  normalizeRecord(input: unknown, options: NormalizeOptions & { names: 'alias' }): Normalized<A>;
+  normalizeRecord(input: unknown, options?: NormalizeOptions & { names?: 'declared' }): Normalized<T>;
+  normalizeRecord(input: unknown, options?: NormalizeOptions): Normalized<T | A>;
+  normalizeRecords(input: readonly unknown[], options: NormalizeOptions & { names: 'alias' }): Normalized<A[]>;
+  normalizeRecords(input: readonly unknown[], options?: NormalizeOptions & { names?: 'declared' }): Normalized<T[]>;
+  normalizeRecords(input: readonly unknown[], options?: NormalizeOptions): Normalized<T[] | A[]>;
+  normalizeJson(input: string | Uint8Array, options: NormalizeOptions & JsonValidationOptions & { names: 'alias' }): Normalized<A[]>;
+  normalizeJson(input: string | Uint8Array, options?: NormalizeOptions & { names?: 'declared' } & JsonValidationOptions): Normalized<T[]>;
+  normalizeJson(input: string | Uint8Array, options?: NormalizeOptions & JsonValidationOptions): Normalized<T[] | A[]>;
+  normalizeColumns(input: unknown, options: NormalizeOptions & { names: 'alias' }): Normalized<Columns<A>>;
+  normalizeColumns(input: unknown, options?: NormalizeOptions & { names?: 'declared' }): Normalized<Columns<T>>;
+  normalizeColumns(input: unknown, options?: NormalizeOptions): Normalized<Columns<T> | Columns<A>>;
   validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
   validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
   validateRecord(record: unknown, options?: RecordValidationOptions): ValidationReport;
   validateRecords(records: readonly unknown[], options?: RecordValidationOptions): ValidationReport;
   validateJson(input: string | Uint8Array, options?: JsonValidationOptions): ValidationReport;
+}
+
+export interface CompiledContract<T = unknown, A = unknown> extends Operations<T,A> {
+  readonly modelName: string;
 }
 
 export class LicaniusError extends Error {
@@ -106,19 +166,27 @@ export class LicaniusError extends Error {
 export function loadContract(bytes: Uint8Array, options?: { limits?: ContractLimits }): CompiledContract;
 
 export interface CompileOptions {
+  family?: 'base' | 'records' | 'columns' | 'json' | 'arrow';
+  predicates?: readonly object[];
+  datasetRules?: readonly object[];
   name?: string;
   extra?: 'forbid' | 'ignore';
   limits?: ContractLimits;
 }
 
+declare const aliasOutput: unique symbol;
 declare const output: unique symbol;
 declare const nullable: unique symbol;
+declare const excluded: unique symbol;
 declare const aliased: unique symbol;
 
 export namespace lc {
   interface Nullable { readonly [nullable]: true }
-  interface Aliased { readonly [aliased]: true }
-  interface Schema<T> {
+  interface Aliased<K extends string = string> { readonly [aliased]: K }
+  interface Excluded { readonly [excluded]: true }
+  interface AliasOptions { accept?: readonly string[]; allowName?: boolean }
+  interface Schema<T,A = T> {
+    readonly [aliasOutput]: A;
     readonly [output]: T;
   }
 
@@ -126,9 +194,11 @@ export namespace lc {
   type Infer<S extends Schema<unknown>> = S[typeof output] |
     (S extends Nullable ? null : never);
 
-  interface Field<T> extends Schema<T> {
+  interface Field<T,A = T> extends Schema<T,A> {
     nullable(): this & Nullable;
-    alias(name: string): this & Aliased;
+    alias<K extends string>(name: K, options?: AliasOptions): this & Aliased<K>;
+    exclude(ifPresent?: 'ignore' | 'forbid' | null): this & Excluded;
+    jsonFormat(): this;
   }
 
   interface Scalar<T> extends Field<T> {
@@ -141,6 +211,8 @@ export namespace lc {
   }
 
   interface Numeric<T extends number | bigint> extends Comparable<T> {
+    dictionary(width: string): this;
+    runEnd(width: string): this;
     gt(value: T): this;
     ge(value: T): this;
     lt(value: T): this;
@@ -164,6 +236,7 @@ export namespace lc {
     startsWith(value: string): this;
     endsWith(value: string): this;
     contains(value: string): this;
+    fullMatch(expression: string): this;
     pattern(expression: string): this;
     notBlank(): this;
     email(): this;
@@ -172,24 +245,58 @@ export namespace lc {
   }
 
   interface Binary extends Scalar<Uint8Array>, Lengths {}
-  interface List<T> extends Field<T[]>, Lengths {}
+  interface List<T,A = T> extends Field<T[],A[]>, Lengths {}
 
-  interface ObjectSchema<T> extends Schema<T> {
-    nullable(): Field<T | null>;
-    alias(name: string): Field<T> & Aliased;
-    compile(options?: CompileOptions): CompiledContract & Schema<T>;
-    validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
-    validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
-    validateRecord(record: unknown, options?: RecordValidationOptions): ValidationReport;
-    validateRecords(records: readonly unknown[], options?: RecordValidationOptions): ValidationReport;
-    validateJson(input: string | Uint8Array, options?: JsonValidationOptions): ValidationReport;
+  interface ObjectSchema<T, A = T> extends Schema<T,A>, Operations<T,A> {
+    nullable(): Field<T | null,A | null>;
+    alias<K extends string>(name: K, options?: AliasOptions): Field<T,A> & Aliased<K>;
+    exclude(ifPresent?: 'ignore' | 'forbid' | null): Field<T,A> & Excluded;
+    jsonFormat(): Field<T,A>;
+    compile(options?: CompileOptions): CompiledContract<T,A> & Schema<T,A>;
   }
 
-  type Builder = Field<unknown> | ObjectSchema<unknown>;
-  function object<F extends Record<string, Builder>>(shape: F): ObjectSchema<{
-    -readonly [K in keyof F]-?: Infer<F[K]>
-  }>;
-  function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>>;
+  type AliasValue<S extends Schema<unknown>> = S[typeof aliasOutput] | (S extends Nullable ? null : never);
+  type Builder = Field<unknown> | ObjectSchema<unknown,unknown>;
+  type Shape<F extends Record<string, Builder>, Alias extends boolean> = {
+    -readonly [K in keyof F as F[K] extends Excluded ? never :
+      Alias extends true ? F[K] extends Aliased<infer N> ? N : K : K]-?: Alias extends true ? AliasValue<F[K]> : Infer<F[K]>
+  };
+  type Model<F extends Record<string, Builder>> = ObjectSchema<Shape<F,false>, Shape<F,true>>;
+  function object<F extends Record<string, Builder>>(shape: F): Model<F>;
+  function objectEntries<const E extends readonly (readonly [string, Builder])[]>(entries: E):
+    Model<{ [P in E[number] as P[0]]: P[1] }>;
+  type Unit = 's' | 'ms' | 'us' | 'ns';
+  type DateValue = { readonly days: bigint };
+  type TimestampValue = { readonly ticks: bigint; readonly unit: Unit; readonly timezone: string | null };
+  type DecimalValue = { readonly coefficient: bigint; readonly scale: number };
+  interface Exact<T> extends Field<T> {
+    eq(value: bigint): this;
+    ne(value: bigint): this;
+    gt(value: bigint): this;
+    ge(value: bigint): this;
+    lt(value: bigint): this;
+    le(value: bigint): this;
+    multipleOf(value: bigint): this;
+    between(lower: bigint, upper: bigint): this;
+    positive(): this;
+    nonnegative(): this;
+    oneOf(values: readonly bigint[]): this;
+  }
+  interface Interval<T> extends Comparable<T> {
+    component(name: 'months' | 'days' | 'milliseconds' | 'nanoseconds', constraint: Numeric<number> | Numeric<bigint>): this;
+  }
+  function date32(): Exact<DateValue>;
+  function date64(): Exact<bigint>;
+  function timestamp(unit: Unit, timezone: string | null): Exact<TimestampValue>;
+  function time32(unit: 's' | 'ms'): Exact<bigint>;
+  function time64(unit: 'us' | 'ns'): Exact<bigint>;
+  function duration(unit: Unit): Exact<bigint>;
+  function decimal(precision: number, scale: number): Exact<DecimalValue>;
+  const decimal32: typeof decimal, decimal64: typeof decimal, decimal128: typeof decimal, decimal256: typeof decimal;
+  function yearMonthInterval(): Interval<readonly [bigint]>;
+  function dayTimeInterval(): Interval<readonly [bigint,bigint]>;
+  function monthDayNanoInterval(): Interval<readonly [bigint,bigint,bigint]>;
+  function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>,AliasValue<S>>;
   function int8(): Numeric<number>;
   function int16(): Numeric<number>;
   function int32(): Numeric<number>;
@@ -200,7 +307,11 @@ export namespace lc {
   function uint64(): Numeric<bigint>;
   function float32(): Numeric<number>;
   function float64(): Numeric<number>;
-  function boolean(): Comparable<boolean>;
+  interface BooleanField extends Comparable<boolean> {
+    dictionary(width: string): this;
+    runEnd(width: string): this;
+  }
+  function boolean(): BooleanField;
   function string(): Text;
   function largeString(): Text;
   function binary(): Binary;

@@ -21,6 +21,39 @@ import pyarrow as pa
 ARCHIVE_SHA256 = "81f986056717a12538c2bf3b45f5db3af46c92577ae2c6b6f9c039e7e4cf8463"
 
 
+def phase16(target: Path) -> None:
+    class ArrowFields(lc.arrow.Model):
+        text: lc.arrow.LargeUtf8
+        blob: lc.arrow.LargeBinary
+        labels: list[list[lc.arrow.LargeUtf8]]
+        amounts: list[Annotated[Decimal, lc.arrow.Decimal32(7, 2)]]
+
+    (target / "phase16-arrow-fields.json").write_bytes(lc.export_contract(ArrowFields.compile()))
+
+    class Order(lc.ValidationModel):
+        order_id: Annotated[lc.UInt64, lc.Ge(1)]
+
+    (target / "phase16-order.json").write_bytes(lc.export_contract(Order.compile()))
+    ids = ["9007199254740992", "9007199254740993", "0", "18446744073709551616", "bad"]
+    for width, dtype in (("Utf8", pa.string()), ("LargeUtf8", pa.large_string())):
+        for label, data in (
+            ("orders", {"order_id": ids}),
+            ("orders-pass", {"order_id": ids[:2]}),
+            ("controls", {"order_id": ["123456789012", "1234567890123", *ids[1:]]}),
+            ("entry", {
+                "issued": ["1969-12-31"] * 2,
+                "posted": ["1969-12-31T23:59:59.999999Z", "1969-12-31T23:59:59.999999999Z"],
+                "amount": ["90071992547409.93"] * 2,
+            }),
+        ):
+            batch = pa.record_batch({key: pa.array(values, type=dtype) for key, values in data.items()})
+            with pa.ipc.new_stream(str(target / f"phase16-{label}-{width}.arrow"), batch.schema) as writer:
+                split = 3 if label == "controls" else 2
+                writer.write_batch(batch.slice(0, split))
+                writer.write_batch(batch.slice(split, 0))
+                writer.write_batch(batch.slice(split))
+
+
 def original(path: Path, target: Path) -> None:
     content = path.read_bytes()
     assert sha256(content).hexdigest() == ARCHIVE_SHA256
@@ -99,6 +132,9 @@ def extra(target: Path) -> None:
         if names is None:
             names = tuple(model.__annotations__)
         table = pa.Table.from_arrays(columns, names=names)
+        if name == "exact":
+            with pa.ipc.new_stream(str(target / "phase16-wide.arrow"), table.schema) as writer:
+                writer.write_table(table.slice(0, 1))
         batches = table.to_batches(max_chunksize=2)
         output = pa.BufferOutputStream()
         with pa.ipc.new_stream(output, table.schema) as writer:
@@ -331,5 +367,6 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=True)
     original(args.archive, args.out)
     extra(args.out)
+    phase16(args.out)
     loader_cases(args.out)
     guide_contract(args.out)

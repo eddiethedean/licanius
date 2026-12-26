@@ -2,6 +2,7 @@
 
 const { types } = require('node:util');
 
+const exactTokens = new WeakMap();
 const maxMembers = 4096;
 const maxPayload = 1_048_576;
 const maxDepth = 32;
@@ -11,11 +12,11 @@ const maxUInt64 = (1n << 64n) - 1n;
 const array = value => !types.isProxy(value) && Array.isArray(value)
   && Object.getPrototypeOf(value) === Array.prototype;
 
-function validateRecords(plan, options, input, single, bytes, ErrorType, invoke) {
+function validateRecords(plan, options, input, single, bytes, ErrorType, invoke, rowAt) {
   const fail = message => new ErrorType('invalid_records', message, 'RecordInputError');
   const exceeds = message => new ErrorType('limit_exceeded', message, 'LimitExceededError');
   const rows = single ? [input] : input;
-  if (!array(rows)) throw fail('Expected a plain JavaScript array of records');
+  if (!rowAt && !array(rows)) throw fail('Expected a plain JavaScript array of records');
 
   function slot(source, index) {
     const property = Object.getOwnPropertyDescriptor(source, index);
@@ -48,6 +49,11 @@ function validateRecords(plan, options, input, single, bytes, ErrorType, invoke)
         const [, length] = bytes(value);
         charge(length);
         return [4, value];
+      }
+      const exact = exactTokens.get(value);
+      if (exact) {
+        charge(Buffer.byteLength(exact[2]));
+        return exact;
       }
       if (array(value)) {
         if (value.length > remaining) throw exceeds('Record exceeds its member limit');
@@ -112,9 +118,14 @@ function validateRecords(plan, options, input, single, bytes, ErrorType, invoke)
 
   const length = rows.length;
   let scan;
-  function next(index, countOnly) {
+  function next(index, countOnly, valid) {
+    if (length === null) {
+      const item = rowAt(index, valid);
+      return item.done ? [10] : snapshot(item.value);
+    }
+    if (rowAt) return snapshot(rowAt(index));
     // The first callback runs after the native count and workspace checks.
-    if (index === 0 && (length > 1 || options.trusted)) {
+    if (!options.coerce && index === 0 && (length > 1 || options.trusted)) {
       if (options.trusted && !options.summarize) {
         scan = require('./trusted.cjs').scanner(plan, { maxMembers, maxDepth, maxPayload });
       }
@@ -140,4 +151,4 @@ function validateRecords(plan, options, input, single, bytes, ErrorType, invoke)
   return invoke(() => plan.validateRecords(options, length, options.trusted, next));
 }
 
-module.exports = { validateRecords };
+module.exports = { exactTokens, validateRecords };
