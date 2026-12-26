@@ -50,3 +50,12 @@ const rounded: licanius.lc.Infer<typeof orderPlan> = { order_id: 1 };
 const aliasOutput: { orderId: bigint } | null = orderPlan.normalizeRecord({}, { names: 'alias' }).output;
 const declaredOutput: typeof order | null = orderEntries.normalizeRecord({}).output;
 void [absent, rounded, aliasOutput, declaredOutput];
+
+const embeddedAliases = lc.object({ o: lc.object({ k: lc.int32().alias('K') }).jsonFormat() });
+const embeddedResult = embeddedAliases.normalizeRecord({ o: '{"K":1}' }, { names: 'alias' });
+if (embeddedResult.output) {
+  const value: number = embeddedResult.output.o.K;
+  void value;
+  // @ts-expect-error alias output omits the declared key
+  embeddedResult.output.o.k;
+}

@@ -811,9 +811,9 @@ def prepare_records(
             assert stream_normalizer is not None
             builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
             column_output: ColumnOutput | None = None
+            write_record = builder.record_writer(root)
             if not columns:
                 builder.budget.charge(LIST_BASE)
-                write_record = builder.record_writer(root)
             built: list[dict[str, object]] = []
             limited: LimitExceededError | None = None
 

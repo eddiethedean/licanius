@@ -245,8 +245,8 @@ export namespace lc {
   interface ObjectSchema<T, A = T> extends Schema<T,A>, Operations<T,A> {
     nullable(): Field<T | null,A | null>;
     alias<K extends string>(name: K, options?: AliasOptions): Field<T,A> & Aliased<K>;
-    exclude(ifPresent?: 'ignore' | 'forbid' | null): Field<T> & Excluded;
-    jsonFormat(): Field<T>;
+    exclude(ifPresent?: 'ignore' | 'forbid' | null): Field<T,A> & Excluded;
+    jsonFormat(): Field<T,A>;
     compile(options?: CompileOptions): CompiledContract<T,A> & Schema<T,A>;
   }
 

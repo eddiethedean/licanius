@@ -105,9 +105,11 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
   // The native parser has already validated the whole document including
   // duplicate decoded keys. Decode one bounded object at a time for output.
   function decode(text) {
-    return JSON.parse(text, (_, v, context) =>
-      typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v)
-        && !/[.eE]/.test(context.source) ? BigInt(context.source) : v);
+    return JSON.parse(text, (_, v, context) => {
+      if (!Number.isInteger(v) || (Number.isSafeInteger(v) && !Object.is(v, -0))) return v;
+      if (/[.eE]/.test(context.source)) return v;
+      return Object.is(v, -0) ? 0 : BigInt(context.source);
+    });
   }
   function* jsonRows(input) {
     const [offset, length, buffer] = bytes(input);

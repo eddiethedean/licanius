@@ -594,3 +594,14 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   assert.throws(() => invalid.raiseForErrors(), e => e.report === invalid && e.code === 'validation');
   assert.throws(() => order.validateTable(input, { workers: 0 }), { code: 'invalid_options' });
 }
+{
+  const order = lc.object({ order_id: lc.uint64() });
+  const input = arrow.tableFromIPC(fixture('phase16-orders-pass-LargeUtf8.arrow'));
+  const opts = { coerce: true, textSources: { order_id: 'LargeUtf8' } };
+  order.validateTable(input, opts).raiseForErrors();
+  const result = order.normalizeTable(input.slice(1), opts);
+  result.report.raiseForErrors();
+  assert.deepEqual([...result.output.getChildAt(0)], [9007199254740993n]);
+  input.batches[0].data.children[0].valueOffsets[1] = -1n;
+  assert.throws(() => order.validateTable(input, opts), { code: 'invalid_table' });
+}

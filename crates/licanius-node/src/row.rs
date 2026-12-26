@@ -502,6 +502,7 @@ impl<'a> Scan<'a> {
         if let Some(summary) = &mut self.summary {
             let group = location
                 .field
+                .filter(|_| code != ErrorCode::ExtraField)
                 .map_or(self.contract.bindings.fields.len(), |f| f as usize);
             let slot = group * ErrorCode::COUNT + code as usize - 1;
             *summary.pending.entry(slot).or_default() += 1;

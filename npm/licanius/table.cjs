@@ -45,12 +45,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(budget) || budget > options.maxIpcBytes) throw exceeds('maxIpcBytes');
   };
   const boundedInteger = value => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff;
-  const known = new Set([Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.Struct, Type.List]);
+  const known = new Set([Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
   // These producer types can be described by the IPC schema writer.
   // They cannot supply values to the initial JS table validation route.
   const metadataOnly = new Set([Type.Null, Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
     Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList, Type.FixedSizeBinary,
-    Type.LargeList, Type.LargeBinary, Type.LargeUtf8, Type.BinaryView, Type.Utf8View, Type.Union]);
+    Type.LargeList, Type.LargeBinary, Type.BinaryView, Type.Utf8View, Type.Union]);
   const sameType = (actual, expected) => {
     if (actual === expected) return true;
     if (actual.typeId !== expected.typeId) return false;
@@ -235,7 +235,8 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (kind === Type.Binary || kind === Type.Utf8 || kind === Type.LargeBinary || kind === Type.LargeUtf8) {
       const large = kind === Type.LargeBinary || kind === Type.LargeUtf8;
       const size = inspectOffsets(data, large ? BigInt64Array : Int32Array, values.length, write);
-      if (write) charge(align8(size));
+      // The checked span fits in the backing byte array, even for 64-bit offsets.
+      if (write) charge(align8(Number(size)));
       return;
     }
     if (kind === Type.Bool) {

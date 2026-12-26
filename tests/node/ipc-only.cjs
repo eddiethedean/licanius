@@ -919,3 +919,34 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
   assert.equal(metadata.rowsExamined, 0n);
   assert.deepEqual(metadata.errors.map(e => e.code), ['duplicate_field']);
 }
+{
+  const opts = { coerce: true };
+  const flag = lc.object({ x: lc.boolean() });
+  for (const x of [2, 2n, -1, -1n]) {
+    assert.equal(flag.validateRecord({ x }, opts).errors[0].code, 'out_of_range');
+  }
+  assert.equal(flag.validateRecord({ x: '2' }, opts).errors[0].code, 'invalid_token');
+  for (const field of [lc.int32(), lc.uint32(), lc.float32(), lc.float64(), lc.boolean()]) {
+    const model = lc.object({ x: field });
+    for (const x of [2n ** 64n, -(2n ** 63n) - 1n]) {
+      assert.equal(model.validateRecord({ x }, opts).errors[0].code, 'out_of_range');
+      assert.equal(model.validateRecord({ x }).errors[0].code, 'type_mismatch');
+    }
+  }
+  const floats = lc.object({ x: lc.float64() });
+  const result = floats.normalizeJson('[{"x":-0},{"x":-0.0},{"x":-0e0},{"x":"-0"}]', opts);
+  result.report.raiseForErrors();
+  assert.deepEqual(result.output.map(row => row.x), [0, -0, -0, -0]);
+}
+{
+  const model = lc.object({ m: lc.object({ a: lc.int32() }) });
+  const m = { a: 1, z: 2 };
+  for (const maxErrors of [0, 1]) {
+    const opts = { summarize: true, maxErrors };
+    for (const report of [model.validateRecords([{ m }], opts), model.validateColumns({ m: [m] }, opts),
+      model.validateJson(JSON.stringify([{ m }]), opts)]) {
+      assert.deepEqual(report.failureSummary.map(g => [g.field, g.code, g.count]), [[null, 'extra_field', 1n]]);
+      assert.deepEqual(report.errors.map(e => e.path), maxErrors ? [['m', 'z']] : []);
+    }
+  }
+}

@@ -487,7 +487,7 @@ fn scalar<'env>(
             match ty {
                 Float32 | Float64 => ScalarValue::Float(n),
                 Bool if n == 0.0 || n == 1.0 => ScalarValue::Boolean(n == 1.0),
-                Bool => return Ok(Some(InvalidToken)),
+                Bool => return Ok(Some(OutOfRange)),
                 _ => match licanius_engine::scalar_conversion::float_to_integer(n, ty.into()) {
                     Ok(v) => v,
                     Err(code) => return Ok(Some(code)),
@@ -508,7 +508,7 @@ fn scalar<'env>(
             };
             match ty {
                 Bool if matches!(integer, 0 | 1) => ScalarValue::Boolean(integer == 1),
-                Bool => return Ok(Some(InvalidToken)),
+                Bool => return Ok(Some(OutOfRange)),
                 Float32 | Float64 => {
                     let f = integer as f64;
                     if f as i128 != integer {
@@ -543,7 +543,10 @@ fn scalar<'env>(
                 ScalarValue::Unsigned(n)
             }
         }
-        (Int64 | UInt64, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 3) => {
+        (_, ValueType::Object)
+            if container.is_some_and(|(tag, _)| tag == 3)
+                && (matches!(ty, Int64 | UInt64) || (scan.coerce && !ty.is_variable())) =>
+        {
             return Ok(Some(OutOfRange));
         }
         _ => return Ok(Some(TypeMismatch)),
