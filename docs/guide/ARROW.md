@@ -288,10 +288,10 @@ The same declaration accepts logical scalar values on the Python-record path. In
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-For 0.16.0 use the [matching packages](../releases/0.16.0.md#python). The following install command targets 0.15.0.
+For 0.16.0 use the [matching packages](../releases/0.16.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.15.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.16.0" "polars==1.39.3"
 ~~~
 
 ~~~python

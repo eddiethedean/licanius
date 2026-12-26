@@ -4,10 +4,10 @@ Define a model in JavaScript or TypeScript and share it with Python. Version 0.1
 
 ## Install
 
-For the new examples use a build of this branch, or run `npm install licanius@0.16.0` after publication. See the [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md). To install the previous release, run
+Use matching local builds until 0.16.0 is published. After publication, install the package with npm.
 
 ```sh
-npm install licanius@0.15.0
+npm install licanius@0.16.0
 ```
 
 Use Node.js 22.14+ within 22.x, 24.x or 26.x on Linux x64 or ARM64 with glibc 2.28+, macOS 15+ on Apple Silicon, or Windows x64. For `validateTable` and `normalizeTable`, also run `npm install apache-arrow@21.2.0`.
@@ -57,13 +57,13 @@ assert.equal(plan.validateRecords(output).valid, true);
 | `readRecords(source).validate()` | Synchronous iterable or factory | Use a factory for a fresh iterator on each pass. |
 | `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary accepts only null on a nullable field. Other tokens give `type_mismatch`. |
 | `validateIpc` | One Arrow IPC stream | Use this for exact decimals, temporal and encoded layouts. |
-| `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#arrow). |
+| `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#arrow). |
 
 Check `report.status`. A valid scan has `errorCount === 0n`. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
 
 Use the matching `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc` or `normalizeTable` method for output. An invalid or unsupported report comes with null output. For `extra_field`, read the unexpected key from `sourceName`. The path identifies its parent.
 
-[Quickstart](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.15.0/docs/releases/0.15.0/)
+[Quickstart](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.16.0/docs/releases/0.16.0/)
 
 ## Authoring models in Node
 
@@ -133,7 +133,7 @@ Compilation expands reused fields by value and applies the same `limits` as `loa
 
 ## Loading a portable contract
 
-Load the contract bytes exported by Python's `licanius.export_contract()`. Use the order fixtures above or [export your own schema](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/CONTRACTS/#load-in-nodejs).
+Load the contract bytes exported by Python's `licanius.export_contract()`. Use the order fixtures above or [export your own schema](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/CONTRACTS/#load-in-nodejs).
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -162,7 +162,7 @@ Reading.validateRecords([{ id: 9007199254740993n, temperature: 21.5 }], { maxRow
 Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
 ```
 
-Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. With a supported schema, malformed JSON and duplicate decoded keys throw `LicaniusError` with code `invalid_json`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. Both routes enforce fixed per-record limits, including 1 MiB per record and depth 32. JSON string tokens may occupy at most 256 KiB including quotes and escapes. See the [input and option limits](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#options-and-limits).
+Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. With a supported schema, malformed JSON and duplicate decoded keys throw `LicaniusError` with code `invalid_json`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. Both routes enforce fixed per-record limits, including 1 MiB per record and depth 32. JSON string tokens may occupy at most 256 KiB including quotes and escapes. See the [input and option limits](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#options-and-limits).
 
 ### Trusted JavaScript records
 
@@ -182,7 +182,7 @@ const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 
 The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
 
-Only enable trusted access for data you control. See [trusted access and fallback](https://licanius.readthedocs.io/en/v0.15.0/docs/NODE_API/#trusted-records) for the full requirements.
+Only enable trusted access for data you control. See [trusted access and fallback](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#trusted-records) for the full requirements.
 
 ```js
 import { lc } from 'licanius';

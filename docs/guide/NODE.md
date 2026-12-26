@@ -2,10 +2,10 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-For columns, conversion and sessions use the [0.16.0 build](../releases/0.16.0.md). For the strict examples on the previous release, check [platform support](INSTALL.md#nodejs) and run
+Check [release status](../releases/0.16.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.15.0
+npm install licanius@0.16.0
 ```
 
 ## JavaScript

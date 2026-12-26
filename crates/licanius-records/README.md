@@ -1,11 +1,9 @@
 # licanius.records
 
-The [0.16.0 release guide](https://github.com/eddiethedean/licanius/blob/dbb7c617b97c4b6982fc200dc312c29b5fb4756b/docs/releases/0.16.0.md) covers `licanius.records==0.16.0`. The registry command below installs 0.15.0.
-
 Native validation for Python dictionaries and nested records in Licanius. Install `licanius.records` for standalone use. It pulls in matching `licanius.api` declarations and reports. The `licanius` facade also installs this adapter. Use `read_one()` for one dict, `read()` for an iterable of dicts or subclass `Reader` for a custom source.
 
 ```sh
-python -m pip install --only-binary=:all: "licanius.records==0.15.0"
+python -m pip install --only-binary=:all: "licanius.records==0.16.0"
 ```
 
 ```python
@@ -22,7 +20,7 @@ report, rows = records.read([{"value": "2"}]).normalize(Reading, coerce=True)
 assert report.valid and rows == [{"value": 2}]
 ```
 
-Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.15.0/docs/guide/ROWS/) for supported inputs and explicit conversion.
+Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/ROWS/) for supported inputs and explicit conversion.
 
 ## Historical benchmarks from 0.12.2
 
