@@ -53,6 +53,8 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 - Record validation checks descriptors by default. For [trusted records](NODE_API.md#trusted-records), eligible plans can generate JavaScript checks for the schema. The scanner can count failures after the detail cap and batch requests for native diagnostics. Unsupported optimizations use checked validation.
 - JSON validation reads UTF-8 bytes synchronously. Strings require a temporary encoding. The native parser checks decoded keys and numeric tokens before JavaScript number conversion.
 
+In 0.16, the Node record reader also drives synchronous iterables and column scans. The native scanner checks the input and the JavaScript layer builds fresh output. One-pass sources project a checked row before the next pull can mutate it. JSON normalization decodes checked rows while preserving large integer tokens. IPC normalization reads the validated view again to construct typed output. [Limits and ownership](NODE_API.md#estimate-before-reading)
+
 ### Python and Rust
 
 <a id="current-and-planned-modules"></a>

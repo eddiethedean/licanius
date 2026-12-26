@@ -1,12 +1,15 @@
 <a name="start-with-licanius-0130"></a>
 <a name="start-with-licanius-0140"></a>
-# Start with Licanius 0.15.0
+<a name="start-with-licanius-0150"></a>
+# Start with Licanius 0.16.0
+
+See the [0.16.0 installation instructions](../releases/0.16.0.md#install).
 
 ## JavaScript and TypeScript
 
-Use [JavaScript records](NODE.md#javascript) or [TypeScript schemas](NODE.md#typescript) with `licanius@0.15.0`. You can also validate [JSON](NODE.md#json) and [Arrow](NODE.md#arrow-tables-and-ipc). The [Node API](../NODE_API.md) uses strict validation.
+Start with [records](NODE.md#javascript), [TypeScript schemas](NODE.md#typescript), [columns and conversion](NODE.md#columns-and-conversion), [one-pass input](NODE.md#one-pass-records), [JSON](NODE.md#json) or [Arrow](NODE.md#arrow-tables-and-ipc). The [Node API](../NODE_API.md) validates strictly by default.
 
-## Python 0.15.0
+## Python
 
 Declare one model and pass it to a reader for each batch. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 

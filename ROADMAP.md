@@ -9,11 +9,11 @@ search:
 
 **Published · [0.15.0](docs/releases/0.15.0.md)** — Python and Node.js share the Rust validation engine. Node can load Python contracts and validate JavaScript records, UTF-8 JSON, Arrow IPC and supported Arrow JS tables. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md) for current behavior.
 
-**Next · [0.16](docs/phases/0.16.md)** — Bring Node.js to full portable parity with Python. Author a model in either language, exchange it both ways and get matching reports and normalized values. Preserve capabilities already available in Node, including JSON summaries.
+**In review · [0.16](docs/phases/0.16.md)** — Bring Node.js to full portable parity with Python. Author a model in either language, exchange it both ways and get matching reports and normalized values. Preserve capabilities already available in Node, including JSON summaries.
 
 ## Release sequence
 
-Close the 0.15 portable gaps in 0.16. From then on, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) moves each later phase back one release. Implementation, candidate evidence and release approval are pending. [Node integrations](#nodejs-integrations) require separate decisions.
+Close the 0.15 portable gaps in 0.16. From then on, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) moves each later phase back one release. The [0.16.0 release guide](docs/releases/0.16.0.md) describes the implementation. Qualification and publication remain pending. The next planned phase is [0.17](docs/phases/0.17.md). [Node integrations](#nodejs-integrations) require separate decisions.
 
 | Release | What developers can do after the release | Cross-binding acceptance |
 |---|---|---|

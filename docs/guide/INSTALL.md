@@ -1,5 +1,7 @@
 # Install Licanius
 
+For **0.16.0**, follow the [installation instructions for Node, Python and Rust](../releases/0.16.0.md#install). After publication run `npm install licanius@0.16.0` or `python -m pip install --only-binary=:all: licanius==0.16.0`. The pinned registry, source and offline examples below cover the published 0.15.0 packages. Keep each environment on one version.
+
 ## Node.js
 
 Install [licanius 0.15.0 from npm](https://www.npmjs.com/package/licanius/v/0.15.0) for JavaScript or TypeScript. See [tarball and binary checksums](../releases/0.15.0.md#verify-a-download). Only the Arrow JS table route requires the optional peer.
@@ -8,7 +10,7 @@ Install [licanius 0.15.0 from npm](https://www.npmjs.com/package/licanius/v/0.15
 npm install licanius@0.15.0
 ```
 
-For `validateTable`, also run `npm install apache-arrow@21.2.0`. Records, JSON and IPC work without that package. The native addon is bundled. No Python installation or local Rust build is required.
+For `validateTable` and, from 0.16.0, `normalizeTable`, also run `npm install apache-arrow@21.2.0`. Records, columns, JSON and IPC work without that package. The native addon is bundled. No Python installation or local Rust build is required.
 
 | Node.js lines | Platform | Architecture |
 |---|---|---|

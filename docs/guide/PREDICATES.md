@@ -126,6 +126,8 @@ The schema's scalar types and input layouts still determine which routes you can
 
 Install both extras to run all four Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
 
+For 0.16.0 use the [matching packages](../releases/0.16.0.md#python). The following install command targets 0.15.0.
+
 ```sh
 python -m pip install --only-binary=:all: "licanius[arrow,json]==0.15.0" "pyarrow==23.0.1"
 ```

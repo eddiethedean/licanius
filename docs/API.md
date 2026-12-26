@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.15.0. For JavaScript and TypeScript, see the [Node.js 0.15.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.16.0. For JavaScript and TypeScript, see the [Node.js 0.16.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.15.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.15.0 release notes](releases/0.15.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-015) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.16.0 release notes](releases/0.16.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-016) for changes.
 
 ## Models and descriptors
 
@@ -476,7 +476,7 @@ else:
 | `code: str` | Diagnostic code |
 | `count: int` | Nonzero exact count |
 
-Summary entries are ordered by declaration index and then code. Non-field issues appear last. The sum of the counts equals `error_count` at every cap. See [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries).
+Standalone JSON supports summaries for validation and normalization, including conversion. Embedded JSON decoders reject summary requests. Summary entries are ordered by declaration index and then code. Non-field issues appear last. The sum of the counts equals `error_count` at every cap. See [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries).
 
 An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path` and `rule_id`. A `SupportResult` has `reason` and the `supported` property.
 
@@ -610,4 +610,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.15.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.16.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

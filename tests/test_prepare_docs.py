@@ -434,3 +434,16 @@ def test_reference_documents_all_public_names_and_report_fields():
             for parameter in installed.parameters.values() if parameter.name != "self"
         ]
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
+
+
+def test_phase_16_release_navigation():
+    release = ROOT / "docs/releases/0.16.0.md"
+    assert "## Publication" in release.read_text(encoding="utf-8")
+    assert "docs/releases/0.16.0.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    for path, target in (
+        ("docs/releases/index.md", "0.16.0.md#publication"),
+        ("docs/guide/COMPATIBILITY.md", "../releases/0.16.0.md#publication"),
+    ):
+        assert f"]({target})" in (ROOT / path).read_text(encoding="utf-8")
+    quickstart = (ROOT / "docs/guide/QUICKSTART.md").read_text(encoding="utf-8")
+    assert "# Start with Licanius 0.16.0" in quickstart or 'name="start-with-licanius-0160"' in quickstart

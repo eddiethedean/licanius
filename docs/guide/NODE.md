@@ -2,7 +2,7 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Check [platform support](INSTALL.md#nodejs), then install in your project.
+For columns, conversion and sessions use the [0.16.0 build](../releases/0.16.0.md). For the strict examples on the previous release, check [platform support](INSTALL.md#nodejs) and run
 
 ```sh
 npm install licanius@0.15.0
@@ -58,6 +58,69 @@ node orders.mjs
 ```
 
 TypeScript checks the row shape. Validation checks ranges, membership and other constraints at runtime. Pass untrusted values directly to the validator without a type assertion. An alias changes the source key while `lc.Infer` and diagnostics retain the declared field name.
+
+## Columns and conversion
+
+In 0.16.0, pass equal-length arrays. Use `checkSupport` before supplying data. Keep the input untouched and choose alias output when another service expects the original spelling.
+
+```js
+import assert from 'node:assert/strict';
+import { lc } from 'licanius';
+
+const plan = lc.object({ id: lc.uint64().alias('orderId') }).compile();
+const options = { coerce: true };
+assert.equal(plan.checkSupport('columns', options).supported, true);
+const input = { orderId: ['9007199254740993'] };
+const result = plan.normalizeColumns(input, { ...options, names: 'alias' });
+result.report.raiseForErrors();
+assert.deepEqual(result.output.orderId, [9007199254740993n]);
+assert.equal(input.orderId[0], '9007199254740993');
+assert.equal(plan.validateColumns(result.output).valid, true);
+```
+
+## One-pass records
+
+Pass a synchronous generator function to open a fresh iterator per call. A single borrowed iterator gets one pass and you own cleanup. Arrays can restart. To manage a session explicitly, pair `open()` with `close()` in a `finally` block. A row ceiling can require one final pull to detect excess input.
+
+```js
+import assert from 'node:assert/strict';
+import { lc } from 'licanius';
+
+function* readings() {
+  yield { percent: 12 };
+  yield { percent: 101 };
+}
+const model = lc.object({ percent: lc.int32().between(0, 100) });
+const reader = model.readRecords(readings);
+const result = reader.normalize({ maxErrors: 0, summarize: true });
+assert.equal(result.report.errorCount, 1n);
+assert.equal(result.report.failureSummary[0].count, 1n);
+assert.equal(result.output, null);
+```
+
+Use `readRecords(factory, { release })` to release a factory-owned source at close. On early exit the reader calls `return()` on a separate factory-created iterator when available. If the iterator is the source itself, a supplied release callback owns cleanup. Use `reusable` and `reopenable` to describe other source policies. [Exchange a contract with Python](CONTRACTS.md#export-from-nodejs)
+
+## Check a relationship between fields
+
+A row predicate can compare two fields. Use declared names in the portable rule, even when input keys have aliases. Check `ruleId` to identify the failed comparison.
+
+```js
+import assert from 'node:assert/strict';
+import { lc } from 'licanius';
+
+const range = lc.object({ start: lc.int32(), end: lc.int32() }).compile({
+  predicates: [{
+    kind: 'row', rule_id: 'ordered', on_null: 'skip',
+    expression: {
+      kind: 'compare', op: '<',
+      left: { kind: 'field', path: ['start'] },
+      right: { kind: 'field', path: ['end'] },
+    },
+  }],
+});
+assert.equal(range.validateRecord({ start: 1, end: 2 }).valid, true);
+assert.equal(range.validateRecord({ start: 2, end: 1 }).errors[0].ruleId, 'ordered');
+```
 
 ## JSON
 

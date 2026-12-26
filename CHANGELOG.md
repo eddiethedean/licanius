@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## Unreleased — 0.16.0
+
+- Exchange version 1 contracts between Python and Node.js in either direction. Node builders support ordered entries, alternate aliases, projection, exact Arrow types and portable rules.
+- Validate columns and synchronous record sources in Node. Check support, estimate workspace and request grouped counts. Use explicit conversion or normalize into fresh records, columns, IPC streams and Arrow JS tables.
+- Validate nullable binary fields in Node JSON. A null follows field nullability and a non-null token produces `type_mismatch`. Malformed documents raise `invalid_json`.
+- Request exact grouped counts for standalone Python JSON validation and normalization, including at zero retained details. Embedded JSON summaries remain unsupported.
+
+[Release guide](docs/releases/0.16.0.md) · [Upgrade from 0.15](docs/guide/MIGRATIONS.md#upgrade-to-016)
 
 ### Breaking change for Node.js diagnostics
 

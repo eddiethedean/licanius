@@ -77,7 +77,7 @@ A producer callback failed during export or iteration. Inspect the message and a
 
 ## The error list is empty or shorter than error_count
 
-`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Arrow calls and on records or columns calls without an embedded decoder for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
+`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Arrow and standalone JSON calls and on records or columns without an embedded decoder for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
 ## Can I validate my current data?
 
@@ -85,7 +85,7 @@ Use the [supported input matrix](INPUTS.md) to check Arrow layouts, strict Pytho
 
 ## JSON limits or an unexpected summarize argument
 
-The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. JSON report details can be capped, but grouped summaries are unavailable. For grouped counts on decoded dictionaries, call `lc.records.read(rows).validate(Model, options=lc.ValidationOptions(summarize=True))`. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
+The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. For standalone JSON in 0.16.0, call `lc.json.read(data).validate(Model, options=lc.ValidationOptions(summarize=True))`. Passing `summarize` directly to `validate` is invalid. For embedded JSON, omit summaries. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
 
 ## Where should I ask a question?
 

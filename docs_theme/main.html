@@ -10,7 +10,7 @@
             <span>Licanius</span>
           </div>
           <h1 id="lc-hero-title">Bulk data validation</h1>
-          <p>Check records, JSON and Arrow in Python, JavaScript and TypeScript. Get exact failure counts and paths to individual fields. <a href="{{ 'docs/guide/CONTRACTS/' | url }}#load-in-nodejs">Reuse a Python model in Node.js</a> or define your schema in the language you use.</p>
+          <p>Validate records, columns, JSON and Arrow in Python, JavaScript and TypeScript. <a href="{{ 'docs/guide/CONTRACTS/' | url }}">Share a contract between Python and Node.js</a> and normalize data after the whole batch passes.</p>
           <div class="lc-hero__actions">
             <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#nested-records">Python nested records <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#javascript-and-typescript">JavaScript and TypeScript</a>
@@ -55,6 +55,7 @@ report = lc.records.<span class="lc-c-call">read_one</span>(
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
           <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
+          <a href="{{ 'docs/releases/0.16.0/' | url }}">0.16.0 preview</a>
           <span>Node.js 22.14+, 24, 26 · Python 3.11–3.14</span>
         </div>
         <a class="lc-status__candidate" href="{{ 'docs/releases/' | url }}">
