@@ -32,6 +32,7 @@ pub struct Contract {
 }
 
 pub struct HostPlan {
+    pub json_unsupported: Option<Unsupported>,
     pub embedded: bool,
     pub trusted: Option<String>,
     pub tree: Arc<Node>,
@@ -78,7 +79,7 @@ struct Builder<'a, 'b> {
     unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
-    host_unsupported: Option<Unsupported>,
+    json_unsupported: Option<Unsupported>,
 }
 
 // Version and family checks run before the full member lists are validated.
@@ -138,7 +139,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         unsupported: None,
         table_unsupported: None,
         host_bindings: HashMap::new(),
-        host_unsupported: None,
+        json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
     let trusted = if builder.exact.iter().any(Option::is_some) {
@@ -191,11 +192,10 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         tree,
         names: builder.names,
         nested_bindings: builder.host_bindings,
-        unsupported: builder.host_unsupported.or_else(|| {
-            compiled.dataset().is_some().then(|| Unsupported {
-                feature: "record_predicates_or_dataset_rules",
-                path: Vec::new(),
-            })
+        json_unsupported: builder.json_unsupported,
+        unsupported: compiled.dataset().is_some().then(|| Unsupported {
+            feature: "record_predicates_or_dataset_rules",
+            path: Vec::new(),
         }),
     };
     // Retain only the canonical UTF-8 artifact, independent of the caller's
@@ -606,16 +606,9 @@ impl Builder<'_, '_> {
                     (ArrowStorage::Flat, None)
                 };
                 if retained {
-                    if storage != ArrowStorage::Flat
-                        || exact.as_ref().is_some_and(|rules| {
-                            !licanius_core::text_conversion::supports_rich(rules.layout())
-                        })
-                        || matches!(
-                            primitive,
-                            PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary
-                        )
-                    {
-                        Self::reject_host(&mut self.host_unsupported, "arrow_only_storage", path);
+                    // Record inputs carry logical values independently of Arrow storage.
+                    if storage != ArrowStorage::Flat {
+                        Self::reject_host(&mut self.json_unsupported, "encoded_json_field", path);
                     }
                     if self.nested && storage != ArrowStorage::Flat {
                         self.reject("arrow_nested_storage", path);

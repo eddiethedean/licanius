@@ -424,6 +424,44 @@ fn walk<'env>(
             }
         }
         (Node::Scalar { index }, _) => {
+            if let Some(rules) = scan.contract.schema.exact_rules(*index) {
+                use licanius_core::exact::{ExactKind::*, IntervalKind::*};
+                use licanius_core::predicate::ExactValue;
+                let raw = match rules.layout().kind {
+                    Date64 | Time32(_) | Time64(_) | Duration(_) => {
+                        Some(tick(value)?.map(ExactValue::Ticks))
+                    }
+                    Interval(kind) => {
+                        let count = match kind {
+                            YearMonth => 1,
+                            DayTime => 2,
+                            MonthDayNano => 3,
+                        };
+                        let Some((0, parts)) = &container else {
+                            return Ok(scan.record(location, ErrorCode::TypeMismatch)?);
+                        };
+                        if parts.len() != count + 1 {
+                            return Ok(scan.record(location, ErrorCode::TypeMismatch)?);
+                        }
+                        let mut result = [0; 3];
+                        for i in 0..count {
+                            match tick(get(parts, i + 1)?)? {
+                                Ok(v) => result[i as usize] = v,
+                                Err(code) => return Ok(scan.record(location, code)?),
+                            }
+                        }
+                        Some(Ok(ExactValue::Interval(result)))
+                    }
+                    _ => None,
+                };
+                if let Some(raw) = raw {
+                    match raw {
+                        Ok(value) => scan.exact(*index, location, value)?,
+                        Err(code) => scan.record(location, code)?,
+                    }
+                    return Ok(());
+                }
+            }
             if let Some(code) = scalar(scan, *index, value, container)? {
                 scan.record(location, code)?;
             }
@@ -431,6 +469,19 @@ fn walk<'env>(
         _ => scan.record(location, ErrorCode::TypeMismatch)?,
     }
     Ok(())
+}
+
+fn tick(value: Unknown<'_>) -> napi::Result<Result<i64, ErrorCode>> {
+    if value.get_type()? != ValueType::BigInt {
+        return Ok(Err(if matches!(descriptor(value)?, Some((3, _))) {
+            ErrorCode::OutOfRange
+        } else {
+            ErrorCode::TypeMismatch
+        }));
+    }
+    let big: BigInt = read(value, ValueType::BigInt)?;
+    let (v, exact) = big.get_i64();
+    Ok(exact.then_some(v).ok_or(ErrorCode::OutOfRange))
 }
 
 fn scalar<'env>(
@@ -461,14 +512,14 @@ fn scalar<'env>(
             let text: JsString<'_> = read(value, ValueType::String)?;
             return Ok(scan.converted_text(index, text.into_utf8()?.as_str()?));
         }
-        (Utf8, ValueType::String) => {
+        (Utf8 | LargeUtf8, ValueType::String) => {
             let text: JsString<'_> = read(value, ValueType::String)?;
             return Ok(scan.text(index, text.into_utf8()?.as_str()?)?);
         }
-        (Utf8, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 2) => {
+        (Utf8 | LargeUtf8, ValueType::Object) if container.is_some_and(|(tag, _)| tag == 2) => {
             return Ok(Some(InvalidUnicode));
         }
-        (Binary, ValueType::Object) => {
+        (Binary | LargeBinary, ValueType::Object) => {
             let Some((4, bytes)) = container else {
                 return Ok(Some(TypeMismatch));
             };

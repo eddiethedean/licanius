@@ -119,7 +119,8 @@ export interface RecordReader<T, A> {
   estimateWorkspace(options?: RowValidationOptions): Estimate;
   validate(options?: RowValidationOptions): ValidationReport;
   normalize(options: NormalizeOptions & { names: 'alias' }): Normalized<A[]>;
-  normalize(options?: NormalizeOptions): Normalized<T[]>;
+  normalize(options?: NormalizeOptions & { names?: 'declared' }): Normalized<T[]>;
+  normalize(options?: NormalizeOptions): Normalized<T[] | A[]>;
 }
 interface Operations<T,A> {
   readRecords<S extends Iterable<unknown>>(source: S | (() => S), config?: {
@@ -135,13 +136,17 @@ interface Operations<T,A> {
   checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
   validateColumns(input: unknown, options?: RowValidationOptions): ValidationReport;
   normalizeRecord(input: unknown, options: NormalizeOptions & { names: 'alias' }): Normalized<A>;
-  normalizeRecord(input: unknown, options?: NormalizeOptions): Normalized<T>;
+  normalizeRecord(input: unknown, options?: NormalizeOptions & { names?: 'declared' }): Normalized<T>;
+  normalizeRecord(input: unknown, options?: NormalizeOptions): Normalized<T | A>;
   normalizeRecords(input: readonly unknown[], options: NormalizeOptions & { names: 'alias' }): Normalized<A[]>;
-  normalizeRecords(input: readonly unknown[], options?: NormalizeOptions): Normalized<T[]>;
+  normalizeRecords(input: readonly unknown[], options?: NormalizeOptions & { names?: 'declared' }): Normalized<T[]>;
+  normalizeRecords(input: readonly unknown[], options?: NormalizeOptions): Normalized<T[] | A[]>;
   normalizeJson(input: string | Uint8Array, options: NormalizeOptions & JsonValidationOptions & { names: 'alias' }): Normalized<A[]>;
-  normalizeJson(input: string | Uint8Array, options?: NormalizeOptions & JsonValidationOptions): Normalized<T[]>;
+  normalizeJson(input: string | Uint8Array, options?: NormalizeOptions & { names?: 'declared' } & JsonValidationOptions): Normalized<T[]>;
+  normalizeJson(input: string | Uint8Array, options?: NormalizeOptions & JsonValidationOptions): Normalized<T[] | A[]>;
   normalizeColumns(input: unknown, options: NormalizeOptions & { names: 'alias' }): Normalized<Columns<A>>;
-  normalizeColumns(input: unknown, options?: NormalizeOptions): Normalized<Columns<T>>;
+  normalizeColumns(input: unknown, options?: NormalizeOptions & { names?: 'declared' }): Normalized<Columns<T>>;
+  normalizeColumns(input: unknown, options?: NormalizeOptions): Normalized<Columns<T> | Columns<A>>;
   validateIpc(bytes: Uint8Array, options?: ValidationOptions): ValidationReport;
   validateTable(table: ArrowTable, options?: ValidationOptions): ValidationReport;
   validateRecord(record: unknown, options?: RecordValidationOptions): ValidationReport;

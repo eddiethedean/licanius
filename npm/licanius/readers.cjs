@@ -65,7 +65,18 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
           for (let i = 0; i < input.length; i++) result.push(value(type.item.type, input[i]));
           return result;
         }
+        case 'date64': case 'time32': case 'time64': case 'duration':
+          charge(32);
+          return input;
+        case 'yearmonthinterval': case 'daytimeinterval': case 'monthdaynanointerval': {
+          charge(64 + 40 * input.length);
+          const parts = [];
+          for (let i = 0; i < input.length; i++) parts.push(input[i]);
+          return Object.freeze(parts);
+        }
+        case 'largeutf8':
         case 'utf8': charge(64 + Buffer.byteLength(input)); return input;
+        case 'largebinary':
         case 'binary': {
           const [offset, size, buffer] = bytes(input);
           charge(64 + size);
@@ -292,6 +303,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
       let output = normalize ? [] : null;
       const automatic = !active;
       if (automatic) open();
+      let iterator, exhausted = false;
       busy = spent = true;
       try {
         if (!types.isProxy(data) && Array.isArray(data)) {
@@ -299,7 +311,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
           return normalize ? normalizeRows(data, config, 'records') : records(data, validation, false);
         }
         // A borrowed iterator stays under caller control, even on early exit.
-        const iterator = data[Symbol.iterator]();
+        iterator = data[Symbol.iterator]();
         let previous, error, interrupted = false;
         function pull(index, valid) {
           try {
@@ -312,7 +324,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
             previous = undefined;
             const item = iterator.next();
             if (item == null || typeof item !== 'object') fail('invalid_records', 'Expected iterator result');
-            if (item.done) return { done: true };
+            if (item.done) { exhausted = true; return { done: true }; }
             if (index >= Math.min(validation.maxRows, 0xffff_ffff)) limit('maxRows');
             previous = item.value;
             return { done: false, value: previous };
@@ -328,6 +340,11 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
         return normalize ? normalized(report, output) : report;
       } catch (error) {
         failed = true;
+        // A supplied release callback owns the source itself. A separate
+        // iterator created from it still needs closing on an aborted pass.
+        if (factory && !exhausted && (!release || iterator !== data)) {
+          try { iterator?.return?.(); } catch { /* preserve the original failure */ }
+        }
         throw error;
       } finally {
         busy = false;

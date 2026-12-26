@@ -227,7 +227,7 @@ impl NativeContract {
             })));
         }
         RowOptions::try_from(options)?;
-        Ok(row::unsupported(&self.0).map(Report::unsupported))
+        Ok(row::unsupported(&self.0, json).map(Report::unsupported))
     }
 
     #[napi]
@@ -255,7 +255,7 @@ impl NativeContract {
         snapshot: Function<'env, FnArgs<(u32, bool, bool)>, Unknown<'env>>,
     ) -> napi::Result<Report> {
         let options = RowOptions::try_from(options)?;
-        if let Some(reason) = row::unsupported(&self.0) {
+        if let Some(reason) = row::unsupported(&self.0, false) {
             return Ok(Report::unsupported(reason));
         }
         records::validate(&self.0, &options, env, length, trusted, snapshot)
@@ -271,7 +271,7 @@ impl NativeContract {
         buffer: ArrayBuffer<'_>,
     ) -> napi::Result<Report> {
         let options = RowOptions::try_from(options)?;
-        if let Some(reason) = row::unsupported(&self.0) {
+        if let Some(reason) = row::unsupported(&self.0, true) {
             return Ok(Report::unsupported(reason));
         }
         let limit = size(max_json_bytes)?;

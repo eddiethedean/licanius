@@ -81,7 +81,10 @@ impl TryFrom<RowValidationOptions> for RowOptions {
     }
 }
 
-pub fn unsupported(contract: &Contract) -> Option<&Unsupported> {
+pub fn unsupported(contract: &Contract, json: bool) -> Option<&Unsupported> {
+    if json && contract.host.json_unsupported.is_some() {
+        return contract.host.json_unsupported.as_ref();
+    }
     contract.host.unsupported.as_ref()
 }
 
@@ -120,6 +123,7 @@ pub struct Location {
     field: Option<u32>,
     rule: Option<u8>,
     malformed: bool,
+    component: Option<licanius_core::exact::Component>,
 }
 
 impl Location {
@@ -159,19 +163,10 @@ impl Sample {
 impl Ord for Sample {
     fn cmp(&self, other: &Self) -> Ordering {
         self.row.cmp(&other.row).then_with(|| {
-            // Scope findings follow all descendants of that scope.
-            let left = self.path_order();
-            let right = other.path_order();
-            if left.len() < right.len() && right.starts_with(left) && self.location.rule.is_some() {
-                Ordering::Greater
-            } else if right.len() < left.len()
-                && left.starts_with(right)
-                && other.location.rule.is_some()
-            {
-                Ordering::Less
-            } else {
-                left.cmp(right).then(self.sequence.cmp(&other.sequence))
-            }
+            // A scope path sorts before its descendants, even when evaluated last.
+            self.path_order()
+                .cmp(other.path_order())
+                .then(self.sequence.cmp(&other.sequence))
         })
     }
 }
@@ -200,6 +195,7 @@ pub struct Scan<'a> {
     samples: BinaryHeap<Sample>,
     summary: Option<Summary>,
     pub pattern: PatternScratch,
+    pub embedded_parser: Option<licanius_engine::json_reader::ReaderWorkspace>,
     seen: Vec<u8>,
     row_start_count: u64,
     names_first: bool,
@@ -219,6 +215,16 @@ impl<'a> Scan<'a> {
         options: &RowOptions,
         input_workspace: usize,
     ) -> Result<(usize, usize)> {
+        let input_workspace = if contract.host.embedded {
+            let (strings, keys, frames) =
+                licanius_engine::json_reader::ReaderWorkspace::planned_bytes()
+                    .ok_or(CoreError::WorkspaceOverflow)?;
+            input_workspace
+                .checked_add(strings + keys + frames)
+                .ok_or(CoreError::WorkspaceOverflow)?
+        } else {
+            input_workspace
+        };
         let roots = contract.bindings.fields.len();
         let states = contract.schema.max_pattern_states();
         // Native report staging includes bounded path strings and JS-facing issues.
@@ -277,6 +283,12 @@ impl<'a> Scan<'a> {
                 pending: HashMap::new(),
             }),
             pattern: PatternScratch::try_new(states)?,
+            embedded_parser: contract
+                .host
+                .embedded
+                .then(licanius_engine::json_reader::ReaderWorkspace::try_new)
+                .transpose()
+                .map_err(|_| allocation_error())?,
             seen: vec![UNSEEN; MAX_FIELDS],
             row_start_count: 0,
             names_first: false,
@@ -325,10 +337,11 @@ impl<'a> Scan<'a> {
         Err(fail("execution", "row needs a replay to resolve its names"))
     }
 
-    /// During a replay, resolve every key of an aliased object before
-    /// reading its values.
+    /// Resolve aliases on replay, or immediately if a tentative subtree
+    /// might invoke a decoder with its own fatal input limits.
     pub fn names_first(&self, bindings: &Bindings) -> bool {
-        self.names_first && bindings.aliases.len() > bindings.fields.len()
+        (self.names_first || self.contract.host.embedded)
+            && bindings.aliases.len() > bindings.fields.len()
     }
 
     pub fn resolve_name(&mut self, bindings: &Bindings, base: usize, key: &str) {
@@ -598,6 +611,35 @@ impl<'a> Scan<'a> {
         result
     }
 
+    pub fn exact(
+        &mut self,
+        index: usize,
+        mut loc: Location,
+        value: predicate::ExactValue,
+    ) -> Result<()> {
+        use predicate::ExactValue::*;
+        let rules = self
+            .contract
+            .schema
+            .exact_rules(index)
+            .expect("exact field");
+        let finding = match value {
+            Ticks(ticks) => rules.check_ticks(ticks),
+            Interval(parts) => rules.check_interval(parts),
+            Decimal(coefficient) => rules.check_decimal(coefficient),
+        };
+        if !self.operands.is_empty()
+            && !finding.is_some_and(|f| predicate::representation_failure(f.code))
+        {
+            self.operands[index] = Operand::Exact(value);
+        }
+        if let Some(f) = finding {
+            loc.component = f.component;
+            self.record(loc, f.code)?;
+        }
+        Ok(())
+    }
+
     pub fn scalar(&mut self, index: usize, value: ScalarValue) -> Option<ErrorCode> {
         let field = self.contract.schema.field(index).expect("compiled field");
         let code = field.check_scalar(value);
@@ -725,6 +767,7 @@ impl<'a> Scan<'a> {
                 },
                 scope,
             );
+            issue.component = sample.location.component.map(|c| c.as_str().to_owned());
             issue.rule_id = sample
                 .location
                 .rule

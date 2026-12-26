@@ -59,3 +59,20 @@ if (embeddedResult.output) {
   // @ts-expect-error alias output omits the declared key
   embeddedResult.output.o.k;
 }
+
+const dynamicOptions: licanius.NormalizeOptions = { names: 'alias' };
+const dynamicRow = orderPlan.normalizeRecord({ orderId: 1n }, dynamicOptions).output;
+if (dynamicRow) {
+  // @ts-expect-error A runtime naming mode cannot guarantee a declared key.
+  const id: bigint = dynamicRow.order_id;
+  const safe: bigint = 'orderId' in dynamicRow ? dynamicRow.orderId : dynamicRow.order_id;
+  void [id, safe];
+}
+const dynamicColumns = orderPlan.normalizeColumns({}, dynamicOptions).output;
+// @ts-expect-error Alias output may omit the declared column.
+dynamicColumns?.order_id;
+for (const batch of [orderPlan.normalizeRecords([], dynamicOptions), orderPlan.normalizeJson('[]', dynamicOptions),
+  orderPlan.readRecords([]).normalize(dynamicOptions)]) {
+  // @ts-expect-error Alias output may omit the declared key.
+  batch.output?.[0].order_id;
+}

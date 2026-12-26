@@ -107,15 +107,9 @@ pub fn embedded(
     loc: Location,
     base: usize,
 ) -> Result<()> {
-    let (strings, keys, frames) =
-        ReaderWorkspace::planned_bytes().ok_or(CoreError::WorkspaceOverflow)?;
-    scan.embedded_workspace(strings + keys + frames + bytes.len())?;
-    let mut workspace = ReaderWorkspace::try_new().map_err(|_| {
-        fail(
-            "memory_budget",
-            "could not allocate embedded JSON workspace",
-        )
-    })?;
+    // Fixed parser storage was reserved before acquisition.
+    scan.embedded_workspace(bytes.len())?;
+    let mut workspace = scan.embedded_parser.take().expect("embedded plan");
     // Do not emit inner findings until the entire payload is well formed.
     let mut reader = JsonReader::new(bytes);
     let checked = (|| {
@@ -124,7 +118,10 @@ pub fn embedded(
         reader.finish_embedded()
     })();
     match checked {
-        Err(ReadError::Document { .. }) => return scan.malformed(loc),
+        Err(ReadError::Document { .. }) => {
+            scan.embedded_parser = Some(workspace);
+            return scan.malformed(loc);
+        }
         Err(error) => return Err(error.into()),
         Ok(()) => {}
     }
@@ -137,6 +134,7 @@ pub fn embedded(
     };
     parser.node(node, loc, base)?;
     parser.reader.finish_embedded()?;
+    parser.scan.embedded_parser = Some(parser.workspace);
     Ok(())
 }
 
