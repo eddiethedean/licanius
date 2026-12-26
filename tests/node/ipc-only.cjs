@@ -1089,3 +1089,58 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
   const extra = lc.object({ x: lc.int32() }).validateColumns({ x: [1], z: [2] });
   assert.deepEqual(extra.errors.map(e => [e.path, e.field, e.sourceName]), [[[], null, 'z']]);
 }
+
+// A named zone blocks host timestamps before acquisition. JSON still checks tokens.
+{
+  const model = lc.object({ event: lc.object({ at: lc.timestamp('us', 'Europe/Paris') }) });
+  for (const coerce of [false, true]) {
+    const options = { coerce };
+    for (const route of ['record', 'records', 'columns']) {
+      for (const result of [model.checkSupport(route, options), model.estimateWorkspace(route, options)]) {
+        assert.equal(result.supported, false);
+        assert.equal(result.reason.feature, 'record_timestamp_timezone');
+        assert.deepEqual(result.reason.path, ['event', 'at']);
+      }
+    }
+    let opens = 0;
+    const reader = model.readRecords(() => { opens++; return []; });
+    for (const result of [reader.normalize(options), model.normalizeColumns(null, options)]) {
+      assert.equal(result.output, null);
+      assert.equal(result.report.rowsExamined, 0n);
+      assert.equal(result.report.unsupported.feature, 'record_timestamp_timezone');
+    }
+    assert.equal(opens, 0);
+    assert.equal(model.checkSupport('json', options).supported, true);
+    assert.equal(model.validateJson(JSON.stringify([{ event: { at: '\ud800' } }]), options)
+      .errors[0].code, 'type_mismatch');
+  }
+  for (const timezone of [null, 'UTC']) {
+    assert.equal(lc.object({ at: lc.timestamp('us', timezone) }).checkSupport('records').supported, true);
+  }
+}
+{
+  const model = lc.object({ x: lc.boolean() });
+  const values = [0, 1, 1.5, -0.5, 2];
+  const rows = values.map(x => ({ x }));
+  const options = { coerce: true };
+  for (const report of [model.validateRecords(rows, options), model.validateColumns({ x: values }, options),
+    model.validateJson(JSON.stringify(rows), options)]) {
+    assert.equal(report.errorCount, 3n);
+    assert.deepEqual(report.errors.map(e => [e.row, e.code]), [
+      [2n, 'type_mismatch'], [3n, 'type_mismatch'], [4n, 'out_of_range'],
+    ]);
+  }
+}
+{
+  const options = { coerce: true };
+  for (const field of [lc.date64(), lc.time32('s'), lc.time64('us'), lc.duration('ns'),
+    lc.yearMonthInterval(), lc.dayTimeInterval(), lc.monthDayNanoInterval(), lc.decimal32(7, -2)]) {
+    const model = lc.object({ x: field });
+    const values = ['bad', '\ud800'];
+    const rows = values.map(x => ({ x }));
+    for (const report of [model.validateRecords(rows, options), model.validateColumns({ x: values }, options),
+      model.validateJson(JSON.stringify(rows), options)]) {
+      assert.deepEqual(report.errors.map(e => e.code), ['type_mismatch', 'type_mismatch']);
+    }
+  }
+}

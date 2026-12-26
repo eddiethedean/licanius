@@ -497,7 +497,7 @@ fn scalar<'env>(
     let value_type = value.get_type()?;
     // Snapshot tag 2 preserves an unpaired surrogate without lossy UTF-8 conversion.
     if scan.coerce && !ty.is_variable() && matches!(container, Some((2, _))) {
-        return Ok(Some(InvalidToken));
+        return Ok(Some(scan.invalid_conversion_text(index)));
     }
     if let Some(rules) = scan.contract.schema.exact_rules(index) {
         if let Some((9, descriptor)) = &container {
@@ -542,6 +542,7 @@ fn scalar<'env>(
             match ty {
                 Float32 | Float64 => ScalarValue::Float(n),
                 Bool if n == 0.0 || n == 1.0 => ScalarValue::Boolean(n == 1.0),
+                Bool if n.fract() != 0.0 => return Ok(Some(TypeMismatch)),
                 Bool => return Ok(Some(OutOfRange)),
                 _ => match licanius_engine::scalar_conversion::float_to_integer(n, ty.into()) {
                     Ok(v) => v,

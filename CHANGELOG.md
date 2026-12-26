@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Breaking change for Node.js diagnostics
+
+For `extra_field` findings on records, columns and JSON, read the unexpected key
+from `issue.sourceName`. Code written for 0.15 that reads `issue.path.at(-1)`
+will now get the containing field or list index, or `undefined` at the root.
+The path identifies the containing object and `issue.field` is null.
+For example, an unexpected `zip` inside `address` now has
+`path: ["address"]` and `sourceName: "zip"` instead of `path: ["address", "zip"]`.
+
 ## 0.15.0 — Python, Rust and Node.js
 
 The macOS wheels now target Apple Silicon only. The last release with Intel Mac wheels is 0.14.0. Linux and Windows targets are unchanged.

@@ -6,7 +6,7 @@ use std::{
 
 use licanius_core::{
     ArrowStorage, CompiledSchema, FieldSpec, PrimitiveType, ScalarRuleDeclaration, dataset,
-    exact::ExactRules,
+    exact::{ExactKind, ExactRules},
     nested::{Field, NestedSchema, Node},
     predicate,
 };
@@ -32,6 +32,7 @@ pub struct Contract {
 }
 
 pub struct HostPlan {
+    pub record_unsupported: Option<Unsupported>,
     pub json_unsupported: Option<Unsupported>,
     pub embedded: Option<Unsupported>,
     pub trusted: Option<String>,
@@ -81,6 +82,7 @@ struct Builder<'a, 'b> {
     unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
+    record_unsupported: Option<Unsupported>,
     json_unsupported: Option<Unsupported>,
 }
 
@@ -143,6 +145,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         unsupported: None,
         table_unsupported: None,
         host_bindings: HashMap::new(),
+        record_unsupported: None,
         json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
@@ -193,6 +196,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         tree,
         names: builder.names,
         nested_bindings: builder.host_bindings,
+        record_unsupported: builder.record_unsupported,
         json_unsupported: builder.json_unsupported,
         unsupported: compiled.dataset().is_some().then(|| Unsupported {
             feature: "record_predicates_or_dataset_rules",
@@ -614,6 +618,18 @@ impl Builder<'_, '_> {
                     (ArrowStorage::Flat, None)
                 };
                 if retained {
+                    if let Some(rules) = &exact {
+                        let layout = rules.layout();
+                        if matches!(layout.kind, ExactKind::Timestamp(_))
+                            && !matches!(layout.zone, None | Some("UTC"))
+                        {
+                            Self::reject_host(
+                                &mut self.record_unsupported,
+                                "record_timestamp_timezone",
+                                path,
+                            );
+                        }
+                    }
                     // Record inputs carry logical values independently of Arrow storage.
                     if storage != ArrowStorage::Flat {
                         Self::reject_host(&mut self.json_unsupported, "encoded_json_field", path);

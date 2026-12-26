@@ -364,7 +364,7 @@ impl Parser<'_, '_, '_> {
                 return Ok(Some(if primitive.is_text() {
                     ErrorCode::InvalidUnicode
                 } else {
-                    ErrorCode::InvalidToken
+                    self.scan.invalid_conversion_text(index)
                 }));
             }
             let value = std::str::from_utf8(&self.workspace.string_scratch)

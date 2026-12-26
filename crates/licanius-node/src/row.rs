@@ -82,10 +82,13 @@ impl TryFrom<RowValidationOptions> for RowOptions {
 }
 
 pub fn unsupported(contract: &Contract, json: bool) -> Option<&Unsupported> {
-    if json && contract.host.json_unsupported.is_some() {
-        return contract.host.json_unsupported.as_ref();
-    }
-    contract.host.unsupported.as_ref()
+    let host = &contract.host;
+    let reason = if json {
+        &host.json_unsupported
+    } else {
+        &host.record_unsupported
+    };
+    reason.as_ref().or(host.unsupported.as_ref())
 }
 
 pub const MAX_FIELDS: usize = 4096;
@@ -649,6 +652,20 @@ impl<'a> Scan<'a> {
         }
         code
     }
+    // Invalid Unicode is a token error only for targets with a text parser.
+    pub fn invalid_conversion_text(&self, index: usize) -> ErrorCode {
+        if self
+            .contract
+            .schema
+            .exact_rules(index)
+            .is_some_and(|rules| !licanius_core::text_conversion::supports_rich(rules.layout()))
+        {
+            ErrorCode::TypeMismatch
+        } else {
+            ErrorCode::InvalidToken
+        }
+    }
+
     pub fn converted_text(&mut self, index: usize, value: &str) -> Option<ErrorCode> {
         let schema = &self.contract.schema;
         if let Some(rules) = schema.exact_rules(index) {
