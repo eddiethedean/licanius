@@ -85,7 +85,7 @@ Use the [supported input matrix](INPUTS.md) to check Arrow layouts, strict Pytho
 
 ## JSON limits or an unexpected summarize argument
 
-The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. For standalone JSON in 0.16.0, call `lc.json.read(data).validate(Model, options=lc.ValidationOptions(summarize=True))`. Passing `summarize` directly to `validate` is invalid. For embedded JSON, omit summaries. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
+The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. For standalone JSON in 0.16.0, call `lc.json.read(data).validate(Model, options=lc.ValidationOptions(summarize=True))`. If your input is already a list of dictionaries, use `lc.records.read(rows).validate(Model, options=lc.ValidationOptions(summarize=True))`. Passing `summarize` directly to `validate` is invalid. For embedded JSON, omit summaries. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
 
 ## Where should I ask a question?
 
