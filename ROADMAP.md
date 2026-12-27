@@ -7,13 +7,13 @@ search:
 
 # Licanius release roadmap
 
-**Published · [0.15.0](docs/releases/0.15.0.md)** — Python and Node.js share the Rust validation engine. Node can load Python contracts and validate JavaScript records, UTF-8 JSON, Arrow IPC and supported Arrow JS tables. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md) for current behavior.
+**Published · [0.16.0](docs/releases/0.16.0.md#publication)** — Python and Node.js can author and exchange v1 contracts, validate and normalize records, columns, JSON and supported Arrow inputs, and request grouped diagnostics. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
-**In review · [0.16](docs/phases/0.16.md)** — Bring Node.js to full portable parity with Python. Author a model in either language, exchange it both ways and get matching reports and normalized values. Preserve capabilities already available in Node, including JSON summaries.
+**Next planned release · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Implementation and release each require separate approval.
 
 ## Release sequence
 
-Close the 0.15 portable gaps in 0.16. From then on, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) moves each later phase back one release. The [0.16.0 release guide](docs/releases/0.16.0.md) describes the implementation. Qualification and publication remain pending. The next planned phase is [0.17](docs/phases/0.17.md). [Node integrations](#nodejs-integrations) require separate decisions.
+From 0.16 onward, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) explains the phase order. [Node integrations](#nodejs-integrations) require separate decisions.
 
 | Release | What developers can do after the release | Cross-binding acceptance |
 |---|---|---|
@@ -29,9 +29,7 @@ Close the 0.15 portable gaps in 0.16. From then on, ship each new portable featu
 
 ## Next work
 
-1. **Freeze the 0.15 baseline.** Record [each baseline outcome](docs/phases/0.16.md#baseline-and-candidate-records) for the [capability matrix](docs/phases/node-parity.md#015-capability-matrix) and resolve [representation and ownership decisions](docs/phases/0.16.md#decisions-before-implementation).
-2. **Run the [order fixture](docs/phases/0.16.md#first-workflow).** Compare strict validation, exact integers above the safe JavaScript range and a late failure with no partial output.
-3. **Qualify both packages together.** Follow the [delivery order](docs/phases/0.16.md#delivery-order), [universal gates](#universal-gates-u1u9-every-phase) and [cross-binding checks](docs/phases/node-parity.md#required-checks-for-each-phase). Retain the offset fixtures for 0.17.
+Use the [0.16.0 release evidence](docs/releases/0.16.0.md#qualification-matrix) as the baseline for the [0.17 order fixture](docs/phases/0.17.md#first-workflow). Retain the offset-based controls for comparison with proposed view layouts.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -56,6 +54,8 @@ Review these proposals alongside the named phases. Approve an integration only a
 Keep consumer dependencies optional. Prefer tested examples before adding framework or driver packages. The [integration plan](docs/phases/node-integrations.md) and [ADR-058](docs/DECISIONS.md#adr-058--2026-12-24--nodejs-integration-priorities) explain the priorities.
 
 ## 0.16.0 — full portable parity
+
+[Published December 27, 2026 UTC](docs/releases/0.16.0.md#publication). See the [qualification results](docs/releases/0.16.0.md#qualification-matrix) for the criteria below.
 
 > **User story** As a developer sharing a validation model between a Node service and a Python job, I want the same rules, exact findings and requested output regardless of where I author it.
 
@@ -210,7 +210,7 @@ Track unnumbered proposals in [GitHub enhancement issues](https://github.com/edd
 - **[Custom decoders](docs/phases/custom-decoders.md).** Design the shared `DecodeContext` and evaluate the trusted `lc.decoder()` wrapper for record fields.
 - **[Collection builders for custom decoders](docs/phases/decoder-builders.md).** After evaluating custom decoders and their limits, compare nested packet parsing with and without optional list and dictionary builders. Verify shared sibling limits, duplicate rejection before dispatch, snapshot ownership, typed results and failure cleanup. Measure the added cost against ordinary Python collections. This work is independent of 0.13.
 - **[Ordered dataset rules on records and JSON](docs/phases/record-dataset-rules.md).** Run `Monotonic`, `SequenceStep` and group rules on records and JSON with the same findings as strict Arrow. Moved out of 0.13 by ADR-046.
-- **[Exact summaries on every reader](docs/phases/exact-summaries.md).** Extend summaries to embedded JSON in records and columns, optimize counters and checkpoints, and evaluate enabling summaries by default. Python opt-in JSON reader summaries are scheduled for 0.16.
+- **[Exact summaries on every reader](docs/phases/exact-summaries.md).** Extend summaries to embedded JSON in records and columns, optimize counters and checkpoints, and evaluate enabling summaries by default. Python and Node.js support opt-in standalone JSON summaries as of 0.16.
 - **[JSON Lines reader](docs/phases/ndjson-reader.md).** Add `lc.json.read_lines()` to the JSON wheel for newline-delimited objects from bytes or one-pass chunks. A malformed line is a row finding, and scratch is bounded by one line.
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.records.read_tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.records.read_objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.

@@ -9,7 +9,7 @@ search:
 
 **Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). [ADR-046](../DECISIONS.md#adr-046--2026-12-18--narrow-phase-013-to-the-reader-api) moved this work out of 0.13. Version, implementation and release approval are pending.
 
-**Scope after the 0.15 release.** Node already supports opt-in summaries on its JSON reader. [Phase 0.16](node-parity.md#closing-the-015-gaps) adds Python JSON reader summaries for validation and normalization and requires matching results. Keep that behavior as a regression control here.
+**Scope after [0.16.0](../releases/0.16.0.md).** Both bindings support opt-in summaries for standalone JSON validation and normalization. Keep that behavior as a regression control here.
 
 **Remaining goal.** Extend exact grouped summaries to embedded JSON in records and columns. Evaluate the counter and checkpoint optimizations below and decide whether to turn summaries on by default using paired evidence.
 

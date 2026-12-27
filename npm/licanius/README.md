@@ -4,7 +4,7 @@ Define a model in JavaScript or TypeScript and share it with Python. Version 0.1
 
 ## Install
 
-Use matching local builds until 0.16.0 is published. After publication, install the package with npm.
+Install [Licanius 0.16.0](https://www.npmjs.com/package/licanius/v/0.16.0) from npm. The [release assets](https://github.com/eddiethedean/licanius/releases/tag/v0.16.0) include checksums for the tarball and each native binary.
 
 ```sh
 npm install licanius@0.16.0

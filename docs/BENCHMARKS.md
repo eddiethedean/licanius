@@ -1,6 +1,6 @@
 # Benchmark results
 
-Compare caller-to-report time for the input you already have. The Node and Python studies use separate fixtures and artifacts.
+Compare caller-to-report time for the input you already have. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
 
 ## Node.js records and JSON
 

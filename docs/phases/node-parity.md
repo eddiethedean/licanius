@@ -7,7 +7,7 @@ search:
 
 # Python and Node.js feature parity from 0.16
 
-**Planned work.** The [0.15 Node API](../NODE_API.md) is the shipped baseline. The [roadmap](../../ROADMAP.md#nodejs-parity-from-016) schedules the changes below, starting with [full portable parity](0.16.md). Implementation, candidate evidence and publication approval are pending for every phase.
+**Published baseline.** [0.16.0](../releases/0.16.0.md#qualification-matrix) shipped bidirectional contract exchange and normalization. The [roadmap](../../ROADMAP.md#nodejs-parity-from-016) applies the checks below to future releases.
 
 A developer should be able to define a portable rule in either language and get the same decision, findings and requested logical output on equivalent input. Share the Rust implementation of parsing, rules, plans and diagnostics. Let each binding handle its own types, ownership and I/O. Preserve the immutable JavaScript and TypeScript builders and strict defaults.
 
@@ -39,7 +39,7 @@ Use the [Python API](../API.md), [Python reader matrix](../guide/INPUTS.md), [No
 
 ## Closing the 0.15 gaps
 
-All rows are required for one 0.16 release. Intermediate unsupported cases protect callers while the reader and rule work is in progress. Only combinations explicitly excluded on both bindings or documented host boundaries can remain unsupported at 16E.
+These rows define the 0.16 acceptance cases. Retain them as regression tests. Only combinations explicitly excluded on both bindings or documented host boundaries can remain unsupported at 16E.
 
 | Gate | Deliverable | Acceptance example |
 |---|---|---|
