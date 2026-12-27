@@ -108,6 +108,7 @@ class _Provider:
 
     def estimate_workspace(self, schema, options):
         json_options = {key: options[key] for key in ("mode", "max_errors", "large_string_cache")}
+        json_options["summarize"] = options.get("summarize", False)
         return _prepare(schema, json_options, "estimate_workspace", self._get_plan)
 
 

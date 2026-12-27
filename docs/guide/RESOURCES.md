@@ -32,7 +32,7 @@ Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
 - `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow metadata mismatches and embedded JSON decoding can require more workspace during execution.
-- Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow calls and on records or columns calls without an embedded decoder.
+- Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and standalone JSON calls and on records or columns without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
@@ -102,7 +102,7 @@ Arrow schema mismatches and columns name failures return an invalid report at th
 
 ## Exact failure summaries
 
-`summarize=True` counts each primary code by declared field for Arrow, records and columns calls, including supported coercibility checks and normalization. JSON calls and records or columns calls with embedded decoders return an unsupported report when summaries are requested. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
+Pass `lc.ValidationOptions(summarize=True)` to validation or normalization, including with conversion enabled. Arrow, records, columns and standalone JSON arrays support grouped counts in 0.16.0. Embedded JSON decoders return an unsupported report for this option. Nested findings group by top-level field. Unexpected and invalid keys group under `None`. For JSON, use the same summary setting when estimating workspace so the estimate includes counters for tentative alias matches.
 
 ```python
 import licanius as lc

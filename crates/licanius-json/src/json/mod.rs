@@ -12,6 +12,7 @@ use licanius_engine::json_reader as reader;
 mod schema;
 pub(super) use schema::{Binding, NestedJsonFields};
 mod report;
+mod summary;
 mod text;
 mod validation;
 
@@ -39,6 +40,7 @@ pub(super) struct JsonComponents {
     output_capacity: usize,
     sample_capacity: usize,
     extra_capacity: usize,
+    pub(super) summary: usize,
     pub(super) report: usize,
     pub(super) sample: usize,
     pub(super) extra_samples: usize,
@@ -56,6 +58,7 @@ pub(super) struct JsonComponents {
 impl JsonComponents {
     pub(super) fn total(&self) -> Option<usize> {
         [
+            self.summary,
             self.report,
             self.sample,
             self.extra_samples,
@@ -94,6 +97,7 @@ pub(super) struct JsonOptions {
     pub(super) memory_budget: usize,
     pub(super) max_rows: Option<usize>,
     pub(super) coerce: bool,
+    pub(super) summarize: bool,
     pub(super) output: bool,
     /// Ceiling on the least accounted output, checked as the output grows.
     pub(super) max_output_bytes: Option<usize>,
@@ -119,6 +123,7 @@ pub(super) fn estimate_workspace(
     max_errors: usize,
     output: bool,
     large_string_cache: bool,
+    summarize: bool,
 ) -> PyResult<JsonComponents> {
     if let Some(nested_schema) = nested_schema {
         check_supported_schema(schema)?;
@@ -127,17 +132,26 @@ pub(super) fn estimate_workspace(
             (true, false) => size_of::<output::NestedOutputCache<BASE_TEXT_SLOTS>>(),
             (false, _) => 0,
         };
-        return nested::estimate_workspace(schema, nested_schema, max_errors, conversion)
-            .map_err(NativeMemoryBudgetError::new_err);
+        let mut plan = nested::estimate_workspace(schema, nested_schema, max_errors, conversion)
+            .map_err(NativeMemoryBudgetError::new_err)?;
+        if summarize {
+            plan.summary = summary::Summary::required(
+                nested_schema.logical.root_field_count(),
+                nested_schema.json.checkpoints.len(),
+            )
+            .ok_or_else(|| NativeMemoryBudgetError::new_err("JSON summary size overflow"))?;
+        }
+        return Ok(plan);
     }
     check_supported_schema(schema)?;
-    plan_workspace(schema, max_errors, output)
+    plan_workspace(schema, max_errors, output, summarize)
 }
 
 fn plan_workspace(
     schema: &CompiledSchema,
     max_errors: usize,
     output: bool,
+    summarize: bool,
 ) -> PyResult<JsonComponents> {
     let output_bytes = if output {
         output::JsonOutputBuilder::planned_bytes(schema.fields().len()).ok_or_else(|| {
@@ -146,8 +160,13 @@ fn plan_workspace(
     } else {
         0
     };
-    JsonWorkspace::components(schema, max_errors, output_bytes)
-        .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))
+    let mut plan = JsonWorkspace::components(schema, max_errors, output_bytes)
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
+    if summarize {
+        plan.summary = summary::Summary::required(schema.fields().len(), 0)
+            .ok_or_else(|| NativeMemoryBudgetError::new_err("JSON summary size overflow"))?;
+    }
+    Ok(plan)
 }
 
 pub(super) fn validate(
@@ -168,7 +187,12 @@ pub(super) fn validate(
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {
         NativeUnsupportedInputError::new_err("JSON validation requires exact immutable UTF-8 bytes")
     })?;
-    let plan = plan_workspace(schema, options.max_errors, options.output)?;
+    let plan = plan_workspace(
+        schema,
+        options.max_errors,
+        options.output,
+        options.summarize,
+    )?;
     let required = plan
         .total()
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
@@ -235,6 +259,7 @@ fn validate_nested(
         options.max_errors,
         options.output,
         options.large_string_cache,
+        options.summarize,
     )?;
     let mut workspace =
         nested::Workspace::new(schema, &declaration.json, plan, options.memory_budget)

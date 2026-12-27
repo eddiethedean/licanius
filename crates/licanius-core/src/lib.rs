@@ -32,6 +32,8 @@ mod simd;
 mod summary;
 #[doc(hidden)]
 pub mod text_conversion;
+#[doc(hidden)]
+pub mod text_output;
 mod workspace;
 
 pub use error::CoreError;

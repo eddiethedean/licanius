@@ -112,7 +112,7 @@ impl JsonPlan {
             .map_or(0, |tree| tree.json.heap_bytes())
     }
 
-    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false))]
+    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false, summarize=false))]
     fn validate_json(
         &self,
         source: &Bound<'_, PyAny>,
@@ -120,6 +120,7 @@ impl JsonPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         coerce: bool,
+        summarize: bool,
     ) -> PyResult<Py<PyTuple>> {
         validate_count(max_errors)?;
         json::validate(
@@ -132,6 +133,7 @@ impl JsonPlan {
                 memory_budget,
                 max_rows,
                 coerce,
+                summarize,
                 output: false,
                 large_string_cache: false,
                 max_output_bytes: None,
@@ -141,7 +143,7 @@ impl JsonPlan {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false, max_output_bytes=None, coerce=true))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false, max_output_bytes=None, coerce=true, summarize=false))]
     fn coerce_json(
         &self,
         source: &Bound<'_, PyAny>,
@@ -151,6 +153,7 @@ impl JsonPlan {
         large_string_cache: bool,
         max_output_bytes: Option<usize>,
         coerce: bool,
+        summarize: bool,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         if large_string_cache && !self.has_nested_schema {
@@ -166,6 +169,7 @@ impl JsonPlan {
                 memory_budget,
                 max_rows,
                 coerce,
+                summarize,
                 output: true,
                 large_string_cache,
                 max_output_bytes,
@@ -179,6 +183,7 @@ impl JsonPlan {
         mode: &str,
         max_errors: usize,
         large_string_cache: bool,
+        summarize: bool,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let output = match mode {
@@ -199,6 +204,7 @@ impl JsonPlan {
             max_errors,
             output,
             large_string_cache,
+            summarize,
         )?;
         let data = PyDict::new(py);
         data.set_item(
@@ -207,6 +213,7 @@ impl JsonPlan {
                 NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
             })?,
         )?;
+        data.set_item("summary_bytes", plan.summary)?;
         data.set_item("report_bytes", plan.report)?;
         data.set_item("field_view_bytes", plan.field_view)?;
         data.set_item("sample_bytes", plan.sample)?;

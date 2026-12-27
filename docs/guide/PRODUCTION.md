@@ -6,7 +6,7 @@ Use a compiled schema for repeated calls over matching data. Check `report.statu
 
 ## Choose a workspace budget
 
-1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Arrow calls and on records or columns calls without an embedded decoder when you need counts by field and code.
+1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Arrow and standalone JSON calls and on records or columns without an embedded decoder when you need counts by field and code.
 2. Estimate the matching workspace with those options. Pass a per-call `max_workspace_bytes` in bytes. Check `report.workspace.managed_bytes` and `report.workspace.categories` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
 4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow, ordered dataset and JSON scans are serial.

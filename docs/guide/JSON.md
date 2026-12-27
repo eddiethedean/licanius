@@ -28,6 +28,14 @@ assert [(issue.field, issue.code) for issue in strict.errors] == [
     ("quantity", "type_mismatch"),
 ]
 
+# In 0.16.0 the detail cap leaves grouped counts intact.
+options = lc.ValidationOptions(max_errors=0, summarize=True)
+summary = lc.json.read(payload).validate(schema, options=options)
+assert summary.errors == () and summary.error_count == 1
+assert [(g.field, g.code, g.count) for g in summary.failure_summary] == [
+    ("quantity", "type_mismatch", 1)
+]
+
 # Coercibility checks use the same bytes and return a report only.
 assert lc.json.read(payload).validate(schema, coerce=True).valid
 

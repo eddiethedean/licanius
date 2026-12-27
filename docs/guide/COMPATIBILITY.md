@@ -1,6 +1,6 @@
 # Compatibility and support
 
-This guide covers Python, Rust and Node.js packages at 0.15.0. Licanius for Node.js 0.15.0 consumes version 1 contracts from Python 0.14.0 and 0.15.0. Use the documentation for the version you install.
+Python and Node.js 0.16.0 both export and load version 1 contracts. Existing v1 artifacts keep their format. Reader capabilities differ by layout, so check support in the receiving runtime. Use BigInt for 64-bit JavaScript record values and retain raw JSON tokens for large integers. [Contract exchange](CONTRACTS.md) · [Upgrade notes](MIGRATIONS.md#upgrade-to-016)
 
 | Area | Interface and evidence |
 |---|---|
@@ -15,7 +15,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Check the [0.15.0 publication record](../releases/0.15.0.md#publication) for Python wheels, Rust crates and the Node tarball. For earlier versions, see the [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
+See the [0.16.0 publication status](../releases/0.16.0.md#publication) before installing. Check the [0.15.0 publication record](../releases/0.15.0.md#publication) for Python wheels, Rust crates and the Node tarball. For earlier versions, see the [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 Earlier verification records include the [0.7.0 publication record](../releases/0.7.0.md#publication) and the [0.6.0 publication record](../releases/0.6.0.md#publication).
 

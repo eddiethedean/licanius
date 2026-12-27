@@ -1,6 +1,6 @@
 # Save and load a validation contract
 
-Export a compiled model as version 1 JSON bytes. Load the bytes in another Python 0.15.0 job with a native adapter or [in Node.js](#load-in-nodejs) with npm 0.15.0. Neither consumer needs the original Python class. The contract preserves field order, aliases, supported constraints and exact type parameters. The reader still determines which declarations it can execute. [Install options](INSTALL.md) · [Supported declarations](../phases/0.14.md#support-matrix)
+In 0.16.0, export a compiled model as version 1 JSON bytes from either Python or Node.js. Load it in the other runtime without carrying application code. The contract preserves field order, aliases, constraints and exact type parameters. Reader support depends on the operation. [Install options](INSTALL.md) · [Supported declarations](../phases/portable-contract-v1.md)
 
 ## Reuse a model across records and columns
 
@@ -61,7 +61,36 @@ for (const report of [
 }
 ```
 
-Python `int` maps to Int64 here. Record values use BigInt while JSON uses integer tokens. Both readers accept the input alias `qty` and report the declared name `quantity`. Node loads contracts and validates strictly. Export and normalization remain Python operations. Check [route support](../NODE_API.md#validation-methods) before reusing a contract that includes Arrow-specific declarations.
+Python `int` maps to Int64 here. Record values use BigInt while JSON uses integer tokens. Both readers accept the input alias `qty` and report the declared name `quantity`. Both bindings validate strictly by default and support explicit conversion and normalization. Check [route support](../NODE_API.md#validation-methods) before reusing a contract that includes Arrow-specific declarations.
+
+## Export from Node.js
+
+Run this module in a writable directory. Ordered entries keep the declared field order even for integer-like names.
+
+```js
+import { writeFileSync } from 'node:fs';
+import { lc } from 'licanius';
+
+const Order = lc.objectEntries([
+  ['order_id', lc.uint64().alias('orderId')],
+  ['quantity', lc.int32().positive()],
+]).compile({ name: 'Order' });
+writeFileSync('node-order.json', Order.exportContract());
+```
+
+In the same directory, load the file in Python and check that the canonical bytes survive the round trip. The identifier stays exact.
+
+```python
+from pathlib import Path
+import licanius as lc
+
+artifact = Path("node-order.json").read_bytes()
+plan = lc.load_contract(artifact)
+assert lc.export_contract(plan) == artifact
+source = [{"orderId": "9007199254740993", "quantity": 2}]
+report, rows = lc.records.read(source).normalize(plan, coerce=True)
+assert report.valid and rows == [{"order_id": 9007199254740993, "quantity": 2}]
+```
 
 ## Compile scalar schemas at runtime
 

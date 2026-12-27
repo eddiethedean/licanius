@@ -29,6 +29,10 @@ impl ExactRules {
         SharedRules::new(format, ordered, interval).map(Self)
     }
 
+    pub fn format(&self) -> &str {
+        self.0.format()
+    }
+
     pub fn layout(&self) -> ExactLayout<'_> {
         self.0.layout()
     }

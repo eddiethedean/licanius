@@ -49,6 +49,8 @@ pub struct UnsupportedReason {
 
 #[napi(object)]
 pub struct Report {
+    pub simd_backends: Vec<String>,
+    pub output: Option<napi::bindgen_prelude::Buffer>,
     pub rows_examined: BigInt,
     pub error_count: Option<BigInt>,
     pub stage: Option<String>,
@@ -74,6 +76,8 @@ impl Report {
             error_count: None,
             stage: None,
             errors: Vec::new(),
+            output: None,
+            simd_backends: Vec::new(),
             issue_refs: None,
             failure_summary: None,
             unsupported: Some(UnsupportedReason {
@@ -95,6 +99,8 @@ impl Report {
             error_count: Some(count.into()),
             stage: Some("data".to_owned()),
             errors: Vec::new(),
+            output: None,
+            simd_backends: Vec::new(),
             issue_refs: None,
             failure_summary: summarize.then(Vec::new),
             unsupported: None,

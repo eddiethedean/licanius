@@ -270,11 +270,30 @@ class Builder:
         self.budget.charge(LIST_BASE + LIST_ITEM * len(rows))
         return [self._struct(row, root) for row in rows]
 
-    def record_growth(self, row: object, root: StructBinding) -> dict[str, object]:
-        """Build one more record of a growing list, charging it before it is kept."""
-        built = self.struct(row, root)
-        self.budget.charge(LIST_ITEM)
-        return built
+    def record_writer(self, root: StructBinding) -> Callable[[object], dict[str, object]]:
+        """Resolve the projection once for a growing list of validated records."""
+        charge = self.budget.charge
+        flat = self._flat_plan(root)
+        if flat is not None and len(flat[0]) == 1:
+            # The stream hands us a checked row, possibly reused on the
+            # next pull. Charge its slot and scalar before retaining a copy.
+            (wire_key, out_key), = flat[0]
+            fixed = LIST_ITEM + flat[1]
+
+            def one(row: object) -> dict[str, object]:
+                assert type(row) is dict
+                value = row[wire_key]
+                charge(fixed + scalar_cost(value))
+                return {out_key: value}
+
+            return one
+
+        def project(row: object) -> dict[str, object]:
+            built = self.struct(row, root)
+            charge(LIST_ITEM)
+            return built
+
+        return project
 
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
         built = self._build(value, struct, True)

@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. Version 0.15.0 provides synchronous strict validation. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.16.0](releases/0.16.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -22,19 +22,47 @@ Use `minLength`, `maxLength` and `exactLength` for length rules. Pass an array t
 - `loadContract(bytes, { limits }?)` takes a fixed, unshared `Uint8Array` or `Buffer` with a [version 1 contract](guide/CONTRACTS.md#load-in-nodejs). The immutable `CompiledContract` exposes `modelName` and the same validation methods as a root builder. Python exports can express additional layouts and rules.
 - `lc.Infer<typeof schema>` and `lc.Infer<typeof plan>` infer declared names and logical values from builders and their compiled plans. TypeScript cannot infer the shape of arbitrary contract bytes.
 
+### Author and exchange contracts
+
+Use `lc.objectEntries([['10', lc.int32()], ['2', lc.int32()]])` for explicit order, including integer-like names. Use `plan.outputKeys(path, names)` to recover that order through nested lists. The default path is the root. Use declared path segments and choose `'declared'` or `'alias'` for output names.
+
+- `.alias('orderId', { accept: ['id'], allowName: true })` permits the declared name too. Supply only one spelling per field. Alternate names are input-only.
+- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to a list or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
+- See the [row predicate example](guide/NODE.md#check-a-relationship-between-fields). Pass portable v1 arrays as `predicates` or `datasetRules` to `compile`. Predicates can check related fields or list items. Ordered dataset rules require strict Arrow.
+- `inspect()` returns a detached declaration. `exportContract()` returns fresh v1 bytes for `loadContract` or [Python](guide/CONTRACTS.md#export-from-nodejs). Reader settings and data stay local.
+
 ## Validation methods
 
-Each method takes the input followed by an optional options object and returns a `ValidationReport`. For large batches, call the method in a Node worker thread with a plan compiled in that worker. Input must stay stable until the call returns. Node has no coercion, normalization or contract export in this release.
+Direct validation methods take input followed by an optional options object and return a `ValidationReport`. For a session, supply the source to `readRecords` and options to `validate`. For large batches, call the method in a Node worker thread with a plan compiled in that worker. Input must stay stable until the call returns. Set `coerce: true` to check supported conversions without materializing output. For Arrow, specify source types by declared name, for example `textSources: { id: "LargeUtf8" }`. Strict Arrow checks require matching physical layouts.
 
 | Method | Input | Route restrictions |
 |---|---|---|
 | `validateRecord` | One plain object | Use own enumerable string data properties and an ordinary or null prototype. |
 | `validateRecords` | Dense array of records | Nested lists must be dense. Accessors and proxies are rejected by default. |
-| `validateJson` | Well-formed string or UTF-8 byte view containing one array | No binary fields. Use integer tokens for integers and a fraction or exponent for floats. |
+| `validateColumns` | Plain mapping of dense arrays | Check lengths for every column, including ignored columns. |
+| `readRecords(source).validate()` | Synchronous iterable or factory | [Session ownership and cleanup](guide/NODE.md#one-pass-records). |
+| `checkSchemaIpc` | IPC stream bytes | Check metadata before scanning values. |
+| `validateJson` | Well-formed string or UTF-8 byte view containing one array | Nullable binary accepts null. Other binary values give `type_mismatch`. Use integer tokens for integers and a fraction or exponent for floats. |
 | `validateIpc` | Fixed, unshared `Uint8Array` or `Buffer` | One uncompressed little-endian V5 IPC stream with an explicit end marker. |
 | `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked serialization to IPC within the call. |
 
-Records and JSON accept nested objects, lists, aliases, nullability and strict scalar rules. Arrow-specific storage (including `largeString` and `largeBinary`), exact temporal and decimal types, embedded formats, predicates and dataset rules produce an unsupported report on these routes.
+### Normalize a batch
+
+Use `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc`, `normalizeTable` or a record reader’s `normalize()`. Each returns `{ report, output }`. Output is null on invalid or unsupported requests. Exceptions expose no partial result. Call `report.raiseForErrors()` to throw with the original report on either unsuccessful status.
+
+Normalization produces a fresh record, array of records (including JSON), mapping of arrays, IPC stream or Arrow JS table respectively. Output records have a null prototype. Set `names: 'alias'` to write primary aliases for strict revalidation. Conversion still requires `coerce: true`.
+
+### Exact values and storage
+
+| Declaration | Records and columns |
+|---|---|
+| `lc.date32()`, `lc.timestamp(unit, timezone)`, `lc.decimal(precision, scale)` | Convert supported text with `coerce: true`. Keep the returned frozen object for strict checks. Copying it loses its type. Read BigInt `days`, `ticks` or `coefficient` plus applicable unit, timezone or scale. |
+| `lc.date64()`, `lc.time32(unit)`, `lc.time64(unit)`, `lc.duration(unit)` | BigInt ticks. Date64 uses whole days in milliseconds. |
+| `lc.yearMonthInterval()`, `lc.dayTimeInterval()`, `lc.monthDayNanoInterval()` | BigInt tuples for months, days and milliseconds, or months, days and nanoseconds respectively. |
+| `largeString`, `largeBinary` | Same logical inputs as `string` and `binary`. |
+| `.dictionary('int8')`, `.runEnd('int16')` on eligible primitives | Logical scalar values. Encoded storage requires a flat schema and is unsupported on JSON. |
+
+Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width. Text conversion requires a scale between zero and precision. Host timestamps require whole microseconds. Records and columns accept timezone `null` or `'UTC'`. Other zones return `record_timestamp_timezone` before acquisition. Use IPC for other zones or nanosecond precision. JSON checks nullability even for types without a matching non-null token.
 
 ## Arrow
 
@@ -64,7 +92,7 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 
 `rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
 
-Node checks options and whether the schema supports the chosen method before reading input. An `unsupported` report tells you nothing about the input's syntax. For example, a binary field makes `validateJson` return `unsupported` even for malformed JSON. With a supported schema, the parser throws `LicaniusError` with code `invalid_json` for malformed syntax, duplicate decoded keys or trailing documents. [Compare both outcomes](guide/NODE.md#handle-the-result).
+Node checks support before reading input. For example, ordered dataset rules return an unsupported report on JSON without parsing it. With a supported schema, malformed syntax, duplicate decoded keys or trailing documents throw `invalid_json`. For unexpected record keys and columns, read `sourceName` on `extra_field`. The path identifies the containing object and `field` is null. [Migration example](guide/MIGRATIONS.md#upgrade-to-016)
 
 Invalid declarations or options, malformed input encountered during a scan and exhausted budgets throw `LicaniusError`. Inspect `error.code`, for example `invalid_contract`, `unsupported_contract_version`, `invalid_ipc`, `invalid_options`, `limit_exceeded` or `memory_budget`. [Troubleshooting](guide/TROUBLESHOOTING.md#nodejs)
 
@@ -73,13 +101,23 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Scope | Defaults |
 |---|---|
 | Every call | `maxErrors: 100`, `summarize: false`, `memoryBudgetBytes: 67108864` |
-| Records and JSON | `maxRows: 4294967295` |
+| Record, column and JSON validation | `maxRows: 4294967295` |
+| Record, column and JSON normalization | `maxRows: 1000000` |
+| All normalization | `maxOutputBytes: 268435456`, `names: 'declared'` |
+| Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8` or `LargeUtf8` |
+| Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
 | JSON only | `maxJsonBytes: 536870912` |
 | IPC and table | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
 | Compilation and loading, inside `limits` | `maxArtifactBytes: 2097152`, `maxDepth: 128`, `maxFields: 4096`, `maxMetadataBytes: 8388608`, `maxWorkspaceBytes: 268435456` |
 
 Numeric options use nonnegative safe integers within the native range. Unknown options throw. Set `maxErrors: 0` for counts only. `managedBytes` covers managed scratch and bounded diagnostic work. Account separately for caller data, JavaScript allocations, returned objects, serialization and copying. Arrow reports expose `encodedIpcBytes`, `copiedIpcBytes`, `alignmentCopyUpperBoundBytes` and `decoderPeakUpperBoundBytes`. These figures do not measure process RSS.
+
+### Estimate before reading
+
+Pass a route (`record`, `records`, `columns`, `json`, `ipc` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Keep the same options at execution. Embedded decoders cannot provide grouped summaries.
+
+The output ceiling is separate from managed scratch. For Arrow it covers the returned IPC encoding including framing. Successful IPC normalization snapshots the input twice, including a second pass to materialize output. Check `copiedIpcBytes` and `report.execution` for copy volume, requested and effective workers and SIMD backends. [Output accounting](phases/0.16.md#sessions-and-limits)
 
 ### Fixed input limits
 

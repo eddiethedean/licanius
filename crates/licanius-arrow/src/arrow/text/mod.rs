@@ -5,11 +5,7 @@ use std::sync::Arc;
 use arrow_array::RecordBatch;
 use arrow_array::ffi::FFI_ArrowSchema;
 use arrow_schema::Schema;
-use licanius_core::exact::{ExactKind, IntervalKind};
-use licanius_core::text_conversion::supports_rich;
-use licanius_core::{
-    ArrowExecution, ArrowStorage, CompiledSchema, CoreError, PrimitiveType, WorkspacePlan,
-};
+use licanius_core::{ArrowExecution, CompiledSchema, CoreError, PrimitiveType, WorkspacePlan};
 use pyo3::exceptions::PyImportError;
 use pyo3::types::{PyDict, PyString, PyTuple};
 use pyo3::{intern, prelude::*};
@@ -153,31 +149,7 @@ impl Selection {
     }
 }
 
-pub(crate) fn column_blocker(
-    schema: &CompiledSchema,
-    index: usize,
-    mapped: bool,
-) -> Option<&'static str> {
-    if schema.arrow_storage(index) != ArrowStorage::Flat {
-        return Some("encoded_arrow_text");
-    }
-    if let Some(exact) = schema.exact_rules(index) {
-        let layout = exact.layout();
-        if mapped && !supports_rich(layout) {
-            return Some("arrow_text_target");
-        }
-        if matches!(
-            layout.kind,
-            ExactKind::Interval(IntervalKind::YearMonth | IntervalKind::DayTime)
-        ) {
-            return Some("arrow_text_interval");
-        }
-    } else if mapped && schema.fields()[index].primitive.is_variable() {
-        return Some("arrow_text_target");
-    }
-    None
-}
-
+pub(crate) use licanius_core::text_output::column_blocker;
 fn unsupported(message: &'static str) -> PyErr {
     NativeUnsupportedInputError::new_err(message)
 }

@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.15.0 to 0.16.0 | [Update diagnostic handling and reader options](#upgrade-to-016). |
 | 0.14.0 to 0.15.0 | [Upgrade Python packages together](#upgrade-to-015). |
 | Adding Node.js 0.15.0 | [Define a Node schema](NODE.md) or [reuse a Python export](CONTRACTS.md#load-in-nodejs). |
 | 0.13.0 to 0.14.0 | [Upgrade the package set and adopt dotted imports](#upgrade-to-014). |
@@ -20,6 +21,16 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.16
+
+[Upgrade the matching packages together](../releases/0.16.0.md#install). Existing v1 contracts keep their format. Check support for the target reader before consuming a one-pass source.
+
+- **Node diagnostics.** For `extra_field` on records, JSON and columns, replace `issue.path.at(-1)` with `issue.sourceName`. For an unexpected `zip` inside `address`, the path changes from `['address', 'zip']` to `['address']`. A root extra has path `[]`. The field and field index are null.
+- **Node JSON.** A binary field no longer blocks parsing. Nullable binary accepts null. Other values give `type_mismatch`, and malformed documents now throw `invalid_json`. Handle exceptions separately from invalid reports.
+- **Node records and columns.** Timestamps accept UTC or no zone. Other zones return `record_timestamp_timezone`. Use IPC for that layout. Encoded scalar storage requires a flat schema.
+- **Python JSON.** Standalone arrays now support `options=lc.ValidationOptions(summarize=True)`. Check the completed report even if older code expected an unsupported result. Embedded formats remain unsupported with summaries.
+- **Conversion.** Existing strict calls stay strict. Set `coerce` explicitly for supported conversions. When normalizing aliased inputs, choose alias output to revalidate against the same external-only schema.
 
 ## Upgrade to 0.15
 
@@ -100,7 +111,7 @@ Review these behavior changes before switching.
 - Normalized records are always fresh containers. 0.12 copy-on-write output could share unchanged dicts and lists with the input.
 - Extra keys report `extra_field` at row scope with `source_name`. `report.workspace.managed_bytes` replaces `report.managed_bytes`, and `report.execution` holds worker and SIMD details.
 - With multiple bases, the winning field declaration follows normal Python MRO. In 0.12 the first direct base that exposed a field supplied it, even when a later base overrode it.
-- Records and JSON return an unsupported report for ordered dataset rules. JSON and calls with an embedded `formats` decoder return one for `summarize=True`.
+- Records and JSON return an unsupported report for ordered dataset rules. In 0.13, JSON and calls with an embedded `formats` decoder also returned one for `summarize=True`. Standalone JSON supports summaries from 0.16.
 - `normalize()` output is bounded by `max_output_bytes`, which defaults to `lc.DEFAULT_MAX_OUTPUT_BYTES` (256 MiB). A larger result raises `LimitExceededError` instead of returning. Pass a higher limit if your 0.12 pipeline normalized larger batches. [Output limits](RESOURCES.md#output-limits)
 - JSON resolves aliases and projection during native parsing. Records resolve single-spelling aliases natively on flat scalar models without predicates or summaries. More complex naming, projection and embedded formats on records can require a Python pre-pass. Benchmark these routes before switching a hot path. JSON and Arrow return an unsupported report for an embedded format, including a model default. Clear the default with `formats={name: None}` only if it can be removed without crossing model families.
 - Arrow-only declarations need a model derived from `lc.arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.

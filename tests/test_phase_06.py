@@ -454,7 +454,7 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
         assert estimate.worker_assumptions == ("Native JSON scanning is serial",)
     assert isinstance(
         lc.json.read(b"[]").estimate_workspace(schema, options=lc.ValidationOptions(summarize=True)),
-        lc.UnsupportedReason,
+        lc.WorkspaceEstimate,
     )
 
     report_estimate = lc.json.read(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=3))

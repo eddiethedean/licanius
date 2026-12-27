@@ -428,6 +428,7 @@ pub(super) struct JsonWorkspace {
     pub(super) pattern: PatternScratch,
     pending_extra_count: u64,
     pub(super) rows_examined: u64,
+    pub(super) summary: super::summary::Summary,
     pub(super) error_count: u64,
     max_errors: usize,
     pub(super) output_bytes: usize,
@@ -448,6 +449,7 @@ impl JsonWorkspace {
         };
         let (json_string, json_keys, json_state) = ReaderWorkspace::planned_bytes()?;
         Some(JsonComponents {
+            summary: 0,
             max_errors,
             field_capacity: fields,
             seen_capacity,
@@ -497,6 +499,7 @@ impl JsonWorkspace {
             pattern: PatternScratch::try_new(schema.max_pattern_states())?,
             pending_extra_count: 0,
             rows_examined: 0,
+            summary: super::summary::Summary::new(plan.summary, 0)?,
             error_count: 0,
             max_errors: plan.max_errors,
             output_bytes,
@@ -552,6 +555,7 @@ impl JsonWorkspace {
             self.output_bytes,
             self.reader.managed_bytes(),
             self.exact_bytes,
+            self.summary.bytes(),
             self.pattern.bytes(),
         ]
         .into_iter()
@@ -566,6 +570,7 @@ impl JsonWorkspace {
 
     fn record(&mut self, row: u64, field_index: Option<u32>, code: ErrorCode) -> Result<(), ()> {
         self.error_count = checked_count_add(self.error_count, 1).ok_or(())?;
+        self.summary.add(field_index, code, 1);
         if prefix_has_room(self.samples.len(), self.max_errors) {
             self.samples.push(JsonIssue {
                 row,
@@ -598,6 +603,8 @@ impl JsonWorkspace {
         }
         self.error_count =
             checked_count_add(self.error_count, self.pending_extra_count).ok_or(())?;
+        self.summary
+            .add(None, ErrorCode::ExtraField, self.pending_extra_count);
         for pending in self.pending_extras.drain(..) {
             if !prefix_has_room(self.samples.len(), self.max_errors) {
                 break;

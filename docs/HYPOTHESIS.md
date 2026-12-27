@@ -34,7 +34,7 @@ For a completed data pass, let `E` be the full ordered list of expected findings
 
 1. Check operation, stage, status, rows examined, `error_count == N`, `valid == (N == 0)`, `truncated == (N > cap)` and the exact sequence `E[:cap]`. A cap of zero must still examine every row.
 2. Check scope, global row, field index, Python field name, typed path, code, component and rule ID. Check source coordinates and type labels against each adapter's own expectations. Exercise long multibyte names, controls and dotted names. Verify path truncation, bounded rendering, absence of sensitive cell values and stable lazy messages after close and pickle round trips.
-3. With summaries enabled, derive every bucket and its order from all findings. Check disabled summaries separately. JSON and records with embedded decoding must reject a summary request before automatic acquisition.
+3. With summaries enabled, derive every bucket and its order from all findings. Check disabled summaries separately. Include standalone JSON in 0.16. Records and columns with embedded decoding must reject a summary request before automatic acquisition.
 4. Keep metadata, unsupported and exceptional outcomes distinct. A readable Arrow mismatch produces an invalid metadata report with zero rows. A valid empty scan completes at data stage. Unsupported requests have zero rows, no stage or count, no details, a bounded reason and no output. Malformed input and operational failures raise their documented exceptions.
 
 ## 1. Nested conformance across readers

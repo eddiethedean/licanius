@@ -9,11 +9,11 @@ search:
 
 **Published · [0.15.0](docs/releases/0.15.0.md)** — Python and Node.js share the Rust validation engine. Node can load Python contracts and validate JavaScript records, UTF-8 JSON, Arrow IPC and supported Arrow JS tables. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md) for current behavior.
 
-**Next · [0.16](docs/phases/0.16.md)** — Bring Node.js to full portable parity with Python. Author a model in either language, exchange it both ways and get matching reports and normalized values. Preserve capabilities already available in Node, including JSON summaries.
+**In review · [0.16](docs/phases/0.16.md)** — Bring Node.js to full portable parity with Python. Author a model in either language, exchange it both ways and get matching reports and normalized values. Preserve capabilities already available in Node, including JSON summaries.
 
 ## Release sequence
 
-Close the 0.15 portable gaps in 0.16. From then on, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) moves each later phase back one release. Implementation, candidate evidence and release approval are pending. [Node integrations](#nodejs-integrations) require separate decisions.
+Close the 0.15 portable gaps in 0.16. From then on, ship each new portable feature in both bindings together. The [schedule revision](docs/DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) moves each later phase back one release. The [0.16.0 release guide](docs/releases/0.16.0.md) describes the implementation. Qualification and publication remain pending. The next planned phase is [0.17](docs/phases/0.17.md). [Node integrations](#nodejs-integrations) require separate decisions.
 
 | Release | What developers can do after the release | Cross-binding acceptance |
 |---|---|---|
@@ -29,7 +29,7 @@ Close the 0.15 portable gaps in 0.16. From then on, ship each new portable featu
 
 ## Next work
 
-1. **Freeze the 0.15 baseline.** Verify the [capability matrix](docs/phases/node-parity.md#015-capability-matrix) and resolve [representation and ownership decisions](docs/phases/0.16.md#decisions-before-implementation).
+1. **Freeze the 0.15 baseline.** Record [each baseline outcome](docs/phases/0.16.md#baseline-and-candidate-records) for the [capability matrix](docs/phases/node-parity.md#015-capability-matrix) and resolve [representation and ownership decisions](docs/phases/0.16.md#decisions-before-implementation).
 2. **Run the [order fixture](docs/phases/0.16.md#first-workflow).** Compare strict validation, exact integers above the safe JavaScript range and a late failure with no partial output.
 3. **Qualify both packages together.** Follow the [delivery order](docs/phases/0.16.md#delivery-order), [universal gates](#universal-gates-u1u9-every-phase) and [cross-binding checks](docs/phases/node-parity.md#required-checks-for-each-phase). Retain the offset fixtures for 0.17.
 
@@ -62,9 +62,9 @@ Keep consumer dependencies optional. Prefer tested examples before adding framew
 Follow the [dedicated phase plan](docs/phases/0.16.md). Cover the union of the portable behavior in both 0.15 packages. Require independent fixtures and installed evidence for every row. Keep host-specific interfaces local and defer new layouts and optional integrations to later phases.
 
 - **16A — authoring and inspection.** Add [ordered entries](docs/phases/node-parity.md#field-order) alongside immutable object builders. Verify TypeScript types, [v1 round trips and independent declarations](docs/phases/node-parity.md#contract-comparisons), inspection, support checks and [workspace guarantees](docs/phases/node-parity.md#workspace-estimates). Preserve the 14B artifact.
-- **16B — records, columns and JSON.** Add JavaScript columns, one-pass records, explicit conversion and atomic normalization. Match Python on nullable binary JSON fields. Check [numeric inputs](docs/phases/node-parity.md#numeric-inputs) by host type and JSON token, and preserve logical output order.
-- **16C — Arrow.** Match schema checks, strict execution, text conversion and typed output for all released portable layouts and supported combinations.
-- **16D — rules and reports.** Cover predicates, ordered Arrow rules, embedded JSON in records and columns, summaries, escalation and statistics. Add Python opt-in JSON summaries. Retain explicit unsupported combinations.
+- **16B — records, columns and JSON.** Add JavaScript columns, [one-pass records](docs/phases/0.16.md#one-pass-records), explicit conversion and atomic normalization. Match Python on nullable binary JSON fields. Check [numeric inputs](docs/phases/node-parity.md#numeric-inputs) by host type and JSON token, and preserve logical output order.
+- **16C — Arrow.** Match schema checks, strict execution, text conversion and typed output for all released portable layouts and supported combinations. Verify [timestamp and decimal precision](docs/phases/0.16.md#exact-temporal-and-decimal-output) across readers.
+- **16D — rules and reports.** Cover predicates, ordered Arrow rules, embedded JSON in records and columns, summaries, escalation and statistics. Add Python opt-in JSON summaries and verify [late alias conflicts](docs/phases/0.16.md#alias-conflicts-and-json-summaries). Retain explicit unsupported combinations.
 - **16E — release evidence.** Require zero unresolved portable differences, independent oracles, installed packages, compatibility tests and per-runtime regression measurements. Hand the verified fixtures to 0.17.
 
 ## Scope shared by the Arrow phases
