@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — 0.16.0
+## 0.16.0 — Portable contracts and normalization
+
+[Published December 27, 2026 UTC](docs/releases/0.16.0.md#publication)
 
 - Exchange version 1 contracts between Python and Node.js in either direction. Node builders support ordered entries, alternate aliases, projection, exact Arrow types and portable rules.
 - Validate columns and synchronous record sources in Node. Check support, estimate workspace and request grouped counts. Use explicit conversion or normalize into fresh records, columns, IPC streams and Arrow JS tables.

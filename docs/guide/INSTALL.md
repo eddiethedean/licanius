@@ -1,6 +1,6 @@
 # Install Licanius
 
-These examples target 0.16.0 after publication. Check the [release status](../releases/0.16.0.md#publication) first. Keep each environment on one version.
+Install the [published 0.16.0 packages](../releases/0.16.0.md#publication). Keep all Licanius packages in an environment on the same version.
 
 ## Node.js
 

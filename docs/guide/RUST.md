@@ -4,7 +4,7 @@
 
 For the [0.16.0 Rust dependencies](../releases/0.16.0.md#rust), keep the Arrow dependencies below aligned with the core crate.
 
-[licanius-core 0.16.0 on Docs.rs](https://docs.rs/licanius-core/0.16.0/licanius_core/) · [Architecture](../ARCHITECTURE.md) · [Publication status](../releases/0.16.0.md#publication)
+[licanius-core 0.16.0 on Docs.rs](https://docs.rs/licanius-core/0.16.0/licanius_core/) · [Architecture](../ARCHITECTURE.md) · [Publication record](../releases/0.16.0.md#publication)
 
 ## Validate one Arrow batch
 

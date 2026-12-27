@@ -12,11 +12,11 @@
 
 Define a schema once and validate records, columns, UTF-8 JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. In 0.16.0, Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
-[Documentation](https://licanius.readthedocs.io/en/v0.16.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.16.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/v0.16.0/docs/releases/0.16.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.16.0/docs/BENCHMARKS/)
+[Documentation](https://licanius.readthedocs.io/en/v0.16.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.16.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.16.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.16.0/docs/BENCHMARKS/)
 
 ## Install
 
-These commands target 0.16.0 after publication. While [release verification](https://licanius.readthedocs.io/en/v0.16.0/docs/releases/0.16.0/#publication) is pending, use matching local builds.
+**Licanius 0.16.0** · [PyPI](https://pypi.org/project/licanius/0.16.0/) · [npm](https://www.npmjs.com/package/licanius/v/0.16.0) · [crates.io](https://crates.io/crates/licanius-core/0.16.0) · [Release checksums](https://github.com/eddiethedean/licanius/releases/tag/v0.16.0)
 
 ```sh
 npm install licanius@0.16.0
