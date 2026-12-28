@@ -224,6 +224,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       inspectOffsets(data, kind === Type.LargeList ? BigInt64Array : Int32Array, child.length, write);
       // The writer can slice the child again. Charge its whole original view.
       inspectData(child, children[0].type, child.length, write, depth + 1);
+      if (kind === Type.Map) checkEntries(child);
       return;
     }
     if (kind === Type.Struct || kind === Type.FixedSizeList || kind === Type.Union) {
@@ -232,7 +233,9 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
         || (!sparse && (!(data.valueOffsets instanceof Int32Array) || data.valueOffsets.length < length)))) throw malformed();
       if (kind === Type.Union) {
         checkUnion(data);
-        if (write) charge(align8(length) + (sparse ? 0 : align8(length * 4)));
+        // The pinned writer emits both complete typed-array views.
+        if (write) charge(align8(viewLength.call(data.typeIds))
+          + (sparse ? 0 : align8(viewLength.call(data.valueOffsets))));
       }
       for (const [i, child] of data.children.entries()) {
         let expected = length;
@@ -316,6 +319,30 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
   }
 
+  // Read the bitmap directly. A cached zero can hide nulls from the writer,
+  // and a projected map may never reach IPC. Ignore inactive union arms.
+  function checkEntries(entries) {
+    if (entries.type.typeId !== Type.Struct || entries.children.length !== 2) throw malformed();
+    const keys = entries.children[0];
+    for (let row = 0; row < entries.length; row++) {
+      requirePresent(entries, row);
+      requirePresent(keys, row);
+    }
+  }
+
+  function requirePresent(data, row) {
+    while (data.type.typeId === Type.Union) {
+      const index = data.type.typeIds.indexOf(data.typeIds[row]);
+      if (data.type.mode === UnionMode.Dense) row = data.valueOffsets[row];
+      data = data.children[index];
+    }
+    const bit = data.offset + row;
+    if (data.type.typeId === Type.Null || (data.nullBitmap?.length
+      && (!types.isUint8Array(data.nullBitmap) || !(data.nullBitmap[bit >> 3] & (1 << (bit & 7)))))) {
+      throw malformed();
+    }
+  }
+
   function checkKeys(data) {
     const { values, dictionary } = data;
     // The vector caches its length. Its chunks hold the actual values.
@@ -361,9 +388,26 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     });
   }
 
+  // List and Map assembly slices children again, even for full ranges.
+  // Apply the same fixes on those slices as on the initial private copy.
+  class WriterData extends arrow.Data {
+    slice(offset, length) {
+      return prepare(super.slice(offset, length));
+    }
+  }
+
+  function prepare(data) {
+    // A Null slice has no bitmap from which to recover an unknown count.
+    if (data.type.typeId === Type.Null) data._nullCount = data.length;
+    // Dense tags and offsets are already sliced. Keep their original child
+    // coordinates so the writer cannot compact away gaps between selections.
+    if (data.type.typeId === Type.Union && data.type.mode === UnionMode.Dense) data.offset = 0;
+    return data;
+  }
+
   function copyData(data) {
-    return new arrow.Data(data.type, data.offset, data.length, data.type.typeId === Type.Null ? data.length : data._nullCount, data,
-      data.children.map(copyData));
+    return prepare(new WriterData(data.type, data.offset, data.length, data._nullCount, data,
+      data.children.map(copyData)));
   }
   function write(schema, includeData, ceiling) {
     let output;

@@ -724,6 +724,40 @@ fn check_view_slots(array: &ArrayView<'_>, sizes: &[i64], text: bool) -> Check<(
     Ok(())
 }
 
+// The physical tree has already been checked, including union tags, offsets
+// and child coverage. Only the active arm determines whether a key is null.
+fn check_discarded_key(
+    array: ArrayView<'_>,
+    field: super::metadata::SchemaView<'_>,
+    row: usize,
+) -> Check<()> {
+    const INVALID: &str = "invalid ignored Arrow map key";
+    match field.format() {
+        "n" => Err(INVALID),
+        format if format.starts_with("+us:") || format.starts_with("+ud:") => {
+            let id = checked_index_buffer::<i8>(&array, 0, 0)?[row];
+            let index = format[4..]
+                .split(',')
+                .position(|item| item.parse::<i8>() == Ok(id))
+                .ok_or(INVALID)?;
+            let slot = if format.starts_with("+ud:") {
+                checked_index_buffer::<i32>(&array, 1, 0)?[row] as usize
+            } else {
+                array.offset + row
+            };
+            check_discarded_key(
+                array.child(index)?,
+                field.nested_child(index).map_err(|_| INVALID)?,
+                slot,
+            )
+        }
+        // Run-end parents have no validity buffer.
+        "+r" => Ok(()),
+        _ if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) => Err(INVALID),
+        _ => Ok(()),
+    }
+}
+
 // The original schema has already passed the depth and cycle checks in
 // SourceSchema::new. Follow its physical tree before dropping any columns.
 fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>) -> Check<()> {
@@ -743,7 +777,22 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             } else {
                 check_list::<i32>(array)?
             };
-            return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+            let child = field.nested_child(0).map_err(|_| INVALID)?;
+            check_discarded(&values, child)?;
+            if field.format() == "+m" {
+                if values
+                    .validity()?
+                    .is_some_and(|bits| bits.null_count(values.len) != 0)
+                {
+                    return Err("null ignored Arrow map entry");
+                }
+                let keys = values.child(0)?;
+                let key = child.nested_child(0).map_err(|_| INVALID)?;
+                for row in values.offset..values.end {
+                    check_discarded_key(keys, key, row)?;
+                }
+            }
+            return Ok(());
         }
         "+vl" | "+vL" => {
             let values = if field.format() == "+vL" {

@@ -248,6 +248,30 @@ def test_dense_ordering_only_in_selected_slice(offsets):
     assert details(arrow.read(data).validate(Keep)) == [(2, (), "lower_bound")]
 
 
+@pytest.mark.parametrize("tag", [7, 2])
+@pytest.mark.parametrize("dense", [False, True])
+def test_projected_map_checks_only_active_key_arm(tag, dense):
+    class Keep(arrow.Model, extra="ignore"):
+        y: Positive
+
+    args = dict(field_names=["qty", "none"], type_codes=[7, 2])
+    tags = pa.array([7, tag], pa.int8())
+    children = [pa.array([1, 2], pa.int32()), pa.nulls(2)]
+    if dense:
+        keys = pa.UnionArray.from_dense(tags, pa.array([0, 1], pa.int32()), children, **args)
+    else:
+        keys = pa.UnionArray.from_sparse(tags, children, **args)
+    values = pa.MapArray.from_arrays([0, 1, 2], keys, pa.array([1, 2], pa.int32()))
+    data = pa.record_batch({"x": values, "y": pa.array([1, 1], pa.int32())})
+    opts = lc.ValidationOptions(max_errors=0)
+    for source in (data, pa.Table.from_batches([data])):
+        if tag == 7:
+            assert arrow.read(source, max_logical_visits=0).validate(Keep, options=opts).valid
+        else:
+            with pytest.raises(lc.UnsupportedInputError):
+                arrow.read(source, max_logical_visits=0).validate(Keep, options=opts)
+
+
 def test_map_over_union_and_shared_nested_uniqueness():
     key = arrow.SparseUnion[Qty, Annotated[arrow.Null, arrow.Variant(2, "none")]]
     model = compile_field(arrow.Map[key, Positive])

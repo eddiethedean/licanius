@@ -146,6 +146,35 @@ def phase18(target: Path) -> None:
     dense = pa.UnionArray.from_dense(tags, pa.array([0, 0, 1], pa.int32()),
                                    [child.slice(0, 2), pa.array([""])], **names)
     sparse = pa.UnionArray.from_sparse(tags, [pa.array([2, -1, 0], pa.int32()), pa.array(["", "", ""])], **names)
+    def write(name, values):
+        batch = pa.record_batch({"x": values, "y": pa.array([1] * len(values), pa.int32())})
+        with pa.ipc.new_stream(str(target / f"phase18-{name}.arrow"), batch.schema) as writer:
+            writer.write_batch(batch)
+
+    gaps = pa.UnionArray.from_dense(
+        pa.array([2, 7, 2, 7], pa.int8()), pa.array([0, 0, 1, 2], pa.int32()),
+        [pa.array([1, 1, 0], pa.int32()), pa.array(["a", "b"])], **names,
+    )
+    write("gaps", gaps)
+    write("list-gaps", pa.ListArray.from_arrays([0, 1, 4], gaps))
+    write("large-null", pa.array([[None], [None]], pa.large_list(pa.null())))
+    write("map-null", pa.array([[(1, None)], [(2, None)]], pa.map_(pa.int32(), pa.null())))
+    write("required-value", pa.MapArray.from_arrays(
+        [0, 2], pa.array([1, 2], pa.int32()), pa.array([1, None], pa.int32()),
+        type=pa.map_(pa.int32(), pa.field("value", pa.int32(), nullable=False)),
+    ))
+    for tag in (7, 2):
+        keys = pa.UnionArray.from_sparse(
+            pa.array([7, tag], pa.int8()), [pa.array([1, 2], pa.int32()), pa.nulls(2)],
+            field_names=["qty", "none"], type_codes=[7, 2],
+        )
+        write(f"key-{tag}", pa.MapArray.from_arrays([0, 1, 2], keys, child.slice(0, 2)))
+        nested = pa.UnionArray.from_dense(
+            pa.array([4], pa.int8()), pa.array([1], pa.int32()), [keys],
+            field_names=["nested"], type_codes=[4],
+        )
+        write(f"nested-key-{tag}", pa.MapArray.from_arrays([0, 1], nested, child.slice(0, 1)))
+
     for label_name, offsets in (("decreasing", [1, 0, 0]), ("repeated", [0, 0, 0])):
         unordered = pa.UnionArray.from_dense(tags, pa.array(offsets, pa.int32()),
                                            [child.slice(0, 2), pa.array([""])], **names)

@@ -726,7 +726,20 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
         DataType::LargeListView(item) => {
             DataType::LargeListView(Arc::new(decoder_field(item, executable)))
         }
-        DataType::Map(entries, sorted) => DataType::Map(skipped(entries), *sorted),
+        DataType::Map(entries, sorted) => {
+            // decode_field established the pair shape. Only the entries and
+            // key themselves must stay non-nullable in the decoder schema.
+            let DataType::Struct(pair) = entries.data_type() else {
+                unreachable!("checked IPC map entries")
+            };
+            let key = decoder_field(&pair[0], executable).with_nullable(false);
+            let value = decoder_field(&pair[1], executable);
+            let entries = entries
+                .as_ref()
+                .clone()
+                .with_data_type(DataType::Struct(vec![key, value].into()));
+            DataType::Map(Arc::new(entries), *sorted)
+        }
         DataType::RunEndEncoded(ends, values) => {
             DataType::RunEndEncoded(ends.clone(), skipped(values))
         }
@@ -788,6 +801,15 @@ impl ViewLayout {
         flatbuffers::root::<ipc::RecordBatch<'_>>(builder.finished_data())
             .map_err(|_| input("invalid IPC view metadata"))
     }
+}
+
+// Follow only active union arms when checking physical map keys. Each
+// selector borrows its parent's buffers without materializing row indices.
+#[derive(Clone, Copy)]
+enum MapSlot<'a> {
+    Other,
+    Entries,
+    Key(usize, &'a dyn Fn(usize) -> Option<usize>),
 }
 
 struct BatchLayout<'a, 'b> {
@@ -883,6 +905,16 @@ impl<'a> BatchLayout<'a, '_> {
     }
 
     fn field(&mut self, field: &Field, expected: Option<usize>, skipped: bool) -> Result<usize> {
+        self.field_at(field, expected, skipped, MapSlot::Other)
+    }
+
+    fn field_at(
+        &mut self,
+        field: &Field,
+        expected: Option<usize>,
+        skipped: bool,
+        slot: MapSlot<'_>,
+    ) -> Result<usize> {
         use DataType::*;
         let kind = field.data_type();
         let node = self.field_node(expected)?;
@@ -904,22 +936,41 @@ impl<'a> BatchLayout<'a, '_> {
         }
         // Arrow-rs can discard a supplied bitmap when null_count is zero.
         if self.dictionary_fields.is_some()
-            && matches!(
-                kind,
-                Float16
-                    | FixedSizeBinary(_)
-                    | ListView(_)
-                    | LargeListView(_)
-                    | Map(..)
-                    | LargeList(_)
-                    | FixedSizeList(..)
-            )
+            && (!matches!(slot, MapSlot::Other)
+                || matches!(
+                    kind,
+                    Float16
+                        | FixedSizeBinary(_)
+                        | ListView(_)
+                        | LargeListView(_)
+                        | Map(..)
+                        | LargeList(_)
+                        | FixedSizeList(..)
+                ))
             && !validity.is_empty()
             && (validity.len() < len.div_ceil(8)
                 || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
                     != node.null_count() as usize)
         {
             return Err(input("invalid IPC null bitmap or count"));
+        }
+        if self.dictionary_fields.is_some() && node.null_count() > 0 {
+            match slot {
+                MapSlot::Entries => return Err(input("null IPC map entry")),
+                MapSlot::Key(count, select) => {
+                    for row in (0..count).filter_map(select) {
+                        if row >= len
+                            || matches!(kind, Null)
+                            || validity
+                                .get(row / 8)
+                                .is_none_or(|byte| byte & (1 << (row % 8)) == 0)
+                        {
+                            return Err(input("null or invalid IPC map key"));
+                        }
+                    }
+                }
+                MapSlot::Other => {}
+            }
         }
         let offsets = if len == 0 { 0 } else { len + 1 };
         match kind {
@@ -1000,14 +1051,24 @@ impl<'a> BatchLayout<'a, '_> {
                 )?;
             }
             Struct(children) => {
-                for child in children {
-                    self.field(child, Some(len), skipped)?;
+                for (index, child) in children.iter().enumerate() {
+                    let role = if matches!(slot, MapSlot::Entries) && index == 0 {
+                        MapSlot::Key(len, &Some)
+                    } else {
+                        MapSlot::Other
+                    };
+                    self.field_at(child, Some(len), skipped, role)?;
                 }
             }
             List(child) | LargeList(child) | Map(child, _) => {
                 let width = if matches!(kind, LargeList(_)) { 8 } else { 4 };
                 let offsets = self.buffer(offsets * width, width)?;
-                let child_len = self.field(child, None, skipped)?;
+                let role = if matches!(kind, Map(..)) {
+                    MapSlot::Entries
+                } else {
+                    MapSlot::Other
+                };
+                let child_len = self.field_at(child, None, skipped, role)?;
                 if self.dictionary_fields.is_some() {
                     check_offsets(offsets, width, len, child_len)?;
                 }
@@ -1068,8 +1129,24 @@ impl<'a> BatchLayout<'a, '_> {
                 // An undeclared type id has no selectable child slots.
                 let mut limits = [0; 256];
                 for (id, child) in children.iter() {
-                    limits[usize::from(id as u8)] =
-                        self.field(child, (!dense).then_some(len), skipped)?;
+                    let expected = (!dense).then_some(len);
+                    limits[usize::from(id as u8)] = if let MapSlot::Key(count, parent) = slot {
+                        // The bounds pass below rejects any invalid selection.
+                        let select = |row| {
+                            let row = parent(row)?;
+                            if row >= len || ids[row] != id as u8 {
+                                return None;
+                            }
+                            if dense {
+                                ipc_offset(&offsets[row * 4..row * 4 + 4]).ok()
+                            } else {
+                                Some(row)
+                            }
+                        };
+                        self.field_at(child, expected, skipped, MapSlot::Key(count, &select))?
+                    } else {
+                        self.field(child, expected, skipped)?
+                    };
                 }
                 if self.dictionary_fields.is_some() {
                     for (row, &id) in ids[..len].iter().enumerate() {
