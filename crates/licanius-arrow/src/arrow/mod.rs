@@ -437,6 +437,7 @@ fn validate_array(
     let ffi_array = ffi_array?;
     let import_schema = arrow_schema.import_schema(schema, None);
     let batch = array::import_budgeted(
+        py,
         ffi_array,
         import_schema,
         SchemaBudget {
@@ -501,12 +502,13 @@ fn validate_stream(
     loop {
         py.check_signals()?;
         if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
-            if reader.probe_batch()? {
+            if reader.probe_batch(py)? {
                 return Err(InputLimit::Batches.exceeded(py, limit));
             }
             break;
         }
         let Some(batch) = reader.next_batch(
+            py,
             import_schema,
             SchemaBudget {
                 limit: memory_budget,

@@ -235,15 +235,16 @@ impl<'a, 'py> Scan<'a, 'py> {
             loop {
                 py.check_signals()?;
                 if let Some(limit) = self.request.max_batches.filter(|&limit| batches >= limit) {
-                    if stream.probe_batch()? {
+                    if stream.probe_batch(py)? {
                         return Err(InputLimit::Batches.exceeded(py, limit));
                     }
                     break;
                 }
-                let Some(array) = stream.next_array()? else {
+                let Some(array) = stream.next_array(py)? else {
                     break;
                 };
                 let batch = array::import_budgeted(
+                    py,
                     array,
                     self.import_schema(),
                     licanius_core::SchemaBudget {
@@ -266,6 +267,7 @@ impl<'a, 'py> Scan<'a, 'py> {
                 return Err(InputLimit::Batches.exceeded(py, 0));
             }
             let batch = array::import_budgeted(
+                py,
                 array?,
                 self.import_schema(),
                 licanius_core::SchemaBudget {

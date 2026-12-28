@@ -519,3 +519,66 @@ def test_ignored_scalar_storage_checked_before_c_projection(values, attr, suppli
             arrow.read(source).validate(Keep, options=options)
         assert source.released == {"batch": 1, "schema": 1,
                                    **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_null_columns_with_an_empty_validity_pointer(nested):
+    # Polars exports Null arrays with one null buffer pointer instead of none.
+    import ctypes
+
+    from test_phase_04_ffi import TrackedArray, TrackedStream, child
+
+    class Ignore(arrow.Model, extra="ignore"):
+        i: lc.Int64
+
+    slots = (ctypes.c_void_p * 1)(None)
+    bitmap = ctypes.create_string_buffer(1)
+
+    def patch(pointer):
+        def apply(root):
+            target = child(root, 1)
+            if nested:
+                target = child(target, 0)
+            previous = target.n_buffers, target.buffers
+            slots[0] = pointer
+            target.n_buffers, target.buffers = 1, ctypes.addressof(slots)
+
+            def restore():
+                target.n_buffers, target.buffers = previous
+            return restore
+        return apply
+
+    kind = pa.list_(pa.null()) if nested else pa.null()
+    data = pa.record_batch({"i": pa.array([1, 2, 3]), "x": pa.array([None] * 3, kind)})
+    field = list[arrow.Null | None] | None if nested else arrow.Null | None
+    declared = type("Declared", (arrow.Model,), {"__annotations__": {"i": lc.Int64, "x": field}})
+    for model in (declared, Ignore):
+        for wrap in (TrackedArray, lambda data, **kw: TrackedStream([data], **kw)):
+            source = wrap(data, patch_batch=patch(None))
+            report = arrow.read(source).validate(model)
+            assert report.valid and report.rows_examined == 3
+            assert source.released["batch"] == 1
+            source = wrap(data, patch_batch=patch(ctypes.addressof(bitmap)))
+            with pytest.raises(lc.UnsupportedInputError, match="buffer or child structure"):
+                arrow.read(source).validate(model)
+            assert source.released["batch"] == 1
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+@pytest.mark.parametrize("where", ["flat", "list", "ignored"])
+def test_late_malformed_view(where, workers):
+    # Large enough for several scan partitions. The bad slot is the last one.
+    size = 200_000
+    slots = [inline(b"ok")] * (size - 1) + [ref(b"1" * 13, offset=1)]
+    values = pa.Array.from_buffers(pa.string_view(), size, [
+        None, pa.py_buffer(b"".join(slots)), pa.py_buffer(b"1" * 13)])
+    if where == "list":
+        values = pa.ListArray.from_arrays(pa.array(range(size + 1), pa.int32()), values)
+    data = pa.record_batch({"i": pa.array(range(size)), "x": values})
+    annotations = {"i": lc.Int64}
+    if where != "ignored":
+        annotations["x"] = list[arrow.Utf8View] if where == "list" else arrow.Utf8View
+    model = type("Late", (arrow.Model,), {"__annotations__": annotations}, extra="ignore")
+    for source in (data, pa.Table.from_batches([data])):
+        with pytest.raises(lc.UnsupportedInputError):
+            arrow.read(source, workers=workers).validate(model, options=lc.ValidationOptions(max_errors=0))

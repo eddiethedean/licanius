@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema};
 use licanius_core::SchemaBudget;
 use licanius_core::byte_views::{ImportedBatch, ViewBuffers, present_bytes_with};
 use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
-use pyo3::PyResult;
+use pyo3::{PyResult, Python};
 use std::collections::HashMap;
 use std::mem::{MaybeUninit, align_of, size_of};
 use std::sync::Arc;
@@ -83,20 +83,35 @@ fn storage_field(
 
 #[cfg(test)]
 fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyResult<ImportedBatch> {
-    import_budgeted(
+    import_with(
         array,
         schema,
         SchemaBudget {
             other_bytes: 0,
             limit: usize::MAX,
         },
+        collect_record_views,
     )
 }
 
 pub(super) fn import_budgeted(
+    py: Python<'_>,
     array: FFI_ArrowArray,
     schema: &ImportSchema,
     budget: SchemaBudget,
+) -> PyResult<ImportedBatch> {
+    // Nested view values are checked during collection. The C owner is only
+    // borrowed while detached, so its release callback still runs attached.
+    import_with(array, schema, budget, |owner, logical, views| {
+        py.detach(|| collect_record_views(owner, logical, views))
+    })
+}
+
+fn import_with(
+    array: FFI_ArrowArray,
+    schema: &ImportSchema,
+    budget: SchemaBudget,
+    collect: impl FnOnce(&Arc<FFI_ArrowArray>, &Schema, &mut ViewBuffers) -> Check<()>,
 ) -> PyResult<ImportedBatch> {
     let mut views = ViewBuffers::default();
     let (manual, metadata) = check_record(&array, schema)?;
@@ -107,22 +122,16 @@ pub(super) fn import_budgeted(
         .checked_add(metadata)
         .ok_or_else(|| NativeUnsupportedInputError::new_err("view metadata size overflow"))?;
     if required > budget.limit {
-        return Err(pyo3::Python::attach(|py| {
+        return Err(Python::attach(|py| {
             crate::errors::memory_budget_error(py, required, budget.limit)
         }));
     }
     let data_type = DataType::Struct(schema.storage.fields().clone());
     let data = if manual {
         let owner = Arc::new(array);
+        collect(&owner, &schema.logical, &mut views)
+            .map_err(NativeUnsupportedInputError::new_err)?;
         let root = ArrayView::new(&owner).map_err(NativeUnsupportedInputError::new_err)?;
-        collect_views(
-            &root,
-            &DataType::Struct(schema.logical.fields().clone()),
-            &owner,
-            &mut 0,
-            &mut views,
-        )
-        .map_err(NativeUnsupportedInputError::new_err)?;
         import_checked_buffers(&root, &data_type, &owner)
             .map_err(NativeUnsupportedInputError::new_err)?
     } else {
@@ -200,6 +209,15 @@ impl<'a> ArrayView<'a> {
             return Err("Arrow array does not match the declared buffer or child structure");
         }
         Ok(())
+    }
+
+    // The C Data layout has no buffers for Null. Polars exports one null
+    // validity pointer, which carries no storage and is accepted as well.
+    fn null_shape(&self) -> Check<()> {
+        if self.raw.n_buffers == 1 && self.buffer(0)?.is_null() {
+            return self.shape(1, 0, false);
+        }
+        self.shape(0, 0, false)
     }
 
     fn child(&self, index: usize) -> Check<Self> {
@@ -423,7 +441,7 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
             Ok(false)
         }
         DataType::Null => {
-            array.shape(0, 0, false)?;
+            array.null_shape()?;
             array.check_known_nulls(array.len)?;
             Ok(true)
         }
@@ -677,7 +695,7 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
         }
         "n" => {
-            array.shape(0, 0, false)?;
+            array.null_shape()?;
             return array.check_known_nulls(array.len);
         }
         format if format == "e" || format.starts_with("w:") => {
@@ -738,22 +756,55 @@ pub(super) fn check_ignored_views(
     Ok(())
 }
 
+fn collect_record_views(
+    owner: &Arc<FFI_ArrowArray>,
+    schema: &Schema,
+    views: &mut ViewBuffers,
+) -> Check<()> {
+    let root = ArrayView::new(owner)?;
+    let mut leaf = 0;
+    for (index, field) in schema.fields().iter().enumerate() {
+        let column = root.child(index)?;
+        let kind = field.data_type();
+        // The scan resolves and checks every row of a top-level column. Check
+        // here any values it may not reach: nested ones or a longer child.
+        let check_slots = kind.is_nested() || column.len != root.len;
+        collect_views(&column, kind, owner, check_slots, &mut leaf, views)?;
+    }
+    Ok(())
+}
+
 fn collect_views(
     array: &ArrayView<'_>,
     kind: &DataType,
     owner: &Arc<FFI_ArrowArray>,
+    check_slots: bool,
     leaf: &mut usize,
     views: &mut ViewBuffers,
 ) -> Check<()> {
     match kind {
         DataType::Struct(fields) => {
             for (i, field) in fields.iter().enumerate() {
-                collect_views(&array.child(i)?, field.data_type(), owner, leaf, views)?;
+                collect_views(
+                    &array.child(i)?,
+                    field.data_type(),
+                    owner,
+                    check_slots,
+                    leaf,
+                    views,
+                )?;
             }
             return Ok(());
         }
         DataType::List(field) => {
-            return collect_views(&array.child(0)?, field.data_type(), owner, leaf, views);
+            return collect_views(
+                &array.child(0)?,
+                field.data_type(),
+                owner,
+                check_slots,
+                leaf,
+                views,
+            );
         }
         DataType::BinaryView | DataType::Utf8View => {
             let sizes = view_sizes(array)?;
@@ -764,7 +815,9 @@ fn collect_views(
             for (i, &size) in sizes.iter().enumerate() {
                 buffers.push(borrow_buffer(array, i + 2, size as usize, owner)?);
             }
-            check_view_slots(array, sizes, *kind == DataType::Utf8View)?;
+            if check_slots {
+                check_view_slots(array, sizes, *kind == DataType::Utf8View)?;
+            }
             views
                 .push(*leaf, buffers)
                 .map_err(|_| "could not reserve view table")?;
