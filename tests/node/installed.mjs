@@ -797,6 +797,22 @@ for (const width of [2, 4, 8]) {
     assert.equal(model.validateIpc(null).unsupported.feature, 'arrow_field_name');
     assert.equal(model.validateTable(null).unsupported.feature, 'arrow_field_name');
   }
+  const mixed = lc.object({ v: lc.stringView(), x: positive, ys: lc.largeList(positive) });
+  for (const coerce of [false, true]) {
+    const opts = { coerce, textSources: { x: 'Utf8' } };
+    for (const reason of [mixed.checkSupport('ipc', opts).reason, mixed.estimateWorkspace('ipc', opts).reason,
+      mixed.validateIpc(null, opts).unsupported]) {
+      assert.equal(reason.feature, 'arrow_text_plan');
+      assert.deepEqual(reason.path, ['ys']);
+    }
+  }
+  const budgetMap = lc.object({ x: lc.map(lc.int32(), lc.int32(), { uniqueKeys: true }), y: lc.int32() });
+  const input = fixture('phase18-map-budget.arrow');
+  const { managedBytes } = budgetMap.validateIpc(input, { maxErrors: 0 });
+  assert.equal(budgetMap.validateIpc(input, { maxErrors: 0, memoryBudgetBytes: managedBytes }).valid, true);
+  assert.throws(() => budgetMap.validateIpc(input, { maxErrors: 0, memoryBudgetBytes: managedBytes - 1 }),
+    e => code(e, 'memory_budget') && e.message.includes(String(managedBytes)) &&
+      e.message.includes(String(managedBytes - 1)));
   const dense = lc.denseUnion(variants);
   const sparse = lc.sparseUnion(variants);
   variants[0][0] = 0;
@@ -821,6 +837,10 @@ for (const width of [2, 4, 8]) {
     const ipc = fixture('phase18-' + name + '.arrow');
     const authored = lc.object({ x: builder }).compile({ name: 'Collection' });
     assert.deepEqual(authored.exportContract(), encoded);
+    assert.equal(builder.jsonFormat, undefined);
+    const formatted = JSON.parse(encoded);
+    formatted.root.fields[0].format = 'json';
+    assert.throws(() => loadContract(Buffer.from(JSON.stringify(formatted))), e => code(e, 'invalid_contract'));
     for (const model of [authored, loadContract(encoded)]) {
       assert.equal(model.checkSchemaIpc(ipc, { maxLogicalVisits: 0 }).valid, true);
       if (name !== 'replay') {

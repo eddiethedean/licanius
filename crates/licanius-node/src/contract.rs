@@ -27,6 +27,7 @@ pub struct Contract {
     pub bindings: Bindings,
     pub physical_names: Vec<String>,
     pub unsupported: Option<Unsupported>,
+    pub text_unsupported: Option<Unsupported>,
     pub output_unsupported: Option<Unsupported>,
     pub table_unsupported: Option<Unsupported>,
     pub host: HostPlan,
@@ -81,6 +82,7 @@ struct Builder<'a, 'b> {
     embedded: Option<Unsupported>,
     inside_embedded: bool,
     unsupported: Option<Unsupported>,
+    text_unsupported: Option<Unsupported>,
     output_unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
@@ -161,6 +163,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         embedded: None,
         inside_embedded: false,
         unsupported: None,
+        text_unsupported: None,
         output_unsupported: None,
         table_unsupported: None,
         host_bindings: HashMap::new(),
@@ -236,6 +239,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         bindings,
         physical_names: builder.physical_names,
         unsupported: builder.unsupported,
+        text_unsupported: builder.text_unsupported,
         output_unsupported: builder.output_unsupported,
         table_unsupported: builder.table_unsupported,
         host,
@@ -649,6 +653,7 @@ impl Builder<'_, '_> {
             Self::reject_host(&mut self.record_unsupported, "arrow_only_scalar", path);
             Self::reject_host(&mut self.json_unsupported, "arrow_only_scalar", path);
             Self::reject_host(&mut self.output_unsupported, "arrow_scalar_output", path);
+            Self::reject_host(&mut self.text_unsupported, "arrow_text_plan", path);
             if matches!(kind, "listview" | "largelistview") {
                 Self::reject_host(&mut self.table_unsupported, "arrow_js_layout", path);
             }

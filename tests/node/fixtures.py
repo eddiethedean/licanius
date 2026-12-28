@@ -154,6 +154,7 @@ def phase18(target: Path) -> None:
         pa.array([2, 7, 2, 7], pa.int8()), pa.array([0, 0, 1, 2], pa.int32()),
         [pa.array([1, 1, 0], pa.int32()), pa.array(["a", "b"])], **names,
     )
+    write("map-budget", pa.array([[(i, 1) for i in range(10000)]], pa.map_(pa.int32(), pa.int32())))
     write("gaps", gaps)
     write("list-gaps", pa.ListArray.from_arrays([0, 1, 4], gaps))
     write("large-null", pa.array([[None], [None]], pa.large_list(pa.null())))

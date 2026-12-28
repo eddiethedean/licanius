@@ -128,3 +128,21 @@ lc.map(lc.int32().nullable(), lc.string());
 lc.map(lc.nullType(), lc.string());
 // @ts-expect-error Nullability belongs to the union.
 lc.sparseUnion([[1, 'x', lc.string().nullable()]]);
+
+// @ts-expect-error Collection items cannot be excluded.
+lc.largeList(lc.int32().exclude());
+// @ts-expect-error Collection items cannot be excluded.
+lc.listView(lc.int32().exclude());
+// @ts-expect-error Collection items cannot be excluded.
+lc.largeListView(lc.int32().exclude());
+// @ts-expect-error Embedded JSON requires an ordinary list or struct.
+lc.map(lc.int32(), lc.int32()).jsonFormat();
+// @ts-expect-error Unions cannot be JSON targets.
+union18.jsonFormat();
+// @ts-expect-error Arrow list layouts cannot be JSON targets.
+lc.fixedSizeList(lc.int32(), 2).jsonFormat();
+lc.list(lc.int32()).nullable().jsonFormat();
+// @ts-expect-error Embedded formats belong on fields, not collection items.
+lc.largeList(lc.list(lc.int32()).jsonFormat());
+// @ts-expect-error Union variants cannot carry field formats.
+lc.denseUnion([[1, 'item', lc.object({ x: lc.int32() }).jsonFormat()]]);

@@ -41,7 +41,7 @@ The five [0.17 declarations](0.17.md#proposed-declarations-and-scope) require th
 
 ## Literal objects
 
-For the [0.18 declarations](0.18.md#declarations-and-exchange), the map key and each immediate variant item require `nullable: false`. A direct Null key is invalid. A selected null value follows the enclosing union's nullability. Runtime visit limits stay outside the artifact.
+For the [0.18 declarations](0.18.md#declarations-and-exchange), the map key and each immediate variant item require `nullable: false`. Only ordinary `struct` and `list` fields accept `format: "json"`. A direct Null key is invalid. A selected null value follows the enclosing union's nullability. Runtime visit limits stay outside the artifact.
 
 Tagged values are JSON objects containing `kind` and the members below.
 

@@ -31,8 +31,11 @@ pub struct Workspace {
     pub error_count: u64,
     max_errors: usize,
     pub capacity: WorkspaceEstimate,
-    pub scratch_limit: usize,
-    pub scratch_peak: usize,
+    budget: usize,
+    batch: WorkspaceEstimate,
+    external: usize,
+    peak: WorkspaceEstimate,
+    peak_total: usize,
     active_scratch: usize,
     visit_limit: usize,
     remaining: usize,
@@ -188,12 +191,64 @@ impl Workspace {
             error_count: 0,
             max_errors: cap,
             capacity,
-            scratch_limit: memory_budget - capacity.required_bytes,
-            scratch_peak: 0,
+            budget: memory_budget,
+            batch: capacity,
+            external: 0,
+            peak: capacity,
+            peak_total: capacity.required_bytes,
             active_scratch: 0,
             visit_limit: usize::MAX,
             remaining: usize::MAX,
         })
+    }
+
+    /// Start with the fixed plan, replacing schema scratch with live metadata
+    /// if larger. External reservations (dataset or transport) are additive.
+    pub fn begin_batch(&mut self, metadata: usize, external: usize) -> Result<(), CoreError> {
+        self.batch = self.capacity;
+        let extra = metadata.saturating_sub(self.batch.schema_bytes);
+        self.batch.schema_bytes += extra;
+        self.batch.required_bytes = self
+            .batch
+            .required_bytes
+            .checked_add(extra)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.external = external;
+        self.reserve_scratch(0)
+    }
+
+    fn reserve_scratch(&mut self, bytes: usize) -> Result<(), CoreError> {
+        let scan = self
+            .batch
+            .required_bytes
+            .checked_add(bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        let total = scan
+            .checked_add(self.external)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        if total > self.budget {
+            return Err(CoreError::MemoryBudget {
+                required_bytes: total,
+                budget_bytes: self.budget,
+            });
+        }
+        if total > self.peak_total {
+            self.peak_total = total;
+            self.peak = self.batch;
+            self.peak.required_bytes = scan;
+            self.peak.path_bytes += bytes;
+        }
+        self.active_scratch = bytes;
+        Ok(())
+    }
+
+    /// Scan categories at the peak, excluding independently reported external bytes.
+    pub fn peak_scan(&self) -> WorkspaceEstimate {
+        self.peak
+    }
+
+    pub fn peak_total(&self) -> usize {
+        self.peak_total
     }
 
     pub fn set_visit_limit(&mut self, root: &Node, limit: Option<usize>) {
@@ -497,22 +552,9 @@ impl BatchScan<'_> {
                             .checked_mul(size_of::<u32>())
                             .and_then(|n| base.checked_add(n))
                             .ok_or(ScanError::Core(CoreError::WorkspaceOverflow))?;
-                        if required > self.workspace.scratch_limit {
-                            return Err(ScanError::Core(CoreError::MemoryBudget {
-                                required_bytes: self
-                                    .workspace
-                                    .capacity
-                                    .required_bytes
-                                    .saturating_add(required),
-                                budget_bytes: self
-                                    .workspace
-                                    .capacity
-                                    .required_bytes
-                                    .saturating_add(self.workspace.scratch_limit),
-                            }));
-                        }
-                        self.workspace.active_scratch = required;
-                        self.workspace.scratch_peak = self.workspace.scratch_peak.max(required);
+                        self.workspace
+                            .reserve_scratch(required)
+                            .map_err(ScanError::Core)?;
                         crate::collections::duplicates(map.keys().as_ref(), start, length)?
                     } else {
                         Vec::new()

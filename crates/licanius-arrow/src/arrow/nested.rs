@@ -153,7 +153,6 @@ pub(super) fn validate_many(
         budget,
     )?;
     workspace.set_visit_limit(nested.root(), request.max_logical_visits);
-    workspace.scratch_limit -= dataset.as_ref().map_or(0, DatasetScan::bytes);
     let work = AssertUnwindSafe(|| {
         let stream = if let Ok(raw) = source.cast::<super::RawSource>() {
             Some(raw.borrow_mut().scan_input(py)?)
@@ -261,6 +260,7 @@ fn validate_array(
         compiled,
         nested,
         workspace,
+        dataset.as_ref().map_or(0, DatasetScan::bytes),
         request.metadata.memory_budget,
     )?;
     if let Some(dataset) = &mut dataset {
@@ -320,11 +320,6 @@ fn validate_stream(
     )?;
     drop(ffi_schema);
     let import_schema = arrow_state.import_schema(compiled, Some(nested));
-    // View metadata and map scratch are batch-local. Keep the categories
-    // from the same peak batch, and restore the base before each import.
-    let base = workspace.capacity;
-    let scratch_limit = workspace.scratch_limit;
-    let mut peak = (base, 0);
     let mut batches = 0usize;
     loop {
         py.check_signals()?;
@@ -352,16 +347,9 @@ fn validate_stream(
             compiled,
             nested,
             workspace,
+            dataset.as_ref().map_or(0, DatasetScan::bytes),
             request.metadata.memory_budget,
         )?;
-        if workspace.capacity.required_bytes + workspace.scratch_peak
-            > peak.0.required_bytes + peak.1
-        {
-            peak = (workspace.capacity, workspace.scratch_peak);
-        }
-        workspace.capacity = base;
-        workspace.scratch_limit = scratch_limit;
-        workspace.scratch_peak = 0;
         if let Some(dataset) = &mut dataset {
             dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
         }
@@ -375,7 +363,6 @@ fn validate_stream(
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
-    (workspace.capacity, workspace.scratch_peak) = peak;
     py.check_signals()?;
     let dataset = dataset
         .map(|state| state.finish(py, request.metadata.memory_budget))
@@ -528,18 +515,14 @@ fn scan_batch(
     schema: &CompiledSchema,
     nested: &NestedSchema,
     workspace: &mut Workspace,
+    dataset_bytes: usize,
     memory_budget: usize,
 ) -> PyResult<()> {
     py.check_signals()?;
     let metadata = batch.views.metadata_bytes().map_err(invalid_option)?;
-    let capacity = &mut workspace.capacity;
-    let extra = metadata.saturating_sub(capacity.schema_bytes);
-    capacity.required_bytes = capacity
-        .required_bytes
-        .checked_add(extra)
-        .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
-    capacity.schema_bytes = capacity.schema_bytes.max(metadata);
-    workspace.scratch_limit = workspace.scratch_limit.saturating_sub(extra);
+    workspace
+        .begin_batch(metadata, dataset_bytes)
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
     let mut signal = None;
     // Keep the importing owner outside the detached scan. Check Python
     // signals periodically even when the batch contains one very long list.
@@ -583,11 +566,11 @@ fn render_report(
     predicates: Option<&licanius_core::predicate::Plan>,
     dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyTuple>> {
-    let capacity = workspace.capacity;
+    let capacity = workspace.peak_scan();
     let mut wire = ValidationWire {
         rows: workspace.rows_examined,
         count: workspace.error_count,
-        managed: capacity.required_bytes + workspace.scratch_peak,
+        managed: capacity.required_bytes,
         requested: requested_workers,
         effective: usize::from(workspace.rows_examined != 0),
         layout: crate::REPORT_LAYOUT,
@@ -595,7 +578,7 @@ fn render_report(
             report: capacity.report_bytes,
             samples: capacity.sample_bytes,
             predicates: capacity.predicate_bytes,
-            nested_path: capacity.path_bytes + workspace.scratch_peak,
+            nested_path: capacity.path_bytes,
             schema: capacity.schema_bytes,
             text: capacity.text_bytes,
             exact_arithmetic: exact_arithmetic_bytes,

@@ -278,8 +278,10 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         if (args.length > 1 || ![null, 'ignore', 'forbid'].includes(ifPresent)) invalid('Invalid exclusion');
         return build({ ...state, excluded: true, ifPresent });
       },
-      jsonFormat: () => build({ ...state, format: 'json' }),
     };
+    if (kind === 'struct' || kind === 'list') {
+      schema.jsonFormat = () => build({ ...state, format: 'json' });
+    }
     const string = kind === 'utf8' || kind === 'largeutf8' || kind === 'utf8view';
     const binary = ['binary', 'largebinary', 'binaryview', 'fixedsizebinary'].includes(kind);
     const collection = !!state.item || kind === 'map';

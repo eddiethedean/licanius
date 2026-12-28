@@ -61,7 +61,7 @@ Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks
 | `lc.arrow.Map[K, V]` | Ordered entries with non-null keys. Use `Annotated` with `lc.arrow.MapOptions(keys_sorted=True, unique_keys=True)` to require the sorted flag and check uniqueness. Both flags default to false. |
 | `lc.arrow.DenseUnion[A, B]`, `lc.arrow.SparseUnion[A, B]` | Ordered, named variants such as `A = Annotated[lc.Int32, lc.arrow.Variant(7, "qty")]`. Put nullability on the union. |
 
-`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. The ellipsis in the reader signature means omission. [Logical visits](guide/RESOURCES.md#logical-visits) default to 16,777,216 for these layouts. See [visit accounting and migration](guide/MIGRATIONS.md#upgrade-to-018) and the [overlapping ranges example](guide/ARROW.md#collections-and-unions).
+`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. The ellipsis in the reader signature means omission. An omitted limit remains a sentinel in `Settings` until the schema selects the default. Use `isinstance(settings.max_logical_visits, int)` to check for an explicit limit. [Logical visits](guide/RESOURCES.md#logical-visits) default to 16,777,216 for these layouts. See [visit accounting and migration](guide/MIGRATIONS.md#upgrade-to-018) and the [overlapping ranges example](guide/ARROW.md#collections-and-unions).
 
 ### Model inheritance
 

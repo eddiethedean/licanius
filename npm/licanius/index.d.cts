@@ -182,12 +182,14 @@ export interface CompileOptions {
 declare const aliasOutput: unique symbol;
 declare const output: unique symbol;
 declare const nullable: unique symbol;
+declare const formatted: unique symbol;
 declare const excluded: unique symbol;
 declare const aliased: unique symbol;
 
 export namespace lc {
   interface Nullable { readonly [nullable]: true }
   interface Aliased<K extends string = string> { readonly [aliased]: K }
+  interface Formatted { readonly [formatted]: true }
   interface Excluded { readonly [excluded]: true }
   interface AliasOptions { accept?: readonly string[]; allowName?: boolean }
   interface Schema<T,A = T> {
@@ -203,7 +205,10 @@ export namespace lc {
     nullable(): this & Nullable;
     alias<K extends string>(name: K, options?: AliasOptions): this & Aliased<K>;
     exclude(ifPresent?: 'ignore' | 'forbid' | null): this & Excluded;
-    jsonFormat(): this;
+  }
+
+  interface JsonField<T,A = T> extends Field<T,A> {
+    jsonFormat(): this & Formatted;
   }
 
   interface Scalar<T> extends Field<T> {
@@ -253,12 +258,13 @@ export namespace lc {
 
   interface Binary extends Scalar<Uint8Array>, Lengths {}
   interface List<T,A = T> extends Field<T[],A[]>, Lengths {}
+  interface JsonList<T,A = T> extends List<T,A> { jsonFormat(): this & Formatted }
 
   interface ObjectSchema<T, A = T> extends Schema<T,A>, Operations<T,A> {
-    nullable(): Field<T | null,A | null>;
-    alias<K extends string>(name: K, options?: AliasOptions): Field<T,A> & Aliased<K>;
-    exclude(ifPresent?: 'ignore' | 'forbid' | null): Field<T,A> & Excluded;
-    jsonFormat(): Field<T,A>;
+    nullable(): JsonField<T | null,A | null>;
+    alias<K extends string>(name: K, options?: AliasOptions): JsonField<T,A> & Aliased<K>;
+    exclude(ifPresent?: 'ignore' | 'forbid' | null): JsonField<T,A> & Excluded;
+    jsonFormat(): JsonField<T,A> & Formatted;
     compile(options?: CompileOptions): CompiledContract<T,A> & Schema<T,A>;
   }
 
@@ -303,9 +309,11 @@ export namespace lc {
   function yearMonthInterval(): Interval<readonly [bigint]>;
   function dayTimeInterval(): Interval<readonly [bigint,bigint]>;
   function monthDayNanoInterval(): Interval<readonly [bigint,bigint,bigint]>;
-  function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>,AliasValue<S>>;
-  const largeList: typeof list, listView: typeof list, largeListView: typeof list;
-  type Item<S extends Builder> = S extends Aliased | Excluded ? never : S;
+  type FieldOptions = Aliased | Excluded | Formatted;
+  type Item<S extends Builder> = S extends FieldOptions ? never : S;
+  function list<S extends Builder>(item: Item<S>): JsonList<Infer<S>,AliasValue<S>>;
+  function largeList<S extends Builder>(item: Item<S>): List<Infer<S>,AliasValue<S>>;
+  const listView: typeof largeList, largeListView: typeof largeList;
   function fixedSizeList<S extends Builder>(item: Item<S>, width: number): List<Infer<S>,AliasValue<S>>;
   interface MapOptions { keysSorted?: boolean; uniqueKeys?: boolean }
   function map<K extends Builder,V extends Builder>(
@@ -316,7 +324,7 @@ export namespace lc {
   type VariantValue<T, Alias extends boolean> = T extends readonly [infer I, infer N, infer S extends Builder]
     ? { typeId: I; name: N; value: Alias extends true ? AliasValue<S> : Infer<S> } : never;
   type CheckedVariants<T extends readonly Variant[]> = {
-    [P in keyof T]: T[P][2] extends Nullable | Aliased | Excluded ? never :
+    [P in keyof T]: T[P][2] extends Nullable | FieldOptions ? never :
       null extends Infer<T[P][2]> ? never : T[P]
   };
   function denseUnion<const T extends readonly [Variant, ...Variant[]]>(

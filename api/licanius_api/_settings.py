@@ -479,7 +479,7 @@ class _VisitLimit(enum.Enum):
     DEFAULT = "default"
 
 
-_OMITTED_VISITS = typing.cast(int, _VisitLimit.DEFAULT)
+_OMITTED_VISITS = _VisitLimit.DEFAULT
 
 
 def _visits(name: str, value: object) -> object:
@@ -494,7 +494,7 @@ class ArrowSettings(BaseSettings):
     """Arrow reader settings."""
 
     max_batches: Size | None = None
-    max_logical_visits: Annotated[int, _Option(_visits)] = _OMITTED_VISITS
+    max_logical_visits: Annotated[int | _VisitLimit, _Option(_visits)] = _OMITTED_VISITS
     workers: Workers = 1
     if typing.TYPE_CHECKING:
         text_sources: _TextSourcesField = _TextSourcesField()

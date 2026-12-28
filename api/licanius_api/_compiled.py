@@ -27,6 +27,12 @@ class NodeBinding:
     nullable: bool = False
     annotation: object = None
     synthetic: bool = False
+    layout: type | None = None
+    has_unique_maps: bool = False
+
+    @property
+    def accepts_json_format(self) -> bool:
+        return self.kind != "scalar" and self.layout is None and not self.synthetic
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -78,18 +84,22 @@ class StructBinding:
     # Native names can bind this struct directly: aliases allowed, no
     # alternatives, opt-in Python names, exclusions or ignored extras.
     direct_ok: bool = True
+    has_unique_maps: bool = False
+    collection_path: tuple[str, ...] | None = None
 
     def wire_names(self, mode: WireMode) -> dict[str, FieldBinding]:
         return {binding.key(mode): binding for binding in self.active}
 
 
-def _strip(annotation: object) -> tuple[object, bool]:
+def _strip(annotation: object) -> tuple[object, bool, list[object]]:
+    metadata: list[object] = []
     nullable = False
     while True:
         origin = get_origin(annotation)
         if origin is Annotated:
             args = get_args(annotation)
             annotation = args[0]
+            metadata.extend(args[1:])
             from ._types import Nullable
             if any(isinstance(item, Nullable) for item in args[1:]):
                 nullable = True
@@ -103,7 +113,7 @@ def _strip(annotation: object) -> tuple[object, bool]:
         if origin in (typing.Required, typing.NotRequired):
             (annotation,) = get_args(annotation)
             continue
-        return annotation, nullable
+        return annotation, nullable, metadata
 
 
 class _Binder:
@@ -174,7 +184,7 @@ class _Binder:
     def node(self, annotation: object, depth: int) -> NodeBinding:
         if depth > _MAX_DEPTH:
             raise SchemaError(f"nested schema exceeds the {_MAX_DEPTH}-level depth limit")
-        primitive, nullable = _strip(annotation)
+        primitive, nullable, metadata = _strip(annotation)
         origin = get_origin(primitive)
         if origin in (*layouts.UNIONS, layouts.Map):
             from ._compiler import _bound_items, variant
@@ -187,19 +197,32 @@ class _Binder:
                 for i, (name, arg) in enumerate(zip(names, args))
             )
             binding = _finish(origin.__name__, None, fields, "forbid", False)
+            children = NodeBinding("struct", struct=binding, synthetic=True,
+                                   has_unique_maps=binding.has_unique_maps)
             if mapping:
-                return NodeBinding("list", item=NodeBinding("struct", struct=binding, synthetic=True),
-                                   nullable=nullable, annotation=annotation)
-            return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation, synthetic=True)
+                unique = any(isinstance(m, layouts.MapOptions) and m.unique_keys for m in metadata)
+                return NodeBinding("list", item=children, nullable=nullable, annotation=annotation,
+                                   layout=origin, has_unique_maps=unique or binding.has_unique_maps)
+            return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
+                               synthetic=True, layout=origin, has_unique_maps=binding.has_unique_maps)
         if origin in (list, *layouts.LISTS):
             args = get_args(primitive)
             if len(args) != 1:
                 raise SchemaError("nested lists require exactly one item annotation")
-            return NodeBinding("list", item=self.node(args[0], depth + 1), nullable=nullable, annotation=annotation)
+            item = self.node(args[0], depth + 1)
+            layout = origin if origin is not list else None
+            if any(isinstance(m, layouts.FixedSizeList) for m in metadata):
+                layout = layouts.FixedSizeList
+            return NodeBinding("list", item=item, nullable=nullable, annotation=annotation,
+                               layout=layout, has_unique_maps=item.has_unique_maps)
         if isinstance(primitive, type) and issubclass(primitive, self.resolver.base):
-            return NodeBinding("struct", struct=self.model(primitive, depth + 1), nullable=nullable, annotation=annotation)
+            binding = self.model(primitive, depth + 1)
+            return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
+                               has_unique_maps=binding.has_unique_maps)
         if isinstance(primitive, type) and _is_typed_dict(primitive):
-            return NodeBinding("struct", struct=self.typed_dict(primitive, depth + 1), nullable=nullable, annotation=annotation)
+            binding = self.typed_dict(primitive, depth + 1)
+            return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
+                               has_unique_maps=binding.has_unique_maps)
         return NodeBinding("scalar", nullable=nullable, annotation=annotation)
 
     def model(self, model: type, depth: int = 1) -> StructBinding:
@@ -265,7 +288,7 @@ def _check_format(name: str, fmt: object, node: NodeBinding) -> None:
 
     if type(fmt) is not JsonFormat:
         raise SchemaError(f"field {name!r} declares an unsupported format")
-    if node.kind == "scalar":
+    if not node.accepts_json_format:
         raise SchemaError(f"field {name!r} declares a format but needs a struct or list target")
 
 
@@ -298,9 +321,21 @@ def _finish(
         _node_simple(binding.node, "simple") for binding in fields
     )
     active = tuple(binding for binding in fields if binding.active)
+    collection_path: tuple[str, ...] | None = None
+    for member in active:
+        node = member.node
+        while node.layout is None and node.item is not None:
+            node = node.item
+        if node.layout is not None:
+            collection_path = (member.name,)
+            break
+        if node.struct is not None and node.struct.collection_path:
+            collection_path = (member.name, *node.struct.collection_path)
+            break
     return StructBinding(
         model_name, family, fields, active, extra, typed_dict, lookup,
         {binding.name: binding for binding in fields}, simple, direct_ok,
+        any(member.node.has_unique_maps for member in active), collection_path,
     )
 
 

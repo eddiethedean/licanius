@@ -20,9 +20,8 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import chain, repeat
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, cast, get_origin
+from typing import TYPE_CHECKING, Any, Literal, cast
 
-from . import _collections as layouts
 from . import _diagnostics, _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
 from ._canonical import Canonicalizer, Finding, JsonFormat
@@ -257,7 +256,7 @@ def _merged_formats(
             continue
         if type(fmt) is not JsonFormat:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] is not a supported format")
-        if target.node.kind == "scalar":
+        if not target.node.accepts_json_format:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] needs a struct or list target")
         formats[path] = fmt
     if overrides:
@@ -482,26 +481,23 @@ def _settings_key(settings: object) -> object:
 
 
 @lru_cache(maxsize=64)
-def _arrow_only_path(root: StructBinding, collections: bool = False) -> tuple[str, ...] | None:
+def _arrow_only_path(root: StructBinding) -> tuple[str, ...] | None:
     from ._compiler import _bound_items
     from ._types import BinaryView, FixedSizeBinary, Float16, Null
 
     for field in root.active:
         node = field.node
         while True:
-            primitive, _, params = _bound_items(node.annotation, typed_dict_required=True if root.typed_dict else None)
-            if get_origin(primitive) in layouts.LAYOUTS or any(isinstance(p, layouts.FixedSizeList) for p in params):
+            if node.layout is not None:
                 return (field.name,)
             if node.item is None:
                 break
             node = node.item
         if node.struct is not None:
-            child = _arrow_only_path(node.struct, collections)
+            child = _arrow_only_path(node.struct)
             if child:
                 return (field.name, *child)
         else:
-            if collections:
-                continue
             kind, _, rules = _bound_items(node.annotation, typed_dict_required=True if root.typed_dict else None)
             if kind in (BinaryView, Utf8View, Float16, Null) or any(type(r) is FixedSizeBinary for r in rules):
                 return (field.name,)
@@ -1446,14 +1442,6 @@ def _project_arrow(pa: object, table: object, root: StructBinding, mode: WireMod
     return pa.Table.from_arrays(columns, schema=pa.schema(fields))  # type: ignore[attr-defined]
 
 
-def _unique_maps(tree: tuple[Any, ...] | None) -> bool:
-    if tree is None:
-        return False
-    if tree[0] == "list":
-        return (len(tree) == 6 and tree[4] == "map" and bool(tree[5][1])) or _unique_maps(tree[3][2])
-    return tree[0] == "struct" and any(_unique_maps(child[2]) for _, child in tree[1])
-
-
 def prepare_arrow(
     schema: CompiledSchema, settings: object, req: Request,
 ) -> Prepared | UnsupportedReason:
@@ -1464,7 +1452,7 @@ def prepare_arrow(
     formats = effective_formats(root, getattr(settings, "formats", None))
     if formats:
         return _reason(adapter, op, "arrow_embedded_format", path=next(iter(formats)))
-    if (req.coerce or getattr(settings, "text_sources", None)) and (path := _arrow_only_path(root, True)):
+    if (req.coerce or getattr(settings, "text_sources", None)) and (path := root.collection_path):
         return _reason(adapter, op, "arrow_only_scalar", path)
     spelling_path = _arrow_unrepresentable_spelling(root)
     if spelling_path is not None:
@@ -1544,7 +1532,7 @@ def prepare_arrow(
     native_estimate = _estimate(schema, mode, adapter, estimate_options, workers, ordered)
     # Native planning covers the known reservation. Only the producer can
     # tell us how many backing buffers each view has in each batch.
-    unique_keys = not metadata and _unique_maps(schema._wire(mode).description.nested_tree)
+    unique_keys = not metadata and root.has_unique_maps
     input_dependent = unique_keys or not metadata and (
         any(layout == "Utf8View" for _, layout in layouts or ())
         or any(field[1] in ("Utf8View", "BinaryView") for field in schema._wire(mode).description.fields)

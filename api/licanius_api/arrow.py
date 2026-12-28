@@ -10,7 +10,7 @@ from ._readers import ArrowReader as Reader, ArrowTable
 from ._readers import _DEFAULT_ARROW, _Arrow
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import ArrowSettings as Settings
-from ._settings import _OMITTED_VISITS, _name_settings_class, FormatMapping, TextSourceMapping
+from ._settings import _OMITTED_VISITS, _VisitLimit, _name_settings_class, FormatMapping, TextSourceMapping
 from ._collections import (
     LargeList, FixedSizeList, ListView, LargeListView, Map, MapOptions, DenseUnion, SparseUnion, Variant,
 )
@@ -35,7 +35,7 @@ class Model(_ValidationModel):
 
 def read(
     source: object, *, max_batches: int | None = None, workers: int = 1,
-    max_logical_visits: int = _OMITTED_VISITS,
+    max_logical_visits: int | _VisitLimit = _OMITTED_VISITS,
     text_sources: TextSourceMapping | None = None, formats: FormatMapping | None = None,
 ) -> Reader[Settings]:
     """Read a CPU Arrow batch, table or stream."""

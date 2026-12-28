@@ -375,3 +375,49 @@ def test_stream_workspace_peak_combines_only_live_batch_reservations():
         assert actual.categories == peak.categories
         with pytest.raises(lc.MemoryBudgetError):
             validate(order, peak.managed_bytes - 1)
+
+
+def test_unique_map_and_dataset_report_full_call_budget():
+    class Model(arrow.Model):
+        x: Unique
+        y: lc.Int32
+
+    model = Model.compile(dataset_rules=(lc.Monotonic("seq", lc.FieldRef("y")),))
+    data = pa.record_batch({
+        "x": pa.array([[(i, 1) for i in range(1, 10001)]], pa.map_(pa.int32(), pa.int32())),
+        "y": pa.array([1], pa.int32()),
+    })
+    for source in (data, pa.Table.from_batches([data])):
+        def validate(limit):
+            return arrow.read(source).validate(
+                model, options=lc.ValidationOptions(max_errors=0, max_workspace_bytes=limit)
+            )
+
+        required = validate(1 << 20).workspace.managed_bytes
+        assert validate(required).valid
+        with pytest.raises(lc.MemoryBudgetError) as exc:
+            validate(required - 1)
+        assert exc.value.required_bytes == required
+        assert exc.value.budget_bytes == required - 1
+
+
+def test_nested_collection_capabilities_survive_contract_exchange():
+    arm = Annotated[Unique, arrow.Variant(5, "counts")]
+    for model in models(list[arrow.SparseUnion[arm]]):
+        assert arrow.read(None).estimate_workspace(model).estimate == "unknown"
+        reason = arrow.read(None, text_sources={"x": lc.Utf8}).check_support(model).reason
+        assert reason.path == ("x",)
+
+
+@pytest.mark.parametrize("name", ["large", "fixed", "view", "largeview", "map", "dense", "sparse"])
+def test_arrow_layout_cannot_be_an_embedded_json_target(name):
+    from pathlib import Path
+
+    path = Path(__file__).with_name("fixtures") / "phase18" / f"phase18-{name}.json"
+    raw = json.loads(path.read_bytes())
+    raw["root"]["fields"][0]["format"] = "json"
+    with pytest.raises(lc.SchemaError, match="struct or list"):
+        lc.load_contract(json.dumps(raw).encode())
+    model = lc.load_contract(path.read_bytes())
+    with pytest.raises(lc.InvalidOptionError, match="struct or list"):
+        arrow.read(None, formats={"x": lc.json.JsonFormat()}).check_support(model)

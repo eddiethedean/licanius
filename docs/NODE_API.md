@@ -27,7 +27,7 @@ Use `minLength`, `maxLength` and `exactLength` for length rules. Pass an array t
 Use `lc.objectEntries([['10', lc.int32()], ['2', lc.int32()]])` for explicit order, including integer-like names. Use `plan.outputKeys(path, names)` to recover that order through nested lists. The default path is the root. Use declared path segments and choose `'declared'` or `'alias'` for output names.
 
 - `.alias('orderId', { accept: ['id'], allowName: true })` permits the declared name too. Supply only one spelling per field. Alternate names are input-only.
-- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to a list or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
+- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to an ordinary `lc.list()` or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
 - See the [row predicate example](guide/NODE.md#check-a-relationship-between-fields). Pass portable v1 arrays as `predicates` or `datasetRules` to `compile`. Predicates can check related fields or list items. Ordered dataset rules require strict Arrow.
 - `inspect()` returns a detached declaration. `exportContract()` returns fresh v1 bytes for `loadContract` or [Python](guide/CONTRACTS.md#export-from-nodejs). Reader settings and data stay local.
 
@@ -124,7 +124,7 @@ Numeric options use nonnegative safe integers within the native range. Unknown o
 
 ### Arrow collections
 
-Use `lc.largeList(item)`, `lc.fixedSizeList(item, width)`, `lc.listView(item)`, `lc.largeListView(item)` and `lc.map(key, value, { keysSorted, uniqueKeys })`. Both map options default to false. `lc.Infer` preserves the order of map entries as an array of pairs.
+Use `lc.largeList(item)`, `lc.fixedSizeList(item, width)`, `lc.listView(item)`, `lc.largeListView(item)` and `lc.map(key, value, { keysSorted, uniqueKeys })`. Both map options default to false. Aliases, exclusions and embedded JSON formats apply only to named fields. Collection items, map keys and values, and union variants cannot carry these options. `lc.Infer` preserves the order of map entries as an array of pairs.
 
 Pass ordered triples to `lc.sparseUnion` or `lc.denseUnion`. For example, `lc.denseUnion([[7, 'qty', lc.int32()], [2, 'label', lc.string()]])` infers values with correlated `typeId`, `name` and `value` properties. Apply `.nullable()` to the union to accept null selections.
 

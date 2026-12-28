@@ -385,3 +385,5 @@ def reject_arrow_normalization_boundary_types(reader: arrow.Reader, metadata: ob
     reader.check_schema(ProjectedCount, metadata, options=lc.ValidationOptions(max_workspace_bytes="1024"))  # error
     failed_projection: lc.ValidationReport = MemoryError("could not allocate typed Arrow output")  # error
     reader.validate(ProjectedCount, options=reader.estimate_workspace(ProjectedCount))  # error
+
+visit_limit: int = arrow.Settings().max_logical_visits  # error
