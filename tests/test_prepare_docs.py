@@ -48,14 +48,21 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     version = documentation_version(ROOT)
     npm = json.loads((ROOT / "npm/licanius/package.json").read_text(encoding="utf-8"))
-    assert version == npm["version"]
+    if version != npm["version"]:
+        # The release docs can be reviewed before the package versions advance.
+        from packaging.version import Version
+
+        assert Version(version) > Version(npm["version"])
+        assert npm["version"] == package_version
+        assert "**Publication pending.**" in (ROOT / f"docs/releases/{version}.md").read_text(encoding="utf-8")
     assert "[Node API](docs/NODE_API.md)" in home
     assert "[Start with Node.js](docs/guide/NODE.md)" in home
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert f'"licanius=={package_version}"' in home
+    python_pin = package_version if version == npm["version"] else version
+    assert f'"licanius=={python_pin}"' in home
     # The C6 measurements belong to the release that produced them.
     assert "[Known performance differences](docs/releases/0.14.0.md#known-performance-differences)" in home
     assert "[Python-list comparison](docs/benchmark-results/phase-0.14-columns-peers.md)" in home
@@ -436,14 +443,16 @@ def test_reference_documents_all_public_names_and_report_fields():
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
 
 
-def test_phase_16_release_navigation():
-    release = ROOT / "docs/releases/0.16.0.md"
+@pytest.mark.parametrize("version", ["0.16.0", "0.17.0"])
+def test_release_navigation(version):
+    release = ROOT / f"docs/releases/{version}.md"
     assert "## Publication" in release.read_text(encoding="utf-8")
-    assert "docs/releases/0.16.0.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert f"docs/releases/{version}.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     for path, target in (
-        ("docs/releases/index.md", "0.16.0.md#publication"),
-        ("docs/guide/COMPATIBILITY.md", "../releases/0.16.0.md#publication"),
+        ("docs/releases/index.md", f"{version}.md#publication"),
+        ("docs/guide/COMPATIBILITY.md", f"../releases/{version}.md#publication"),
     ):
         assert f"]({target})" in (ROOT / path).read_text(encoding="utf-8")
     quickstart = (ROOT / "docs/guide/QUICKSTART.md").read_text(encoding="utf-8")
-    assert "# Start with Licanius 0.16.0" in quickstart or 'name="start-with-licanius-0160"' in quickstart
+    anchor = version.replace(".", "")
+    assert f"# Start with Licanius {version}" in quickstart or f'name="start-with-licanius-{anchor}"' in quickstart

@@ -219,14 +219,15 @@ def fixed(data_type, values, width):
     return pa.Array.from_buffers(data_type, len(values), [None, pa.py_buffer(content)])
 
 
-def guide_contract(target: Path) -> None:
-    """Run the documented Python exporter separately from the archived 14B order."""
-    guide = Path(__file__).resolve().parents[2] / "docs/guide/CONTRACTS.md"
-    exporter = re.search(r"^```python\n(.*?)^```", guide.read_text(encoding="utf-8"), re.M | re.S)
-    assert exporter
-    output = target / "guide"
-    output.mkdir(exist_ok=True)
-    subprocess.run([sys.executable, "-I", "-c", exporter[1]], cwd=output, check=True)
+def guide_examples(target: Path) -> None:
+    """Generate Node example inputs, keeping the archived 14B contract intact."""
+    guides = Path(__file__).resolve().parents[2] / "docs/guide"
+    for name, output in (("CONTRACTS.md", target / "guide"), ("NODE.md", target)):
+        page = (guides / name).read_text(encoding="utf-8")
+        exporter = re.search(r"^```python\n(.*?)^```", page, re.M | re.S)
+        assert exporter, name
+        output.mkdir(exist_ok=True)
+        subprocess.run([sys.executable, "-I", "-c", exporter[1]], cwd=output, check=True)
 
 
 def loader_cases(target: Path) -> None:
@@ -516,4 +517,4 @@ if __name__ == "__main__":
     phase16(args.out)
     phase17(args.out)
     loader_cases(args.out)
-    guide_contract(args.out)
+    guide_examples(args.out)

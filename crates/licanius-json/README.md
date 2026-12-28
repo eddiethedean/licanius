@@ -3,7 +3,7 @@
 Native validation for UTF-8 JSON documents in Licanius. Install `licanius.json` for standalone use with the matching `licanius.api` dependency, or use the facade extra `licanius[json]`. Use `read()` for an array of records in one `bytes` document or subclass `Reader` for a custom source. `JsonFormat` also declares embedded JSON fields for the records and columns readers.
 
 ```sh
-python -m pip install --only-binary=:all: "licanius.json==0.16.0"
+python -m pip install --only-binary=:all: "licanius.json==0.17.0"
 ```
 
 ```python
@@ -19,13 +19,13 @@ assert json_reader.read(b'[{"value": 1}]').validate(Reading).valid
 report, rows = json_reader.read(b'[{"value": "2"}]').normalize(Reading, coerce=True)
 assert report.valid and rows == [{"value": 2}]
 
-# With 0.16.0, count issues even when the detail cap is zero.
+# Count issues even when the detail cap is zero.
 options = lc.ValidationOptions(max_errors=0, summarize=True)
 report = json_reader.read(b'[{}, {}]').validate(Reading, options=options)
 assert report.errors == () and report.failure_summary[0].count == 2
 ```
 
-JSON validation works without Arrow or PyArrow. See the [JSON guide](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/JSON/) for supported layouts, parser limits, and explicit conversion.
+JSON validation works without Arrow or PyArrow. See the [JSON guide](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/JSON/) for supported layouts, parser limits, and explicit conversion.
 
 ## Historical benchmarks from 0.12.2
 

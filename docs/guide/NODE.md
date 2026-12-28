@@ -2,10 +2,10 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-See the [0.16.0 release notes](../releases/0.16.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+See the [0.17.0 release notes](../releases/0.17.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.16.0
+npm install licanius@0.17.0
 ```
 
 ## JavaScript
@@ -61,7 +61,7 @@ TypeScript checks the row shape. Validation checks ranges, membership and other 
 
 ## Columns and conversion
 
-In 0.16.0, pass equal-length arrays. Use `checkSupport` before supplying data. Keep the input untouched and choose alias output when another service expects the original spelling.
+Pass equal-length arrays. Use `checkSupport` before supplying data. Keep the input untouched and choose alias output when another service expects the original spelling.
 
 ```js
 import assert from 'node:assert/strict';
@@ -152,6 +152,41 @@ console.log(Inventory.validateIpc(stream).errorCount); // 1n
 ```
 
 If you already have IPC stream bytes, pass them directly to `validateIpc` without installing Arrow JS. For a table, allow for serialization and copying. See the [layout matrix](../NODE_API.md#arrow).
+
+## Convert Arrow text views
+
+Use an uncompressed IPC stream for `lc.stringView()` and `lc.binaryView()`. Arrow JS 21.2.0 can lose referenced data when writing sliced view columns. You can create a sample stream with PyArrow 23.0.1. Run the next two examples in the same directory.
+
+```python
+import pyarrow as pa
+
+ids = pa.array(["123456789012", "1234567890123", "9007199254740993"], type=pa.string_view())
+batch = pa.record_batch({"order_id": ids})
+with pa.ipc.new_stream("order-ids.arrow", batch.schema) as writer:
+    writer.write_batch(batch)
+```
+
+The first ID fits inside the view descriptor. The longer IDs refer to a backing buffer. Both representations use the same declaration. The integer model requires explicit conversion.
+
+```js
+import { readFileSync } from 'node:fs';
+import { lc } from 'licanius';
+
+const input = readFileSync('order-ids.arrow');
+const TextOrder = lc.object({ order_id: lc.stringView() }).compile();
+console.log(TextOrder.checkSupport('ipc', { operation: 'normalize' }).supported); // false
+console.log(TextOrder.validateIpc(input).rowsExamined); // 3n
+
+const Order = lc.object({ order_id: lc.uint64() }).compile();
+const options = { coerce: true, textSources: { order_id: 'Utf8View' } };
+console.log(Order.validateIpc(input).errors[0].code); // physical_type
+console.log(Order.validateIpc(input, options).valid); // true
+const { report, output } = Order.normalizeIpc(input, options);
+report.raiseForErrors();
+console.log(Order.validateIpc(output).valid); // true
+```
+
+The output is an IPC stream of UInt64 values. A failed conversion returns no output. Use [operation-specific support checks](../NODE_API.md#options-and-limits) before opening a one-pass source.
 
 ## Handle the result
 

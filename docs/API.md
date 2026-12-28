@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.16.0. For JavaScript and TypeScript, see the [Node.js 0.16.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.17.0. For JavaScript and TypeScript, see the [Node.js 0.17.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.16.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.16.0 release notes](releases/0.16.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-016) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.17.0 release notes](releases/0.17.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-017) for changes.
 
 ## Models and descriptors
 
@@ -35,13 +35,19 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `String`, `Struct` | `String` is the reader-era spelling of `Utf8`. `Struct` is the descriptor behind a nested model or `TypedDict` field. |
 | `Decimal(*, precision, scale)` | Exact decimal on every reader: Decimal128 storage for precision 1–38, Decimal256 for 39–76 |
 | `lc.arrow.Model` | Base for models that use the Arrow-only declarations below |
+| `lc.arrow.Null` | Arrow Null. Every reachable slot follows the nullability rule. |
+| `lc.arrow.Float16` | Finite binary16 numbers. Numeric rule operands must be exactly representable. |
+| `Annotated[bytes, lc.arrow.FixedSizeBinary(width)]` | Exact byte width from 0 through 2,147,483,647 |
+| `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Binary and UTF-8 views with inline or referenced data |
 | `lc.arrow.LargeUtf8`, `lc.arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
 | `lc.arrow.Decimal32`–`lc.arrow.Decimal256` | Decimal with an explicit Arrow storage width |
 | `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-These declarations require a model derived from `lc.arrow.Model`. The records adapter can validate their supported logical Python values. Install the Arrow adapter to read Arrow inputs. Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to use a compatible producer without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | None` to accept an Arrow Null column. The five [layouts added in 0.17](guide/ARROW.md#text-and-binary-columns) support strict schema checks and validation, including under structs and standard lists. Records, columns, JSON and normalized output schemas do not support these five types.
+
+Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Model inheritance
 
@@ -237,7 +243,7 @@ Arrow normalization returns a PyArrow table on success. Its static type is `lc.a
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 
-All four reader modules are importable in the base installation. Calling a JSON operation requires `licanius.json`, and calling an Arrow operation requires `licanius.arrow`. Direct installs expose the matching dotted import and `licanius.api`. The factory keywords populate `lc.records.Settings`, `lc.columns.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
+All four reader modules are importable in the base installation. Calling a JSON operation requires `licanius.json`, and calling an Arrow operation requires `licanius.arrow`. Direct installs expose the matching dotted import and `licanius.api`. The factory keywords populate `lc.records.Settings`, `lc.columns.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8`, `lc.arrow.LargeUtf8` or `lc.arrow.Utf8View`. Only calls with `coerce=True` use this mapping. Keep the [target model](guide/ARROW.md#explicit-arrow-text-conversion) flat and unencoded.
 
 ### Column inputs
 
@@ -490,7 +496,7 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
 | `exact_for_reserved_nested_vectors` | Reserved capacity for nested Python records or columns. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
-| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes Arrow view scans in the 0.17 candidate. |
+| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes Arrow view scans and conversion from `Utf8View`. |
 
 ## Diagnostic codes
 
@@ -578,7 +584,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 
 ## Text and binary
 
-Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `lc.arrow.LargeUtf8` and `lc.arrow.LargeBinary` select signed 64-bit offsets on a `lc.arrow.Model`. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
+Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `lc.arrow.LargeUtf8` and `lc.arrow.LargeBinary` select signed 64-bit offsets on a `lc.arrow.Model`. On Python record paths the types accept exact `str` and `bytes`, respectively. For view-backed data or fixed-size binary, [declare the exact Arrow layout](guide/ARROW.md#text-and-binary-columns).
 
 ```python
 import licanius as lc
@@ -610,4 +616,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.16.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.17.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

@@ -157,6 +157,10 @@ def required_navigation(version, benchmark):
         pages["docs/guide/TROUBLESHOOTING/"] = {"nodejs"}
         pages["docs/guide/CONTRACTS/"].add("load-in-nodejs")
         pages["docs/BENCHMARKS/"] = {"nodejs-records-and-json"}
+    if tuple(map(int, version.split("."))) >= (0, 17, 0):
+        pages["docs/guide/ARROW/"] = {"text-and-binary-columns", "explicit-arrow-text-conversion"}
+        pages["docs/guide/NODE/"].add("convert-arrow-text-views")
+        pages["docs/guide/MIGRATIONS/"].update({"upgrade-to-017", "check-ignored-arrow-columns"})
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)
@@ -190,7 +194,7 @@ def check_local_docs(site_dir, root=ROOT):
     benchmark = homepage_benchmark(root, version)
     base = f"{DOCS_ROOT}en/v{version}/"
     pages = required_navigation(version, benchmark)
-    for url, anchors in public_pages(root).items():
+    for url, anchors in public_pages(root, local=True).items():
         if url.startswith(base):
             pages.setdefault(url.removeprefix(base), set()).update(anchors)
     for section, required in pages.items():
@@ -203,7 +207,7 @@ def check_local_docs(site_dir, root=ROOT):
     print(f"Verified {len(pages)} rendered documentation pages for Licanius {version}")
 
 
-def public_links(root):
+def public_links(root, *, local=False):
     """Check each distribution against its own tagged site, including npm README anchors."""
     def readme_links(path):
         links = re.findall(rf"\]\(({re.escape(DOCS_ROOT)}[^)\s]+)\)", path.read_text(encoding="utf-8"))
@@ -213,16 +217,27 @@ def public_links(root):
 
     python = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     yield python["version"], [python["urls"][name] for name in ("Documentation", "Changelog")]
-    yield documentation_version(root), readme_links(root / "README.md")
+    site = documentation_version(root)
+    yield site, readme_links(root / "README.md")
+    python_site = python["version"]
     npm = root / "npm" / "licanius"
     if (npm / "package.json").is_file():
         package = json.loads((npm / "package.json").read_text(encoding="utf-8"))
-        yield package["version"], [package["homepage"], *readme_links(npm / "README.md")]
+        yield package["version"], [package["homepage"]]
+        # Staged READMEs can target the next site before the coordinated version bump.
+        # Published npm documentation must still match the actual tarball version.
+        yield site if local else package["version"], readme_links(npm / "README.md")
+        if local and site != package["version"]:
+            python_site = site
+    if local:
+        for path in [root / "api/README.md", *sorted(root.glob("crates/licanius-*/README.md"))]:
+            if path.is_file():
+                yield python_site, readme_links(path)
 
 
-def public_pages(root):
+def public_pages(root, *, local=False):
     pages = defaultdict(set)
-    for release, links in public_links(root):
+    for release, links in public_links(root, local=local):
         for link in links:
             if not link.startswith(f"{DOCS_ROOT}en/v{release}/"):
                 raise ValueError(f"Expected a documentation link for v{release}: {link}")

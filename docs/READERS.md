@@ -54,7 +54,7 @@ Every `model` argument accepts a `ValidationModel` subclass or an immutable `Com
 | `lc.json.read(data)` | Exact bytes containing a JSON array of objects | Fresh list of dicts |
 | `lc.arrow.read(source)` | Compatible CPU Arrow batch, table or stream | PyArrow table for supported layouts with ownership preserved after close |
 
-For Arrow conversion declare `text_sources` on the reader using [Python field names](#aliases-across-readers) and exact UTF-8 or Large UTF-8 layouts. Require a nonempty mapping for text conversion. Strict calls on the same reader ignore the mapping, so one reader serves both modes. Strict validation requires the declared physical types. No automatic cast, layout substitution or lossy timestamp conversion.
+For Arrow conversion declare `text_sources` on the reader using [Python field names](#aliases-across-readers) and exact UTF-8, Large UTF-8 or UTF-8 view layouts. Require a nonempty mapping for text conversion. Strict calls on the same reader ignore the mapping, so one reader serves both modes. Strict validation requires the declared physical types. No automatic cast, layout substitution or lossy timestamp conversion.
 
 ### Operation support
 
@@ -1395,9 +1395,9 @@ Use one physical target per base declaration. Preserve the [0.12.2 exact Python 
 | Year-month, day-time and month-day-nanosecond intervals | Corresponding interval layout, with the declared component order |
 | `lc.Decimal(precision=p, scale=s)` | Decimal128 for precision 1–38 and Decimal256 for 39–76. Preserve signed 32-bit scale. Require precision and scale for a Decimal annotation |
 
-The [0.17 candidate](phases/0.17.md#proposed-declarations-and-scope) adds Arrow-only Null, Float16, fixed-size binary and binary and UTF-8 views. Check the physical layout even for zero rows. Skip null view slots before reading lengths or references. Explicit text conversion accepts UTF-8 views on the same flat target schemas as offset text. The new layouts cannot be output fields.
+The [0.17 layout matrix](phases/0.17.md#proposed-declarations-and-scope) adds Arrow-only Null, Float16, fixed-size binary and binary and UTF-8 views. Check the physical layout even for zero rows. Skip null view slots before reading lengths or references. Explicit text conversion accepts UTF-8 views on the same flat target schemas as offset text. The new layouts cannot be output fields.
 
-Use the Arrow adapter for `LargeUtf8`, `LargeBinary`, explicit `Decimal32/64/128/256` storage, `Dictionary` and `RunEndEncoded`. Preserve released width, nesting and rule restrictions. Keep only the existing flat encoded numeric and Boolean layouts. Reject undeclared width substitutions. Use `lc.String` or `arrow.LargeUtf8` as exact source descriptors in `text_sources`. Do not infer widths, time units or scale from data.
+Use the Arrow adapter for `LargeUtf8`, `LargeBinary`, explicit `Decimal32/64/128/256` storage, `Dictionary` and `RunEndEncoded`. Preserve released width, nesting and rule restrictions. Keep only the existing flat encoded numeric and Boolean layouts. Reject undeclared width substitutions. Use `lc.Utf8`, `arrow.LargeUtf8` or `arrow.Utf8View` as exact source descriptors in `text_sources`. Do not infer widths, time units or scale from data.
 
 An adapter model with only shared fields works on any reader that supports those fields. An explicit foreign physical requirement yields an unsupported reason during preparation. A misplaced type in the model declaration raises `SchemaError` earlier. Keep strict records exact, including finite lossless Float32, required keys and exact list and dict objects. In strict JSON use integer tokens for integer targets, fraction or exponent tokens for floats, and matching Boolean, string, array and object tokens. Enforce declared nullability for every reader. Strict JSON has no non-null binary, decimal, interval or temporal token. Explicit conversion only adds the [documented cases](#operation-support).
 

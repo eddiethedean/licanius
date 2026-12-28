@@ -55,7 +55,6 @@ report = lc.records.<span class="lc-c-call">read_one</span>(
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
           <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
-          <a href="{{ 'docs/releases/0.16.0/' | url }}">0.16.0 preview</a>
           <span>Node.js 22.14+, 24, 26 · Python 3.11–3.14</span>
         </div>
         <a class="lc-status__candidate" href="{{ 'docs/releases/' | url }}">
@@ -66,7 +65,7 @@ report = lc.records.<span class="lc-c-call">read_one</span>(
       <nav class="lc-paths" aria-label="Documentation guides">
         <a href="{{ 'docs/guide/ARROW/' | url }}">
           <strong>Arrow validation <span aria-hidden="true">↗</span></strong>
-          <span>Check flat, encoded, and nested CPU Arrow layouts.</span>
+          <span>Check CPU Arrow layouts, including text and binary views.</span>
         </a>
         <a href="{{ 'docs/guide/ROWS/' | url }}">
           <strong>Python records <span aria-hidden="true">↗</span></strong>

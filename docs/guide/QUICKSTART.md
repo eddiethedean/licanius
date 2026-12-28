@@ -1,9 +1,10 @@
 <a name="start-with-licanius-0130"></a>
 <a name="start-with-licanius-0140"></a>
 <a name="start-with-licanius-0150"></a>
-# Start with Licanius 0.16.0
+<a name="start-with-licanius-0160"></a>
+# Start with Licanius 0.17.0
 
-See the [0.16.0 installation instructions](../releases/0.16.0.md#install).
+See the [0.17.0 installation instructions](../releases/0.17.0.md#install).
 
 ## JavaScript and TypeScript
 
@@ -19,7 +20,7 @@ Declare one model and pass it to a reader for each batch. Choose the route that 
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
 | Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
-| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](ARROW.md#explicit-arrow-text-conversion) | `licanius[arrow]` |
+| Arrow columns stored as UTF-8, Large UTF-8 or UTF-8 views | [Explicit Arrow text conversion](ARROW.md#explicit-arrow-text-conversion) | `licanius[arrow]` |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | `licanius[json]` |
 | Nested dictionaries and matching JSON | [Nested records](#nested-records) | `licanius[json]` |
 
@@ -61,7 +62,7 @@ Use `lc.records.read_one(row).validate` for one dictionary and `lc.records.read(
 
 ## Arrow tables
 
-Follow the [Arrow install steps](INSTALL.md#arrow-tables-batches-and-streams). This example checks a table with two readings. The first value passes, and the second falls below the declared bound.
+Follow the [Arrow install steps](INSTALL.md#arrow-tables-batches-and-streams). For view-backed strings, see [strict validation](ARROW.md#text-and-binary-columns) or [explicit conversion](ARROW.md#explicit-arrow-text-conversion). This example checks a table with two readings. The first value passes, and the second falls below the declared bound.
 
 ```python
 from typing import Annotated

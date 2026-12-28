@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.16.0](releases/0.16.0.md) and identifies unreleased 0.17 additions. Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.17.0](releases/0.17.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -76,9 +76,9 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 | Dictionary and run-end encoded primitive values | Supported flat numeric and Boolean layouts | Use IPC |
 | Dates, times, timestamps, durations, intervals and decimals | Exact declared parameters | Use IPC |
 
-In the 0.17 candidate the five new builders support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
+The five builders marked 0.17 support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
-Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. The 0.17 candidate also checks every present value in ignored view columns, which adds read time. [Detailed layout coverage](phases/0.15.md#routes-and-supported-layouts)
+Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. A scan checks every present value in ignored view columns, which adds read time. Invalid storage can throw `invalid_ipc` or `invalid_table`. [Upgrade from 0.16](guide/MIGRATIONS.md#upgrade-to-017) · [Convert a text view](guide/NODE.md#convert-arrow-text-views)
 
 ## Trusted records
 
@@ -108,7 +108,7 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Record, column and JSON validation | `maxRows: 4294967295` |
 | Record, column and JSON normalization | `maxRows: 1000000` |
 | All normalization | `maxOutputBytes: 268435456`, `names: 'declared'` |
-| Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8` or `LargeUtf8` (also `Utf8View` on 0.17 IPC) |
+| Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8`, `LargeUtf8` or `Utf8View` on IPC. Tables support `Utf8` only. |
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
 | JSON only | `maxJsonBytes: 536870912` |
@@ -119,9 +119,9 @@ Numeric options use nonnegative safe integers within the native range. Unknown o
 
 ### Estimate before reading
 
-The 0.17 candidate adds an `operation` option to both inspection methods. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC only). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
+Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC only). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
 
-Pass a route (`record`, `records`, `columns`, `json`, `ipc` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Keep the same options at execution. Embedded decoders cannot provide grouped summaries.
+Pass a route (`record`, `records`, `columns`, `json`, `ipc` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
 
 The output ceiling is separate from managed scratch. For Arrow it covers the returned IPC encoding including framing. Successful IPC normalization snapshots the input twice, including a second pass to materialize output. Check `copiedIpcBytes` and `report.execution` for copy volume, requested and effective workers and SIMD backends. [Output accounting](phases/0.16.md#sessions-and-limits)
 
