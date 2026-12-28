@@ -7,9 +7,9 @@ search:
 
 # Licanius release roadmap
 
-**Published · [0.16.0](docs/releases/0.16.0.md#publication)** — Python and Node.js can author and exchange v1 contracts, validate and normalize records, columns, JSON and supported Arrow inputs, and request grouped diagnostics. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
+**Published · [0.17.0](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0)** — Python and Node.js validate five additional Arrow layouts and support explicit conversion from text views. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
-**In development · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Release qualification and approval are pending.
+**Next proposal · [0.18](docs/phases/0.18.md)** — Arrow collections and unions. Start with overlapping list ranges on both bindings.
 
 ## Release sequence
 
@@ -29,7 +29,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Verify the [0.17 declarations and scope](docs/phases/0.17.md#proposed-declarations-and-scope). Replay the [six-row order fixture](docs/phases/0.17.md#first-workflow) with both offset widths against [0.16.0](docs/releases/0.16.0.md#qualification-matrix). Check [producer behavior](docs/phases/0.17.md#producer-and-transport-checks) for empty and sliced views on each supported transport.
+Replay the [two-order workflow](docs/phases/0.18.md#first-workflow) against ordinary List on 0.17.0. Verify the [producer routes](docs/phases/0.18.md#producer-probes), then compare the declared paths and exact counts for both list-view widths before adding nested cases.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -75,6 +75,8 @@ Require strict validation and deterministic reports on both bindings. Use immuta
 
 ## 0.17.0 — remaining Arrow scalar and byte layouts
 
+[Published release](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0) · [Installed verification](https://github.com/eddiethedean/licanius/actions/runs/52373075687)
+
 > **User story** As an Arrow pipeline engineer, I want to validate Float16, fixed-size binary and view-backed text or bytes in the producer's declared layouts so I can work directly with those buffers and request typed output from text views when needed.
 
 Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `BinaryView` and `Utf8View`. Check these leaves directly and inside existing Struct and List layouts. Complete [strict validation](docs/phases/0.17.md#17a--strict-layout-checks) before [view conversion](docs/phases/0.17.md#17c--text-conversion-and-output), then qualify both under [17B](docs/phases/0.17.md#17b--installed-evidence). Collection layouts follow in 0.18.
@@ -90,14 +92,14 @@ Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `Binary
 
 > **User story** As a developer validating Arrow collections, I want rules to follow list ranges, map entries and the active union member so I can locate every failing logical item even when items share physical storage.
 
-Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Host-language maps and discriminated unions remain [separate proposals](#future-nested-model-phases).
+Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Host-language maps and discriminated unions remain [separate proposals](#future-nested-model-phases).
 
-- Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Specify the key domains supported by an explicit map uniqueness constraint and its separate workspace cost. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-018019).
+- Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Check [explicit map uniqueness](docs/phases/0.18.md#map-uniqueness-and-limits) with separately budgeted state. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-018019).
 - Traverse `ListView` and `LargeListView` child ranges directly. Visit shared children once per logical occurrence. Check offsets and sizes and the applicable null-slot invariants before traversal. Keep child buffers borrowed. [Direct ListView validation](https://github.com/eddiethedean/licanius/issues/82)
 - **Node.js acceptance.** Declare collection widths, child rules, map policies and union type IDs in JavaScript and TypeScript. Compare builder and loaded-plan paths in the occurrence example below.
-- **18A — correctness.** Verify sliced offsets, empty and null parents, overlapping and out-of-order views, map non-null keys and sortedness metadata, and sparse and dense union tags, active children and offsets. Match the independent oracle on exact logical counts and paths when multiple occurrences share physical storage.
+- **[18A — correctness](docs/phases/0.18.md#18a--strict-validation).** Verify sliced offsets, empty and null parents, overlapping and out-of-order views, map non-null keys and sortedness metadata, and sparse and dense union tags, active children and offsets. Match the independent oracle on exact logical counts and paths when multiple occurrences share physical storage.
 - **Occurrence example.** For list ranges `[0, 2)` and `[1, 3)` over child values `[2, 0, 3]` with an item rule `Gt(0)`, count two failures. At cap one retain row 0, item 1. The second failure is row 1, item 0.
-- **18B — release evidence.** Test each layout on installed artifacts. Stress large child arrays, repeated views, depth limits, and cap and budget boundaries. Measure logical occurrences and physical input size separately.
+- **[18B — release evidence](docs/phases/0.18.md#18b--installed-evidence).** Test each layout on installed artifacts. Stress large child arrays, repeated views, depth limits, and cap and budget boundaries. Measure logical occurrences and physical input size separately.
 
 ## 0.19.0 — composable dictionary and run-end encoding
 
@@ -152,7 +154,7 @@ Extend the 0.20 checks to the canonical [`arrow.parquet.variant` extension](http
 |---|---|---|---|
 | 0.16 | Author and exchange one order model, then validate and normalize equivalent records, columns, JSON and Arrow. | Frozen 0.15 fixtures, matched reports and typed offset-based outputs for 0.17. | Separate report-only scans, [normalization with explicit limits](docs/phases/0.16.md#benchmark-limits) and default-limit failures. Use 0.15 controls for existing routes. |
 | 0.17 | Validate all five layouts and explicitly convert text views. | [Six-row order fixture](docs/phases/0.17.md#first-workflow), offset controls, scalar boundaries and malformed references. | [1M text views](docs/phases/0.17.md#measurements-and-handoff) from original input to report with 1,000 length failures. |
-| 0.18 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
+| 0.18 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | [1M overlapping ListView rows](docs/phases/0.18.md#measurements-and-handoff) with 2M logical visits. Record physical slots and bytes separately. |
 | 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
 | 0.20 | Check canonical extension metadata and values, including variable-shape tensors. | Valid and malformed extension metadata, shapes and encoded storage for 0.22 and qualification. | Variable-shape tensors to report, varying element counts at fixed row count. |
 | 0.21 | Stream a CSV file to a report, normalized rows or accepted bytes in Python and Node.js. | Independent CSV corpus, matching reports, typed output, accepted bytes and Python pandas integration. | 1M rows from before file open through each result. For accepted bytes require drained EOF, final report and skipped count. Include a slow Node consumer and a separate Python DataFrame measurement. |
