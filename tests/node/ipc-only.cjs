@@ -1187,6 +1187,14 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
     ['runs', lc.int32().runEnd('int16')], ['order_id', lc.stringView().minLength(12)],
   ]).compile();
   assert.deepEqual(mixed.validateIpc(read('runs-before-view.arrow')).errors.map(e => e.row), [3n, 5n]);
+  const scores = lc.object({ score: lc.int32().positive() }).compile({ extra: 'ignore' });
+  const titles = lc.object({ title: lc.stringView().minLength(4) }).compile({ extra: 'ignore' });
+  for (const layout of ['large-list', 'fixed-list', 'list-view', 'large-list-view', 'map', 'runs', 'union']) {
+    const batch = read('ignored-' + layout + '.arrow');
+    for (const plan of [scores, titles]) {
+      assert.deepEqual(plan.validateIpc(batch).errors.map(e => e.row), [1n], layout);
+    }
+  }
   const reference = read('reference.json');
   assert.equal(require('node:crypto').createHash('sha256').update(reference).digest('hex'),
     '362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea');
@@ -1197,6 +1205,17 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
   const config = { coerce: true, textSources: { order_id: 'Utf8View' }, summarize: true };
   for (const plan of [direct, loadContract(reference)]) {
     assert.deepEqual(plan.exportContract(), reference);
+    for (const route of ['record', 'records']) {
+      for (const trusted of [true, false]) {
+        for (const inspect of [plan.checkSupport, plan.estimateWorkspace]) {
+          assert.equal(inspect(route, { operation: 'validate', trusted }).supported, true);
+          assert.equal(inspect(route, { operation: 'normalize' }).supported, true);
+          assert.throws(() => inspect(route, { operation: 'normalize', trusted }), { code: 'invalid_options' });
+        }
+        const normalize = route === 'record' ? plan.normalizeRecord : plan.normalizeRecords;
+        assert.throws(() => normalize(null, { trusted }), { code: 'invalid_options' });
+      }
+    }
     const good = read('first.arrow');
     const strict = plan.validateIpc(good, { textSources: config.textSources });
     assert.equal(strict.rowsExamined, 0n);

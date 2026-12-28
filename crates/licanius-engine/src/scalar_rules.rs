@@ -333,16 +333,12 @@ impl ScalarRules {
         self.check_members(|member| member.compare(&Member::Scalar(value)))
     }
 
-    /// Checks binary length and membership. Other field kinds return `TypeMismatch`.
+    /// Checks binary length and membership. A wrong kind or fixed width returns `TypeMismatch`.
     pub fn check_binary(&self, value: &[u8]) -> Option<ErrorCode> {
-        if !matches!(
-            self.primitive,
-            ScalarType::Binary
-                | ScalarType::LargeBinary
-                | ScalarType::FixedSizeBinary(_)
-                | ScalarType::BinaryView
-        ) {
-            return Some(ErrorCode::TypeMismatch);
+        match self.primitive {
+            ScalarType::Binary | ScalarType::LargeBinary | ScalarType::BinaryView => {}
+            ScalarType::FixedSizeBinary(width) if value.len() == width as usize => {}
+            _ => return Some(ErrorCode::TypeMismatch),
         }
         self.length.check(value.len() as u64, false).or_else(|| {
             self.check_members(|member| {

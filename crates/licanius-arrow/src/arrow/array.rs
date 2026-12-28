@@ -411,25 +411,8 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
             Ok(manual)
         }
         DataType::List(field) => {
-            array.shape(2, 1, false)?;
-            let validity = array.validity()?;
-            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
-            let values = array.child(0)?;
-            let offsets = checked_offsets::<i32>(array)?;
-            let mut previous = 0;
-            if let Some(offsets) = offsets {
-                for &raw in offsets {
-                    let next = usize::try_from(raw).map_err(|_| "negative Arrow list offset")?;
-                    if next < previous {
-                        return Err("Arrow list offsets are decreasing");
-                    }
-                    previous = next;
-                }
-            }
-            if previous > values.len {
-                return Err("Arrow list offset exceeds the child array length");
-            }
-            Ok(check_array(&values, field, metadata)? || offsets.is_none())
+            let (values, missing_offsets) = check_list::<i32>(array)?;
+            Ok(check_array(&values, field, metadata)? || missing_offsets)
         }
         DataType::Dictionary(key, value) => {
             check_dictionary(*array, key, value)?;
@@ -494,6 +477,32 @@ fn checked_offsets<'a, T: ArrowNativeType>(column: &ArrayView<'a>) -> Check<Opti
     Ok(Some(unsafe {
         slice::from_raw_parts(offset_ptr.add(column.offset), column.len + 1)
     }))
+}
+
+fn check_list<'a, T>(array: &ArrayView<'a>) -> Check<(ArrayView<'a>, bool)>
+where
+    T: ArrowNativeType,
+    usize: TryFrom<T>,
+{
+    array.shape(2, 1, false)?;
+    let validity = array.validity()?;
+    array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+    let values = array.child(0)?;
+    let offsets = checked_offsets::<T>(array)?;
+    let mut previous = 0;
+    if let Some(offsets) = offsets {
+        for &raw in offsets {
+            let next = usize::try_from(raw).map_err(|_| "negative Arrow list offset")?;
+            if next < previous {
+                return Err("Arrow list offsets are decreasing");
+            }
+            previous = next;
+        }
+    }
+    if previous > values.len {
+        return Err("Arrow list offset exceeds the child array length");
+    }
+    Ok((values, offsets.is_none()))
 }
 
 fn check_variable<T>(column: &ArrayView<'_>) -> Check<bool>
@@ -613,8 +622,24 @@ fn check_view_slots(array: &ArrayView<'_>, sizes: &[i64], text: bool) -> Check<(
 // SourceSchema::new. Follow its physical tree before dropping any columns.
 fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>) -> Check<()> {
     const INVALID: &str = "invalid ignored Arrow field";
-    if matches!(field.format(), "vu" | "vz") {
-        return check_view_slots(array, check_view_layout(array)?, field.format() == "vu");
+    match field.format() {
+        "vu" | "vz" => {
+            return check_view_slots(array, check_view_layout(array)?, field.format() == "vu");
+        }
+        "+s" => {
+            array.shape(1, field.child_count(), false)?;
+            let validity = array.validity()?;
+            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+        }
+        "+l" | "+m" | "+L" => {
+            let (values, _) = if field.format() == "+L" {
+                check_list::<i64>(array)?
+            } else {
+                check_list::<i32>(array)?
+            };
+            return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+        }
+        _ => {}
     }
     if let Some(dictionary) = field.dictionary().map_err(|_| INVALID)? {
         check_discarded(

@@ -574,3 +574,18 @@ fn native_arrow_views_validate_sliced_inline_and_referenced_values() {
         ]
     );
 }
+
+#[test]
+fn fixed_binary_rejects_negative_width_without_rules() {
+    let compile = |width| {
+        CompiledSchema::new(vec![field(
+            "x",
+            PrimitiveType::FixedSizeBinary(width),
+            false,
+            None,
+            None,
+        )])
+    };
+    assert!(compile(-1).is_err());
+    assert!(compile(0).is_ok());
+}

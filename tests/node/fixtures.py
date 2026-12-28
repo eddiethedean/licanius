@@ -81,6 +81,19 @@ def phase17(target: Path) -> None:
     values = pa.array(strings, pa.string_view())
     data = pa.record_batch({"order_id": values})
     first = data.slice(0, 3)
+    extra = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    for label, column in {
+        "large-list": pa.LargeListArray.from_arrays([0, 1, 2], extra),
+        "fixed-list": pa.FixedSizeListArray.from_arrays(extra, 1),
+        "list-view": pa.ListViewArray.from_arrays([0, 1], [1, 1], extra),
+        "large-list-view": pa.LargeListViewArray.from_arrays([0, 1], [1, 1], extra),
+        "map": pa.MapArray.from_arrays([0, 1, 2], ["a", "b"], extra),
+        "runs": pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], pa.int16()), extra),
+        "union": pa.UnionArray.from_sparse(pa.array([5, 5], pa.int8()), [extra], type_codes=[5]),
+    }.items():
+        batch = pa.record_batch({"ignored": column, "score": pa.array([1, 0], pa.int32()), "title": extra})
+        batch.validate(full=True)
+        write("ignored-" + label, batch)
     write("runs-before-view", pa.record_batch({
         "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
         "order_id": values,

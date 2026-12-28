@@ -168,7 +168,12 @@ impl Stream {
             .iter()
             .map(|raw| decode_field(raw, &mut dictionary_fields))
             .collect::<Result<Vec<_>>>()?;
-        let decode_schema = Schema::new(fields.iter().map(decoder_field).collect::<Vec<_>>());
+        let decode_schema = Schema::new(
+            fields
+                .iter()
+                .map(|field| decoder_field(field, true))
+                .collect::<Vec<_>>(),
+        );
         Ok(Self {
             snapshot,
             offset,
@@ -675,14 +680,33 @@ fn decode_field(
     Ok(field.with_metadata(metadata))
 }
 
-fn decoder_field(field: &Field) -> Field {
+// Even projected-out fields consume descriptors in arrow-rs. Rewrite their
+// nested views too, preserving required child declarations (map keys, run ends).
+fn decoder_field(field: &Field, executable: bool) -> Field {
+    let skipped = |child: &Field| Arc::new(decoder_field(child, false));
     let data_type = match field.data_type() {
         DataType::BinaryView | DataType::Utf8View => DataType::FixedSizeBinary(16),
-        DataType::List(item) => DataType::List(Arc::new(decoder_field(item))),
+        DataType::List(item) => DataType::List(Arc::new(decoder_field(item, executable))),
+        DataType::LargeList(item) => DataType::LargeList(skipped(item)),
+        DataType::FixedSizeList(item, size) => DataType::FixedSizeList(skipped(item), *size),
+        DataType::ListView(item) => DataType::ListView(skipped(item)),
+        DataType::LargeListView(item) => DataType::LargeListView(skipped(item)),
+        DataType::Map(entries, sorted) => DataType::Map(skipped(entries), *sorted),
+        DataType::RunEndEncoded(ends, values) => {
+            DataType::RunEndEncoded(ends.clone(), skipped(values))
+        }
+        DataType::Union(children, mode) => DataType::Union(
+            // Retain the unique IDs already checked by decode_field.
+            children
+                .iter()
+                .map(|(id, child)| (id, skipped(child)))
+                .collect(),
+            *mode,
+        ),
         DataType::Struct(children) => DataType::Struct(
             children
                 .iter()
-                .map(|child| decoder_field(child))
+                .map(|child| decoder_field(child, executable))
                 .collect::<Vec<_>>()
                 .into(),
         ),
@@ -690,7 +714,10 @@ fn decoder_field(field: &Field) -> Field {
     };
     // Keep the source declaration for matching. Physical nulls must reach the
     // validator even if the producer declared a non-nullable field.
-    field.clone().with_data_type(data_type).with_nullable(true)
+    field
+        .clone()
+        .with_data_type(data_type)
+        .with_nullable(executable || field.is_nullable())
 }
 
 // Walk the complete wire layout, including columns the Arrow reader will

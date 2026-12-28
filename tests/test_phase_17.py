@@ -441,3 +441,28 @@ def test_ignored_views_checked_before_projection(kind, slot, nested):
         else:
             report, output = reader.normalize(Number, options=options, coerce=True)
             assert report.valid and output.column(0).to_pylist() == [1234567890123]
+
+
+@pytest.mark.parametrize("kind,code", [(pa.list_, "i"), (pa.large_list, "q")])
+@pytest.mark.parametrize("middle", [-1, 1, 3])
+def test_ignored_list_view_offsets_checked_before_projection(kind, code, middle):
+    from test_phase_04_ffi import TrackedArray, TrackedStream
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    values = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    offsets = struct.pack("<4" + code, 0, 0, middle, 2)
+    items = pa.Array.from_buffers(kind(values.type), 3, [None, pa.py_buffer(offsets)], children=[values])
+    data = pa.record_batch({"ignored": items.slice(1), "x": pa.array([1, 2], pa.int32())})
+    options = lc.ValidationOptions(max_errors=0)
+    for source in (data, pa.Table.from_batches([data]), pa.RecordBatchReader.from_batches(data.schema, [data]),
+                   TrackedArray(data), TrackedStream([data])):
+        if middle == 1:
+            assert arrow.read(source).validate(Keep, options=options).valid
+        else:
+            with pytest.raises(lc.UnsupportedInputError, match="list offset"):
+                arrow.read(source).validate(Keep, options=options)
+        if isinstance(source, (TrackedArray, TrackedStream)):
+            assert source.released == {"batch": 1, "schema": 1,
+                                       **({"stream": 1} if isinstance(source, TrackedStream) else {})}

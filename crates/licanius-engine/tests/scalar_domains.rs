@@ -213,3 +213,30 @@ fn binary16_representation_precedes_numeric_rules() {
         assert_eq!(check(x), Some(ErrorCode::NonFinite));
     }
 }
+
+#[test]
+fn fixed_binary_width_is_part_of_the_scalar_type() {
+    let field = FieldSpec {
+        name: "x".into(),
+        primitive: ScalarType::FixedSizeBinary(-1),
+        nullable: false,
+        lower: None,
+        upper: None,
+        rules: Default::default(),
+    };
+    assert!(ScalarSchema::compile(vec![field], vec![]).is_err());
+
+    for width in [0, 2] {
+        let rules = ScalarRules::compile(
+            ScalarRuleDeclaration::default(),
+            ScalarType::FixedSizeBinary(width),
+        )
+        .unwrap();
+        for value in [b"".as_slice(), b"A", b"AB", b"XYZ"] {
+            assert_eq!(
+                rules.check_binary(value),
+                (value.len() != width as usize).then_some(ErrorCode::TypeMismatch)
+            );
+        }
+    }
+}

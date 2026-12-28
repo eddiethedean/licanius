@@ -98,7 +98,7 @@ export interface ArrowTable {
 export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
 export type InspectionOptions = (RecordValidationOptions | JsonValidationOptions | ValidationOptions) & (
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
-  | { operation: 'normalize'; names?: 'declared' | 'alias'; maxOutputBytes?: number }
+  | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
 );
 export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
   | { readonly supported: true; readonly reason: null };

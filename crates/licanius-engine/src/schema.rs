@@ -178,7 +178,11 @@ impl<P: Copy + Into<ScalarType>, R: From<ScalarRules> + AsMut<ScalarRules>> Scal
             }
         }
         for field in &mut fields {
-            if field.primitive.into().is_variable() || field.primitive.into() == ScalarType::Null {
+            let ty = field.primitive.into();
+            if matches!(ty, ScalarType::FixedSizeBinary(width) if width < 0) {
+                return Err("fixed binary width must be nonnegative".into());
+            }
+            if ty.is_variable() || ty == ScalarType::Null {
                 if field.lower.is_some()
                     || field.upper.is_some()
                     || field.rules != FieldRules::default()

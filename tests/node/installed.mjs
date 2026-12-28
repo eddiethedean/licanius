@@ -213,6 +213,53 @@ const mixed = new arrow.Table({
   day: arrow.vectorFromArray([new Date(0), new Date(0)], new arrow.DateDay()),
 });
 const projectedScore = lc.object({ score: lc.int32().positive() }).compile({ extra: 'ignore' });
+for (const type of [new arrow.Utf8View(), new arrow.BinaryView()]) {
+  const text = type instanceof arrow.Utf8View;
+  const mismatch = textPlan.compile({ extra: 'ignore' });
+  const values = ['skip', null, '1234567890123', 'hi'].map(v => text || v === null ? v : Buffer.from(v));
+  const table = new arrow.Table({
+    name: arrow.vectorFromArray(values, type),
+    score: arrow.vectorFromArray([1, 1, 1, 1], new arrow.Int32()),
+  }).slice(1);
+  const data = table.batches[0].data.children[0];
+  const slots = data.values;
+  slots.fill(255, 0, 16); // Masked slot on a nonzero bitmap offset.
+  assert.equal(projectedScore.validateTable(table).valid, true);
+  const original = slots.slice();
+  for (const [index, value] of [
+    [19, 255], [20, 0], // Negative length and incorrect prefix.
+    [24, 1], [27, 255], // Missing and negative buffer indices.
+    [28, 1], [31, 255], // One byte past the end and negative offset.
+    [47, 1], // Nonzero padding in the inline slot.
+  ]) {
+    slots[index] = value;
+    for (const maxErrors of [0, 1]) {
+      assert.throws(() => projectedScore.validateTable(table, { maxErrors }), { code: 'invalid_table' });
+    }
+    assert.equal(mismatch.validateTable(table).errors[0].code, 'physical_type');
+    slots.set(original);
+  }
+  for (const [buffer, index] of [[slots, 36], [data.variadicBuffers[0], 12]]) {
+    const originalByte = buffer[index];
+    buffer[index] = 255;
+    if (text) assert.throws(() => projectedScore.validateTable(table, { maxErrors: 0 }), { code: 'invalid_table' });
+    else assert.equal(projectedScore.validateTable(table).valid, true);
+    buffer[index] = originalByte;
+  }
+  assert.deepEqual(slots, original);
+}
+{
+  const items = new arrow.List(new arrow.Field('item', new arrow.Utf8View(), true));
+  const table = new arrow.Table({
+    ignored: arrow.vectorFromArray([['1234567890123']], items),
+    score: arrow.vectorFromArray([1], new arrow.Int32()),
+  });
+  assert.equal(projectedScore.validateTable(table).valid, true);
+  table.batches[0].data.children[0].children[0].values[12] = 1;
+  for (const scan of [projectedScore.validateTable, projectedScore.normalizeTable]) {
+    assert.throws(() => scan(table, { maxErrors: 0 }), { code: 'invalid_table' });
+  }
+}
 const batchKeysBefore = Reflect.ownKeys(mixed.batches[0]);
 const mixedReport = projectedScore.validateTable(mixed);
 assert.deepEqual(coordinates(mixedReport), [[1n, ['score'], 'lower_bound']]);

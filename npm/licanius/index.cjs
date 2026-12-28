@@ -293,6 +293,9 @@ function loadContract(input, configuration) {
       ...base, operation: 'validate', names: undefined, maxOutputBytes: undefined,
     });
     const normalize = operation === 'normalize';
+    if (normalize && Object.hasOwn(configuration, 'trusted')) {
+      throw new LicaniusError('invalid_options', 'Trusted records require validation', 'InvalidOptionError');
+    }
     if (!normalize && (selected.names !== undefined || selected.maxOutputBytes !== undefined)) {
       throw new LicaniusError('invalid_options', 'Output options require normalize', 'InvalidOptionError');
     }

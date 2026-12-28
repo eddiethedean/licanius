@@ -85,6 +85,12 @@ const scalarRow: licanius.lc.Infer<typeof views> = {
   x: null, f: 0, b: new Uint8Array(), code: new Uint8Array(), s: 'ok',
 };
 views.checkSupport('ipc', { operation: 'check_schema' });
+views.checkSupport('record', { trusted: true });
+views.estimateWorkspace('records', { operation: 'validate', trusted: false });
+// @ts-expect-error trusted is a record validation option
+views.checkSupport('record', { operation: 'normalize', trusted: false });
+// @ts-expect-error normalization estimates reject trusted input
+views.estimateWorkspace('records', { operation: 'normalize', trusted: true });
 views.estimateWorkspace('ipc', { operation: 'normalize', textSources: { f: 'Utf8View' }, names: 'alias' });
 // @ts-expect-error names select normalized output only
 views.checkSupport('ipc', { operation: 'validate', names: 'alias' });
