@@ -9,7 +9,7 @@ export interface ContractLimits {
 export interface ValidationOptions {
   workers?: number;
   coerce?: boolean;
-  textSources?: Readonly<Record<string, 'Utf8' | 'LargeUtf8'>>;
+  textSources?: Readonly<Record<string, 'Utf8' | 'LargeUtf8' | 'Utf8View'>>;
   maxErrors?: number;
   memoryBudgetBytes?: number;
   maxIpcBytes?: number;
@@ -96,6 +96,10 @@ export interface ArrowTable {
 }
 
 export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
+export type InspectionOptions = (RecordValidationOptions | JsonValidationOptions | ValidationOptions) & (
+  | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
+  | { operation: 'normalize'; names?: 'declared' | 'alias'; maxOutputBytes?: number }
+);
 export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
   | { readonly supported: true; readonly reason: null };
 export type Estimate = Extract<Support, { supported: false }> | {
@@ -129,8 +133,8 @@ interface Operations<T,A> {
   exportContract(): Uint8Array;
   inspect(): { model_name: string; family: string; root: { fields: { name: string; type: { kind: string } }[] } };
   outputKeys(path?: readonly string[], names?: 'declared' | 'alias'): readonly string[];
-  checkSupport(route: Route, options?: RecordValidationOptions | JsonValidationOptions | ValidationOptions): Support;
-  estimateWorkspace(route: Route, options?: RecordValidationOptions | JsonValidationOptions | ValidationOptions): Estimate;
+  checkSupport(route: Route, options?: InspectionOptions): Support;
+  estimateWorkspace(route: Route, options?: InspectionOptions): Estimate;
   normalizeIpc(bytes: Uint8Array, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<Uint8Array>;
   normalizeTable(table: ArrowTable, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<ArrowTable>;
   checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
@@ -210,9 +214,11 @@ export namespace lc {
     ne(value: T): this;
   }
 
-  interface Numeric<T extends number | bigint> extends Comparable<T> {
+  interface Numeric<T extends number | bigint> extends OrderedNumeric<T> {
     dictionary(width: string): this;
     runEnd(width: string): this;
+  }
+  interface OrderedNumeric<T extends number | bigint> extends Comparable<T> {
     gt(value: T): this;
     ge(value: T): this;
     lt(value: T): this;
@@ -305,6 +311,11 @@ export namespace lc {
   function uint16(): Numeric<number>;
   function uint32(): Numeric<number>;
   function uint64(): Numeric<bigint>;
+  function nullType(): Field<never>;
+  function float16(): OrderedNumeric<number>;
+  function fixedSizeBinary(width: number): Binary;
+  function binaryView(): Binary;
+  function stringView(): Text;
   function float32(): Numeric<number>;
   function float64(): Numeric<number>;
   interface BooleanField extends Comparable<boolean> {

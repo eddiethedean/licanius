@@ -506,6 +506,7 @@ name = "licanius-engine"
 version = "0.16.0"
 dependencies = [
  "ethnum",
+ "half",
  "regex-automata",
  "simdutf8",
 ]
@@ -530,6 +531,7 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "flatbuffers",
+ "half",
  "licanius-core",
  "licanius-engine",
  "napi",

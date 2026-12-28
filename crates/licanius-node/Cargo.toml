@@ -12,6 +12,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+half = "=2.7.1"
 licanius-core = { path = "../licanius-core", version = "=0.16.0" }
 licanius-engine = { path = "../licanius-engine", version = "=0.16.0" }
 arrow-array = { version = "=60.1.0", default-features = false }

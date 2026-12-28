@@ -43,7 +43,7 @@ def phase16(target: Path) -> None:
 
     (target / "phase16-order.json").write_bytes(lc.export_contract(Order.compile()))
     ids = ["9007199254740992", "9007199254740993", "0", "18446744073709551616", "bad"]
-    for width, dtype in (("Utf8", pa.string()), ("LargeUtf8", pa.large_string())):
+    for width, dtype in (("Utf8", pa.string()), ("LargeUtf8", pa.large_string()), ("Utf8View", pa.string_view())):
         for label, data in (
             ("orders", {"order_id": ids}),
             ("orders-pass", {"order_id": ids[:2]}),
@@ -60,6 +60,75 @@ def phase16(target: Path) -> None:
                 writer.write_batch(batch.slice(0, split))
                 writer.write_batch(batch.slice(split, 0))
                 writer.write_batch(batch.slice(split))
+
+
+def phase17(target: Path) -> None:
+    """Build IPC directly with PyArrow, including slots the decoder must skip."""
+    import struct
+
+    root = Path(__file__).resolve().parents[2]
+    reference = (root / "docs/phases/fixtures/0.16.0-order.contract.json").read_bytes()
+    assert sha256(reference).hexdigest() == "362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea"
+    (target / "phase17-reference.json").write_bytes(reference)
+    (target / "phase17-scalars.json").write_bytes((root / "tests/fixtures/phase17-scalars.json").read_bytes())
+
+    def write(label, *batches):
+        with pa.ipc.new_stream(str(target / f"phase17-{label}.arrow"), batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+
+    strings = ["123456789012", "1234567890123", "9007199254740993", "0", "18446744073709551616", "bad"]
+    values = pa.array(strings, pa.string_view())
+    data = pa.record_batch({"order_id": values})
+    first = data.slice(0, 3)
+    write("runs-before-view", pa.record_batch({
+        "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
+        "order_id": values,
+    }))
+    write("first", first)
+    write("split", first, data.slice(3))
+    write("empty", first, data.slice(0, 0), data.slice(3))
+    write("late", first, data.slice(3, 1), pa.record_batch({"order_id": pa.array(strings[4:], pa.string_view())}))
+    late = target / "phase17-late.arrow"
+    raw = bytearray(late.read_bytes())
+    slot = struct.pack("<i4sii", 20, b"1844", 0, 0)
+    assert raw.count(slot) == 1
+    raw[raw.index(slot) + 12] = 1
+    late.write_bytes(raw)
+    write("scalars", pa.record_batch({
+        "absent": pa.nulls(3),
+        "half": pa.array([-0., -1., float("inf")], pa.float16()),
+        "code": pa.array([b"AB", b"A\0", None], pa.binary(2)),
+        "blob": pa.array([b"", b"\0\xff" * 6, b"x" * 13], pa.binary_view()),
+        "title": pa.array(["é" * 6, "é" * 6 + "x", "ok"], pa.string_view()),
+    }))
+    span = b"1" * 13
+    slot = struct.pack("<i4sii", 13, span[:4], 0, 0)
+    items = pa.Array.from_buffers(pa.string_view(), 2, [None, pa.py_buffer(slot * 2), pa.py_buffer(span)])
+    # Different variadic counts, a nonzero buffer index, and a trailing scalar.
+    second = struct.pack("<i4sii", 13, b"2222", 1, 1)
+    multi = pa.Array.from_buffers(pa.string_view(), 2, [
+        None, pa.py_buffer(slot + second), pa.py_buffer(span), pa.py_buffer(b"_" + b"2" * 13),
+    ])
+    write("counts", pa.record_batch({
+        "discard": items, "order_id": multi, "score": pa.array([1, 0], pa.int32()),
+    }))
+    write("items", pa.record_batch({"items": pa.ListArray.from_arrays([0, 2], items)}))
+    for name, kind in [("text", pa.string_view()), ("bytes", pa.binary_view())]:
+        for label, second in [
+            ("control", struct.pack("<i12s", 1, b"2")),
+            ("padding", struct.pack("<i12s", 1, b"2\1")),
+            ("span", struct.pack("<i4sii", 13, span[:4], 0, 1)),
+            ("utf8", struct.pack("<i12s", 1, b"\xff")),
+        ]:
+            slots = struct.pack("<i12s", 1, b"1") + second
+            for bits in (1, 3):
+                column = pa.Array.from_buffers(kind, 2, [
+                    pa.py_buffer(bytes([bits])), pa.py_buffer(slots), pa.py_buffer(span),
+                ])
+                key = f"{name}-{label}-{bits}"
+                write(key, pa.record_batch({"x": column}))
+                assert slots in (target / f"phase17-{key}.arrow").read_bytes()
 
 
 def original(path: Path, target: Path) -> None:
@@ -376,5 +445,6 @@ if __name__ == "__main__":
     original(args.archive, args.out)
     extra(args.out)
     phase16(args.out)
+    phase17(args.out)
     loader_cases(args.out)
     guide_contract(args.out)

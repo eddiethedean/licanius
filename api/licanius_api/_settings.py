@@ -17,7 +17,7 @@ from ._adapter_protocol import AdapterName, FieldDeclaration
 from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
 from ._field import Alias, Field, _Exclude, _Extend
-from ._types import LargeUtf8, Utf8
+from ._types import LargeUtf8, Utf8, Utf8View
 
 _F = TypeVar("_F", bound=Callable[..., None])
 _CHECK_MARK = "__licanius_settings_check__"
@@ -387,14 +387,16 @@ def check_text_sources(name: str, value: object) -> object:
     for key, descriptor in snapshot.items():
         if type(key) is not str or not key:
             raise InvalidOptionError("text_sources keys must be Python field names")
-        if descriptor is Utf8 or descriptor is LargeUtf8:
+        if descriptor is Utf8 or descriptor is LargeUtf8 or descriptor is Utf8View:
             continue
         if type(descriptor) is Utf8:
             snapshot[key] = Utf8
+        elif type(descriptor) is Utf8View:
+            snapshot[key] = Utf8View
         elif type(descriptor) is LargeUtf8:
             snapshot[key] = LargeUtf8
         else:
-            raise InvalidOptionError("text_sources values must be lc.String or arrow.LargeUtf8")
+            raise InvalidOptionError("text_sources values must be lc.String, arrow.LargeUtf8 or arrow.Utf8View")
     return types.MappingProxyType(snapshot)
 
 

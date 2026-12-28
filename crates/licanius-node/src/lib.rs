@@ -194,9 +194,20 @@ impl NativeContract {
         table: bool,
     ) -> napi::Result<Option<Report>> {
         let layouts = selection(&self.0, &options)?;
+        let normalize = options.output_limit.is_some();
         let options = Options::try_from(options)?;
-        if let Some(reason) = blocked(&self.0, &layouts) {
+        if let Some(reason) = blocked(&self.0, &layouts, normalize) {
             return Ok(Some(reason));
+        }
+        if table
+            && let Some(i) = layouts
+                .iter()
+                .position(|v| *v == Some(PrimitiveType::Utf8View))
+        {
+            return Ok(Some(Report::unsupported(&contract::Unsupported {
+                feature: "arrow_js_layout",
+                path: vec![self.0.bindings.fields[i].name.clone()],
+            })));
         }
         let unsupported = self
             .0
@@ -296,7 +307,7 @@ impl NativeContract {
         let alias = options.alias_output.unwrap_or(false);
         let metadata = options.metadata_only.unwrap_or(false);
         let options = Options::try_from(options)?;
-        if let Some(reason) = blocked(&self.0, &layouts) {
+        if let Some(reason) = blocked(&self.0, &layouts, ceiling.is_some()) {
             return Ok(reason);
         }
         if let Some(reason) = &self.0.unsupported {
@@ -345,11 +356,15 @@ fn selection(
             0 => Ok(None),
             1 => Ok(Some(PrimitiveType::Utf8)),
             2 => Ok(Some(PrimitiveType::LargeUtf8)),
+            3 => Ok(Some(PrimitiveType::Utf8View)),
             _ => Err(fail("invalid_options", "invalid text layout")),
         })
         .collect()
 }
-fn blocked(contract: &Contract, layouts: &Layouts) -> Option<Report> {
+fn blocked(contract: &Contract, layouts: &Layouts, normalize: bool) -> Option<Report> {
+    if normalize && let Some(reason) = &contract.output_unsupported {
+        return Some(Report::unsupported(reason));
+    }
     if layouts.is_empty() {
         return None;
     }
@@ -490,18 +505,20 @@ fn validate(
             )
         })
         .transpose()?;
-    while let Some(batch) = stream.next_batch(total, binding.projection())? {
-        let batch = binding.project(&batch)?;
+    while let Some(mut raw) = stream.next_batch(total, binding.projection())? {
+        let batch = binding.project(&raw)?;
+        raw.views.bind(&batch)?;
         if let (Some(dataset), Some(plan)) = (&mut dataset, dataset_plan) {
             dataset.scan(plan, &contract.schema, &batch, &mut || true)?;
         }
         match &mut execution {
             Execution::Flat(execution) if !layouts.is_empty() => {
-                execution.add_text_batch(&batch, layouts)?
+                execution.add_text_batch(&batch, &raw.views, layouts)?
             }
-            Execution::Flat(execution) => execution.add_imported_batch(&batch)?,
+            Execution::Flat(execution) => execution.add_imported_views(&batch, &raw.views)?,
             Execution::Nested(workspace) => nested_arrow::scan_batch(
                 &batch,
+                &raw.views,
                 &contract.schema,
                 contract.nested.as_ref().unwrap().root(),
                 workspace,

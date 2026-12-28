@@ -18,6 +18,11 @@ pub enum PrimitiveType {
     Int16,
     Int32,
     Int64,
+    Null,
+    Float16,
+    BinaryView,
+    Utf8View,
+    FixedSizeBinary(i32),
     Float32,
     Float64,
     Bool,
@@ -30,6 +35,10 @@ pub enum PrimitiveType {
 impl PrimitiveType {
     pub fn parse(value: &str) -> Result<Self, String> {
         ScalarType::parse(value).map(Self::from)
+    }
+
+    pub fn arrow_only(self) -> bool {
+        ScalarType::from(self).arrow_only()
     }
 
     pub fn is_variable(self) -> bool {
@@ -50,6 +59,11 @@ impl PrimitiveType {
             Self::Int16 => DataType::Int16,
             Self::Int32 => DataType::Int32,
             Self::Int64 => DataType::Int64,
+            Self::Null => DataType::Null,
+            Self::Float16 => DataType::Float16,
+            Self::BinaryView => DataType::BinaryView,
+            Self::Utf8View => DataType::Utf8View,
+            Self::FixedSizeBinary(w) => DataType::FixedSizeBinary(w),
             Self::Float32 => DataType::Float32,
             Self::Float64 => DataType::Float64,
             Self::Bool => DataType::Boolean,
@@ -73,6 +87,11 @@ impl From<ScalarType> for PrimitiveType {
             ScalarType::Int16 => Self::Int16,
             ScalarType::Int32 => Self::Int32,
             ScalarType::Int64 => Self::Int64,
+            ScalarType::Null => Self::Null,
+            ScalarType::Float16 => Self::Float16,
+            ScalarType::BinaryView => Self::BinaryView,
+            ScalarType::Utf8View => Self::Utf8View,
+            ScalarType::FixedSizeBinary(w) => Self::FixedSizeBinary(w),
             ScalarType::Float32 => Self::Float32,
             ScalarType::Float64 => Self::Float64,
             ScalarType::Bool => Self::Bool,
@@ -96,6 +115,11 @@ impl From<PrimitiveType> for ScalarType {
             PrimitiveType::Int16 => Self::Int16,
             PrimitiveType::Int32 => Self::Int32,
             PrimitiveType::Int64 => Self::Int64,
+            PrimitiveType::Null => Self::Null,
+            PrimitiveType::Float16 => Self::Float16,
+            PrimitiveType::BinaryView => Self::BinaryView,
+            PrimitiveType::Utf8View => Self::Utf8View,
+            PrimitiveType::FixedSizeBinary(w) => Self::FixedSizeBinary(w),
             PrimitiveType::Float32 => Self::Float32,
             PrimitiveType::Float64 => Self::Float64,
             PrimitiveType::Bool => Self::Bool,

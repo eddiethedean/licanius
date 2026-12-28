@@ -605,3 +605,56 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   input.batches[0].data.children[0].valueOffsets[1] = -1n;
   assert.throws(() => order.validateTable(input, opts), { code: 'invalid_table' });
 }
+
+{
+  const order = lc.object({ order_id: lc.uint64().ge(1n) });
+  const ipc = fixture('phase17-counts.arrow');
+  const projected = lc.object({ order_id: lc.stringView().startsWith('1'), score: lc.int32().positive() })
+    .compile({ extra: 'ignore' });
+  assert.deepEqual(projected.validateIpc(ipc).errors.map(e => [e.row, e.path]), [
+    [1n, ['order_id']], [1n, ['score']],
+  ]);
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const batch = Message.getRootAsMessage(view).header(new WireBatch());
+  assert.equal(batch.variadicBufferCountsLength(), 2);
+  assert.deepEqual([batch.variadicBufferCounts(0), batch.variadicBufferCounts(1)], [1n, 2n]);
+  // Field 4 of RecordBatch is variadicBufferCounts. Mutate only its vector.
+  const counts = view.__vector(batch.bb_pos + view.__offset(batch.bb_pos, 12));
+  for (const length of [0, 1, 3]) {
+    const bad = Buffer.from(ipc);
+    bad.writeUInt32LE(length, counts - 4);
+    assert.throws(() => projected.validateIpc(bad), { code: 'invalid_ipc' });
+  }
+  for (const count of [-1n, 0n, 3n, 2n ** 60n]) {
+    const bad = Buffer.from(ipc);
+    bad.writeBigInt64LE(count, counts + 8);
+    assert.throws(() => projected.validateIpc(bad), { code: 'invalid_ipc' });
+  }
+  const input = fixture('phase17-first.arrow');
+  const opts = { coerce: true, textSources: { order_id: 'Utf8View' } };
+  const { output } = order.normalizeIpc(input, opts);
+  input.fill(0);
+  assert.deepEqual([...arrow.tableFromIPC(output).getChildAt(0)], [123456789012n, 1234567890123n, 9007199254740993n]);
+  const nullable = lc.object({ x: lc.uint64().nullable() });
+  for (const mode of ['padding', 'span', 'utf8']) {
+    const data = fixture('phase17-text-' + mode + '-1.arrow');
+    const result = nullable.normalizeIpc(data, { coerce: true, textSources: { x: 'Utf8View' } });
+    assert.deepEqual([...arrow.tableFromIPC(result.output).getChildAt(0)], [1n, null]);
+  }
+  const table = arrow.tableFromIPC(fixture('phase17-scalars.arrow'));
+  for (const [key, field, codes] of [
+    ['absent', lc.nullType().nullable(), []], ['half', lc.float16().ge(0), ['lower_bound', 'non_finite']],
+    ['code', lc.fixedSizeBinary(2).oneOf([Buffer.from('AB')]), ['not_in_set', 'null_not_allowed']],
+  ]) {
+    const source = table.select([key]).slice(1);
+    const plan = lc.object({ [key]: field });
+    assert.equal(plan.checkSupport('table').supported, true);
+    assert.deepEqual(plan.validateTable(source).errors.map(e => e.code), codes);
+  }
+  for (const field of [lc.stringView(), lc.binaryView()]) {
+    const plan = lc.object({ x: field });
+    assert.equal(plan.checkSupport('table').supported, false);
+    assert.equal(plan.validateTable(null).encodedIpcBytes, 0);
+  }
+}

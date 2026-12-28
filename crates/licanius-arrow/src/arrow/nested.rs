@@ -3,8 +3,8 @@
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use arrow_array::RecordBatch;
 use arrow_schema::Schema;
+use licanius_core::byte_views::ImportedBatch;
 use licanius_core::{
     BoundedText, CompiledSchema, CoreError, SchemaBudget, SchemaFields, SchemaIssue, SchemaPlan,
     SchemaReport, compare_field_layouts, reserve_schema_issues,
@@ -26,7 +26,7 @@ use crate::reports::{pack_schema_report, render_combined_summary, schema_mismatc
 use crate::validate_count;
 use licanius_core::nested::NestedSchema;
 
-use super::array::import_batch;
+use super::array::import_budgeted;
 use super::capsule::{
     take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair,
 };
@@ -243,7 +243,15 @@ fn validate_array(
     }
     let ffi_array = ffi_array?;
     let import_schema = arrow_state.import_schema(compiled, Some(nested));
-    let batch = import_batch(ffi_array, import_schema)?;
+    let batch = import_budgeted(
+        ffi_array,
+        import_schema,
+        SchemaBudget {
+            limit: request.metadata.memory_budget,
+            other_bytes: workspace.capacity.required_bytes - workspace.capacity.schema_bytes
+                + dataset.as_ref().map_or(0, DatasetScan::bytes),
+        },
+    )?;
     scan_batch(
         py,
         &batch,
@@ -318,7 +326,15 @@ fn validate_stream(
             }
             break;
         }
-        let Some(batch) = reader.next_batch(import_schema)? else {
+        let Some(batch) = reader.next_batch(
+            import_schema,
+            SchemaBudget {
+                limit: request.metadata.memory_budget,
+                other_bytes: workspace.capacity.required_bytes - workspace.capacity.schema_bytes
+                    + dataset.as_ref().map_or(0, DatasetScan::bytes),
+            },
+        )?
+        else {
             break;
         };
         scan_batch(
@@ -490,19 +506,34 @@ impl<'schema> SchemaFields<'schema> for NestedFields<'_, 'schema> {
 
 fn scan_batch(
     py: Python<'_>,
-    batch: &RecordBatch,
+    batch: &ImportedBatch,
     schema: &CompiledSchema,
     nested: &NestedSchema,
     workspace: &mut Workspace,
     memory_budget: usize,
 ) -> PyResult<()> {
     py.check_signals()?;
+    let metadata = batch.views.metadata_bytes().map_err(invalid_option)?;
+    let capacity = &mut workspace.capacity;
+    let extra = metadata.saturating_sub(capacity.schema_bytes);
+    capacity.required_bytes = capacity
+        .required_bytes
+        .checked_add(extra)
+        .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+    capacity.schema_bytes = capacity.schema_bytes.max(metadata);
     let mut signal = None;
     // Keep the importing owner outside the detached scan. Check Python
     // signals periodically even when the batch contains one very long list.
     let result = py.detach(|| {
         let mut check_signals = || crate::check_scan_signals(&mut signal);
-        nested_arrow::scan_batch(batch, schema, nested.root(), workspace, &mut check_signals)
+        nested_arrow::scan_batch(
+            batch,
+            &batch.views,
+            schema,
+            nested.root(),
+            workspace,
+            &mut check_signals,
+        )
     });
     match result {
         Ok(()) => py.check_signals(),

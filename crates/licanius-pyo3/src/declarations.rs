@@ -172,7 +172,7 @@ fn parse_bound(
                 PyValueError::new_err("signed integer bound is outside Int64 domain")
             })?)
         }
-        ScalarType::Float32 | ScalarType::Float64 => BoundValue::Float(
+        ScalarType::Float16 | ScalarType::Float32 | ScalarType::Float64 => BoundValue::Float(
             value
                 .parse::<f64>()
                 .map_err(|_| PyValueError::new_err("invalid Float64 bound"))?,
@@ -204,7 +204,7 @@ fn parse_rule_value(value: &str, primitive: ScalarType) -> PyResult<BoundValue> 
             .parse::<i64>()
             .map(BoundValue::Signed)
             .map_err(|_| PyValueError::new_err("invalid signed numeric constraint")),
-        ScalarType::Float32 | ScalarType::Float64 => value
+        ScalarType::Float16 | ScalarType::Float32 | ScalarType::Float64 => value
             .parse::<f64>()
             .map(BoundValue::Float)
             .map_err(|_| PyValueError::new_err("invalid floating numeric constraint")),

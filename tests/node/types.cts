@@ -76,3 +76,24 @@ for (const batch of [orderPlan.normalizeRecords([], dynamicOptions), orderPlan.n
   // @ts-expect-error Alias output may omit the declared key.
   batch.output?.[0].order_id;
 }
+
+const views = lc.object({
+  x: lc.nullType().nullable(), f: lc.float16().ge(0), b: lc.binaryView(),
+  code: lc.fixedSizeBinary(0), s: lc.stringView(),
+});
+const scalarRow: licanius.lc.Infer<typeof views> = {
+  x: null, f: 0, b: new Uint8Array(), code: new Uint8Array(), s: 'ok',
+};
+views.checkSupport('ipc', { operation: 'check_schema' });
+views.estimateWorkspace('ipc', { operation: 'normalize', textSources: { f: 'Utf8View' }, names: 'alias' });
+// @ts-expect-error names select normalized output only
+views.checkSupport('ipc', { operation: 'validate', names: 'alias' });
+// @ts-expect-error not a text source
+views.checkSupport('ipc', { textSources: { f: 'BinaryView' } });
+// @ts-expect-error Float16 is unencoded
+lc.float16().dictionary('int8');
+// @ts-expect-error Null fields have no value rules
+lc.nullType().eq(null);
+// @ts-expect-error nullable fields remain required
+const missingNull: licanius.lc.Infer<typeof views> = { f: 0, b: new Uint8Array(), code: new Uint8Array(), s: '' };
+void [scalarRow, missingNull];

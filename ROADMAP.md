@@ -9,7 +9,7 @@ search:
 
 **Published · [0.16.0](docs/releases/0.16.0.md#publication)** — Python and Node.js can author and exchange v1 contracts, validate and normalize records, columns, JSON and supported Arrow inputs, and request grouped diagnostics. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
-**Next planned release · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Implementation and release each require separate approval.
+**In development · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Release qualification and approval are pending.
 
 ## Release sequence
 
@@ -29,7 +29,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Review the [proposed 0.17 declarations and scope](docs/phases/0.17.md#proposed-declarations-and-scope). Replay the [six-row order fixture](docs/phases/0.17.md#first-workflow) with both offset widths against [0.16.0](docs/releases/0.16.0.md#qualification-matrix). Check [producer behavior](docs/phases/0.17.md#producer-and-transport-checks) for empty and sliced views before implementing the new layouts.
+Verify the [0.17 declarations and scope](docs/phases/0.17.md#proposed-declarations-and-scope). Replay the [six-row order fixture](docs/phases/0.17.md#first-workflow) with both offset widths against [0.16.0](docs/releases/0.16.0.md#qualification-matrix). Check [producer behavior](docs/phases/0.17.md#producer-and-transport-checks) for empty and sliced views on each supported transport.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 

@@ -1,10 +1,10 @@
-use arrow_array::RecordBatch;
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use licanius_core::bounded_text;
+use licanius_core::byte_views::ImportedBatch;
 use pyo3::{PyErr, PyResult};
 
-use super::array::{ImportSchema, import_batch};
+use super::array::{ImportSchema, import_budgeted};
 use super::project::ProjectedInput;
 use crate::NativeProducerError;
 
@@ -85,11 +85,15 @@ impl BatchInput {
         .is_some())
     }
 
-    pub(super) fn next_batch(&mut self, schema: &ImportSchema) -> PyResult<Option<RecordBatch>> {
+    pub(super) fn next_batch(
+        &mut self,
+        schema: &ImportSchema,
+        budget: licanius_core::SchemaBudget,
+    ) -> PyResult<Option<ImportedBatch>> {
         let Some(array) = self.next_array()? else {
             return Ok(None);
         };
-        import_batch(array, schema).map(Some)
+        import_budgeted(array, schema, budget).map(Some)
     }
 }
 

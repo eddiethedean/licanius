@@ -139,7 +139,7 @@ Typed predicates compare fields over strict Arrow inputs. For a list of structs,
 
 ## Explicit Arrow text conversion
 
-Call `lc.arrow.read(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8`. The column itself is matched by the field's alias, if it has one. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+Call `lc.arrow.read(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8`. The column itself is matched by the field's alias, if it has one. The 0.17 candidate also accepts `lc.arrow.Utf8View` as a source. Each selected column must have the specified physical layout. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
 
 This order arrives as text. The ID column is named `Order ID` and uses 32-bit offsets, and the quantity uses 64-bit offsets. The output table is keyed by Python field names.
 
@@ -225,6 +225,18 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 Nested Arrow scans and scans with dataset rules run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread handles export and import with Python attached. Native scanning runs without the GIL. Follow the [buffer lifetime rules](#input-and-ownership) for writable aliases, including NumPy views. Licanius checks signals between batches and periodically during nested and ordered dataset scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
 
 ## Text and binary columns
+
+**Unreleased 0.17 candidate.** On a model derived from `lc.arrow.Model`, use the following exact layouts for strict validation. The same declarations work under structs and standard lists.
+
+| Declaration | PyArrow type |
+|---|---|
+| `lc.arrow.Null` | `pa.null()` |
+| `lc.arrow.Float16` | `pa.float16()` |
+| `Annotated[bytes, lc.arrow.FixedSizeBinary(2)]` | `pa.binary(2)` |
+| `lc.arrow.BinaryView` | `pa.binary_view()` |
+| `lc.arrow.Utf8View` | `pa.string_view()` |
+
+Use `lc.arrow.Null | None` to accept all-null data. A nonnullable `lc.arrow.Null` reports every row as `null_not_allowed`. Fixed binary accepts width zero. New physical types cannot appear in normalized output. To convert text views, keep the target model and pass `text_sources={"order_id": lc.arrow.Utf8View}` to `read`, then enable `coerce=True` on the operation.
 
 `str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `lc.arrow.LargeUtf8` with `pa.large_string()` and `lc.arrow.LargeBinary` with `pa.large_binary()`, on a model derived from `lc.arrow.Model`. Match the producer's offset width explicitly.
 

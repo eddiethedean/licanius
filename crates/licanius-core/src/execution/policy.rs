@@ -109,6 +109,7 @@ pub(super) fn text_partitions(
         let array = batch.column(index);
         let present = array.len() - array.null_count();
         let bytes = match source {
+            Some(PrimitiveType::Utf8View) => present.saturating_mul(16 + UTF8_ROW_WORK),
             Some(PrimitiveType::Utf8) => {
                 utf8_validation_work::<i32>(array.as_ref(), present, PrimitiveType::Utf8)?
             }
@@ -169,6 +170,13 @@ pub(super) fn estimated_work(
                     0
                 } else {
                     (rows - nulls).saturating_mul(rule.layout().kind.stride())
+                }
+            } else if field.primitive.arrow_only() {
+                match field.primitive {
+                    PrimitiveType::Null => rows,
+                    PrimitiveType::Float16 => (rows - nulls).saturating_mul(2),
+                    PrimitiveType::FixedSizeBinary(w) => (rows - nulls).saturating_mul(w as usize),
+                    _ => (rows - nulls).saturating_mul(16 + UTF8_ROW_WORK),
                 }
             } else if field.primitive.is_variable() {
                 let bytes_per_offset = match field.primitive {

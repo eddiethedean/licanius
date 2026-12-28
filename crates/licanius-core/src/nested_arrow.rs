@@ -232,12 +232,14 @@ pub enum ScanError {
 
 pub fn scan_batch(
     batch: &RecordBatch,
+    views: &crate::byte_views::ViewBuffers,
     schema: &CompiledSchema,
     root: &Node,
     workspace: &mut Workspace,
     check_signals: &mut dyn FnMut() -> bool,
 ) -> Result<(), ScanError> {
     let mut scan = BatchScan {
+        views,
         schema,
         workspace,
         check_signals,
@@ -254,6 +256,7 @@ pub fn scan_batch(
 }
 
 struct BatchScan<'a> {
+    views: &'a crate::byte_views::ViewBuffers,
     schema: &'a CompiledSchema,
     workspace: &'a mut Workspace,
     check_signals: &'a mut dyn FnMut() -> bool,
@@ -315,6 +318,7 @@ impl BatchScan<'_> {
         depth: usize,
     ) -> Result<(), ScanError> {
         let record = crate::predicate::arrow::Row {
+            views: self.views,
             columns,
             schema: self.schema,
             index,
@@ -365,7 +369,7 @@ impl BatchScan<'_> {
             ));
         }
         let node = if let Node::Nullable { nullable, inner } = node {
-            if array.is_null(index) {
+            if array.data_type() == &arrow_schema::DataType::Null || array.is_null(index) {
                 return if *nullable {
                     Ok(())
                 } else {
@@ -458,6 +462,7 @@ impl BatchScan<'_> {
                     array,
                     index,
                     &mut self.workspace.pattern,
+                    self.views,
                 )? {
                     self.record(code, depth)?;
                 }
@@ -484,11 +489,17 @@ fn scan_scalar(
     array: &dyn Array,
     index: usize,
     pattern: &mut PatternScratch,
+    views: &crate::byte_views::ViewBuffers,
 ) -> Result<Option<ErrorCode>, ScanError> {
     let field = schema.field(field_index).ok_or(ScanError::Storage(
         "nested scalar points to an invalid compiled leaf",
     ))?;
     let primitive = field.spec().primitive;
+    if primitive.arrow_only() {
+        return crate::arrow_layout::ScalarView::new(array, primitive)
+            .and_then(|view| view.extended_code(field, index, pattern, views.get(array)))
+            .map_err(ScanError::Core);
+    }
     // Most nested integer leaves only need their prepared inclusive range.
     // An additional scalar rule, such as membership, uses the shared checker.
     if primitive == PrimitiveType::Int64
@@ -674,8 +685,24 @@ mod tests {
         )])?;
         let estimate = estimate_workspace(&schema, 1, 0, 1, true)?;
         let mut work = Workspace::new(&schema, 1, 1, true, estimate.required_bytes, 1, 0).unwrap();
-        scan_batch(&batch, &schema, nested.root(), &mut work, &mut || true).unwrap();
-        scan_batch(&batch, &schema, nested.root(), &mut work, &mut || true).unwrap();
+        scan_batch(
+            &batch,
+            &Default::default(),
+            &schema,
+            nested.root(),
+            &mut work,
+            &mut || true,
+        )
+        .unwrap();
+        scan_batch(
+            &batch,
+            &Default::default(),
+            &schema,
+            nested.root(),
+            &mut work,
+            &mut || true,
+        )
+        .unwrap();
         assert_eq!((work.rows_examined, work.error_count), (4, 2));
         assert_eq!(work.issues.len(), 1);
         assert_eq!(work.issues[0].row, 1);

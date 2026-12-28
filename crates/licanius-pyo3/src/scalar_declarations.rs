@@ -66,7 +66,7 @@ fn member(value: &Bound<'_, PyAny>, ty: ScalarType, budget: &mut InputBudget) ->
     if ty.is_text() {
         return literal(value, budget).map(Member::Text);
     }
-    if matches!(ty, Binary | LargeBinary) {
+    if matches!(ty, Binary | LargeBinary | BinaryView | FixedSizeBinary(_)) {
         let bytes = value
             .cast_exact::<PyBytes>()
             .map_err(|_| invalid_member())?
@@ -86,7 +86,7 @@ fn member(value: &Bound<'_, PyAny>, ty: ScalarType, budget: &mut InputBudget) ->
 
     let scalar = match ty {
         Bool if value.is_exact_instance_of::<PyBool>() => ScalarValue::Boolean(value.extract()?),
-        Float32 | Float64 if value.is_exact_instance_of::<PyFloat>() => {
+        Float16 | Float32 | Float64 if value.is_exact_instance_of::<PyFloat>() => {
             ScalarValue::Float(value.extract()?)
         }
         UInt8 | UInt16 | UInt32 | UInt64 if value.is_exact_instance_of::<PyInt>() => {

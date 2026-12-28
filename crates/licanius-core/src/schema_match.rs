@@ -144,11 +144,17 @@ pub(crate) fn matches_physical_type(
     layout: BatchLayout,
 ) -> bool {
     let primitive = match (layout, expected.primitive) {
+        (BatchLayout::Imported, PrimitiveType::Utf8View | PrimitiveType::BinaryView) => {
+            PrimitiveType::FixedSizeBinary(16)
+        }
         (BatchLayout::Imported, PrimitiveType::Utf8) => PrimitiveType::Binary,
         (BatchLayout::Imported, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
         (_, primitive) => primitive,
     };
-    SourceField::from(actual).matches(primitive, storage)
+    !actual
+        .metadata()
+        .contains_key(crate::exact::FORMAT_METADATA)
+        && SourceField::from(actual).matches(primitive, storage)
 }
 
 /// A supported scalar or the diagnostic name of an unsupported physical type.
@@ -194,6 +200,11 @@ impl<'a> From<&'a DataType> for SourceType<'a> {
             DataType::Int16 => Int16,
             DataType::Int32 => Int32,
             DataType::Int64 => Int64,
+            DataType::Null => Null,
+            DataType::Float16 => Float16,
+            DataType::BinaryView => BinaryView,
+            DataType::Utf8View => Utf8View,
+            DataType::FixedSizeBinary(w) => FixedSizeBinary(*w),
             DataType::Float32 => Float32,
             DataType::Float64 => Float64,
             DataType::Boolean => Bool,
@@ -284,6 +295,9 @@ impl SourceField<'_> {
     fn describe_type(self, details: bool) -> BoundedText<128> {
         let suffix = if self.extension { " (extension)" } else { "" };
         match self.layout {
+            SourceLayout::Flat(SourceType::Scalar(PrimitiveType::FixedSizeBinary(width))) => {
+                BoundedText::from_display(format_args!("FixedSizeBinary({width}){suffix}"))
+            }
             SourceLayout::Flat(SourceType::Exact(layout)) if details => {
                 BoundedText::from_display(format_args!("{layout}{suffix}"))
             }
@@ -772,6 +786,9 @@ fn compare_schema_names<'a>(
 }
 
 fn describe_storage(storage: ArrowStorage, primitive: PrimitiveType) -> BoundedText<128> {
+    if let PrimitiveType::FixedSizeBinary(width) = primitive {
+        return BoundedText::from_display(format_args!("FixedSizeBinary({width})"));
+    }
     let value = data_type_name(&primitive.arrow_type());
     match storage {
         ArrowStorage::Flat => BoundedText::new(value),
@@ -796,11 +813,14 @@ fn data_type_name(data_type: &DataType) -> &'static str {
         DataType::Int16 => "Int16",
         DataType::Int32 => "Int32",
         DataType::Int64 => "Int64",
+        DataType::Null => "Null",
+        DataType::Float16 => "Float16",
+        DataType::BinaryView => "BinaryView",
+        DataType::Utf8View => "Utf8View",
+        DataType::FixedSizeBinary(_) => "FixedSizeBinary",
         DataType::Float32 => "Float32",
         DataType::Float64 => "Float64",
-        DataType::Null => "Null",
         DataType::Boolean => "Boolean",
-        DataType::Float16 => "Float16",
         DataType::Utf8 => "Utf8",
         DataType::LargeUtf8 => "LargeUtf8",
         DataType::Binary => "Binary",

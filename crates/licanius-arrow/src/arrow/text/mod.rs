@@ -2,9 +2,9 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use arrow_array::RecordBatch;
 use arrow_array::ffi::FFI_ArrowSchema;
 use arrow_schema::Schema;
+use licanius_core::byte_views::ImportedBatch;
 use licanius_core::{ArrowExecution, CompiledSchema, CoreError, PrimitiveType, WorkspacePlan};
 use pyo3::exceptions::PyImportError;
 use pyo3::types::{PyDict, PyString, PyTuple};
@@ -77,6 +77,7 @@ impl Selection {
             fields[name] = Some(match kind {
                 Some("Utf8") => PrimitiveType::Utf8,
                 Some("LargeUtf8") => PrimitiveType::LargeUtf8,
+                Some("Utf8View") => PrimitiveType::Utf8View,
                 _ => {
                     return Err(NativeInvalidOptionError::new_err(
                         "invalid text source layout",
@@ -188,10 +189,13 @@ impl<'a, 'py> Scan<'a, 'py> {
             )
     }
 
-    fn batch(&mut self, py: Python<'py>, batch: &RecordBatch) -> PyResult<()> {
+    fn batch(&mut self, py: Python<'py>, batch: &ImportedBatch) -> PyResult<()> {
         let budget = self.request.metadata.memory_budget;
-        py.detach(|| self.execution.add_text_batch(batch, &self.selected.fields))
-            .map_err(|error| map_core_error(py, error, budget))?;
+        py.detach(|| {
+            self.execution
+                .add_text_batch(batch, &batch.views, &self.selected.fields)
+        })
+        .map_err(|error| map_core_error(py, error, budget))?;
         if self.execution.has_findings() {
             self.output = None;
         } else if let Some(table) = &mut self.output
@@ -239,7 +243,15 @@ impl<'a, 'py> Scan<'a, 'py> {
                 let Some(array) = stream.next_array()? else {
                     break;
                 };
-                let batch = array::import_batch(array, self.import_schema())?;
+                let batch = array::import_budgeted(
+                    array,
+                    self.import_schema(),
+                    licanius_core::SchemaBudget {
+                        limit: self.request.metadata.memory_budget,
+                        other_bytes: self.execution.plan().required_bytes
+                            - self.execution.plan().schema_bytes,
+                    },
+                )?;
                 self.batch(py, &batch)?;
                 batches = batches
                     .checked_add(1)
@@ -253,7 +265,15 @@ impl<'a, 'py> Scan<'a, 'py> {
             if self.request.max_batches == Some(0) {
                 return Err(InputLimit::Batches.exceeded(py, 0));
             }
-            let batch = array::import_batch(array?, self.import_schema())?;
+            let batch = array::import_budgeted(
+                array?,
+                self.import_schema(),
+                licanius_core::SchemaBudget {
+                    limit: self.request.metadata.memory_budget,
+                    other_bytes: self.execution.plan().required_bytes
+                        - self.execution.plan().schema_bytes,
+                },
+            )?;
             self.batch(py, &batch)?;
         } else {
             return Err(unsupported(

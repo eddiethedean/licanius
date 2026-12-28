@@ -45,11 +45,11 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(budget) || budget > options.maxIpcBytes) throw exceeds('maxIpcBytes');
   };
   const boundedInteger = value => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff;
-  const known = new Set([Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
+  const known = new Set([Type.Null, Type.FixedSizeBinary, Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
   // These producer types can be described by the IPC schema writer.
   // They cannot supply values to the initial JS table validation route.
-  const metadataOnly = new Set([Type.Null, Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
-    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList, Type.FixedSizeBinary,
+  const metadataOnly = new Set([Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
+    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList,
     Type.LargeList, Type.LargeBinary, Type.BinaryView, Type.Utf8View, Type.Union]);
   const sameType = (actual, expected) => {
     if (actual === expected) return true;
@@ -116,7 +116,6 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     }
     if (type.typeId === Type.Float && type.precision !== Precision.SINGLE && type.precision !== Precision.DOUBLE) {
       if (type.precision !== Precision.HALF) throw unsupported();
-      readable = false;
     }
     charge(256 + align8(Buffer.byteLength(field.name) + 5));
     metadata(field.metadata);
@@ -191,12 +190,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       // Each field can contribute one node and at most three buffer descriptors.
       charge(128);
       // Arrow JS caches null counts on Data. Compute them on a private view.
-      nulls = data._nullCount === -1
+      nulls = kind === Type.Null ? length : data._nullCount === -1
         ? new arrow.Data(data.type, data.offset, length, -1, data).nullCount
         : data._nullCount;
       if (!boundedInteger(nulls) || nulls > length) throw malformed();
       // The writer pads the entire bitmap view, even for a one-row slice.
-      if (nulls) charge(align8(data.nullBitmap.byteLength));
+      if (nulls && kind !== Type.Null) charge(align8(data.nullBitmap.byteLength));
     }
 
     const children = type.children ?? [];
@@ -252,7 +251,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     else if (kind === Type.FixedSizeBinary) stride = type.byteWidth;
     else if (viewType) stride = 16;
     if (!boundedInteger(stride) || data.stride !== stride || values.length < length * stride) throw malformed();
-    if (write) charge(align8(length * values.BYTES_PER_ELEMENT));
+    if (write) charge(align8(length * stride * values.BYTES_PER_ELEMENT));
   }
 
   for (const batch of table.batches) {
@@ -279,7 +278,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   }
 
   function copyData(data) {
-    return new arrow.Data(data.type, data.offset, data.length, data._nullCount, data,
+    return new arrow.Data(data.type, data.offset, data.length, data.type.typeId === Type.Null ? data.length : data._nullCount, data,
       data.children.map(copyData));
   }
   function write(schema, includeData, ceiling) {

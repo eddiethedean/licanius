@@ -3,13 +3,14 @@
 //! exact physical metadata before choosing each decoder layout.
 use std::{collections::HashMap, sync::Arc};
 
-use arrow_array::{ArrayRef, RecordBatch};
+use arrow_array::ArrayRef;
 use arrow_buffer::Buffer;
 use arrow_ipc::{self as ipc, MessageHeader, MetadataVersion, Type, reader};
 use arrow_schema::{
     DataType, Field, Schema, UnionFields, UnionMode, extension::EXTENSION_TYPE_NAME_KEY,
 };
 use flatbuffers::VerifierOptions;
+use licanius_core::byte_views::{ImportedBatch, ViewBuffers, present_bytes};
 use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 
 use crate::{
@@ -193,7 +194,7 @@ impl Stream {
         &mut self,
         scan_reservation: usize,
         projection: Option<&[usize]>,
-    ) -> Result<Option<RecordBatch>> {
+    ) -> Result<Option<ImportedBatch>> {
         loop {
             let Some(frame) = next_frame(&self.snapshot, &mut self.offset)? else {
                 return Ok(None);
@@ -224,7 +225,7 @@ impl Stream {
                     .ok_or_else(|| input("undeclared IPC dictionary"))?;
                 std::slice::from_ref(field)
             } else {
-                self.decode_schema.fields().as_ref()
+                self.fields.fields().as_ref()
             };
             // Only flat dictionary columns are executable. A dictionary
             // referenced solely by skipped columns needs no materialization.
@@ -236,14 +237,41 @@ impl Stream {
                         .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
                 })
             });
-            let (alignment, descriptors) = check_batch(batch, &frame.body, layout, |index| {
-                if dictionary.is_some() {
-                    skip_dictionary
-                } else {
-                    projection.is_some_and(|indices| indices.binary_search(&index).is_err())
-                }
-            })?;
+            let has_views = batch
+                .variadicBufferCounts()
+                .is_some_and(|counts| !counts.is_empty());
+            let mut rewrite = ViewLayout::default();
+            let view_bytes = if has_views {
+                // Reserve the filtered IPC descriptors, FlatBuffer builder and
+                // retained variadic buffer handles before allocating either.
+                let extra = frame
+                    .metadata_bytes
+                    .checked_mul(8)
+                    .and_then(|n| n.checked_add(1024))
+                    .ok_or_else(|| input("view metadata overflow"))?;
+                reserve(
+                    checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, extra)?,
+                    self.options.memory_budget,
+                )?;
+                extra
+            } else {
+                0
+            };
+            let (alignment, descriptors) = check_batch(
+                batch,
+                &frame.body,
+                layout,
+                has_views.then_some(&mut rewrite),
+                |index| {
+                    if dictionary.is_some() {
+                        skip_dictionary
+                    } else {
+                        projection.is_some_and(|indices| indices.binary_search(&index).is_err())
+                    }
+                },
+            )?;
             let temp = checked_sum(frame.metadata_bytes, descriptors)?;
+            let temp = checked_sum(temp, view_bytes)?;
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
             self.peak_managed_bytes = self.peak_managed_bytes.max(required);
@@ -283,6 +311,13 @@ impl Stream {
                 .map_err(|_| input("invalid IPC dictionary data"))?;
                 self.dictionary_bytes.insert(dictionary.id(), next);
             } else {
+                let mut builder;
+                let batch = if has_views {
+                    builder = flatbuffers::FlatBufferBuilder::new();
+                    rewrite.filtered(batch, &mut builder)?
+                } else {
+                    batch
+                };
                 let decoded = reader::read_record_batch(
                     &frame.body,
                     batch,
@@ -295,7 +330,10 @@ impl Stream {
                 self.peak_decoder_bytes = self.peak_decoder_bytes.max(peak);
                 self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, alignment)?;
                 self.batches += 1;
-                return Ok(Some(decoded));
+                return Ok(Some(ImportedBatch {
+                    batch: decoded,
+                    views: rewrite.views,
+                }));
             }
             self.peak_decoder_bytes = self.peak_decoder_bytes.max(peak);
             self.alignment_copy_bytes = checked_sum(self.alignment_copy_bytes, alignment)?;
@@ -309,7 +347,7 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_batch(batch, &frame.body, self.decode_schema.fields(), |_| false)?;
+                check_batch(batch, &frame.body, self.fields.fields(), None, |_| false)?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
@@ -324,6 +362,7 @@ impl Stream {
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
                     &frame.body,
                     std::slice::from_ref(field),
+                    None,
                     |_| false,
                 )?;
             } else {
@@ -638,6 +677,7 @@ fn decode_field(
 
 fn decoder_field(field: &Field) -> Field {
     let data_type = match field.data_type() {
+        DataType::BinaryView | DataType::Utf8View => DataType::FixedSizeBinary(16),
         DataType::List(item) => DataType::List(Arc::new(decoder_field(item))),
         DataType::Struct(children) => DataType::Struct(
             children
@@ -656,7 +696,40 @@ fn decoder_field(field: &Field) -> Field {
 // Walk the complete wire layout, including columns the Arrow reader will
 // skip. Check typed buffer lengths as well as offsets: a partial trailing
 // element can otherwise reach Buffer::typed_data's alignment assertion.
-struct BatchLayout<'a> {
+// Rebuild only the small descriptor table. The decoder sees two buffers
+// for each opaque slot column, and never interprets a masked descriptor.
+#[derive(Default)]
+struct ViewLayout {
+    buffers: Vec<ipc::Buffer>,
+    views: ViewBuffers,
+    leaf: usize,
+}
+impl ViewLayout {
+    fn filtered<'a>(
+        &self,
+        batch: ipc::RecordBatch<'_>,
+        builder: &'a mut flatbuffers::FlatBufferBuilder<'_>,
+    ) -> Result<ipc::RecordBatch<'a>> {
+        let nodes = batch.nodes().unwrap().iter().copied().collect::<Vec<_>>();
+        let nodes = builder.create_vector(&nodes);
+        let buffers = builder.create_vector(&self.buffers);
+        let root = ipc::RecordBatch::create(
+            builder,
+            &ipc::RecordBatchArgs {
+                length: batch.length(),
+                nodes: Some(nodes),
+                buffers: Some(buffers),
+                ..Default::default()
+            },
+        );
+        builder.finish(root, None);
+        flatbuffers::root::<ipc::RecordBatch<'_>>(builder.finished_data())
+            .map_err(|_| input("invalid IPC view metadata"))
+    }
+}
+
+struct BatchLayout<'a, 'b> {
+    rewrite: Option<&'b mut ViewLayout>,
     nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
     buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
     variadic: flatbuffers::VectorIter<'a, i64>,
@@ -665,7 +738,7 @@ struct BatchLayout<'a> {
     alignment_bytes: usize,
 }
 
-impl<'a> BatchLayout<'a> {
+impl<'a> BatchLayout<'a, '_> {
     fn buffer(&mut self, minimum: usize, width: usize) -> Result<&'a [u8]> {
         let range = self
             .buffers
@@ -683,6 +756,9 @@ impl<'a> BatchLayout<'a> {
             || !length.is_multiple_of(width)
         {
             return Err(input("invalid IPC buffer range or alignment"));
+        }
+        if let Some(layout) = &mut self.rewrite {
+            layout.buffers.push(*range);
         }
         self.end = offset + length;
         if !(self.body.as_ptr() as usize + offset).is_multiple_of(8) {
@@ -705,7 +781,7 @@ impl<'a> BatchLayout<'a> {
         {
             return Err(input("invalid IPC field node length or null count"));
         }
-        if !matches!(kind, Null | Union(_, _) | RunEndEncoded(_, _)) {
+        let validity = if !matches!(kind, Null | Union(_, _) | RunEndEncoded(_, _)) {
             self.buffer(
                 if node.null_count() > 0 {
                     len.div_ceil(8)
@@ -713,8 +789,10 @@ impl<'a> BatchLayout<'a> {
                     0
                 },
                 1,
-            )?;
-        }
+            )?
+        } else {
+            &[][..]
+        };
         let offsets = if len == 0 { 0 } else { len + 1 };
         match kind {
             Null => {
@@ -744,9 +822,46 @@ impl<'a> BatchLayout<'a> {
                     .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n < self.buffers.len())
                     .ok_or_else(|| input("invalid IPC variadic buffer count"))?;
-                self.buffer(len * 16, 1)?;
+                let slots = self.buffer(len * 16, 1)?;
+                if self.rewrite.is_none() {
+                    for _ in 0..count {
+                        self.buffer(0, 1)?;
+                    }
+                    return Ok(len);
+                }
+                let mut data = Vec::with_capacity(count);
                 for _ in 0..count {
-                    self.buffer(0, 1)?;
+                    let bytes = self.buffer(0, 1)?;
+                    data.push(
+                        self.body
+                            .slice_with_length(self.end - bytes.len(), bytes.len()),
+                    );
+                }
+                let layout = self
+                    .rewrite
+                    .as_mut()
+                    .ok_or_else(|| input("missing variadic counts"))?;
+                layout.buffers.truncate(layout.buffers.len() - count);
+                let mut nulls = 0;
+                if !validity.is_empty() && validity.len() < len.div_ceil(8) {
+                    return Err(input("truncated IPC view bitmap"));
+                }
+                for row in 0..len {
+                    if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
+                        nulls += 1;
+                        continue;
+                    }
+                    let bytes = present_bytes(&slots[row * 16..row * 16 + 16], &data)
+                        .map_err(|_| input("invalid IPC byte view"))?;
+                    if matches!(kind, Utf8View) {
+                        std::str::from_utf8(bytes).map_err(|_| input("invalid IPC view UTF-8"))?;
+                    }
+                }
+                if nulls != node.null_count() {
+                    return Err(input("invalid IPC view null count"));
+                }
+                if !skipped {
+                    layout.views.push(layout.leaf, data)?;
                 }
             }
             FixedSizeBinary(width) => {
@@ -786,7 +901,9 @@ impl<'a> BatchLayout<'a> {
                 self.field(child.data_type(), Some(count), skipped)?;
             }
             RunEndEncoded(ends, values) => {
-                self.field(ends.data_type(), None, skipped)?;
+                // Run ends are storage metadata. Only the values contribute
+                // a logical leaf when binding the projected batch.
+                self.field(ends.data_type(), None, true)?;
                 self.field(values.data_type(), None, skipped)?;
             }
             Union(children, mode) => {
@@ -812,6 +929,12 @@ impl<'a> BatchLayout<'a> {
                     .ok_or_else(|| input("invalid IPC scalar layout"))?;
                 self.buffer(len * width, width)?;
             }
+        }
+        if !skipped
+            && !matches!(kind, Struct(_) | List(_) | RunEndEncoded(_, _))
+            && let Some(layout) = &mut self.rewrite
+        {
+            layout.leaf += 1;
         }
         Ok(len)
     }
@@ -840,6 +963,7 @@ fn check_batch(
     batch: ipc::RecordBatch<'_>,
     body: &Buffer,
     layout: &[Arc<Field>],
+    rewrite: Option<&mut ViewLayout>,
     skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
@@ -850,6 +974,7 @@ fn check_batch(
     }
     let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
     let mut check = BatchLayout {
+        rewrite,
         nodes: batch
             .nodes()
             .ok_or_else(|| input("missing IPC field nodes"))?

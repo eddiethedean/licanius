@@ -6,6 +6,8 @@ use arrow_buffer::{
 };
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Schema};
+use licanius_core::SchemaBudget;
+use licanius_core::byte_views::{ImportedBatch, ViewBuffers, present_bytes};
 use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use pyo3::PyResult;
 use std::collections::HashMap;
@@ -54,6 +56,7 @@ fn storage_field(
         return Arc::clone(field);
     }
     let replacement = match field.data_type() {
+        DataType::Utf8View | DataType::BinaryView => Some(DataType::FixedSizeBinary(16)),
         DataType::Utf8 => Some(DataType::Binary),
         DataType::LargeUtf8 => Some(DataType::LargeBinary),
         DataType::Struct(fields) => {
@@ -78,13 +81,49 @@ fn storage_field(
     storage
 }
 
-pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyResult<RecordBatch> {
-    let canonicalize_empty = check_record(&array, schema)?;
+#[cfg(test)]
+fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyResult<ImportedBatch> {
+    import_budgeted(
+        array,
+        schema,
+        SchemaBudget {
+            other_bytes: 0,
+            limit: usize::MAX,
+        },
+    )
+}
+
+pub(super) fn import_budgeted(
+    array: FFI_ArrowArray,
+    schema: &ImportSchema,
+    budget: SchemaBudget,
+) -> PyResult<ImportedBatch> {
+    let mut views = ViewBuffers::default();
+    let (manual, metadata) = check_record(&array, schema)?;
+    // Schema comparison has released its sample before the batch import.
+    // Charge the input-dependent handles against that space and any headroom.
+    let required = budget
+        .other_bytes
+        .checked_add(metadata)
+        .ok_or_else(|| NativeUnsupportedInputError::new_err("view metadata size overflow"))?;
+    if required > budget.limit {
+        return Err(pyo3::Python::attach(|py| {
+            crate::errors::memory_budget_error(py, required, budget.limit)
+        }));
+    }
     let data_type = DataType::Struct(schema.storage.fields().clone());
-    let data = if canonicalize_empty {
+    let data = if manual {
         let owner = Arc::new(array);
         let root = ArrayView::new(&owner).map_err(NativeUnsupportedInputError::new_err)?;
-        import_with_empty_offsets(&root, &data_type, &owner)
+        collect_views(
+            &root,
+            &DataType::Struct(schema.logical.fields().clone()),
+            &owner,
+            &mut 0,
+            &mut views,
+        )
+        .map_err(NativeUnsupportedInputError::new_err)?;
+        import_checked_buffers(&root, &data_type, &owner)
             .map_err(NativeUnsupportedInputError::new_err)?
     } else {
         // SAFETY: preflight checked the layouts, spans and encoded invariants.
@@ -97,7 +136,11 @@ pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyRe
     ensure_nonnull_record_root(&root)?;
     // The root validity and column structure are checked. This conversion
     // preserves the actual column validity and leaves nullability to Licanius.
-    Ok(RecordBatch::from(root))
+    let batch = RecordBatch::from(root);
+    views
+        .bind(&batch)
+        .map_err(|_| NativeUnsupportedInputError::new_err("invalid view layout"))?;
+    Ok(ImportedBatch { batch, views })
 }
 
 // Prefix of the pinned repr(C) FFI_ArrowArray. Its public accessors assume
@@ -306,23 +349,27 @@ impl Validity<'_> {
     }
 }
 
-pub(super) fn check_record(array: &FFI_ArrowArray, schema: &ImportSchema) -> PyResult<bool> {
+pub(super) fn check_record(
+    array: &FFI_ArrowArray,
+    schema: &ImportSchema,
+) -> PyResult<(bool, usize)> {
     check_record_layout(array, &schema.logical).map_err(NativeUnsupportedInputError::new_err)
 }
 
-fn check_record_layout(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
+fn check_record_layout(array: &FFI_ArrowArray, schema: &Schema) -> Check<(bool, usize)> {
+    let mut metadata = 0;
     let root = ArrayView::new(array)?;
     root.shape(1, schema.fields().len(), false)?;
     check_record_nulls(&root)?;
-    let mut canonicalize_empty = false;
+    let mut manual = false;
     for (index, field) in schema.fields().iter().enumerate() {
         let column = root.child(index)?;
         if column.len < root.end {
             return Err("Arrow child does not cover the record span");
         }
-        canonicalize_empty |= check_array(&column, field)?;
+        manual |= check_array(&column, field, &mut metadata)?;
     }
-    Ok(canonicalize_empty)
+    Ok((manual, metadata))
 }
 
 fn check_record_nulls(root: &ArrayView<'_>) -> Check<()> {
@@ -336,7 +383,7 @@ fn check_record_nulls(root: &ArrayView<'_>) -> Check<()> {
     Ok(())
 }
 
-fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {
+fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Check<bool> {
     if let Some(format) = field.metadata().get(FORMAT_METADATA) {
         let layout = ExactLayout::parse(format)?.ok_or("missing compiled exact layout")?;
         array.shape(2, 0, false)?;
@@ -353,15 +400,15 @@ fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {
             array.shape(1, fields.len(), false)?;
             let validity = array.validity()?;
             array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
-            let mut canonicalize_empty = false;
+            let mut manual = false;
             for (index, field) in fields.iter().enumerate() {
                 let child = array.child(index)?;
                 if child.len < array.end {
                     return Err("Arrow struct child does not cover its parent span");
                 }
-                canonicalize_empty |= check_array(&child, field)?;
+                manual |= check_array(&child, field, metadata)?;
             }
-            Ok(canonicalize_empty)
+            Ok(manual)
         }
         DataType::List(field) => {
             array.shape(2, 1, false)?;
@@ -382,7 +429,7 @@ fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {
             if previous > values.len {
                 return Err("Arrow list offset exceeds the child array length");
             }
-            Ok(check_array(&values, field)? || offsets.is_none())
+            Ok(check_array(&values, field, metadata)? || offsets.is_none())
         }
         DataType::Dictionary(key, value) => {
             check_dictionary(*array, key, value)?;
@@ -391,6 +438,46 @@ fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {
         DataType::RunEndEncoded(ends, values) => {
             check_runs(*array, ends.data_type(), values.data_type())?;
             Ok(false)
+        }
+        DataType::Null => {
+            array.shape(0, 0, false)?;
+            array.check_known_nulls(array.len)?;
+            Ok(true)
+        }
+        DataType::FixedSizeBinary(_) => {
+            array.shape(2, 0, false)?;
+            array.checked_value_pointer(primitive_bytes(array, field.data_type())?, 1)?;
+            array.check_known_nulls(
+                array
+                    .validity()?
+                    .map_or(0, |bits| bits.null_count(array.len)),
+            )?;
+            Ok(true)
+        }
+        DataType::BinaryView | DataType::Utf8View => {
+            array.shape(array.raw.n_buffers, 0, false)?;
+            array.checked_value_pointer(array.fixed_width_bytes(16)?, 1)?;
+            array.check_known_nulls(
+                array
+                    .validity()?
+                    .map_or(0, |bits| bits.null_count(array.len)),
+            )?;
+            let sizes = view_sizes(array)?;
+            // Includes each Buffer, its allocation owner and the field entry.
+            *metadata = ViewBuffers::charge(sizes.len())
+                .and_then(|n| n.checked_add(*metadata))
+                .ok_or("view metadata overflow")?;
+            for (index, &size) in sizes.iter().enumerate() {
+                let len = usize::try_from(size).map_err(|_| "negative Arrow view buffer size")?;
+                let ptr = array.buffer(index + 2)?;
+                if len > isize::MAX as usize
+                    || (len != 0 && ptr.is_null())
+                    || ptr.addr().checked_add(len).is_none()
+                {
+                    return Err("invalid Arrow view data buffer");
+                }
+            }
+            Ok(true)
         }
         DataType::Utf8 | DataType::Binary => check_variable::<i32>(array),
         DataType::LargeUtf8 | DataType::LargeBinary => check_variable::<i64>(array),
@@ -467,10 +554,82 @@ where
     Ok(false)
 }
 
-// Used only when an empty array needs its offsets supplied locally. All
+fn view_sizes<'a>(array: &ArrayView<'a>) -> Check<&'a [i64]> {
+    let count = usize::try_from(array.raw.n_buffers)
+        .ok()
+        .and_then(|n| n.checked_sub(3))
+        .ok_or("invalid Arrow view buffer count")?;
+    let sizes = array.buffer(count + 2)?.cast::<i64>();
+    if count == 0 {
+        return Ok(&[]);
+    }
+    if sizes.is_null()
+        || !sizes.is_aligned()
+        || count > isize::MAX as usize / 8
+        || sizes.addr().checked_add(count * 8).is_none()
+    {
+        return Err("invalid Arrow view sizes buffer");
+    }
+    // SAFETY: the C Data producer guarantees the trailing vector contains
+    // one initialized i64 per data buffer. Its pointer and span were checked.
+    Ok(unsafe { slice::from_raw_parts(sizes, count) })
+}
+
+fn collect_views(
+    array: &ArrayView<'_>,
+    kind: &DataType,
+    owner: &Arc<FFI_ArrowArray>,
+    leaf: &mut usize,
+    views: &mut ViewBuffers,
+) -> Check<()> {
+    match kind {
+        DataType::Struct(fields) => {
+            for (i, field) in fields.iter().enumerate() {
+                collect_views(&array.child(i)?, field.data_type(), owner, leaf, views)?;
+            }
+            return Ok(());
+        }
+        DataType::List(field) => {
+            return collect_views(&array.child(0)?, field.data_type(), owner, leaf, views);
+        }
+        DataType::BinaryView | DataType::Utf8View => {
+            let sizes = view_sizes(array)?;
+            let mut buffers = Vec::new();
+            buffers
+                .try_reserve_exact(sizes.len())
+                .map_err(|_| "could not reserve view buffers")?;
+            for (i, &size) in sizes.iter().enumerate() {
+                buffers.push(borrow_buffer(array, i + 2, size as usize, owner)?);
+            }
+            let slots = array.buffer(1)?;
+            let validity = array.validity()?;
+            for row in 0..array.len {
+                if validity.is_some_and(|bits| !bits.is_valid(row)) {
+                    continue;
+                }
+                // SAFETY: preflight checked the full 16-byte stride and span.
+                // Only a present descriptor is required to be initialized.
+                let slot =
+                    unsafe { slice::from_raw_parts(slots.add((array.offset + row) * 16), 16) };
+                let bytes = present_bytes(slot, &buffers).map_err(|_| "invalid Arrow byte view")?;
+                if *kind == DataType::Utf8View {
+                    std::str::from_utf8(bytes).map_err(|_| "invalid UTF-8 in Arrow view")?;
+                }
+            }
+            views
+                .push(*leaf, buffers)
+                .map_err(|_| "could not reserve view table")?;
+        }
+        _ => (),
+    }
+    *leaf += 1;
+    Ok(())
+}
+
+// Import opaque view slots and provide missing empty offsets locally. All
 // other buffers retain the original C owner and are imported at their
 // original addresses, subject to the usual primitive alignment handling.
-fn import_with_empty_offsets(
+fn import_checked_buffers(
     view: &ArrayView<'_>,
     ty: &DataType,
     owner: &Arc<FFI_ArrowArray>,
@@ -483,14 +642,16 @@ fn import_with_empty_offsets(
         builder =
             builder.null_bit_buffer(Some(borrow_buffer(view, 0, view.end.div_ceil(8), owner)?));
     }
+    if *ty == DataType::Null {
+        return Ok(ArrayData::new_null(ty, view.len));
+    }
     if let Ok(count) = view.raw.null_count.try_into() {
         builder = builder.null_count(count);
     }
     match ty {
         DataType::Struct(fields) => {
             for (index, field) in fields.iter().enumerate() {
-                let child =
-                    import_with_empty_offsets(&view.child(index)?, field.data_type(), owner)?;
+                let child = import_checked_buffers(&view.child(index)?, field.data_type(), owner)?;
                 builder = builder.add_child_data(child);
             }
         }
@@ -500,7 +661,7 @@ fn import_with_empty_offsets(
             } else {
                 borrow_buffer(view, 1, (view.end + 1) * size_of::<i32>(), owner)?
             };
-            let child = import_with_empty_offsets(&view.child(0)?, field.data_type(), owner)?;
+            let child = import_checked_buffers(&view.child(0)?, field.data_type(), owner)?;
             builder = builder.add_buffer(offsets).add_child_data(child);
         }
         DataType::Binary | DataType::LargeBinary => {
@@ -516,16 +677,16 @@ fn import_with_empty_offsets(
             let values = view.borrow_child(view.raw.dictionary)?;
             builder = builder
                 .add_buffer(keys)
-                .add_child_data(import_with_empty_offsets(&values, value, owner)?);
+                .add_child_data(import_checked_buffers(&values, value, owner)?);
         }
         DataType::RunEndEncoded(ends, values) => {
             builder = builder
-                .add_child_data(import_with_empty_offsets(
+                .add_child_data(import_checked_buffers(
                     &view.child(0)?,
                     ends.data_type(),
                     owner,
                 )?)
-                .add_child_data(import_with_empty_offsets(
+                .add_child_data(import_checked_buffers(
                     &view.child(1)?,
                     values.data_type(),
                     owner,

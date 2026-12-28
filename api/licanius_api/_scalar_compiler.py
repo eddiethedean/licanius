@@ -4,12 +4,12 @@ from collections.abc import Callable
 from enum import Enum, EnumType, Flag
 
 from ._types import (
-    Binary, Contains, Email, EndsWith, ExactByteLength, ExactLength, LargeBinary,
+    Binary, BinaryView, Utf8View, Contains, Email, EndsWith, ExactByteLength, ExactLength, LargeBinary,
     LargeUtf8, MaxByteLength, MaxLength, MinByteLength, MinLength, NotBlank,
     OneOf, Pattern, SchemaError, StartsWith, Url, Utf8, Uuid, _Length, _Literal,
 )
 
-VARIABLE = (Utf8, LargeUtf8, Binary, LargeBinary)
+VARIABLE = (Utf8, LargeUtf8, Utf8View, Binary, LargeBinary, BinaryView)
 _LENGTH_RULES = {
     MinLength: ("min_length",), MaxLength: ("max_length",),
     ExactLength: ("min_length", "max_length"), MinByteLength: ("min_byte_length",),
@@ -74,9 +74,9 @@ def _membership(
     if not 1 <= len(values) <= 4096:
         raise SchemaError("OneOf requires 1 through 4096 allowed values")
     expected = (
-        str if primitive in {"Utf8", "LargeUtf8"} else
-        bytes if primitive in {"Binary", "LargeBinary"} else
-        float if primitive in {"Float32", "Float64"} else
+        str if primitive in {"Utf8", "LargeUtf8", "Utf8View"} else
+        bytes if primitive in {"Binary", "LargeBinary", "BinaryView"} or primitive.startswith("FixedSizeBinary:") else
+        float if primitive in {"Float16", "Float32", "Float64"} else
         bool if primitive == "Bool" else int
     )
     payload = 0

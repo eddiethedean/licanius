@@ -3,6 +3,7 @@ mod reduction;
 pub(crate) mod text;
 
 use crate::CoreError;
+use crate::byte_views::{ScanBatch, ViewBuffers};
 use crate::dictionary_cache::DictionaryCache;
 use crate::report::Accumulator;
 use crate::report_prefix::PrefixFill;
@@ -180,13 +181,32 @@ impl<'schema> ArrowExecution<'schema> {
         })
     }
 
+    // The importer reserves these handles after dropping the schema sample.
+    // A stream retains only the peak of the two phases and of all batches.
+    fn account_view_buffers(&mut self, views: &ViewBuffers) -> Result<(), CoreError> {
+        let peak = self.plan.schema_bytes.max(views.metadata_bytes()?);
+        self.plan.required_bytes = self
+            .plan
+            .required_bytes
+            .checked_add(peak - self.plan.schema_bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.plan.schema_bytes = peak;
+        Ok(())
+    }
+
     pub fn plan(&self) -> WorkspacePlan {
         self.plan
     }
 
     /// Scans a matching batch. An error ends the run.
     pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
-        self.add_batch_with_layout(batch, BatchLayout::Native)
+        self.add_batch_with_layout(
+            ScanBatch {
+                batch,
+                views: &ViewBuffers::default(),
+            },
+            BatchLayout::Native,
+        )
     }
 
     /// Scan a C Data batch after its external schema and buffers have been checked.
@@ -199,12 +219,22 @@ impl<'schema> ArrowExecution<'schema> {
     /// ```
     #[doc(hidden)]
     pub fn add_imported_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
-        self.add_batch_with_layout(batch, BatchLayout::Imported)
+        self.add_imported_views(batch, &ViewBuffers::default())
+    }
+
+    #[doc(hidden)]
+    pub fn add_imported_views(
+        &mut self,
+        batch: &RecordBatch,
+        views: &ViewBuffers,
+    ) -> Result<(), CoreError> {
+        self.account_view_buffers(views)?;
+        self.add_batch_with_layout(ScanBatch { batch, views }, BatchLayout::Imported)
     }
 
     fn add_batch_with_layout(
         &mut self,
-        batch: &RecordBatch,
+        batch: ScanBatch<'_>,
         layout: BatchLayout,
     ) -> Result<(), CoreError> {
         self.check_active()?;
@@ -221,16 +251,16 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    fn scan_batch(&mut self, batch: &RecordBatch, layout: BatchLayout) -> Result<(), CoreError> {
+    fn scan_batch(&mut self, batch: ScanBatch<'_>, layout: BatchLayout) -> Result<(), CoreError> {
         let schema = self.schema;
-        let final_rows = self.total.preflight_batch(schema, batch, layout)?;
+        let final_rows = self.total.preflight_batch(schema, batch.batch, layout)?;
         let rows = batch.num_rows();
         if rows == 0 {
             return Ok(());
         }
         let active = active_partitions(
             schema,
-            batch,
+            batch.batch,
             usize::from(self.max_workers),
             self.total.summary.is_some(),
         )?;
@@ -261,7 +291,7 @@ impl<'schema> ArrowExecution<'schema> {
                 })?;
             reduction.merge_partitions(active, partitions, &mut self.fill, &mut self.total)?;
         }
-        self.scan_predicates(batch, &[], row_base)?;
+        self.scan_predicates(batch.batch, batch.views, &[], row_base)?;
         self.total.rows_examined = final_rows;
         self.effective_workers = self
             .effective_workers
@@ -274,10 +304,12 @@ impl<'schema> ArrowExecution<'schema> {
     pub fn add_text_batch(
         &mut self,
         batch: &RecordBatch,
+        views: &ViewBuffers,
         mapped: &[Option<crate::PrimitiveType>],
     ) -> Result<(), CoreError> {
         self.check_active()?;
         self.failed = true;
+        self.account_view_buffers(views)?;
         let rows = batch.num_rows();
         let base = self.total.rows_examined;
         let final_rows = base
@@ -303,14 +335,26 @@ impl<'schema> ArrowExecution<'schema> {
                 )?
             };
             if active == 1 {
-                text::scan(self.schema, batch, mapped, 0..rows, &mut self.total)?;
+                text::scan(
+                    self.schema,
+                    ScanBatch { batch, views },
+                    mapped,
+                    0..rows,
+                    &mut self.total,
+                )?;
             } else {
                 let partitions = &mut self.partitions[..active];
                 let schema = self.schema;
                 self.executor
                     .for_each_partition(active, partitions, |index, local| {
                         local.reset(base, remaining);
-                        text::scan(schema, batch, mapped, partition(rows, active, index), local)
+                        text::scan(
+                            schema,
+                            ScanBatch { batch, views },
+                            mapped,
+                            partition(rows, active, index),
+                            local,
+                        )
                     })?;
                 for local in partitions {
                     self.total.merge(local)?;
@@ -318,7 +362,7 @@ impl<'schema> ArrowExecution<'schema> {
             }
             self.effective_workers = self.effective_workers.max(active as u8);
         }
-        self.scan_predicates(batch, mapped, base)?;
+        self.scan_predicates(batch, views, mapped, base)?;
         self.total.rows_examined = final_rows;
         self.failed = false;
         Ok(())
@@ -327,6 +371,7 @@ impl<'schema> ArrowExecution<'schema> {
     fn scan_predicates(
         &mut self,
         batch: &RecordBatch,
+        views: &ViewBuffers,
         mapped: &[Option<crate::PrimitiveType>],
         row_base: u64,
     ) -> Result<(), CoreError> {
@@ -337,6 +382,7 @@ impl<'schema> ArrowExecution<'schema> {
         for index in 0..batch.num_rows() {
             let row = crate::predicate::arrow::Row {
                 columns: batch.columns(),
+                views,
                 schema: self.schema,
                 index,
                 mapped,

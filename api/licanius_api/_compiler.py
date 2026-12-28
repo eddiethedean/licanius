@@ -19,6 +19,9 @@ from ._types import (
     Eq,
     ExactByteLength,
     ExactLength,
+    FixedSizeBinary,
+    Float16,
+    Null,
     Float32,
     Float64,
     Ge,
@@ -108,7 +111,9 @@ def _bound_items(
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) is not Component and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) is FixedSizeBinary and annotation is not bytes:
+            raise SchemaError("FixedSizeBinary must annotate bytes")
+        elif type(item) not in (FixedSizeBinary, Component) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -162,13 +167,14 @@ def _float_endpoint(value: object, name: str, primitive: type[object]) -> float:
         raise SchemaError(f"{name} bounds require an exact Python int or float")
     if not math.isfinite(result):
         raise SchemaError(f"{name} bound must be finite")
-    if primitive is Float32:
+    if primitive in (Float16, Float32):
+        fmt = "!e" if primitive is Float16 else "!f"
         try:
-            narrowed = struct.unpack("!f", struct.pack("!f", result))[0]
+            narrowed = struct.unpack(fmt, struct.pack(fmt, result))[0]
         except OverflowError as error:
-            raise SchemaError(f"{name} bound is outside the Float32 domain") from error
+            raise SchemaError(f"{name} bound is outside the {primitive.__name__} domain") from error
         if narrowed != result:
-            raise SchemaError(f"{name} bound is not exactly representable as Float32")
+            raise SchemaError(f"{name} bound is not exactly representable as {primitive.__name__}")
     return result
 
 
@@ -187,9 +193,16 @@ _NumericBound = tuple[int | float, bool]
 def _compile_field(
     name: str, primitive: object, nullable: bool, metadata: list[object],
 ) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
+    widths = [rule.byte_width for rule in metadata if isinstance(rule, FixedSizeBinary)]
+    if widths and (primitive is not Binary or len(widths) != 1):
+        raise SchemaError("FixedSizeBinary requires a single width on bytes")
+    if primitive is Null:
+        if any(type(rule) is not Nullable for rule in metadata):
+            raise SchemaError("Null fields cannot have value rules")
+        return "Null", nullable, None, None, ()
     if not isinstance(primitive, type) or not any(
         primitive is kind for kind in (
-            UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE,
+            UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float16, Float32, Float64, Bool, *VARIABLE,
         )
     ):
         raise SchemaError(f"field {name!r} uses an unsupported scalar annotation")
@@ -197,7 +210,8 @@ def _compile_field(
     if primitive in VARIABLE:
         if any(isinstance(rule, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)) for rule in metadata):
             raise SchemaError("text and binary fields do not support numeric rules")
-        return primitive.__name__, nullable, None, None, ()
+        kind = f"FixedSizeBinary:{widths[0]}" if widths else primitive.__name__
+        return kind, nullable, None, None, ()
 
     lower: _NumericBound | None = None
     upper: _NumericBound | None = None
@@ -207,7 +221,7 @@ def _compile_field(
         nonlocal lower
         if primitive is Bool:
             raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
-        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float16, Float32, Float64) else _int_endpoint(value, primitive, name)
         if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
             lower = (endpoint, inclusive)
 
@@ -215,7 +229,7 @@ def _compile_field(
         nonlocal upper
         if primitive is Bool:
             raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
-        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float16, Float32, Float64) else _int_endpoint(value, primitive, name)
         if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
             upper = (endpoint, inclusive)
 
@@ -224,7 +238,7 @@ def _compile_field(
             if kind == "multiple_of" or type(value) is not bool:
                 raise SchemaError(f"Bool field {name!r} supports only exact Eq(bool) and Ne(bool)")
             endpoint: int | float | bool = value
-        elif primitive in (Float32, Float64):
+        elif primitive in (Float16, Float32, Float64):
             endpoint = _float_endpoint(value, name, primitive)
         else:
             endpoint = _int_endpoint(value, primitive, name)
@@ -270,7 +284,7 @@ def _compile_field(
             raise SchemaError(f"Eq for field {name!r} conflicts with its upper bound")
         if "multiple_of" in compiled_rules:
             divisor = compiled_rules["multiple_of"]
-            if primitive in (Float32, Float64):
+            if primitive in (Float16, Float32, Float64):
                 numerator, denominator = float(equal).as_integer_ratio()
                 divisor_numerator, divisor_denominator = float(divisor).as_integer_ratio()
                 divisible = (numerator * divisor_denominator) % (denominator * divisor_numerator) == 0
@@ -283,7 +297,7 @@ def _compile_field(
     if "multiple_of" in compiled_rules and lower is not None and upper is not None and lower == upper:
         only = lower[0]
         divisor = compiled_rules["multiple_of"]
-        if primitive in (Float32, Float64):
+        if primitive in (Float16, Float32, Float64):
             numerator, denominator = float(only).as_integer_ratio()
             divisor_numerator, divisor_denominator = float(divisor).as_integer_ratio()
             divisible = (numerator * divisor_denominator) % (denominator * divisor_numerator) == 0

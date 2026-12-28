@@ -1,5 +1,5 @@
 //! Bounded, globally ordered diagnostic reconstruction after parallel Arrow scans.
-use arrow_array::{Array, RecordBatch};
+use arrow_array::Array;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::mem::size_of;
@@ -100,7 +100,7 @@ impl PrefixFill {
     pub(crate) fn append(
         &mut self,
         schema: &CompiledSchema,
-        batch: &RecordBatch,
+        batch: crate::byte_views::ScanBatch<'_>,
         partition: ReportPartition,
         accumulator: &mut Accumulator,
         quota: usize,
@@ -134,6 +134,7 @@ impl PrefixFill {
                     .div_ceil(2)
             && (0..fields).all(|index| {
                 schema.arrow_storage(index) == ArrowStorage::Flat
+                    && !schema.fields()[index].primitive.arrow_only()
                     && !schema.fields()[index].primitive.is_variable()
                     && schema.scalar_rules(index).is_none()
                     && schema.exact_rules(index).is_none()
@@ -236,7 +237,7 @@ impl FailureCursor {
     fn seek(
         &mut self,
         schema: &CompiledSchema,
-        batch: &RecordBatch,
+        batch: crate::byte_views::ScanBatch<'_>,
         index: usize,
         limit: usize,
         scratch: &mut PatternScratch,
@@ -266,10 +267,14 @@ impl FailureCursor {
                 }
             }
             ArrowStorage::Flat
-                if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
+                if field.primitive.arrow_only()
+                    || field.primitive.is_variable()
+                    || compiled.scalar_rules().is_some() =>
             {
                 let view = ScalarView::new(array, field.primitive)?;
-                self.find_cell(row..limit, |pos| view.extended_code(compiled, pos, scratch))?;
+                self.find_cell(row..limit, |pos| {
+                    view.extended_code(compiled, pos, scratch, batch.views.get(array))
+                })?;
             }
             ArrowStorage::Flat => {
                 return self.seek_flat(array, field, index, schema.prepared_rules()[index], limit);

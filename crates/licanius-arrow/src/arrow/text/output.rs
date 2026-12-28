@@ -117,14 +117,15 @@ impl<'py> Table<'py> {
         py: Python<'py>,
         schema: &CompiledSchema,
         mapping: &[Option<PrimitiveType>],
-        input: &RecordBatch,
+        input: &licanius_core::byte_views::ImportedBatch,
     ) -> PyResult<()> {
         let arrays = PyList::empty(py);
         let array_type = self.arrow.getattr("Array")?;
         for (index, source) in mapping.iter().enumerate() {
+            let buffers = input.views.get(input.column(index).as_ref());
             let input = input.column(index);
             let column = if source.is_some() {
-                py.detach(|| convert_column(schema, index, input))
+                py.detach(|| convert_column(schema, index, input, buffers))
                     .map_err(|err| match err {
                         CoreError::Reservation(_) => {
                             PyMemoryError::new_err("could not allocate Arrow output buffer")

@@ -42,7 +42,7 @@ from ._reports import (
 )
 from ._schema import CompiledSchema, ValidationModel
 from ._settings import ArrowSettings, JsonSettings, RecordsSettings
-from ._types import LargeUtf8
+from ._types import LargeUtf8, Utf8View
 
 if TYPE_CHECKING:
     from ._compiled import FieldBinding, NodeBinding, StructBinding, WireMode
@@ -480,9 +480,31 @@ def _settings_key(settings: object) -> object:
     )
 
 
+@lru_cache(maxsize=64)
+def _arrow_only_path(root: StructBinding) -> tuple[str, ...] | None:
+    from ._compiler import _bound_items
+    from ._types import BinaryView, FixedSizeBinary, Float16, Null
+
+    for field in root.active:
+        node = field.node
+        while node.item is not None:
+            node = node.item
+        if node.struct is not None:
+            child = _arrow_only_path(node.struct)
+            if child:
+                return (field.name, *child)
+        else:
+            kind, _, rules = _bound_items(node.annotation, typed_dict_required=True if root.typed_dict else None)
+            if kind in (BinaryView, Utf8View, Float16, Null) or any(type(r) is FixedSizeBinary for r in rules):
+                return (field.name,)
+    return None
+
+
 def _prepare_operation(
     schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
 ) -> Prepared | UnsupportedReason:
+    if adapter != "arrow" and schema._family == "arrow" and (path := _arrow_only_path(schema._binding)):
+        return _reason(adapter, req.operation, "arrow_only_scalar", path)
     if adapter in ("records", "columns"):
         return prepare_records(schema, settings, req, single=single, adapter=adapter)
     if adapter == "json":
@@ -1461,8 +1483,10 @@ def prepare_arrow(
         if None in descriptors:
             keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
             descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
-        large = {LargeUtf8: "LargeUtf8"}
+        large = {LargeUtf8: "LargeUtf8", Utf8View: "Utf8View"}
         layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
+    if normalize and schema._family == "arrow" and (path := _arrow_only_path(root)):
+        return _reason(adapter, op, "arrow_scalar_output", path)
     ordered = bool(schema._dataset_rules)
     common = {"max_errors": req.cap, "memory_budget": req.budget}
     if metadata:

@@ -27,6 +27,7 @@ pub struct Contract {
     pub bindings: Bindings,
     pub physical_names: Vec<String>,
     pub unsupported: Option<Unsupported>,
+    pub output_unsupported: Option<Unsupported>,
     pub table_unsupported: Option<Unsupported>,
     pub host: HostPlan,
 }
@@ -80,6 +81,7 @@ struct Builder<'a, 'b> {
     embedded: Option<Unsupported>,
     inside_embedded: bool,
     unsupported: Option<Unsupported>,
+    output_unsupported: Option<Unsupported>,
     table_unsupported: Option<Unsupported>,
     host_bindings: HashMap<usize, Bindings>,
     record_unsupported: Option<Unsupported>,
@@ -146,6 +148,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         embedded: None,
         inside_embedded: false,
         unsupported: None,
+        output_unsupported: None,
         table_unsupported: None,
         host_bindings: HashMap::new(),
         record_unsupported: None,
@@ -220,6 +223,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         bindings,
         physical_names: builder.physical_names,
         unsupported: builder.unsupported,
+        output_unsupported: builder.output_unsupported,
         table_unsupported: builder.table_unsupported,
         host,
     })
@@ -245,7 +249,8 @@ fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result
         return Ok(true);
     }
     Ok(match tag(kind)? {
-        "largeutf8" | "largebinary" | "decimal32" | "decimal64" => true,
+        "float16" | "null" | "utf8view" | "binaryview" | "fixedsizebinary" | "largeutf8"
+        | "largebinary" | "decimal32" | "decimal64" => true,
         "decimal128" => narrow::<u8>(required(kind, "precision")?)? > 38 || arrow_decimal,
         "decimal256" => narrow::<u8>(required(kind, "precision")?)? <= 38 || arrow_decimal,
         _ => false,
@@ -602,6 +607,17 @@ impl Builder<'_, '_> {
                 let primitive = if exact.is_some() {
                     // The shared compiler reserves Int32 slots for its exact kernels.
                     PrimitiveType::Int32
+                } else if kind == "fixedsizebinary" {
+                    keys(entry, &["kind", "byte_width"], &[])?;
+                    let width = &entry["byte_width"];
+                    if tag(object(width)?)? != "i64" {
+                        return Err(schema("expected i64 byte width"));
+                    }
+                    let width = narrow::<i32>(width)?;
+                    if width < 0 {
+                        return Err(schema("negative byte width"));
+                    }
+                    PrimitiveType::FixedSizeBinary(width)
                 } else {
                     keys(entry, &["kind"], &["annotation"])?;
                     if let Some(label) = entry.get("annotation") {
@@ -653,6 +669,15 @@ impl Builder<'_, '_> {
                             );
                         }
                     }
+                    if primitive.arrow_only() {
+                        Self::reject_host(&mut self.record_unsupported, "arrow_only_scalar", path);
+                        Self::reject_host(&mut self.json_unsupported, "arrow_only_scalar", path);
+                        Self::reject_host(
+                            &mut self.output_unsupported,
+                            "arrow_scalar_output",
+                            path,
+                        );
+                    }
                     // Record inputs carry logical values independently of Arrow storage.
                     if storage != ArrowStorage::Flat {
                         Self::reject_host(&mut self.json_unsupported, "encoded_json_field", path);
@@ -665,7 +690,10 @@ impl Builder<'_, '_> {
                             || exact.is_some()
                             || matches!(
                                 primitive,
-                                PrimitiveType::LargeBinary | PrimitiveType::LargeUtf8
+                                PrimitiveType::LargeBinary
+                                    | PrimitiveType::LargeUtf8
+                                    | PrimitiveType::Utf8View
+                                    | PrimitiveType::BinaryView
                             ))
                     {
                         self.table_unsupported = Some(Unsupported {

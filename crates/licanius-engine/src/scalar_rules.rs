@@ -185,6 +185,13 @@ impl ScalarRules {
         if !decl.length.valid() || !decl.byte_length.valid() {
             return Err("invalid or contradictory length bounds".into());
         }
+        if let ScalarType::FixedSizeBinary(width) = ty
+            && (width < 0
+                || decl.length.min.is_some_and(|min| min > width as u64)
+                || decl.length.max.is_some_and(|max| max < width as u64))
+        {
+            return Err("length constraints conflict with fixed binary width".into());
+        }
         if ty.is_text() {
             let min_chars = decl.length.min.unwrap_or(0).max(u64::from(decl.not_blank));
             let max_chars = decl.length.max.unwrap_or(u64::MAX);
@@ -328,7 +335,13 @@ impl ScalarRules {
 
     /// Checks binary length and membership. Other field kinds return `TypeMismatch`.
     pub fn check_binary(&self, value: &[u8]) -> Option<ErrorCode> {
-        if !matches!(self.primitive, ScalarType::Binary | ScalarType::LargeBinary) {
+        if !matches!(
+            self.primitive,
+            ScalarType::Binary
+                | ScalarType::LargeBinary
+                | ScalarType::FixedSizeBinary(_)
+                | ScalarType::BinaryView
+        ) {
             return Some(ErrorCode::TypeMismatch);
         }
         self.length.check(value.len() as u64, false).or_else(|| {
@@ -499,7 +512,12 @@ impl Member {
         use ScalarType::*;
         use ScalarValue::*;
         match (ty, self) {
-            (Utf8 | LargeUtf8, Self::Text(_)) | (Binary | LargeBinary, Self::Binary(_)) => true,
+            (FixedSizeBinary(w), Self::Binary(bytes)) => bytes.len() == w as usize,
+            (Float16, Self::Scalar(Float(v))) => {
+                v.is_finite() && half::f16::from_f64(*v).to_f64() == *v
+            }
+            (Utf8 | LargeUtf8 | Utf8View, Self::Text(_))
+            | (Binary | LargeBinary | BinaryView, Self::Binary(_)) => true,
             (UInt8, Self::Scalar(Unsigned(value))) => u8::try_from(*value).is_ok(),
             (UInt16, Self::Scalar(Unsigned(value))) => u16::try_from(*value).is_ok(),
             (UInt32, Self::Scalar(Unsigned(value))) => u32::try_from(*value).is_ok(),
