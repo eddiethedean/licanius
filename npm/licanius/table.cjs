@@ -46,12 +46,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(budget) || budget > options.maxIpcBytes) throw exceeds('maxIpcBytes');
   };
   const boundedInteger = value => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff;
-  const known = new Set([Type.Null, Type.FixedSizeBinary, Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
+  const known = new Set([Type.Null, Type.FixedSizeBinary, Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List,
+    Type.Map, Type.FixedSizeList, Type.LargeList, Type.Union]);
   // These producer types can be described by the IPC schema writer.
   // They cannot supply values to the initial JS table validation route.
   const metadataOnly = new Set([Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
-    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList,
-    Type.LargeList, Type.LargeBinary, Type.BinaryView, Type.Utf8View, Type.Union]);
+    Type.Duration, Type.Interval, Type.Decimal, Type.LargeBinary, Type.BinaryView, Type.Utf8View]);
   const sameType = (actual, expected) => {
     if (actual === expected) return true;
     if (actual.typeId !== expected.typeId) return false;
@@ -120,7 +120,9 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     }
     charge(256 + align8(Buffer.byteLength(field.name) + 5));
     metadata(field.metadata);
-    if (type.typeId === Type.List && type.children.length !== 1) throw malformed();
+    if ([Type.List, Type.LargeList, Type.FixedSizeList, Type.Map].includes(type.typeId)
+      && type.children.length !== 1) throw malformed();
+    if (type.typeId === Type.FixedSizeList && !boundedInteger(type.listSize)) throw malformed();
     if (type.typeId !== Type.Dictionary) {
       for (const child of type.children ?? []) {
         if (!inspectField(child, depth + 1)) readable = false;
@@ -228,6 +230,10 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       const sparse = kind === Type.Union && type.mode === UnionMode.Sparse;
       if (kind === Type.Union && (!(data.typeIds instanceof Int8Array) || data.typeIds.length < length
         || (!sparse && (!(data.valueOffsets instanceof Int32Array) || data.valueOffsets.length < length)))) throw malformed();
+      if (kind === Type.Union) {
+        checkUnion(data);
+        if (write) charge(align8(length) + (sparse ? 0 : align8(length * 4)));
+      }
       for (const [i, child] of data.children.entries()) {
         let expected = length;
         if (kind === Type.FixedSizeList) expected *= type.listSize;

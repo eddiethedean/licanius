@@ -33,8 +33,8 @@ FieldDeclaration: TypeAlias = tuple[
 ]
 StorageDeclaration: TypeAlias = tuple[str, str] | None
 ScalarNode: TypeAlias = tuple[Literal["scalar"], int]
-ListNode: TypeAlias = tuple[Literal["list"], int | None, int | None, "NullableNode"]
-StructNode: TypeAlias = tuple[Literal["struct"], tuple[tuple[str, "NullableNode"], ...]]
+ListNode: TypeAlias = tuple[Literal["list"], int | None, int | None, "NullableNode"] | tuple[Literal["list"], int | None, int | None, "NullableNode", str, int | tuple[bool, bool] | None]
+StructNode: TypeAlias = tuple[Literal["struct"], tuple[tuple[str, "NullableNode"], ...]] | tuple[Literal["struct"], tuple[tuple[str, "NullableNode"], ...], bool, tuple[int, ...]]
 NullableNode: TypeAlias = tuple[Literal["nullable"], bool, ScalarNode | ListNode | StructNode]
 JsonBinding: TypeAlias = tuple[
     bool, tuple[tuple[tuple[str, ...], str | None], ...], tuple[tuple[str, bool], ...]

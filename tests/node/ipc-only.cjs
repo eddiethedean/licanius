@@ -1350,3 +1350,11 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
     }
   }
 }
+
+for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'sparse', 'replay']) {
+  const file = ext => readFileSync(join(process.argv[2], 'phase18-' + name + ext));
+  const model = loadContract(file('.json'));
+  const input = file('.arrow');
+  assert.equal(model.checkSchemaIpc(input).valid, true);
+  assert.equal(model.validateIpc(input).stage, 'data');
+}

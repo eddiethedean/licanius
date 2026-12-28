@@ -436,6 +436,7 @@ impl NestedRows<'_> {
             fields,
             lookup,
             max_key_chars,
+            ..
         } = node
         else {
             return Err(internal_error("expected a compiled nested struct"));
@@ -849,6 +850,7 @@ impl NestedRows<'_> {
                 minimum,
                 maximum,
                 item,
+                ..
             } => {
                 let Ok(list) = value.cast_exact::<PyList>() else {
                     workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;

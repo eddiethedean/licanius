@@ -8,6 +8,7 @@ import typing
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, cast, get_args, get_origin
 
+from . import _collections as layouts
 from ._annotations import _is_typed_dict
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel, _family_of
@@ -25,6 +26,7 @@ class NodeBinding:
     struct: StructBinding | None = None
     nullable: bool = False
     annotation: object = None
+    synthetic: bool = False
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -111,6 +113,7 @@ class _Binder:
         self.active: set[int] = set()
         self.enum_rules: dict[object, object] = {}
         self.annotations: dict[int, dict[str, object]] = {}
+        self.collection_edges = 0
 
     def snapshot_rule(self, rule: object) -> object:
         from ._scalar_compiler import _enum_members
@@ -138,6 +141,13 @@ class _Binder:
             metadata = [self.snapshot_rule(rule) for rule in args[1:]]
             if primitive is not args[0] or any(a is not b for a, b in zip(metadata, args[1:])):
                 return Annotated[(primitive, *metadata)]
+        elif origin in layouts.LAYOUTS:
+            self.collection_edges += len(args)
+            if self.collection_edges > 4096:
+                raise SchemaError("nested schema exceeds the 4096-node limit")
+            if origin in layouts.UNIONS and not 1 <= len(args) <= 128:
+                raise SchemaError("unions require 1..128 variants")
+            return GenericAlias(origin, tuple(self.snapshot(arg) for arg in args))
         elif origin is list and len(args) == 1:
             child = self.snapshot(args[0])
             if child is not args[0]:
@@ -165,7 +175,23 @@ class _Binder:
         if depth > _MAX_DEPTH:
             raise SchemaError(f"nested schema exceeds the {_MAX_DEPTH}-level depth limit")
         primitive, nullable = _strip(annotation)
-        if get_origin(primitive) is list:
+        origin = get_origin(primitive)
+        if origin in (*layouts.UNIONS, layouts.Map):
+            from ._compiler import _bound_items, variant
+            args = get_args(primitive)
+            mapping = origin is layouts.Map
+            names = ("key", "value") if mapping else tuple(variant(_bound_items(a)[2]).name for a in args)
+            fields = tuple(
+                FieldBinding(name, i, True, None, (), False, None, self.node(arg, depth + 1 + mapping),
+                             None, False, _family_of(arg))
+                for i, (name, arg) in enumerate(zip(names, args))
+            )
+            binding = _finish(origin.__name__, None, fields, "forbid", False)
+            if mapping:
+                return NodeBinding("list", item=NodeBinding("struct", struct=binding, synthetic=True),
+                                   nullable=nullable, annotation=annotation)
+            return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation, synthetic=True)
+        if origin in (list, *layouts.LISTS):
             args = get_args(primitive)
             if len(args) != 1:
                 raise SchemaError("nested lists require exactly one item annotation")

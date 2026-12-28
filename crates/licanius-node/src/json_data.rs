@@ -310,6 +310,7 @@ impl Parser<'_, '_, '_> {
                 minimum,
                 maximum,
                 item,
+                ..
             } if self.reader.peek() == Some(b'[') => {
                 let mut closed = self.reader.begin_array(&mut self.workspace, depth)?;
                 let mut len = 0;

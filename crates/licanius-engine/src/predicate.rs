@@ -147,11 +147,13 @@ impl Plan {
                 (&mut plan.row, root)
             } else {
                 let (steps, list) = resolve(nested, root, &path)?;
-                let Node::List { item, .. } = list else {
+                let Node::List { item, layout, .. } = list else {
                     return Err("item predicate scope must be a standard list");
                 };
                 let (item, _) = unwrap(item);
-                if !matches!(item, Node::Struct { .. }) {
+                if matches!(layout, crate::nested::ListLayout::Map { .. })
+                    || !matches!(item, Node::Struct { union: None, .. })
+                {
                     return Err("item predicate scope must contain structs");
                 }
                 let key = steps.iter().map(|step| Segment::Field(step.name)).collect();
@@ -443,7 +445,13 @@ fn resolve<'a>(
     let mut node = record.ok_or("predicate path crosses a non-struct field")?;
     let mut steps = Vec::with_capacity(path.len());
     for segment in path {
-        let Node::Struct { fields, lookup, .. } = node else {
+        let Node::Struct {
+            fields,
+            lookup,
+            union: None,
+            ..
+        } = node
+        else {
             return Err("predicate paths may traverse only structs");
         };
         let index = *lookup.get(*segment).ok_or("unknown predicate field path")?;

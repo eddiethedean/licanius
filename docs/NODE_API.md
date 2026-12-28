@@ -119,6 +119,14 @@ Invalid declarations or options, malformed input encountered during a scan and e
 
 Numeric options use nonnegative safe integers within the native range. Unknown options throw. Set `maxErrors: 0` for counts only. `managedBytes` covers managed scratch and bounded diagnostic work. Account separately for caller data, JavaScript allocations, returned objects, serialization and copying. Arrow reports expose `encodedIpcBytes`, `copiedIpcBytes`, `alignmentCopyUpperBoundBytes` and `decoderPeakUpperBoundBytes`. These figures do not measure process RSS.
 
+### Arrow collections in development
+
+The working branch adds `lc.largeList(item)`, `lc.fixedSizeList(item, width)`, `lc.listView(item)`, `lc.largeListView(item)` and `lc.map(key, value, { keysSorted, uniqueKeys })`. Both map options default to false. `lc.Infer` preserves the order of map entries as an array of pairs.
+
+Pass ordered triples to `lc.sparseUnion` or `lc.denseUnion`. For example, `lc.denseUnion([[7, 'qty', lc.int32()], [2, 'label', lc.string()]])` infers values with correlated `typeId`, `name` and `value` properties. Apply `.nullable()` to the union to accept null selections.
+
+Use `checkSchemaIpc` or `validateIpc` for all seven layouts. `validateTable` supports the five non-view layouts with Arrow JS 21.2.0. Both validation routes accept [`maxLogicalVisits`](guide/MIGRATIONS.md#arrow-collections-in-development). The new declarations support strict validation only.
+
 ### Estimate before reading
 
 Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC only). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.

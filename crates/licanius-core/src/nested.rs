@@ -8,8 +8,8 @@ use crate::{CompiledSchema, CoreError};
 use licanius_engine::nested::LogicalSchema;
 
 pub use licanius_engine::nested::{
-    CapturedName, Field, MAX_DESCRIPTOR_DEPTH, MAX_SCHEMA_DEPTH, NestedIssue, Node, PATH_BYTES,
-    Segment,
+    CapturedName, Field, ListLayout, MAX_DESCRIPTOR_DEPTH, MAX_SCHEMA_DEPTH, NestedIssue, Node,
+    PATH_BYTES, Segment, UnionLayout,
 };
 
 pub struct NestedSchema {
@@ -152,6 +152,26 @@ impl ArrowDefinitions<'_> {
         }
         let data_type = match node.as_ref() {
             Node::Nullable { inner, .. } => self.data_type(inner)?,
+            Node::Struct {
+                fields,
+                union: Some(u),
+                ..
+            } => {
+                let children = fields
+                    .iter()
+                    .map(|f| self.field(&self.names[f.name_id as usize], &f.node))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let children = arrow_schema::UnionFields::try_new(u.ids.iter().copied(), children)
+                    .map_err(|_| CoreError::InvalidOption("invalid union IDs"))?;
+                ArrowDataType::Union(
+                    children,
+                    if u.dense {
+                        arrow_schema::UnionMode::Dense
+                    } else {
+                        arrow_schema::UnionMode::Sparse
+                    },
+                )
+            }
             Node::Struct { fields, .. } => ArrowDataType::Struct(
                 fields
                     .iter()
@@ -164,7 +184,24 @@ impl ArrowDefinitions<'_> {
                     .collect::<Result<Vec<_>, _>>()?
                     .into(),
             ),
-            Node::List { item, .. } => ArrowDataType::List(self.field("item", item)?),
+            Node::List { layout, item, .. } => {
+                let child = self.field(
+                    if matches!(layout, ListLayout::Map { .. }) {
+                        "entries"
+                    } else {
+                        "item"
+                    },
+                    item,
+                )?;
+                match *layout {
+                    ListLayout::List => ArrowDataType::List(child),
+                    ListLayout::Large => ArrowDataType::LargeList(child),
+                    ListLayout::Fixed(w) => ArrowDataType::FixedSizeList(child, w),
+                    ListLayout::View => ArrowDataType::ListView(child),
+                    ListLayout::LargeView => ArrowDataType::LargeListView(child),
+                    ListLayout::Map { sorted, .. } => ArrowDataType::Map(child, sorted),
+                }
+            }
             Node::Scalar { index, .. } => self
                 .compiled
                 .field(*index)

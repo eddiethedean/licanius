@@ -14,6 +14,7 @@ export interface ValidationOptions {
   memoryBudgetBytes?: number;
   maxIpcBytes?: number;
   maxBatches?: number;
+  maxLogicalVisits?: number;
   summarize?: boolean;
 }
 
@@ -303,6 +304,25 @@ export namespace lc {
   function dayTimeInterval(): Interval<readonly [bigint,bigint]>;
   function monthDayNanoInterval(): Interval<readonly [bigint,bigint,bigint]>;
   function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>,AliasValue<S>>;
+  const largeList: typeof list, listView: typeof list, largeListView: typeof list;
+  type Item<S extends Builder> = S extends Aliased | Excluded ? never : S;
+  function fixedSizeList<S extends Builder>(item: Item<S>, width: number): List<Infer<S>,AliasValue<S>>;
+  interface MapOptions { keysSorted?: boolean; uniqueKeys?: boolean }
+  function map<K extends Builder,V extends Builder>(
+    key: [Infer<K>] extends [never] ? never : null extends Infer<K> ? never : Item<K>,
+    value: Item<V>, options?: MapOptions
+  ): List<[Infer<K>, Infer<V>], [AliasValue<K>, AliasValue<V>]>;
+  type Variant = readonly [number, string, Builder];
+  type VariantValue<T, Alias extends boolean> = T extends readonly [infer I, infer N, infer S extends Builder]
+    ? { typeId: I; name: N; value: Alias extends true ? AliasValue<S> : Infer<S> } : never;
+  type CheckedVariants<T extends readonly Variant[]> = {
+    [P in keyof T]: T[P][2] extends Nullable | Aliased | Excluded ? never :
+      null extends Infer<T[P][2]> ? never : T[P]
+  };
+  function denseUnion<const T extends readonly [Variant, ...Variant[]]>(
+    variants: T & CheckedVariants<T>
+  ): Field<VariantValue<T[number],false>,VariantValue<T[number],true>>;
+  const sparseUnion: typeof denseUnion;
   function int8(): Numeric<number>;
   function int16(): Numeric<number>;
   function int32(): Numeric<number>;

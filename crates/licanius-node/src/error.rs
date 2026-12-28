@@ -77,6 +77,9 @@ impl From<ScanError> for Failure {
             ScanError::Storage(message) => input(message),
             ScanError::Count(message) => fail("count_overflow", message),
             ScanError::Core(error) => error.into(),
+            ScanError::Visits(n) => {
+                fail("limit_exceeded", format!("maxLogicalVisits exceeded ({n})"))
+            }
             ScanError::Interrupted => fail("execution", "validation was interrupted"),
         }
     }

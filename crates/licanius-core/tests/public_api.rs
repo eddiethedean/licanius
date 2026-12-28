@@ -34,6 +34,7 @@ fn nested_arrow_import_schema_reuses_the_compiled_layout() {
     .unwrap();
     let root = |index| {
         Arc::new(Node::Struct {
+            union: None,
             fields: vec![Field {
                 name_id: 0,
                 node: Arc::new(Node::Scalar { index }),

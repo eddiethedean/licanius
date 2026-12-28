@@ -152,6 +152,8 @@ pub(super) fn validate_many(
         workspace.capacity.required_bytes,
         budget,
     )?;
+    workspace.set_visit_limit(nested.root(), request.max_logical_visits);
+    workspace.scratch_limit -= dataset.as_ref().map_or(0, DatasetScan::bytes);
     let work = AssertUnwindSafe(|| {
         let stream = if let Ok(raw) = source.cast::<super::RawSource>() {
             Some(raw.borrow_mut().scan_input(py)?)
@@ -523,6 +525,7 @@ fn scan_batch(
         .checked_add(extra)
         .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
     capacity.schema_bytes = capacity.schema_bytes.max(metadata);
+    workspace.scratch_limit = workspace.scratch_limit.saturating_sub(extra);
     let mut signal = None;
     // Keep the importing owner outside the detached scan. Check Python
     // signals periodically even when the batch contains one very long list.
@@ -545,6 +548,7 @@ fn scan_batch(
 
 fn map_scan_error(py: Python<'_>, error: ScanError, signal: Option<PyErr>, budget: usize) -> PyErr {
     match error {
+        ScanError::Visits(n) => InputLimit::LogicalVisits.exceeded(py, n),
         ScanError::Interrupted => crate::scan_signal_error(signal),
         ScanError::Storage(message) => NativeUnsupportedInputError::new_err(message),
         ScanError::Count(message) => NativeCountOverflowError::new_err(message),
@@ -569,7 +573,7 @@ fn render_report(
     let mut wire = ValidationWire {
         rows: workspace.rows_examined,
         count: workspace.error_count,
-        managed: capacity.required_bytes,
+        managed: capacity.required_bytes + workspace.scratch_peak,
         requested: requested_workers,
         effective: usize::from(workspace.rows_examined != 0),
         layout: crate::REPORT_LAYOUT,
@@ -577,7 +581,7 @@ fn render_report(
             report: capacity.report_bytes,
             samples: capacity.sample_bytes,
             predicates: capacity.predicate_bytes,
-            nested_path: capacity.path_bytes,
+            nested_path: capacity.path_bytes + workspace.scratch_peak,
             schema: capacity.schema_bytes,
             text: capacity.text_bytes,
             exact_arithmetic: exact_arithmetic_bytes,

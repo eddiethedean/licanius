@@ -192,6 +192,7 @@ impl HostSchema {
             })
             .collect();
         let root = Arc::new(Node::Struct {
+            union: None,
             fields,
             lookup,
             max_key_chars: names.iter().map(String::len).max().unwrap_or(0),

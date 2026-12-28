@@ -36,6 +36,7 @@ pub struct Stream {
     pub peak_decoder_bytes: usize,
     pub alignment_copy_bytes: usize,
     pub peak_managed_bytes: usize,
+    pub batch_managed_bytes: usize,
 }
 
 struct DictionaryField {
@@ -194,6 +195,7 @@ impl Stream {
             peak_decoder_bytes: 0,
             alignment_copy_bytes: 0,
             peak_managed_bytes: scan_reservation + schema_bytes,
+            batch_managed_bytes: 0,
         })
     }
 
@@ -287,6 +289,7 @@ impl Stream {
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
             self.peak_managed_bytes = self.peak_managed_bytes.max(required);
+            self.batch_managed_bytes = required;
             let retained = self
                 .dictionary_bytes
                 .values()
@@ -635,7 +638,8 @@ fn decode_field(
                             _ => return Err(input("invalid union mode")),
                         };
                         let ids = union.typeIds();
-                        if ids.is_some_and(|ids| ids.len() != children.len()) {
+                        if children.is_empty() || ids.is_some_and(|ids| ids.len() != children.len())
+                        {
                             return Err(input("invalid union id count"));
                         }
                         let ids = (0..children.len()).map(|i| {
@@ -714,10 +718,14 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
     let data_type = match field.data_type() {
         DataType::BinaryView | DataType::Utf8View => DataType::FixedSizeBinary(16),
         DataType::List(item) => DataType::List(Arc::new(decoder_field(item, executable))),
-        DataType::LargeList(item) => DataType::LargeList(skipped(item)),
-        DataType::FixedSizeList(item, size) => DataType::FixedSizeList(skipped(item), *size),
-        DataType::ListView(item) => DataType::ListView(skipped(item)),
-        DataType::LargeListView(item) => DataType::LargeListView(skipped(item)),
+        DataType::LargeList(item) => DataType::LargeList(Arc::new(decoder_field(item, executable))),
+        DataType::FixedSizeList(item, size) => {
+            DataType::FixedSizeList(Arc::new(decoder_field(item, executable)), *size)
+        }
+        DataType::ListView(item) => DataType::ListView(Arc::new(decoder_field(item, executable))),
+        DataType::LargeListView(item) => {
+            DataType::LargeListView(Arc::new(decoder_field(item, executable)))
+        }
         DataType::Map(entries, sorted) => DataType::Map(skipped(entries), *sorted),
         DataType::RunEndEncoded(ends, values) => {
             DataType::RunEndEncoded(ends.clone(), skipped(values))
@@ -726,7 +734,7 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
             // Retain the unique IDs already checked by decode_field.
             children
                 .iter()
-                .map(|(id, child)| (id, skipped(child)))
+                .map(|(id, child)| (id, Arc::new(decoder_field(child, executable))))
                 .collect(),
             *mode,
         ),
@@ -891,9 +899,21 @@ impl<'a> BatchLayout<'a, '_> {
         } else {
             &[][..]
         };
+        if self.dictionary_fields.is_some() && matches!(kind, Union(..)) && node.null_count() != 0 {
+            return Err(input("IPC union must have zero parent null count"));
+        }
         // Arrow-rs can discard a supplied bitmap when null_count is zero.
         if self.dictionary_fields.is_some()
-            && matches!(kind, Float16 | FixedSizeBinary(_))
+            && matches!(
+                kind,
+                Float16
+                    | FixedSizeBinary(_)
+                    | ListView(_)
+                    | LargeListView(_)
+                    | Map(..)
+                    | LargeList(_)
+                    | FixedSizeList(..)
+            )
             && !validity.is_empty()
             && (validity.len() < len.div_ceil(8)
                 || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
@@ -988,7 +1008,7 @@ impl<'a> BatchLayout<'a, '_> {
                 let width = if matches!(kind, LargeList(_)) { 8 } else { 4 };
                 let offsets = self.buffer(offsets * width, width)?;
                 let child_len = self.field(child, None, skipped)?;
-                if skipped {
+                if self.dictionary_fields.is_some() {
                     check_offsets(offsets, width, len, child_len)?;
                 }
             }
@@ -1001,7 +1021,7 @@ impl<'a> BatchLayout<'a, '_> {
                 let offsets = self.buffer(len * width, width)?;
                 let sizes = self.buffer(len * width, width)?;
                 let child_len = self.field(child, None, skipped)?;
-                if skipped {
+                if self.dictionary_fields.is_some() {
                     for (offset, size) in offsets
                         .chunks_exact(width)
                         .zip(sizes.chunks_exact(width))
@@ -1051,7 +1071,7 @@ impl<'a> BatchLayout<'a, '_> {
                     limits[usize::from(id as u8)] =
                         self.field(child, (!dense).then_some(len), skipped)?;
                 }
-                if skipped && self.dictionary_fields.is_some() {
+                if self.dictionary_fields.is_some() {
                     for (row, &id) in ids[..len].iter().enumerate() {
                         let slot = if dense {
                             ipc_offset(&offsets[row * 4..row * 4 + 4])?
@@ -1093,7 +1113,18 @@ impl<'a> BatchLayout<'a, '_> {
             }
         }
         if !skipped
-            && !matches!(kind, Struct(_) | List(_) | RunEndEncoded(_, _))
+            && !matches!(
+                kind,
+                Struct(_)
+                    | List(_)
+                    | LargeList(_)
+                    | FixedSizeList(..)
+                    | Map(..)
+                    | Union(..)
+                    | ListView(_)
+                    | LargeListView(_)
+                    | RunEndEncoded(_, _)
+            )
             && let Some(layout) = &mut self.rewrite
         {
             layout.leaf += 1;

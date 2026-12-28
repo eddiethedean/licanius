@@ -780,3 +780,96 @@ for (const width of [2, 4, 8]) {
     assert.equal(plan.validateTable(null).encodedIpcBytes, 0);
   }
 }
+
+// Expected logical occurrences are independent of both validators.
+{
+  const positive = lc.int32().gt(0);
+  const variants = [[7, 'qty', positive], [2, 'label', lc.string().minLength(1)]];
+  const dense = lc.denseUnion(variants);
+  const sparse = lc.sparseUnion(variants);
+  variants[0][0] = 0;
+  const overlap = [[0, ['x', 1], 'lower_bound'], [1, ['x', 0], 'lower_bound']];
+  const active = [[1, ['x', 'label'], 'min_length'], [2, ['x', 'qty'], 'lower_bound']];
+  for (const [name, builder, visits, data, table] of [
+    ['view', lc.listView(positive), 4, overlap, false],
+    ['largeview', lc.largeListView(positive), 4, overlap, false],
+    ['fixed', lc.fixedSizeList(positive, 1), 3, [[1, ['x', 0], 'lower_bound']], true],
+    ['large', lc.largeList(positive), 3, [[0, ['x', 1], 'lower_bound']], true],
+    ['map', lc.map(positive, positive, { uniqueKeys: true }), 3, [
+      [0, ['x', 0, 'key'], 'lower_bound'], [0, ['x', 1, 'key'], 'lower_bound'],
+      [0, ['x', 1, 'key'], 'duplicate_key'], [0, ['x', 1, 'value'], 'lower_bound'],
+    ], true],
+    ['dense', dense, 3, active, true], ['sparse', sparse, 3, active, true],
+    ['replay', lc.listView(dense), 8, [
+      [0, ['x', 0, 'label'], 'min_length'], [0, ['x', 1, 'qty'], 'lower_bound'],
+      [1, ['x', 1, 'label'], 'min_length'],
+    ], false],
+  ]) {
+    const encoded = fixture('phase18-' + name + '.json');
+    const ipc = fixture('phase18-' + name + '.arrow');
+    const authored = lc.object({ x: builder }).compile({ name: 'Collection' });
+    assert.deepEqual(authored.exportContract(), encoded);
+    for (const model of [authored, loadContract(encoded)]) {
+      assert.equal(model.checkSchemaIpc(ipc, { maxLogicalVisits: 0 }).valid, true);
+      if (name !== 'replay') {
+        const stream = fixture('phase18-' + name + '-cases.arrow');
+        const triples = expected(JSON.parse(fixture('phase18-' + name + '-cases.json')));
+        for (const maxErrors of [0, 1, 100, triples.length + 1]) {
+          const result = model.validateIpc(stream, { maxErrors, summarize: true, workers: 2 });
+          assert.equal(result.errorCount, BigInt(triples.length));
+          assert.deepEqual(coordinates(result), triples.slice(0, maxErrors));
+          assert.equal(result.truncated, maxErrors < triples.length);
+        }
+      }
+      assert.equal(model.validateRecords(null).stage, null);
+      assert.deepEqual(model.normalizeIpc(null).report.unsupported.path, ['x']);
+      assert.equal(model.checkSupport('table').supported, table);
+      for (const validate of [
+        options => model.validateIpc(ipc, options),
+        ...(table ? [options => model.validateTable(arrow.tableFromIPC(ipc), options)] : []),
+      ]) {
+        assert.throws(() => validate({ maxLogicalVisits: visits - 1, maxErrors: 0 }),
+          e => code(e, 'limit_exceeded') && e.message.includes('maxLogicalVisits'));
+        const result = validate({ maxLogicalVisits: visits, workers: 2 });
+        assert.deepEqual(coordinates(result), expected(data));
+        if (table) {
+          const sliced = arrow.tableFromIPC(ipc).slice(1);
+          const tail = data.filter(([row]) => row > 0).map(([row, path, code]) => [row - 1, path, code]);
+          assert.deepEqual(coordinates(model.validateTable(sliced)), expected(tail));
+        }
+        const capped = validate({ summarize: true, maxErrors: 0 });
+        assert.equal(capped.errorCount, BigInt(data.length));
+        assert.deepEqual(capped.errors, []);
+        assert.equal(capped.failureSummary.reduce((n, g) => n + g.count, 0n), capped.errorCount);
+      }
+      if (!table) assert.equal(model.validateTable(null).unsupported.feature, 'arrow_js_layout');
+    }
+  }
+  for (const suffix of ['decreasing', 'repeated']) {
+    const ipc = fixture('phase18-' + suffix + '.arrow');
+    const selected = lc.object({ x: dense }).compile({ extra: 'ignore' });
+    const sibling = lc.object({ y: positive }).compile({ extra: 'ignore' });
+    assert.equal(selected.checkSchemaIpc(ipc).valid, true);
+    for (const validate of [
+      plan => plan.validateIpc(ipc, { maxErrors: 0 }),
+      plan => plan.validateTable(arrow.tableFromIPC(ipc), { maxErrors: 0 }),
+    ]) {
+      assert.throws(() => validate(selected), e => code(e, 'invalid_ipc'));
+      assert.equal(validate(sibling).errorCount, 1n);
+    }
+  }
+  for (const value of [null, -1, true, 0.5, 2 ** 53]) {
+    assert.throws(() => lc.object({ x: dense }).checkSupport('ipc', { maxLogicalVisits: value }),
+      e => code(e, 'invalid_options'));
+  }
+  let getter = false;
+  for (const bad of [
+    () => lc.map(positive.nullable(), positive), () => lc.map(lc.nullType(), positive),
+    () => lc.map(positive, positive, { get uniqueKeys() { getter = true; } }),
+    () => lc.map(lc.float32(), positive, { uniqueKeys: true }),
+    () => lc.denseUnion([[7, 'a', positive], [7, 'b', positive]]),
+    () => lc.sparseUnion([[7, 'a', positive.nullable()]]),
+    () => lc.fixedSizeList(positive, true),
+  ]) assert.throws(bad, e => code(e, 'invalid_contract'));
+  assert.equal(getter, false);
+}

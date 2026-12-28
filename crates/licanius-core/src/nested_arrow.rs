@@ -1,9 +1,7 @@
 //! Serial nested Arrow validation over imported, borrowed batches.
 use std::mem::size_of;
 
-use arrow_array::{
-    Array, BinaryArray, BooleanArray, LargeBinaryArray, ListArray, RecordBatch, StructArray,
-};
+use arrow_array::{Array, BinaryArray, BooleanArray, LargeBinaryArray, RecordBatch, StructArray};
 
 use crate::exact::{Component, ExactArrowView, Finding};
 use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
@@ -33,6 +31,11 @@ pub struct Workspace {
     pub error_count: u64,
     max_errors: usize,
     pub capacity: WorkspaceEstimate,
+    pub scratch_limit: usize,
+    pub scratch_peak: usize,
+    active_scratch: usize,
+    visit_limit: usize,
+    remaining: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -185,9 +188,31 @@ impl Workspace {
             error_count: 0,
             max_errors: cap,
             capacity,
+            scratch_limit: memory_budget - capacity.required_bytes,
+            scratch_peak: 0,
+            active_scratch: 0,
+            visit_limit: usize::MAX,
+            remaining: usize::MAX,
         })
     }
 
+    pub fn set_visit_limit(&mut self, root: &Node, limit: Option<usize>) {
+        self.visit_limit = limit.unwrap_or_else(|| {
+            if root.has_collections() {
+                1 << 24
+            } else {
+                usize::MAX
+            }
+        });
+        self.remaining = self.visit_limit;
+    }
+    fn debit(&mut self, n: usize) -> Result<(), ScanError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(n)
+            .ok_or(ScanError::Visits(self.visit_limit))?;
+        Ok(())
+    }
     fn record(
         &mut self,
         row: u64,
@@ -228,6 +253,7 @@ pub enum ScanError {
     Count(&'static str),
     Core(CoreError),
     Interrupted,
+    Visits(usize),
 }
 
 pub fn scan_batch(
@@ -238,6 +264,11 @@ pub fn scan_batch(
     workspace: &mut Workspace,
     check_signals: &mut dyn FnMut() -> bool,
 ) -> Result<(), ScanError> {
+    if root.has_collections() {
+        for column in batch.columns() {
+            crate::collections::check(column.as_ref())?;
+        }
+    }
     let mut scan = BatchScan {
         views,
         schema,
@@ -368,18 +399,48 @@ impl BatchScan<'_> {
                 "nested Arrow child does not cover a reachable parent value",
             ));
         }
-        let node = if let Node::Nullable { nullable, inner } = node {
-            if array.data_type() == &arrow_schema::DataType::Null || array.is_null(index) {
-                return if *nullable {
-                    Ok(())
-                } else {
-                    self.record(ErrorCode::NullNotAllowed, depth)
-                };
-            }
-            inner
-        } else {
-            node
+        let (mut node, nullable) = match node {
+            Node::Nullable { inner, nullable } => (inner.as_ref(), *nullable),
+            _ => (node, false),
         };
+        let (mut array, mut index, mut depth) = (array, index, depth);
+        while let Node::Struct {
+            union: Some(layout),
+            fields,
+            ..
+        } = node
+        {
+            self.workspace.debit(1)?;
+            let u = array
+                .as_any()
+                .downcast_ref::<arrow_array::UnionArray>()
+                .ok_or(ScanError::Storage("expected union"))?;
+            let id = u.type_id(index);
+            let pos = layout
+                .ids
+                .iter()
+                .position(|&v| v == id)
+                .ok_or(ScanError::Storage("unknown union ID"))?;
+            let field = &fields[pos];
+            self.set_segment(depth, Segment::Field(field.name_id))?;
+            depth += 1;
+            index = u.value_offset(index);
+            array = u.child(id).as_ref();
+            if index >= array.len() {
+                return Err(ScanError::Storage("union offset outside child"));
+            }
+            let Node::Nullable { inner, .. } = field.node.as_ref() else {
+                return Err(ScanError::Storage("missing variant wrapper"));
+            };
+            node = inner;
+        }
+        if array.data_type() == &arrow_schema::DataType::Null || array.is_null(index) {
+            return if nullable {
+                Ok(())
+            } else {
+                self.record(ErrorCode::NullNotAllowed, depth)
+            };
+        }
         match node {
             Node::Struct { fields, .. } => {
                 let value = array
@@ -413,32 +474,76 @@ impl BatchScan<'_> {
                 minimum,
                 maximum,
                 item,
+                layout,
             } => {
-                let value =
-                    array
+                if let crate::nested::ListLayout::Map { unique, .. } = layout {
+                    let map = array
                         .as_any()
-                        .downcast_ref::<ListArray>()
-                        .ok_or(ScanError::Storage(
-                            "nested Arrow list must use the standard 32-bit List layout",
-                        ))?;
-                let offsets = value.value_offsets();
-                let checked = |offset| {
-                    usize::try_from(offset)
-                        .map_err(|_| ScanError::Storage("negative nested Arrow list offset"))
-                };
-                let start = checked(offsets[index])?;
-                let end = checked(offsets[index + 1])?;
-                let length = end.checked_sub(start).ok_or(ScanError::Storage(
-                    "nested Arrow list offsets are decreasing",
-                ))?;
-                if minimum.is_some_and(|limit| length < limit) {
-                    self.record(ErrorCode::MinLength, depth)?;
-                } else if maximum.is_some_and(|limit| length > limit) {
-                    self.record(ErrorCode::MaxLength, depth)?;
-                }
-                for (item_index, child_index) in (start..end).enumerate() {
-                    self.set_segment(depth, Segment::Index(item_index))?;
-                    self.scan_node::<EXACT>(item, value.values().as_ref(), child_index, depth + 1)?;
+                        .downcast_ref::<arrow_array::MapArray>()
+                        .ok_or(ScanError::Storage("expected map"))?;
+                    let offsets = map.value_offsets();
+                    let start = offsets[index] as usize;
+                    let length = offsets[index + 1] as usize - start;
+                    self.length(length, *minimum, *maximum, depth)?;
+                    let Node::Nullable { inner, .. } = item.as_ref() else {
+                        return Err(ScanError::Storage("missing entries"));
+                    };
+                    let Node::Struct { fields, .. } = inner.as_ref() else {
+                        return Err(ScanError::Storage("invalid entries"));
+                    };
+                    let base = self.workspace.active_scratch;
+                    let flags = if *unique && length > 1 {
+                        let required = length
+                            .checked_mul(size_of::<u32>())
+                            .and_then(|n| base.checked_add(n))
+                            .ok_or(ScanError::Core(CoreError::WorkspaceOverflow))?;
+                        if required > self.workspace.scratch_limit {
+                            return Err(ScanError::Core(CoreError::MemoryBudget {
+                                required_bytes: self
+                                    .workspace
+                                    .capacity
+                                    .required_bytes
+                                    .saturating_add(required),
+                                budget_bytes: self
+                                    .workspace
+                                    .capacity
+                                    .required_bytes
+                                    .saturating_add(self.workspace.scratch_limit),
+                            }));
+                        }
+                        self.workspace.active_scratch = required;
+                        self.workspace.scratch_peak = self.workspace.scratch_peak.max(required);
+                        crate::collections::duplicates(map.keys().as_ref(), start, length)?
+                    } else {
+                        Vec::new()
+                    };
+                    for i in 0..length {
+                        self.set_segment(depth, Segment::Index(i))?;
+                        for (j, f) in fields.iter().enumerate() {
+                            self.set_segment(depth + 1, Segment::Field(f.name_id))?;
+                            self.scan_node::<EXACT>(
+                                &f.node,
+                                map.entries().column(j).as_ref(),
+                                start + i,
+                                depth + 2,
+                            )?;
+                            if j == 0
+                                && flags
+                                    .get(i)
+                                    .is_some_and(|n| n & crate::collections::DUP != 0)
+                            {
+                                self.record(ErrorCode::DuplicateKey, depth + 2)?;
+                            }
+                        }
+                    }
+                    self.workspace.active_scratch = base;
+                } else {
+                    let (child, start, end) = crate::collections::list_range(array, index)?;
+                    self.length(end - start, *minimum, *maximum, depth)?;
+                    for (i, child_index) in (start..end).enumerate() {
+                        self.set_segment(depth, Segment::Index(i))?;
+                        self.scan_node::<EXACT>(item, child.as_ref(), child_index, depth + 1)?;
+                    }
                 }
             }
             Node::Scalar {
@@ -470,6 +575,22 @@ impl BatchScan<'_> {
             Node::Nullable { .. } => {
                 return Err(ScanError::Storage("invalid compiled Arrow nullability"));
             }
+        }
+        Ok(())
+    }
+
+    fn length(
+        &mut self,
+        n: usize,
+        min: Option<usize>,
+        max: Option<usize>,
+        depth: usize,
+    ) -> Result<(), ScanError> {
+        self.workspace.debit(n)?;
+        if min.is_some_and(|m| n < m) {
+            self.record(ErrorCode::MinLength, depth)?
+        } else if max.is_some_and(|m| n > m) {
+            self.record(ErrorCode::MaxLength, depth)?
         }
         Ok(())
     }
@@ -665,6 +786,7 @@ mod tests {
             rules: FieldRules::default(),
         }])?;
         let root = Arc::new(Node::Struct {
+            union: None,
             fields: vec![Field {
                 name_id: 0,
                 node: Arc::new(Node::Nullable {

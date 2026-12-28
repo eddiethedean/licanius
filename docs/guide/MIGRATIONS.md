@@ -23,6 +23,16 @@ Pin the installed version and compare reports on representative input before cha
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
 
+## Arrow collections in development
+
+The working branch preserves ordinary `list[T]` and `lc.list(item)`. Choose the [Python](../API.md#arrow-collections-in-development) or [Node](../NODE_API.md#arrow-collections-in-development) declaration that matches the actual Arrow layout. Readers reject a width, sorted flag or variant mapping mismatch at the schema stage. Earlier v1 loaders reject the new tags. Keep conversion, normalization and host-format validation on schemas without these declarations.
+
+A strict scan selecting a new layout defaults to 16,777,216 visits across the whole call. Set `max_logical_visits` in Python or `maxLogicalVisits` in Node to an integer from 0 through 9,007,199,254,740,991. An explicit ceiling also applies to ordinary lists. Each list item, map entry or active union selection costs one visit, including null items and repeated references. A null list or map contributes no child visits. Empty batches and worker settings never reset the allowance. Exceeding it raises a limit error and discards the report.
+
+Map paths use the local entry index followed by `key` or `value`. The sorted flag matches producer metadata. It does not verify ordering. Optional uniqueness checks compare integer, UTF-8 or binary keys exactly, including large offset strings and binary values. Each later occurrence produces `duplicate_key` after any key rule failure and before the value. The additional managed reservation depends on map lengths.
+
+A selected dense union requires strictly increasing offsets per type ID within each physical array slice. Gaps and nonzero starting offsets are valid. If a producer reuses or reverses offsets, write a fresh child slot for each occurrence in order. Projected-away unions retain the existing tag and bounds checks. Replaying a valid physical slot through a list view is allowed and can yield multiple findings.
+
 ## Upgrade to 0.17
 
 [Upgrade the Python packages together](../releases/0.17.0.md#install). If you exchange contracts between services, upgrade consumers before producers. Version 1 contracts from 0.16 keep their meaning. A 0.16 loader rejects contracts declaring Null, Float16, fixed-size binary, binary views or UTF-8 views. A reader's text source mapping stays outside the contract.

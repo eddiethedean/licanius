@@ -1,5 +1,7 @@
 //! Decode bounded Python tuple trees without constructing a producer schema.
-use licanius_engine::nested::{Field, LogicalSchema, MAX_DESCRIPTOR_DEPTH, Node, check_depth};
+use licanius_engine::nested::{
+    Field, ListLayout, LogicalSchema, MAX_DESCRIPTOR_DEPTH, Node, UnionLayout, check_depth,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTuple};
@@ -101,7 +103,7 @@ impl DescriptorParser {
         descriptor_depth: usize,
     ) -> PyResult<Node> {
         match tag {
-            "struct" if tuple.len() == 2 => {
+            "struct" if matches!(tuple.len(), 2 | 4) => {
                 let level = depth
                     .checked_add(1)
                     .ok_or_else(|| schema_error("nested schema depth overflow"))?;
@@ -165,12 +167,27 @@ impl DescriptorParser {
                     });
                 }
                 Ok(Node::Struct {
+                    union: if tuple.len() == 4 {
+                        let ids = tuple.get_item(3)?.extract::<Vec<i8>>()?;
+                        if ids.len() != fields.len()
+                            || ids.iter().any(|&id| id < 0)
+                            || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+                        {
+                            return Err(schema_error("invalid union IDs"));
+                        }
+                        Some(UnionLayout {
+                            dense: tuple.get_item(2)?.extract()?,
+                            ids,
+                        })
+                    } else {
+                        None
+                    },
                     fields,
                     lookup,
                     max_key_chars,
                 })
             }
-            "list" if tuple.len() == 4 => {
+            "list" if matches!(tuple.len(), 4 | 6) => {
                 let level = depth
                     .checked_add(1)
                     .ok_or_else(|| schema_error("nested schema depth overflow"))?;
@@ -183,6 +200,25 @@ impl DescriptorParser {
                 self.charge(1)?;
                 let item = self.parse(&tuple.get_item(3)?, level, descriptor_depth + 1, true)?;
                 Ok(Node::List {
+                    layout: if tuple.len() == 4 {
+                        ListLayout::List
+                    } else {
+                        let param = tuple.get_item(5)?;
+                        match tuple.get_item(4)?.extract::<String>()?.as_str() {
+                            "largelist" => ListLayout::Large,
+                            "listview" => ListLayout::View,
+                            "largelistview" => ListLayout::LargeView,
+                            "fixedsizelist" => ListLayout::Fixed(
+                                i32::try_from(param.extract::<u32>()?)
+                                    .map_err(|_| schema_error("invalid list size"))?,
+                            ),
+                            "map" => {
+                                let (sorted, unique) = param.extract()?;
+                                ListLayout::Map { sorted, unique }
+                            }
+                            _ => return Err(schema_error("invalid collection layout")),
+                        }
+                    },
                     minimum,
                     maximum,
                     item,

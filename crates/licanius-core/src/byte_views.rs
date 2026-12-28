@@ -43,13 +43,7 @@ impl ViewBuffers {
             next: &mut usize,
             leaf: &mut usize,
         ) {
-            if let Some(record) = array.as_any().downcast_ref::<arrow_array::StructArray>() {
-                for column in record.columns() {
-                    visit(column.as_ref(), entries, next, leaf);
-                }
-            } else if let Some(list) = array.as_any().downcast_ref::<arrow_array::ListArray>() {
-                visit(list.values().as_ref(), entries, next, leaf);
-            } else {
+            if !crate::collections::children(array, |child| visit(child, entries, next, leaf)) {
                 if let Some((ordinal, _)) = entries.get_mut(*next)
                     && *ordinal == *leaf
                 {

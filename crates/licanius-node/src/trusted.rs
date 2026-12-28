@@ -91,6 +91,7 @@ impl Projection<'_> {
                 minimum,
                 maximum,
                 item,
+                ..
             } => {
                 let mut data = json!({ "kind": "array", "min": minimum, "max": maximum });
                 data["item"] = self.node(item, None)?;

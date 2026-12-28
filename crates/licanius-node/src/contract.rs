@@ -7,7 +7,7 @@ use std::{
 use licanius_core::{
     ArrowStorage, CompiledSchema, FieldSpec, PrimitiveType, ScalarRuleDeclaration, dataset,
     exact::{ExactKind, ExactRules},
-    nested::{Field, NestedSchema, Node},
+    nested::{Field, ListLayout, NestedSchema, Node, UnionLayout},
     predicate,
 };
 use serde_json::Value;
@@ -133,9 +133,22 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     let model_name = text(&envelope["model_name"])?;
     let root = object(&envelope["root"])?;
     let active = required(root, "fields")?;
-    let nested = array(active)?
-        .iter()
-        .any(|field| matches!(field["type"]["kind"].as_str(), Some("list" | "struct")));
+    let nested = array(active)?.iter().any(|field| {
+        matches!(
+            field["type"]["kind"].as_str(),
+            Some(
+                "list"
+                    | "struct"
+                    | "largelist"
+                    | "fixedsizelist"
+                    | "listview"
+                    | "largelistview"
+                    | "map"
+                    | "denseunion"
+                    | "sparseunion"
+            )
+        )
+    });
     let mut builder = Builder {
         budget: &mut budget,
         fields: Vec::new(),
@@ -155,7 +168,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         json_unsupported: None,
     };
     let (tree, bindings) = builder.structure(root, 1, &mut Vec::new(), true, true)?;
-    let trusted = if builder.exact.iter().any(Option::is_some) {
+    let trusted = if tree.has_collections() || builder.exact.iter().any(Option::is_some) {
         None
     } else {
         crate::trusted::project(
@@ -250,7 +263,8 @@ fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result
     }
     Ok(match tag(kind)? {
         "float16" | "null" | "utf8view" | "binaryview" | "fixedsizebinary" | "largeutf8"
-        | "largebinary" | "decimal32" | "decimal64" => true,
+        | "largebinary" | "largelist" | "fixedsizelist" | "listview" | "largelistview" | "map"
+        | "denseunion" | "sparseunion" | "decimal32" | "decimal64" => true,
         "decimal128" => narrow::<u8>(required(kind, "precision")?)? > 38 || arrow_decimal,
         "decimal256" => narrow::<u8>(required(kind, "precision")?)? <= 38 || arrow_decimal,
         _ => false,
@@ -292,7 +306,10 @@ fn canonicalize_families(
             let mut rules = array(required(field, "rules")?)?;
             let mut levels = depth + 1;
             let mut inferred_arrow = requires_arrow(child, rules, arrow_decimal)?;
-            while tag(child)? == "list" {
+            while matches!(
+                tag(child)?,
+                "list" | "largelist" | "fixedsizelist" | "listview" | "largelistview"
+            ) {
                 levels += 1;
                 let item = object(required(child, "item")?)?;
                 child = object(required(item, "type")?)?;
@@ -307,7 +324,13 @@ fn canonicalize_families(
                     "portable field family does not match its declaration",
                 ));
             }
-            if tag(child)? == "struct" {
+            if matches!(tag(child)?, "map" | "denseunion" | "sparseunion") {
+                let mut nested = field.get_mut("type").unwrap();
+                for _ in depth + 1..levels {
+                    nested = &mut nested["item"]["type"];
+                }
+                collection_families(nested, levels)?;
+            } else if tag(child)? == "struct" {
                 let json = in_json || field.get("format").and_then(Value::as_str) == Some("json");
                 let family = child
                     .get("family")
@@ -333,6 +356,49 @@ fn canonicalize_families(
         }
     }
     Ok(())
+}
+
+fn collection_families(entry: &mut Value, depth: usize) -> Result<()> {
+    if depth > 17 {
+        return Err(schema("contract exceeds the expanded schema limit"));
+    }
+    match tag(object(entry)?)? {
+        "struct" => {
+            let family = entry
+                .get("family")
+                .map(family)
+                .transpose()?
+                .unwrap_or("base");
+            if !matches!(family, "base" | "arrow") {
+                return Err(schema("invalid collection child family"));
+            }
+            canonicalize_families(entry, "arrow", false, depth)?;
+        }
+        "map" => {
+            for key in ["key", "value"] {
+                collection_families(child_type(entry.get_mut(key))?, depth + 2)?;
+            }
+        }
+        "denseunion" | "sparseunion" => {
+            for arm in entry
+                .get_mut("variants")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| schema("invalid variants"))?
+            {
+                collection_families(child_type(arm.get_mut("item"))?, depth + 1)?;
+            }
+        }
+        "list" | "largelist" | "fixedsizelist" | "listview" | "largelistview" => {
+            collection_families(child_type(entry.get_mut("item"))?, depth + 1)?
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
+fn child_type(item: Option<&mut Value>) -> Result<&mut Value> {
+    item.and_then(|c| c.get_mut("type"))
+        .ok_or_else(|| schema("missing collection child"))
 }
 
 fn extra(value: &Value) -> Result<bool> {
@@ -531,6 +597,7 @@ impl Builder<'_, '_> {
         }
         Ok((
             Arc::new(Node::Struct {
+                union: None,
                 fields,
                 lookup,
                 max_key_chars,
@@ -567,6 +634,25 @@ impl Builder<'_, '_> {
         retained: bool,
     ) -> Result<Arc<Node>> {
         let kind = tag(entry)?;
+        if retained
+            && matches!(
+                kind,
+                "largelist"
+                    | "fixedsizelist"
+                    | "listview"
+                    | "largelistview"
+                    | "map"
+                    | "denseunion"
+                    | "sparseunion"
+            )
+        {
+            Self::reject_host(&mut self.record_unsupported, "arrow_only_scalar", path);
+            Self::reject_host(&mut self.json_unsupported, "arrow_only_scalar", path);
+            Self::reject_host(&mut self.output_unsupported, "arrow_scalar_output", path);
+            if matches!(kind, "listview" | "largelistview") {
+                Self::reject_host(&mut self.table_unsupported, "arrow_js_layout", path);
+            }
+        }
         let inner = match kind {
             "struct" => {
                 if !rules.is_empty() {
@@ -579,8 +665,131 @@ impl Builder<'_, '_> {
                 }
                 node
             }
-            "list" => {
-                keys(entry, &["kind", "item"], &[])?;
+            "map" | "denseunion" | "sparseunion" => {
+                let mapping = kind == "map";
+                let mut ids = Vec::new();
+                let mut children = Vec::new();
+                let mut sorted = false;
+                let mut unique = false;
+                if mapping {
+                    keys(
+                        entry,
+                        &["kind", "key", "value", "keys_sorted", "unique_keys"],
+                        &[],
+                    )?;
+                    sorted = flag(&entry["keys_sorted"])?;
+                    unique = flag(&entry["unique_keys"])?;
+                    self.budget.node(depth + 1, 2)?;
+                    children.extend([("key", &entry["key"]), ("value", &entry["value"])]);
+                } else {
+                    keys(entry, &["kind", "variants"], &[])?;
+                    let arms = array(&entry["variants"])?;
+                    if !rules.is_empty() || !(1..=128).contains(&arms.len()) {
+                        return Err(schema("invalid union declaration"));
+                    }
+                    for arm in arms {
+                        let arm = object(arm)?;
+                        keys(arm, &["type_id", "name", "item"], &[])?;
+                        let id = &arm["type_id"];
+                        let value = narrow::<i8>(id)?;
+                        if tag(object(id)?)? != "i64" || value < 0 || ids.contains(&value) {
+                            return Err(schema("invalid union type ID"));
+                        }
+                        ids.push(value);
+                        children.push((text(&arm["name"])?, &arm["item"]));
+                    }
+                }
+                let level = depth + 1 + usize::from(mapping);
+                self.budget.node(level, 1 + children.len())?;
+                let mut lookup = HashMap::new();
+                let mut fields = Vec::new();
+                let mut max_key_chars = 0;
+                for (i, (name, child)) in children.into_iter().enumerate() {
+                    if name.is_empty() || lookup.insert(name.to_owned(), i).is_some() {
+                        return Err(schema("invalid collection child name"));
+                    }
+                    let child = object(child)?;
+                    keys(child, &["type", "nullable", "rules"], &[])?;
+                    let nullable = flag(&child["nullable"])?;
+                    if nullable && (!mapping || i == 0) {
+                        return Err(schema("nullable map key or union variant"));
+                    }
+                    let ty = object(&child["type"])?;
+                    if mapping && i == 0 {
+                        let domain = tag(ty)?;
+                        if domain == "null"
+                            || unique
+                                && !matches!(
+                                    domain,
+                                    "int8"
+                                        | "int16"
+                                        | "int32"
+                                        | "int64"
+                                        | "uint8"
+                                        | "uint16"
+                                        | "uint32"
+                                        | "uint64"
+                                        | "utf8"
+                                        | "largeutf8"
+                                        | "binary"
+                                        | "largebinary"
+                                )
+                        {
+                            return Err(schema("invalid map key domain"));
+                        }
+                    }
+                    path.push(name.to_owned());
+                    let node =
+                        self.node(ty, array(&child["rules"])?, nullable, level, path, retained)?;
+                    path.pop();
+                    let name_id = self.names.len() as u32;
+                    self.names.push(name.to_owned());
+                    self.physical_names.push(name.to_owned());
+                    max_key_chars = max_key_chars.max(name.chars().count());
+                    fields.push(Field { name_id, node });
+                }
+                let inner = Arc::new(Node::Struct {
+                    fields,
+                    lookup,
+                    max_key_chars,
+                    union: (!mapping).then_some(UnionLayout {
+                        dense: kind == "denseunion",
+                        ids,
+                    }),
+                });
+                if mapping {
+                    let bounds = declaration::list_rules(rules)?;
+                    Arc::new(Node::List {
+                        layout: ListLayout::Map { sorted, unique },
+                        minimum: bounds.min.map(|n| n as usize),
+                        maximum: bounds.max.map(|n| n as usize),
+                        item: Arc::new(Node::Nullable {
+                            nullable: false,
+                            inner,
+                        }),
+                    })
+                } else {
+                    inner
+                }
+            }
+            "list" | "largelist" | "fixedsizelist" | "listview" | "largelistview" => {
+                let layout = if kind == "fixedsizelist" {
+                    keys(entry, &["kind", "item", "list_size"], &[])?;
+                    let width = &entry["list_size"];
+                    let size = narrow::<i32>(width)?;
+                    if tag(object(width)?)? != "i64" || size < 0 {
+                        return Err(schema("invalid fixed list size"));
+                    }
+                    ListLayout::Fixed(size)
+                } else {
+                    keys(entry, &["kind", "item"], &[])?;
+                    match kind {
+                        "largelist" => ListLayout::Large,
+                        "listview" => ListLayout::View,
+                        "largelistview" => ListLayout::LargeView,
+                        _ => ListLayout::List,
+                    }
+                };
                 self.budget.node(depth + 1, 2)?;
                 let item = object(&entry["item"])?;
                 keys(item, &["type", "nullable", "rules"], &[])?;
@@ -594,6 +803,7 @@ impl Builder<'_, '_> {
                     retained,
                 )?;
                 Arc::new(Node::List {
+                    layout,
                     minimum: bounds.min.map(|n| n as usize),
                     maximum: bounds.max.map(|n| n as usize),
                     item: child,

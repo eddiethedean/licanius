@@ -81,7 +81,12 @@ def _reject_nested_alias(name: str, annotation: object) -> None:
 def _family_of(annotation: object, *, inherited: str | None = None) -> str | None:
     families = {inherited} if inherited is not None else set()
 
+    seen: set[int] = set()
+
     def visit(item: object) -> None:
+        if id(item) in seen:
+            return
+        seen.add(id(item))
         family = getattr(item, "_family", None)
         if isinstance(family, str):
             families.add(family)

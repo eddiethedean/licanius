@@ -8,6 +8,7 @@ mod arrow_kernels;
 mod arrow_layout;
 #[doc(hidden)]
 pub mod byte_views;
+mod collections;
 #[doc(hidden)]
 pub mod dataset;
 mod dictionary_cache;

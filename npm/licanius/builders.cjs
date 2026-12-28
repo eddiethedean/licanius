@@ -152,16 +152,53 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     return build({ kind: 'struct', fields });
   }
 
-  function list(item) {
+  function itemNode(item) {
     const child = node(item);
-    if (child.alias !== null || child.excluded || child.format) invalid('A list item cannot have a field alias');
+    if (child.alias !== null || child.excluded || child.format) invalid('Collection items cannot have field options');
+    return child;
+  }
+
+  function list(item) {
+    const child = itemNode(item);
     return build({ kind: 'list', item: child, arrow: child.arrow });
+  }
+
+  function map(key, value, options = {}) {
+    if (arguments.length > 3 || !options || typeof options !== 'object' || types.isProxy(options)
+      || ![Object.prototype, null].includes(Object.getPrototypeOf(options))) invalid('Invalid map options');
+    const parameters = { keys_sorted: false, unique_keys: false };
+    for (const name of Reflect.ownKeys(options)) {
+      const flag = read(options, name);
+      if (typeof flag !== 'boolean' || !['keysSorted', 'uniqueKeys'].includes(name)) invalid('Invalid map option');
+      parameters[name === 'keysSorted' ? 'keys_sorted' : 'unique_keys'] = flag;
+    }
+    const k = itemNode(key);
+    if (k.nullable || k.kind === 'null') invalid('Map keys must be non-null');
+    if (parameters.unique_keys && !/^(?:u?int(?:8|16|32|64)|(?:large)?(?:utf8|binary))$/.test(k.kind))
+      invalid('Unsupported map uniqueness domain');
+    return build({ kind: 'map', arrow: true, key: k, value: itemNode(value), parameters });
+  }
+
+  function union(kind, input) {
+    const ids = new Set(), names = new Set();
+    const variants = sequence(input, 128, entry => {
+      const [id, name, item] = sequence(entry, 3, x => x);
+      if (!Number.isInteger(id) || id < 0 || id > 127 || ids.has(id) || !text(name) || names.has(name))
+        invalid('Invalid or duplicate union ID or name');
+      ids.add(id);
+      names.add(name);
+      const child = itemNode(item);
+      if (child.nullable) invalid('Specify nullability on the union');
+      return [id, name, child];
+    });
+    if (!variants.length) invalid('A union requires at least one variant');
+    return build({ kind, variants, arrow: true });
   }
 
   // Expand shared descriptors by value. Charge fields and rule payloads
   // before serializing the complete tree, including every repeated use.
   function encode(root, name, extra, limits, family, predicates, datasetRules) {
-    let fields = 0;
+    let fields = 0, positions = 0;
     let remaining = limits.maxArtifactBytes;
     function charge(size) {
       remaining -= size;
@@ -186,12 +223,21 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     }
     function field(child, depth) {
       if (depth > 16) invalid('Excessive model depth');
+      if (++positions > 4096) invalid('Too many expanded value positions');
       charge(child.ruleBytes);
       const { kind, rules, nullable } = child;
       let type = { kind, ...child.parameters };
       if (child.arrow) arrow = true;
       if (kind === 'struct') type = structure(child.fields, depth + 1, 'forbid');
-      if (kind === 'list') type.item = field(child.item, depth + 1);
+      if (child.item) type.item = field(child.item, depth + 1);
+      if (kind === 'map') {
+        type.key = field(child.key, depth + 2);
+        type.value = field(child.value, depth + 2);
+      }
+      if (child.variants) type.variants = child.variants.map(([id, name, item]) => {
+        charge(Buffer.byteLength(name) + 1);
+        return { type_id: integer(id), name, item: field(item, depth + 1) };
+      });
       return { type, rules, nullable };
     }
     charge(Buffer.byteLength(name));
@@ -236,7 +282,8 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     };
     const string = kind === 'utf8' || kind === 'largeutf8' || kind === 'utf8view';
     const binary = ['binary', 'largebinary', 'binaryview', 'fixedsizebinary'].includes(kind);
-    const scalar = kind !== 'struct' && kind !== 'list' && kind !== 'null';
+    const collection = !!state.item || kind === 'map';
+    const scalar = !collection && !state.variants && kind !== 'struct' && kind !== 'null';
     if (kind === 'struct' && !nullable && alias === null && !state.excluded && !state.format) {
       let cached;
       const encodeRoot = (...args) => encode(state, ...args);
@@ -289,7 +336,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         schema.nonnegative = () => schema.ge(zero);
       }
     }
-    if (string || binary || kind === 'list') {
+    if (string || binary || collection) {
       for (const op of ['min', 'max', 'exact']) {
         schema[op + 'Length'] = n => add({ kind: op + '_length', value: integer(n) });
         if (string) schema[op + 'ByteLength'] = n => add({ kind: op + '_byte_length', value: integer(n) });
@@ -321,6 +368,15 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   }
 
   const lc = { object, objectEntries, list };
+  for (const key of ['largeList', 'listView', 'largeListView']) {
+    lc[key] = item => build({ kind: key.toLowerCase(), item: itemNode(item), arrow: true });
+  }
+  lc.fixedSizeList = (item, width) => {
+    if (!Number.isInteger(width) || width < 0 || width > 0x7fffffff) invalid('Invalid list width');
+    return build({ kind: 'fixedsizelist', item: itemNode(item), arrow: true, parameters: { list_size: integer(width) } });
+  };
+  lc.denseUnion = variants => union('denseunion', variants);
+  lc.sparseUnion = variants => union('sparseunion', variants);
   for (const kind of ['date32', 'date64', 'yearMonthInterval', 'dayTimeInterval', 'monthDayNanoInterval']) {
     lc[kind] = () => build({ kind: kind.toLowerCase(), exact: true });
   }
@@ -354,6 +410,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   lc.binary = () => build({ kind: 'binary' });
   lc.largeBinary = () => build({ kind: 'largebinary', arrow: true });
   for (const [key, factory] of Object.entries(lc)) lc[key] = checked(factory);
+  lc.map = map;
   return Object.freeze(lc);
 }
 

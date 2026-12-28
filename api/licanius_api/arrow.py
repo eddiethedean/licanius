@@ -10,7 +10,10 @@ from ._readers import ArrowReader as Reader, ArrowTable
 from ._readers import _DEFAULT_ARROW, _Arrow
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import ArrowSettings as Settings
-from ._settings import _name_settings_class, FormatMapping, TextSourceMapping
+from ._settings import _OMITTED_VISITS, _name_settings_class, FormatMapping, TextSourceMapping
+from ._collections import (
+    LargeList, FixedSizeList, ListView, LargeListView, Map, MapOptions, DenseUnion, SparseUnion, Variant,
+)
 from ._types import (
     BinaryView, FixedSizeBinary, Float16, Null, Utf8View,
     Decimal32, Decimal64, Decimal128, Decimal256, Dictionary, LargeBinary, LargeUtf8, RunEndEncoded,
@@ -32,6 +35,7 @@ class Model(_ValidationModel):
 
 def read(
     source: object, *, max_batches: int | None = None, workers: int = 1,
+    max_logical_visits: int = _OMITTED_VISITS,
     text_sources: TextSourceMapping | None = None, formats: FormatMapping | None = None,
 ) -> Reader[Settings]:
     """Read a CPU Arrow batch, table or stream."""
@@ -44,15 +48,16 @@ def read(
         type(lib) is ModuleType
         and (kind is lib.__dict__.get("RecordBatch") or kind is lib.__dict__.get("Table"))
     )
-    if max_batches is None and type(workers) is int and workers == 1 and text_sources is None and formats is None:
+    if max_logical_visits is _OMITTED_VISITS and max_batches is None and type(workers) is int and workers == 1 and text_sources is None and formats is None:
         settings = _DEFAULT_ARROW
     else:
-        settings = Settings(max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats)
+        settings = Settings(max_logical_visits=max_logical_visits, max_batches=max_batches, workers=workers, text_sources=text_sources, formats=formats)
     reader._init(source, settings, replay)
     return reader
 
 
 __all__ = [
+    "LargeList", "FixedSizeList", "ListView", "LargeListView", "Map", "MapOptions", "DenseUnion", "SparseUnion", "Variant",
     "BinaryView", "FixedSizeBinary", "Float16", "Null", "Utf8View",
     "ArrowTable", "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Dictionary",
     "LargeBinary", "LargeUtf8", "Model", "Reader", "RunEndEncoded", "Settings", "read",

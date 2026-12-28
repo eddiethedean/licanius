@@ -8,6 +8,8 @@ import typing
 from datetime import date
 from typing import Annotated, Any, ClassVar, TypeGuard, cast, get_args, get_origin
 
+from . import _collections as layouts
+
 if typing.TYPE_CHECKING:
     from ._compiled import _WireFields
 
@@ -113,7 +115,11 @@ def _bound_items(
             nullable = True
         elif type(item) is FixedSizeBinary and annotation is not bytes:
             raise SchemaError("FixedSizeBinary must annotate bytes")
-        elif type(item) not in (FixedSizeBinary, Component) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) is layouts.FixedSizeList and get_origin(annotation) is not list:
+            raise SchemaError("FixedSizeList must annotate a list")
+        elif type(item) is layouts.MapOptions and get_origin(annotation) is not layouts.Map:
+            raise SchemaError("MapOptions must annotate an Arrow map")
+        elif type(item) not in (FixedSizeBinary, Component, *layouts.PARAMETERS) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -348,6 +354,14 @@ def _validate_key(key: str) -> None:
         raise SchemaError("field name must be valid UTF-8") from error
 
 
+def variant(metadata: list[object]) -> layouts.Variant:
+    variants = [v for v in metadata if isinstance(v, layouts.Variant)]
+    if len(variants) != 1:
+        raise SchemaError("each union child requires one Variant")
+    _validate_key(variants[0].name)
+    return variants[0]
+
+
 def compile_model(
     model: type, model_fields: _WireFields, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
@@ -373,7 +387,7 @@ def describe_model(
     for _, annotation in resolved.values():
         primitive, _nullable, _metadata = _bound_items(annotation)
         origin = get_origin(primitive)
-        if origin is list or (
+        if origin in (list, *layouts.LAYOUTS) or (
             isinstance(primitive, type)
             and (issubclass(primitive, base) or _is_typed_dict(primitive))
         ):
@@ -398,6 +412,8 @@ def describe_model(
     annotation_aliases = []
     for name, (external, annotation) in resolved.items():
         primitive, nullable, metadata = _bound_items(annotation)
+        if any(isinstance(m, layouts.Variant) for m in metadata):
+            raise SchemaError("Variant requires an immediate union child")
         alias = _scalar_alias(primitive)
         for python_type, descriptor in _PYTHON_TYPE_ALIASES:
             if primitive is python_type:
@@ -543,10 +559,35 @@ class _NestedCompiler:
     def annotation_node(
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
     ) -> NullableNode:
-        if get_origin(primitive) is list:
+        origin = get_origin(primitive)
+        args = get_args(primitive)
+        if any(isinstance(m, layouts.Variant) for m in metadata):
+            raise SchemaError("Variant requires an immediate union child")
+        if origin in layouts.UNIONS:
+            self._validate_struct_metadata(metadata)
+            if not 1 <= len(args) <= 128:
+                raise SchemaError("unions require 1..128 variants")
+            self._charge_node(parent_depth + 1, count=1 + len(args))
+            fields: list[tuple[str, NullableNode]] = []
+            ids: list[int] = []
+            for arg in args:
+                kind, optional, rules = _bound_items(arg)
+                arm = variant(rules)
+                if optional or arm.type_id in ids or any(name == arm.name for name, _ in fields):
+                    raise SchemaError("union children require unique IDs and names and cannot be nullable")
+                ids.append(arm.type_id)
+                rules.remove(arm)
+                fields.append((arm.name, self.annotation_node(kind, False, rules, parent_depth + 1)))
+            return ("nullable", nullable, ("struct", tuple(fields), origin is layouts.DenseUnion, tuple(ids)))
+        if origin in (list, *layouts.LISTS, layouts.Map):
             self._charge_node(parent_depth + 1, count=2)
-            args = get_args(primitive)
-            if len(args) != 1:
+            mapping = origin is layouts.Map
+            params = [m for m in metadata if isinstance(m, (layouts.FixedSizeList, layouts.MapOptions))]
+            if len(params) > 1:
+                raise SchemaError("duplicate collection parameters")
+            if params:
+                metadata.remove(params[0])
+            if len(args) != 1 + mapping:
                 raise SchemaError("nested lists require exactly one item annotation")
             minimum = maximum = None
             for rule in metadata:
@@ -564,7 +605,29 @@ class _NestedCompiler:
                     raise SchemaError("unsupported list constraint")
             if minimum is not None and maximum is not None and minimum > maximum:
                 raise SchemaError("list length constraints are contradictory")
+            if mapping:
+                from . import _types as t
+                self._charge_node(parent_depth + 2, count=3)
+                key_type, optional, key_rules = _bound_items(args[0])
+                options = typing.cast(layouts.MapOptions, params[0]) if params else layouts.MapOptions()
+                if optional or key_type is t.Null:
+                    raise SchemaError("map keys must be non-nullable and cannot use Null")
+                if options.unique_keys and (any(isinstance(r, FixedSizeBinary) for r in key_rules) or key_type not in (
+                    int, str, bytes, t.Int8, t.Int16, t.Int32, t.Int64, t.UInt8, t.UInt16, t.UInt32, t.UInt64,
+                    t.Binary, t.LargeBinary, t.Utf8, t.LargeUtf8,
+                )):
+                    raise SchemaError("unsupported map uniqueness domain")
+                key = self.annotation_node(*_bound_items(args[0]), parent_depth + 2)
+                value = self.annotation_node(*_bound_items(args[1]), parent_depth + 2)
+                entry: NullableNode = ("nullable", False, ("struct", (("key", key), ("value", value))))
+                return ("nullable", nullable, ("list", minimum, maximum, entry, "map",
+                                               (options.keys_sorted, options.unique_keys)))
             child = self.annotation_node(*_bound_items(args[0]), parent_depth + 1)
+            if params:
+                width = typing.cast(layouts.FixedSizeList, params[0]).list_size
+                return ("nullable", nullable, ("list", minimum, maximum, child, "fixedsizelist", width))
+            if origin is not list:
+                return ("nullable", nullable, ("list", minimum, maximum, child, origin.__name__.lower(), None))
             return ("nullable", nullable, ("list", minimum, maximum, child))
         if isinstance(primitive, type) and issubclass(primitive, self.model_fields.base):
             self._validate_struct_metadata(metadata)

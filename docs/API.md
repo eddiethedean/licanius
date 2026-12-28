@@ -49,6 +49,20 @@ Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | N
 
 Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
+### Arrow collections in development
+
+The working branch adds these declarations to `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. These declarations require the new interface and native adapter together.
+
+| Annotation | Required physical layout |
+|---|---|
+| `lc.arrow.LargeList[T]` | List with signed 64-bit offsets |
+| `Annotated[list[T], lc.arrow.FixedSizeList(width)]` | Fixed width from 0 through 2,147,483,647 |
+| `lc.arrow.ListView[T]`, `lc.arrow.LargeListView[T]` | Signed 32-bit or 64-bit starts and sizes |
+| `lc.arrow.Map[K, V]` | Ordered entries with non-null keys. Use `Annotated` with `lc.arrow.MapOptions(keys_sorted=True, unique_keys=True)` to require the sorted flag and check uniqueness. Both flags default to false. |
+| `lc.arrow.DenseUnion[A, B]`, `lc.arrow.SparseUnion[A, B]` | Ordered, named variants such as `A = Annotated[lc.Int32, lc.arrow.Variant(7, "qty")]`. Put nullability on the union. |
+
+`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. See [visit accounting and migration](guide/MIGRATIONS.md#arrow-collections-in-development) and the [overlapping ranges example](phases/0.18.md#first-workflow).
+
 ### Model inheritance
 
 A `ValidationModel` can inherit from one or more models. The same [field resolution rules](guide/SCHEMAS.md#combine-models-and-exclude-fields) apply at the root, in a struct and in a list item.
@@ -508,6 +522,7 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `invalid_row` | Record is not an exact dictionary (no field checks) |
 | `missing_field` | Declared key absent, including a nullable key |
 | `forbidden_name` | An aliased field was supplied under its Python name without `allow_name=True` |
+| `duplicate_key` | A key repeats within an Arrow map declared with `unique_keys=True` |
 | `duplicate_field` | Multiple accepted keys resolve to the same declared field |
 | `invalid_json` | A selected embedded JSON payload is malformed |
 | `null_not_allowed` | Present null in non-nullable field |

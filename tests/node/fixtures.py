@@ -62,6 +62,114 @@ def phase16(target: Path) -> None:
                 writer.write_batch(batch.slice(split))
 
 
+def collection_cases():
+    """Generate physical arrays and independent triples from the original lists."""
+    from random import Random
+
+    rng = Random(180018)
+    for case in range(100):
+        rows = rng.randrange(1, 9)
+        child = [rng.randrange(-1, 4) for _ in range(2 * rows)]
+        values = pa.array(child, pa.int32())
+        starts = [rng.randrange(len(child) + 1) for _ in range(rows)]
+        sizes = [rng.randrange(len(child) - start + 1) for start in starts]
+        boundaries = [0, *sorted(starts[1:]), len(child)]
+        for name, array, spans in [
+            ("view", pa.ListViewArray.from_arrays(starts, sizes, values), zip(starts, sizes)),
+            ("largeview", pa.LargeListViewArray.from_arrays(starts, sizes, values), zip(starts, sizes)),
+            ("fixed", pa.FixedSizeListArray.from_arrays(values, 1), ((i, 1) for i in range(len(child)))),
+            ("large", pa.LargeListArray.from_arrays(boundaries, values),
+             ((a, b - a) for a, b in zip(boundaries, boundaries[1:]))),
+        ]:
+            issues = [(r, ["x", i], "lower_bound") for r, (start, size) in enumerate(spans)
+                      for i, v in enumerate(child[start:start + size]) if v <= 0]
+            yield name, array, issues
+
+        pairs = [[(rng.randrange(3), rng.randrange(4)) for _ in range(rng.randrange(6))] for _ in range(rows)]
+        issues = []
+        for r, entries in enumerate(pairs):
+            for i, (key, value) in enumerate(entries):
+                if key <= 0:
+                    issues.append((r, ["x", i, "key"], "lower_bound"))
+                if any(key == k for k, _ in entries[:i]):
+                    issues.append((r, ["x", i, "key"], "duplicate_key"))
+                if value <= 0:
+                    issues.append((r, ["x", i, "value"], "lower_bound"))
+        yield "map", pa.array(pairs, pa.map_(pa.int32(), pa.int32())), issues
+
+        ids = [rng.choice([7, 2]) for _ in child]
+        tags = pa.array(ids, pa.int8())
+        labels = [rng.choice(["", "ok"]) for _ in child]
+        issues = []
+        offsets = []
+        quantities, texts = [], []
+        for row, tag in enumerate(ids):
+            if tag == 7:
+                offsets.append(len(quantities))
+                quantities.append(child[row])
+                if child[row] <= 0:
+                    issues.append((row, ["x", "qty"], "lower_bound"))
+            else:
+                offsets.append(len(texts))
+                texts.append(labels[row])
+                if not labels[row]:
+                    issues.append((row, ["x", "label"], "min_length"))
+        names = dict(field_names=["qty", "label"], type_codes=[7, 2])
+        dense = pa.UnionArray.from_dense(tags, pa.array(offsets, pa.int32()),
+            [pa.array(quantities, pa.int32()), pa.array(texts, pa.string())], **names)
+        yield "dense", dense, issues
+        yield "sparse", pa.UnionArray.from_sparse(tags, [values, pa.array(labels)], **names), issues
+
+
+def phase18(target: Path) -> None:
+    """Exchange the same ordered model and physical arrays on both bindings."""
+    from licanius import arrow
+
+    cases = {}
+    for name, values, issues in collection_cases():
+        batches, findings = cases.setdefault(name, ([], []))
+        base = sum(batch.num_rows for batch in batches)
+        findings.extend((base + r, path, code) for r, path, code in issues)
+        batches.append(pa.record_batch({"x": values}))
+    for name, (batches, findings) in cases.items():
+        with pa.ipc.new_stream(str(target / f"phase18-{name}-cases.arrow"), batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+        (target / f"phase18-{name}-cases.json").write_text(json.dumps(findings))
+
+    positive = Annotated[lc.Int32, lc.Gt(0)]
+    qty = Annotated[positive, arrow.Variant(7, "qty")]
+    label = Annotated[lc.Utf8, arrow.Variant(2, "label"), lc.MinLength(1)]
+    child = pa.array([2, 0, 3], pa.int32())
+    tags = pa.array([7, 2, 7], pa.int8())
+    names = dict(field_names=["qty", "label"], type_codes=[7, 2])
+    dense = pa.UnionArray.from_dense(tags, pa.array([0, 0, 1], pa.int32()),
+                                   [child.slice(0, 2), pa.array([""])], **names)
+    sparse = pa.UnionArray.from_sparse(tags, [pa.array([2, -1, 0], pa.int32()), pa.array(["", "", ""])], **names)
+    for label_name, offsets in (("decreasing", [1, 0, 0]), ("repeated", [0, 0, 0])):
+        unordered = pa.UnionArray.from_dense(tags, pa.array(offsets, pa.int32()),
+                                           [child.slice(0, 2), pa.array([""])], **names)
+        batch = pa.record_batch({"x": unordered, "y": child})
+        with pa.ipc.new_stream(str(target / f"phase18-{label_name}.arrow"), batch.schema) as writer:
+            writer.write_batch(batch)
+    for name, annotation, values in [
+        ("view", arrow.ListView[positive], pa.ListViewArray.from_arrays([0, 1], [2, 2], child)),
+        ("largeview", arrow.LargeListView[positive], pa.LargeListViewArray.from_arrays([0, 1], [2, 2], child)),
+        ("large", arrow.LargeList[positive], pa.LargeListArray.from_arrays([0, 2, 3], child)),
+        ("fixed", Annotated[list[positive], arrow.FixedSizeList(1)], pa.FixedSizeListArray.from_arrays(child, 1)),
+        ("map", Annotated[arrow.Map[positive, positive], arrow.MapOptions(unique_keys=True)],
+         pa.array([[(0, 1), (0, 0)], [(1, 2)]], pa.map_(pa.int32(), pa.int32()))),
+        ("dense", arrow.DenseUnion[qty, label], dense),
+        ("sparse", arrow.SparseUnion[qty, label], sparse),
+        ("replay", arrow.ListView[arrow.DenseUnion[qty, label]], pa.ListViewArray.from_arrays([1, 0], [2, 2], dense)),
+    ]:
+        model = type("Collection", (arrow.Model,), {"__annotations__": {"x": annotation}})
+        (target / f"phase18-{name}.json").write_bytes(lc.export_contract(model.compile()))
+        batch = pa.record_batch({"x": values})
+        with pa.ipc.new_stream(str(target / f"phase18-{name}.arrow"), batch.schema) as writer:
+            writer.write_batch(batch)
+
+
 def phase17(target: Path) -> None:
     """Build IPC directly with PyArrow, including slots the decoder must skip."""
     import struct
@@ -516,5 +624,6 @@ if __name__ == "__main__":
     extra(args.out)
     phase16(args.out)
     phase17(args.out)
+    phase18(args.out)
     loader_cases(args.out)
     guide_examples(args.out)

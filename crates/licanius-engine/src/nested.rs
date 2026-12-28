@@ -59,11 +59,13 @@ pub struct NestedIssue {
 #[derive(Clone)]
 pub enum Node {
     Struct {
+        union: Option<UnionLayout>,
         fields: Vec<Field>,
         lookup: HashMap<String, usize>,
         max_key_chars: usize,
     },
     List {
+        layout: ListLayout,
         minimum: Option<usize>,
         maximum: Option<usize>,
         item: Arc<Node>,
@@ -81,6 +83,41 @@ pub enum Node {
 pub struct Field {
     pub name_id: u32,
     pub node: Arc<Node>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum ListLayout {
+    #[default]
+    List,
+    Large,
+    Fixed(i32),
+    View,
+    LargeView,
+    Map {
+        sorted: bool,
+        unique: bool,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct UnionLayout {
+    pub dense: bool,
+    pub ids: Vec<i8>,
+}
+
+impl Node {
+    pub fn has_collections(&self) -> bool {
+        match self {
+            Node::Nullable { inner, .. } => inner.has_collections(),
+            Node::Struct { union, fields, .. } => {
+                union.is_some() || fields.iter().any(|f| f.node.has_collections())
+            }
+            Node::List { layout, item, .. } => {
+                *layout != ListLayout::List || item.has_collections()
+            }
+            Node::Scalar { .. } => false,
+        }
+    }
 }
 
 pub struct LogicalSchema {
@@ -140,8 +177,14 @@ impl LogicalSchema {
                 return 0;
             }
             let children = match node {
-                Node::Struct { fields, lookup, .. } => {
-                    fields.capacity() * size_of::<Field>()
+                Node::Struct {
+                    fields,
+                    lookup,
+                    union,
+                    ..
+                } => {
+                    union.as_ref().map_or(0, |u| u.ids.capacity())
+                        + fields.capacity() * size_of::<Field>()
                         + crate::workspace::map_bytes(lookup)
                         + lookup.keys().map(String::capacity).sum::<usize>()
                         + fields
@@ -258,6 +301,7 @@ mod tests {
     #[test]
     fn heap_bytes_counts_a_shared_nested_definition_once() {
         let child = Arc::new(Node::List {
+            layout: Default::default(),
             minimum: None,
             maximum: None,
             item: Arc::new(Node::Nullable {
@@ -268,6 +312,7 @@ mod tests {
         let schema = |second: Arc<Node>| {
             LogicalSchema::new(
                 Arc::new(Node::Struct {
+                    union: None,
                     fields: vec![
                         Field {
                             name_id: 0,

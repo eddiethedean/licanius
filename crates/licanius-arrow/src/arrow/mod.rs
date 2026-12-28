@@ -88,6 +88,7 @@ pub(super) struct SchemaRequest {
 
 pub(super) struct ArrowRequest {
     pub(super) metadata: SchemaRequest,
+    pub(super) max_logical_visits: Option<usize>,
     pub(super) max_batches: Option<usize>,
     pub(super) workers: usize,
     pub(super) summarize: bool,

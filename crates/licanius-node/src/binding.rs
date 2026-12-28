@@ -319,7 +319,53 @@ fn matches(expected: &Field, actual: &Field, node: Option<&Node>, names: &[Strin
                             && matches(expected, actual, Some(&field.node), names)
                     })
         }
-        (DataType::List(expected), DataType::List(actual), Some(Node::List { item, .. })) => {
+        (DataType::Union(a, x), DataType::Union(b, y), Some(Node::Struct { fields, .. })) => {
+            x == y
+                && a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .zip(fields)
+                    .all(|(((id, e), (other, a)), f)| {
+                        id == other && e.name() == a.name() && matches(e, a, Some(&f.node), names)
+                    })
+        }
+        (DataType::Map(a, x), DataType::Map(b, y), Some(Node::List { item, .. })) => {
+            let (DataType::Struct(e), DataType::Struct(a), Node::Nullable { inner, .. }) =
+                (a.data_type(), b.data_type(), item.as_ref())
+            else {
+                return false;
+            };
+            let Node::Struct { fields, .. } = inner.as_ref() else {
+                return false;
+            };
+            x == y
+                && a.len() == 2
+                && e.iter()
+                    .zip(a)
+                    .zip(fields)
+                    .all(|((e, a), f)| matches(e, a, Some(&f.node), names))
+        }
+        (
+            DataType::FixedSizeList(e, x),
+            DataType::FixedSizeList(a, y),
+            Some(Node::List { item, .. }),
+        ) => x == y && matches(e, a, Some(item), names),
+        (
+            DataType::LargeList(expected),
+            DataType::LargeList(actual),
+            Some(Node::List { item, .. }),
+        )
+        | (
+            DataType::ListView(expected),
+            DataType::ListView(actual),
+            Some(Node::List { item, .. }),
+        )
+        | (
+            DataType::LargeListView(expected),
+            DataType::LargeListView(actual),
+            Some(Node::List { item, .. }),
+        )
+        | (DataType::List(expected), DataType::List(actual), Some(Node::List { item, .. })) => {
             matches(expected, actual, Some(item), names)
         }
         (
@@ -340,6 +386,31 @@ fn imported_field(expected: &Field, actual: &Field) -> (Field, bool) {
     let (kind, changed) = match (expected.data_type(), actual.data_type()) {
         (_, DataType::Utf8) => (DataType::Binary, true),
         (_, DataType::LargeUtf8) => (DataType::LargeBinary, true),
+        (DataType::Union(e, _), DataType::Union(a, mode)) => {
+            let children = e
+                .iter()
+                .zip(a.iter())
+                .map(|((id, e), (_, a))| (id, Arc::new(imported_field(e, a).0)))
+                .collect();
+            (DataType::Union(children, *mode), false)
+        }
+        (DataType::Map(e, _), DataType::Map(a, s)) => {
+            (DataType::Map(Arc::new(imported_field(e, a).0), *s), false)
+        }
+        (DataType::FixedSizeList(e, _), DataType::FixedSizeList(a, w)) => (
+            DataType::FixedSizeList(Arc::new(imported_field(e, a).0), *w),
+            false,
+        ),
+        (DataType::LargeList(e), DataType::LargeList(a)) => {
+            (DataType::LargeList(Arc::new(imported_field(e, a).0)), false)
+        }
+        (DataType::ListView(e), DataType::ListView(a)) => {
+            (DataType::ListView(Arc::new(imported_field(e, a).0)), false)
+        }
+        (DataType::LargeListView(e), DataType::LargeListView(a)) => (
+            DataType::LargeListView(Arc::new(imported_field(e, a).0)),
+            false,
+        ),
         (DataType::List(expected), DataType::List(actual)) => {
             let (field, changed) = imported_field(expected, actual);
             (
@@ -375,7 +446,20 @@ fn imported_field(expected: &Field, actual: &Field) -> (Field, bool) {
 pub fn byte_view(array: &ArrayRef, kind: &DataType) -> Result<ArrayRef> {
     fn retype(data: ArrayData, kind: &DataType) -> Result<ArrayData> {
         let children = match kind {
-            DataType::List(field) => vec![retype(data.child_data()[0].clone(), field.data_type())?],
+            DataType::Union(fields, _) => data
+                .child_data()
+                .iter()
+                .zip(fields.iter())
+                .map(|(d, (_, f))| retype(d.clone(), f.data_type()))
+                .collect::<Result<_>>()?,
+            DataType::Map(field, _)
+            | DataType::LargeList(field)
+            | DataType::ListView(field)
+            | DataType::LargeListView(field)
+            | DataType::FixedSizeList(field, _)
+            | DataType::List(field) => {
+                vec![retype(data.child_data()[0].clone(), field.data_type())?]
+            }
             DataType::Struct(fields) => data
                 .child_data()
                 .iter()

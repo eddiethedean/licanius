@@ -103,3 +103,28 @@ lc.nullType().eq(null);
 // @ts-expect-error nullable fields remain required
 const missingNull: licanius.lc.Infer<typeof views> = { f: 0, b: new Uint8Array(), code: new Uint8Array(), s: '' };
 void [scalarRow, missingNull];
+
+const union18 = lc.denseUnion([[7, 'qty', lc.int32()], [2, 'label', lc.string()]]);
+const collection18 = lc.object({
+  counts: lc.fixedSizeList(lc.largeList(lc.int32()), 2),
+  choices: lc.listView(union18),
+  pairs: lc.map(lc.int32(), lc.largeListView(lc.int64().nullable()), { uniqueKeys: true }),
+});
+const parsed18: licanius.lc.Infer<typeof collection18> = {
+  counts: [[2], [1]], choices: [{ typeId: 7, name: 'qty', value: 2 }], pairs: [[0, [null, 1n]]],
+};
+collection18.validateIpc(new Uint8Array(), { maxLogicalVisits: 1 });
+const arm18 = parsed18.choices[0];
+if (arm18.typeId === 7) {
+  const qty: number = arm18.value;
+  const name: 'qty' = arm18.name;
+  void [qty, name];
+}
+// @ts-expect-error The type ID must match the name.
+parsed18.choices.push({ typeId: 2, name: 'qty', value: 3 });
+// @ts-expect-error A key cannot be nullable.
+lc.map(lc.int32().nullable(), lc.string());
+// @ts-expect-error Null is not a key domain.
+lc.map(lc.nullType(), lc.string());
+// @ts-expect-error Nullability belongs to the union.
+lc.sparseUnion([[1, 'x', lc.string().nullable()]]);
