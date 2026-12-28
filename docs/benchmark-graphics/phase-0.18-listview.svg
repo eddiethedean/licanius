@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 355" role="img" aria-labelledby="title desc">
+  <title id="title">Overlapping ListView validation on Apple M4 Pro</title>
+  <desc id="desc">Median public validation time at 100 thousand, one million and five million rows. Managed workspace stays constant within each route. Python reads a table. Node reads IPC bytes.</desc>
+  <rect width="800" height="355" rx="14" fill="#f4f7fa"/>
+  <g font-family="system-ui,sans-serif" fill="#142f46">
+    <text x="30" y="39" font-size="22" font-weight="700">Overlapping ListView validation</text>
+    <text x="30" y="65" font-size="14">One finding per row · first 100 retained · one worker · median time in ms</text>
+    <g font-size="16" font-weight="600">
+      <text x="30" y="110">Python · PyArrow table</text>
+      <text x="418" y="110">Node.js · IPC stream</text>
+    </g>
+    <g font-size="14">
+      <text x="30" y="135">82,936 managed bytes</text>
+      <text x="418" y="135">292,308 managed bytes</text>
+      <path d="M397 93V285" stroke="#c4d0da"/>
+      <g fill="#087873">
+        <rect x="100" y="162" width="4.50" height="18"/>
+        <rect x="100" y="204" width="43.94" height="18"/>
+        <rect x="100" y="246" width="220.24" height="18"/>
+      </g>
+      <g fill="#345eaa">
+        <rect x="488" y="162" width="4.87" height="18"/>
+        <rect x="488" y="204" width="47.18" height="18"/>
+        <rect x="488" y="246" width="238.96" height="18"/>
+      </g>
+      <text x="30" y="177">100K</text><text x="115" y="177">3.75</text>
+      <text x="30" y="219">1M</text><text x="154" y="219">36.62</text>
+      <text x="30" y="261">5M</text><text x="330" y="261">183.53</text>
+      <text x="418" y="177">100K</text><text x="504" y="177">4.06</text>
+      <text x="418" y="219">1M</text><text x="546" y="219">39.32</text>
+      <text x="418" y="261">5M</text><text x="736" y="261">199.13</text>
+      <text x="30" y="318">0.18.0 candidate · macOS arm64 · three processes per point · different input formats</text>
+    </g>
+  </g>
+</svg>
