@@ -17,12 +17,19 @@ from scripts.prepare_docs import MARKER, ROOT, documentation_version, homepage_b
 
 def test_contributor_build_examples_use_the_coordinated_distributions():
     guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     assert len(re.findall(r"^python scripts/build_adapter_wheels.py --out dist$", guide, re.M)) == 3
     assert "python scripts/build_adapter_wheels.py --sdist --out dist" in guide
     assert not re.search(r"^maturin (develop|build|sdist)\b", guide, re.M)
     for extra in ("json", "arrow,json"):
-        assert f'--find-links dist "licanius[{extra}]=={version}"' in guide
+        assert (
+            'version=$(python scripts/release_artifacts.py version)\n'
+            f'python -m pip install --no-index --find-links dist "licanius[{extra}]==${{version}}"'
+        ) in guide
+    assert (
+        """version=$(node -p "require('./npm/licanius/package.json').version")\n"""
+        'npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node '
+        '"./node-dist/licanius-${version}.tgz"'
+    ) in guide
 
 
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
@@ -80,13 +87,22 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     node_notes = (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8")
     assert f"npm install licanius@{version}" in node_notes
     assert "## Publication" in node_notes and "manifest.json" in node_notes
-    publication = (destination / f"docs/releases/{package_version}.md").read_text(encoding="utf-8").split(
-        "\n## Publication\n", 1
-    )[1]
-    assert "`manifest.json`" in publication and "`digests.sha256`" in publication
-    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{package_version}" in publication
-    for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
-        assert f"https://pypi.org/project/{project}/{package_version}/#files" in publication
+    # Check the next coordinated release before its package metadata advances.
+    for release in {package_version, python_pin}:
+        record = (destination / f"docs/releases/{release}.md").read_text(encoding="utf-8")
+        publication = record.split("\n## Publication\n", 1)[1]
+        github = "https://github.com/eddiethedean/licanius"
+        assert "`manifest.json`" in publication and "`digests.sha256`" in publication
+        assert f"{github}/releases/tag/v{release}" in publication
+        for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
+            assert f"https://pypi.org/project/{project}/{release}/#files" in publication
+        if release == "0.17.0":
+            assert f"{github}/blob/main/docs/releases/{release}.md#publication" in publication
+            for asset in ("manifest.json", "npm-manifest.json", "digests.sha256", "public-files.sha256"):
+                assert f"{github}/releases/download/v{release}/{asset}" in publication
+            assert f"https://www.npmjs.com/package/licanius/v/{release}" in publication
+            for crate in ("licanius-core", "licanius-engine", "licanius-pyo3"):
+                assert f"https://crates.io/crates/{crate}/{release}" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     # Earlier README anchors stay valid on the sections that replaced them.
     for heading, previous_slug in (

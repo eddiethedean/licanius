@@ -67,7 +67,7 @@ report.raiseForErrors();
 console.log(Order.validateIpc(output).valid); // true
 ```
 
-For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. Use IPC for both view layouts. Arrow JS tables support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. All five new declarations are restricted to Arrow validation. They cannot appear in normalized output schemas.
+For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. Use IPC for both view layouts. For [explicit conversion from an Arrow JS table](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/NODE/#arrow-tables-and-ipc), choose `Utf8` or `LargeUtf8` in `textSources` to match the offset width. Arrow JS tables support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. All five new declarations are restricted to Arrow validation. They cannot appear in normalized output schemas.
 
 ## Choose an input
 

@@ -153,6 +153,22 @@ console.log(Inventory.validateIpc(stream).errorCount); // 1n
 
 If you already have IPC stream bytes, pass them directly to `validateIpc` without installing Arrow JS. For a table, allow for serialization and copying. See the [layout matrix](../NODE_API.md#arrow).
 
+For an Arrow JS table, match the source column's offset width in `textSources`. Use `Utf8` for 32-bit offsets or `LargeUtf8` for 64-bit offsets. Keep the target field typed as an integer.
+
+```js
+import { lc } from 'licanius';
+import { LargeUtf8, makeTable, vectorFromArray } from 'apache-arrow';
+
+const ids = vectorFromArray(['9007199254740993'], new LargeUtf8());
+const table = makeTable({ order_id: ids });
+const Order = lc.object({ order_id: lc.uint64() });
+const options = { coerce: true, textSources: { order_id: 'LargeUtf8' } };
+Order.validateTable(table, options).raiseForErrors();
+const { report, output } = Order.normalizeTable(table, options);
+report.raiseForErrors();
+console.log(output.getChild('order_id').get(0)); // 9007199254740993n
+```
+
 ## Convert Arrow text views
 
 Use an uncompressed IPC stream for `lc.stringView()` and `lc.binaryView()`. Arrow JS 21.2.0 can lose referenced data when writing sliced view columns. You can create a sample stream with PyArrow 23.0.1. Run the next two examples in the same directory.

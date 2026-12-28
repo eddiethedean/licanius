@@ -171,14 +171,14 @@ A false predicate reports `predicate_failed`. A final unknown with the fail poli
 
 Pass `dataset_rules` as an exact tuple of up to 128 declarations, independently of the 128-predicate limit. Each rule ID must match `[A-Za-z_][A-Za-z0-9_]{0,63}` and be unique across dataset, row and item rules. Invalid declarations raise `SchemaError`.
 
-Use strict Arrow `validate` or `normalize` over a CPU Arrow batch, table or stream. Normalization requires PyArrow. Rules apply to the
+Use strict Arrow `validate` over a CPU Arrow batch, table or stream. Strict `normalize` requires PyArrow and a supported output schema. The [five layouts added in 0.17](guide/ARROW.md#scalar-and-byte-layouts-in-017) support validation only. Rules apply to the
 producer's logical order across batch boundaries. Use one-segment `FieldRef`
 references with Python field names. Group declarations take an
 ordered tuple of one to eight distinct nonnullable keys. See the [type matrix and worked example](guide/DATASETS.md).
 
 | Declaration | Behavior |
 |---|---|
-| `Monotonic(rule_id, field, *, strict=False, on_null="skip")` | Check ascending adjacent values. With `strict=True`, equal values fail. |
+| `Monotonic(rule_id, field, *, strict=False, on_null="skip")` | Check ascending adjacent values, including finite Float16 values. With `strict=True`, equal values fail. |
 | `SequenceStep(rule_id, field, *, step=1, on_null="skip")` | Check the exact integer difference at the later row. |
 | `GroupCount(rule_id, *, by, lower=None, upper=None)` | Check inclusive group size bounds on the group's final row. |
 | `GroupSum(rule_id, field, *, by, lower=None, upper=None, on_null="skip")` | Check inclusive exact totals on the group's final row. Use `Coefficient` for decimal bounds at the column's scale. |
@@ -192,8 +192,9 @@ Arrow text validation return an unsupported report before reading the source.
 Normalization returns `(report, None)`, and `estimate_workspace` on those
 readers returns the `UnsupportedReason`. On an Arrow reader, use the same cap
 and summary settings as validation.
-The estimate includes fixed state under `dataset_rules`, dataset and cell details
-under `sample_records` and summary counters under `failure_summary` when enabled.
+
+When the scan estimate is known, it includes fixed state under `dataset_rules`, dataset and cell details under `sample_records` and summary counters under `failure_summary` when enabled. If the scan includes a `Utf8View` or `BinaryView` field, `estimate_workspace` returns `estimate="unknown"`, `required_bytes=None` and `categories=()` even when the rule uses a different field. See the [Float16 and view example](guide/DATASETS.md#check-float16-values-in-order).
+
 Execution is serial at every cap. The report preserves the requested worker
 ceiling and shows one effective worker for nonempty input or zero for empty input.
 

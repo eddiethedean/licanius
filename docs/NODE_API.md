@@ -66,7 +66,7 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 
 ## Arrow
 
-| Physical layout | IPC stream | Arrow JS table |
+| Strict physical layout | IPC stream | Arrow JS table |
 |---|---|---|
 | Boolean, signed and unsigned 8–64-bit integers, Float32, Float64 | Yes | Yes |
 | `lc.nullType()`, `lc.float16()`, `lc.fixedSizeBinary(width)` (0.17) | Yes | Yes |
@@ -75,6 +75,8 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 | Struct and standard List | Supported children | Supported children |
 | Dictionary and run-end encoded primitive values | Supported flat numeric and Boolean layouts | Use IPC |
 | Dates, times, timestamps, durations, intervals and decimals | Exact declared parameters | Use IPC |
+
+For explicit text conversion, `validateTable` and `normalizeTable` accept both `Utf8` and `LargeUtf8` as source layouts. A strict `lc.largeString()` declaration still requires IPC. See [converting a table column](guide/NODE.md#arrow-tables-and-ipc).
 
 The five builders marked 0.17 support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
@@ -108,7 +110,7 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Record, column and JSON validation | `maxRows: 4294967295` |
 | Record, column and JSON normalization | `maxRows: 1000000` |
 | All normalization | `maxOutputBytes: 268435456`, `names: 'declared'` |
-| Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8`, `LargeUtf8` or `Utf8View` on IPC. Tables support `Utf8` only. |
+| Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8` or `LargeUtf8` on tables and IPC. IPC also accepts `Utf8View`. |
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
 | JSON only | `maxJsonBytes: 536870912` |

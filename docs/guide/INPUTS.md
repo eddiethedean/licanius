@@ -32,7 +32,7 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | Dictionary and run-end storage of integers, Float32, Float64 and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
 | Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
-| Schema with nonempty `dataset_rules` | Strict Arrow `validate` and `normalize`. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
+| Schema with nonempty `dataset_rules` | Strict Arrow `validate`, plus `normalize` for supported output layouts. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
 | `lc.arrow.Null` | Null layout. Every reachable slot follows the field's null policy. | Unsupported schema | Unsupported schema |
 | `lc.arrow.Float16` | Finite binary16 | Unsupported schema | Unsupported schema |
 | `Annotated[bytes, lc.arrow.FixedSizeBinary(n)]` | Exact byte width, including zero | Unsupported schema | Unsupported schema |
