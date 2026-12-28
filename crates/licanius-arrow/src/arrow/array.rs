@@ -694,6 +694,26 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             };
             return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
         }
+        format if let Some(width) = format.strip_prefix("+w:") => {
+            let width = width
+                .parse::<i32>()
+                .ok()
+                .and_then(|width| usize::try_from(width).ok())
+                .ok_or("invalid Arrow fixed-size list width")?;
+            array.shape(1, 1, false)?;
+            let validity = array.validity()?;
+            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+            let values = array.child(0)?;
+            // A sliced parent can still reference the original, unsliced child.
+            let required = array
+                .end
+                .checked_mul(width)
+                .ok_or("Arrow fixed-size list child span overflow")?;
+            if values.len < required {
+                return Err("Arrow fixed-size list child does not cover its parent span");
+            }
+            return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+        }
         "n" => {
             array.null_shape()?;
             return array.check_known_nulls(array.len);

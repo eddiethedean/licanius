@@ -521,6 +521,37 @@ def test_ignored_scalar_storage_checked_before_c_projection(values, attr, suppli
                                    **({"stream": 1} if isinstance(source, TrackedStream) else {})}
 
 
+@pytest.mark.parametrize("offset", [0, 1])
+def test_ignored_fixed_size_list_checks_child_span(offset):
+    from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    values = pa.array(["abcdefghijklm", "b", "c", "d", "e", "f"], pa.string_view())
+    items = pa.FixedSizeListArray.from_arrays(values, 2)
+    data = pa.record_batch({"ignored": items, "x": pa.array([1, 2, 3], pa.int32())}).slice(offset)
+    data.validate(full=True)
+    options = lc.ValidationOptions(max_errors=0)
+
+    def shorten_child(root):
+        column = child(root, 0)
+        values = child(column, 0)
+        assert (column.offset, values.length) == (offset, 6)
+        return replace(values, "length", 5)
+
+    for wrap in (TrackedArray, lambda data, **kw: TrackedStream([data], **kw)):
+        good = wrap(data)
+        bad = wrap(data, patch_batch=shorten_child)
+        report = arrow.read(good).validate(Keep, options=options)
+        assert report.valid and report.rows_examined == data.num_rows
+        with pytest.raises(lc.UnsupportedInputError, match="fixed-size list child does not cover"):
+            arrow.read(bad).validate(Keep, options=options)
+        for source in (good, bad):
+            assert source.released == {"batch": 1, "schema": 1,
+                                       **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+
 @pytest.mark.parametrize("nested", [False, True])
 def test_null_columns_with_an_empty_validity_pointer(nested):
     # Polars exports Null arrays with one null buffer pointer instead of none.
@@ -567,18 +598,32 @@ def test_null_columns_with_an_empty_validity_pointer(nested):
 @pytest.mark.parametrize("workers", [1, 4])
 @pytest.mark.parametrize("where", ["flat", "list", "ignored"])
 def test_late_malformed_view(where, workers):
-    # Large enough for several scan partitions. The bad slot is the last one.
-    size = 200_000
-    slots = [inline(b"ok")] * (size - 1) + [ref(b"1" * 13, offset=1)]
-    values = pa.Array.from_buffers(pa.string_view(), size, [
-        None, pa.py_buffer(b"".join(slots)), pa.py_buffer(b"1" * 13)])
-    if where == "list":
-        values = pa.ListArray.from_arrays(pa.array(range(size + 1), pa.int32()), values)
-    data = pa.record_batch({"i": pa.array(range(size)), "x": values})
+    parallel = where == "flat" and workers > 1
+    size = 800_000 if parallel else 200_000
+    prefix = inline(b"ok") * (size - 1)
+    backing = b"1" * 13
+    row_ids = pa.array(range(size))
+
+    def make_batch(final_slot):
+        values = pa.Array.from_buffers(pa.string_view(), size, [
+            None, pa.py_buffer(prefix + final_slot), pa.py_buffer(backing)])
+        if where == "list":
+            values = pa.ListArray.from_arrays(pa.array(range(size + 1), pa.int32()), values)
+        return pa.record_batch({"i": row_ids, "x": values})
+
     annotations = {"i": lc.Int64}
     if where != "ignored":
         annotations["x"] = list[arrow.Utf8View] if where == "list" else arrow.Utf8View
     model = type("Late", (arrow.Model,), {"__annotations__": annotations}, extra="ignore")
+    options = lc.ValidationOptions(max_errors=0)
+
+    if parallel:
+        control = make_batch(ref(backing))
+        report = arrow.read(control, workers=workers).validate(model, options=options)
+        assert report.valid and report.rows_examined == size
+        assert report.execution.effective_workers > 1
+
+    data = make_batch(ref(backing, offset=1))
     for source in (data, pa.Table.from_batches([data])):
         with pytest.raises(lc.UnsupportedInputError):
-            arrow.read(source, workers=workers).validate(model, options=lc.ValidationOptions(max_errors=0))
+            arrow.read(source, workers=workers).validate(model, options=options)
