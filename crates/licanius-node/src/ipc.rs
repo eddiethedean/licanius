@@ -804,8 +804,7 @@ impl<'a> BatchLayout<'a, '_> {
         Ok(&self.body[offset..self.end])
     }
 
-    fn field(&mut self, kind: &DataType, expected: Option<usize>, skipped: bool) -> Result<usize> {
-        use DataType::*;
+    fn field_node(&mut self, expected: Option<usize>) -> Result<&'a ipc::FieldNode> {
         let node = self
             .nodes
             .next()
@@ -818,6 +817,48 @@ impl<'a> BatchLayout<'a, '_> {
         {
             return Err(input("invalid IPC field node length or null count"));
         }
+        Ok(node)
+    }
+
+    fn check_skipped_run_ends(&mut self, kind: &DataType, logical_len: usize) -> Result<usize> {
+        let node = self.field_node(None)?;
+        let len = node.length() as usize;
+        let width = match kind {
+            DataType::Int16 => 2,
+            DataType::Int32 => 4,
+            DataType::Int64 => 8,
+            _ => return Err(input("invalid IPC run end field")),
+        };
+        let validity = self.buffer(0, 1)?;
+        if node.null_count() != 0
+            || (!validity.is_empty()
+                && (validity.len() < len.div_ceil(8)
+                    || UnalignedBitChunk::new(validity, 0, len).count_ones() != len))
+        {
+            return Err(input("IPC run ends cannot contain nulls"));
+        }
+
+        let bytes = self.buffer(len * width, width)?;
+        let mut previous = 0;
+        for raw in bytes.chunks_exact(width).take(len) {
+            let end = ipc_offset(raw)?;
+            if end <= previous {
+                return Err(input(
+                    "IPC run ends must be positive and strictly increasing",
+                ));
+            }
+            previous = end;
+        }
+        if previous < logical_len {
+            return Err(input("IPC run ends do not cover the logical span"));
+        }
+        Ok(len)
+    }
+
+    fn field(&mut self, kind: &DataType, expected: Option<usize>, skipped: bool) -> Result<usize> {
+        use DataType::*;
+        let node = self.field_node(expected)?;
+        let len = node.length() as usize;
         let validity = if !matches!(kind, Null | Union(_, _) | RunEndEncoded(_, _)) {
             self.buffer(
                 if node.null_count() > 0 {
@@ -963,8 +1004,18 @@ impl<'a> BatchLayout<'a, '_> {
             RunEndEncoded(ends, values) => {
                 // Run ends are storage metadata. Only the values contribute
                 // a logical leaf when binding the projected batch.
-                self.field(ends.data_type(), None, true)?;
-                self.field(values.data_type(), None, skipped)?;
+                if skipped && self.check_data {
+                    if node.null_count() != 0 {
+                        return Err(input(
+                            "IPC run-end parent must have zero physical null count",
+                        ));
+                    }
+                    let runs = self.check_skipped_run_ends(ends.data_type(), len)?;
+                    self.field(values.data_type(), Some(runs), true)?;
+                } else {
+                    self.field(ends.data_type(), None, true)?;
+                    self.field(values.data_type(), None, skipped)?;
+                }
             }
             Union(children, mode) => {
                 self.buffer(len, 1)?;
@@ -1015,10 +1066,10 @@ fn check_offsets(bytes: &[u8], width: usize, len: usize, limit: usize) -> Result
 }
 
 fn ipc_offset(bytes: &[u8]) -> Result<usize> {
-    let offset = if bytes.len() == 4 {
-        i64::from(i32::from_le_bytes(bytes.try_into().unwrap()))
-    } else {
-        i64::from_le_bytes(bytes.try_into().unwrap())
+    let offset = match bytes.len() {
+        2 => i64::from(i16::from_le_bytes(bytes.try_into().unwrap())),
+        4 => i64::from(i32::from_le_bytes(bytes.try_into().unwrap())),
+        _ => i64::from_le_bytes(bytes.try_into().unwrap()),
     };
     usize::try_from(offset).map_err(|_| input("negative IPC value offset"))
 }

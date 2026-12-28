@@ -714,6 +714,20 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             }
             return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
         }
+        "+r" => {
+            let ends = field.nested_child(0).map_err(|_| INVALID)?;
+            let end_type = match ends.format() {
+                "s" => DataType::Int16,
+                "i" => DataType::Int32,
+                "l" => DataType::Int64,
+                _ => return Err("Arrow run ends require a supported signed integer width"),
+            };
+            if ends.dictionary().map_err(|_| INVALID)?.is_some() {
+                return Err("Arrow run ends cannot be dictionary-encoded");
+            }
+            let values = check_run_children(*array, &end_type)?;
+            return check_discarded(&values, field.nested_child(1).map_err(|_| INVALID)?);
+        }
         "n" => {
             array.null_shape()?;
             return array.check_known_nulls(array.len);
@@ -1045,6 +1059,13 @@ where
 }
 
 fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) -> Check<()> {
+    let values = check_run_children(array, end_type)?;
+    let value_validity = values.primitive(value_type)?;
+    values.check_value_alignment(value_type)?;
+    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))
+}
+
+fn check_run_children<'a>(array: ArrayView<'a>, end_type: &DataType) -> Check<ArrayView<'a>> {
     array.shape(0, 2, false)?;
     if array.raw.null_count != 0 {
         return Err("Arrow run-end parent must have zero physical null count");
@@ -1058,9 +1079,6 @@ fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) 
     if ends.raw.null_count > 0 || end_validity.is_some_and(|bits| bits.null_count(ends.len) != 0) {
         return Err("Arrow run ends cannot contain nulls");
     }
-    let value_validity = values.primitive(value_type)?;
-    values.check_value_alignment(value_type)?;
-    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))?;
     let last = match end_type {
         DataType::Int16 => check_ends::<i16>(&ends),
         DataType::Int32 => check_ends::<i32>(&ends),
@@ -1070,7 +1088,7 @@ fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) 
     if last < array.end {
         return Err("Arrow run ends do not cover the logical span");
     }
-    Ok(())
+    Ok(values)
 }
 
 fn check_ends<T: ArrowNativeType>(ends: &ArrayView<'_>) -> Check<usize>

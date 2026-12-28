@@ -102,6 +102,12 @@ def phase17(target: Path) -> None:
             ], children=[extra])
             batch = pa.record_batch({"ignored": column, "score": pa.array([1, 1], pa.int32())})
             write("ignored-" + label + "-" + defect, batch)
+    for width, end_type in [(2, pa.int16()), (4, pa.int32()), (8, pa.int64())]:
+        runs = pa.RunEndEncodedArray.from_arrays(pa.array([2, 4], end_type), extra)
+        batch = pa.record_batch({"ignored": runs, "score": pa.array([1, 2, 3, 4], pa.int32())})
+        batch.validate(full=True)
+        write(f"ignored-runs-{width}", batch)
+        write(f"ignored-runs-sliced-{width}", batch.slice(1, 2))
     write("runs-before-view", pa.record_batch({
         "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
         "order_id": values,

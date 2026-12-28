@@ -677,6 +677,33 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   assert.throws(() => order.validateTable(input, opts), { code: 'invalid_table' });
 }
 
+for (const width of [2, 4, 8]) {
+  const ipc = fixture('phase17-ignored-runs-' + width + '.arrow');
+  assert.equal(projectedScore.validateIpc(ipc).rowsExamined, 4n);
+  assert.equal(projectedScore.validateIpc(fixture('phase17-ignored-runs-sliced-' + width + '.arrow')).rowsExamined, 2n);
+
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const batch = Message.getRootAsMessage(view).header(new WireBatch());
+  const values = batch.nodes(2);
+  assert.equal(values.length(), 2n);
+  const shortenedValues = Buffer.from(ipc);
+  shortenedValues.writeBigInt64LE(1n, values.bb_pos);
+  const options = { maxErrors: 0 };
+  assert.throws(() => projectedScore.validateIpc(shortenedValues, options), { code: 'invalid_ipc' });
+
+  const bodyStart = view.position() + ipc.readInt32LE(view.position() - 4);
+  const terminal = bodyStart + Number(batch.buffers(1).offset()) + width;
+  for (const [end, problem] of [[2, /strictly increasing/], [3, /do not cover/]]) {
+    const shortenedRange = Buffer.from(ipc);
+    if (width === 8) shortenedRange.writeBigInt64LE(BigInt(end), terminal);
+    else shortenedRange.writeIntLE(end, terminal, width);
+    assert.throws(() => projectedScore.validateIpc(shortenedRange, options), {
+      code: 'invalid_ipc', message: problem,
+    });
+  }
+}
+
 {
   const order = lc.object({ order_id: lc.uint64().ge(1n) });
   const ipc = fixture('phase17-counts.arrow');

@@ -521,6 +521,46 @@ def test_ignored_scalar_storage_checked_before_c_projection(values, attr, suppli
                                    **({"stream": 1} if isinstance(source, TrackedStream) else {})}
 
 
+@pytest.mark.parametrize("end_type", [pa.int16(), pa.int32(), pa.int64()])
+@pytest.mark.parametrize("shorten_ends", [False, True])
+def test_ignored_run_end_checks_child_counts_and_span(end_type, shorten_ends):
+    from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    values = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    runs = pa.RunEndEncodedArray.from_arrays(pa.array([2, 4], end_type), values)
+    data = pa.record_batch({"ignored": runs, "x": pa.array([1, 2, 3, 4], pa.int32())}).slice(1)
+    data.validate(full=True)
+    options = lc.ValidationOptions(max_errors=0)
+
+    def shorten_children(root):
+        encoded = child(root, 0)
+        restore_values = replace(child(encoded, 1), "length", 1)
+        if not shorten_ends:
+            return restore_values
+        restore_ends = replace(child(encoded, 0), "length", 1)
+
+        def restore():
+            restore_ends()
+            restore_values()
+
+        return restore
+
+    message = "do not cover the logical span" if shorten_ends else "have different lengths"
+    for wrap in (TrackedArray, lambda data, **kw: TrackedStream([data], **kw)):
+        good = wrap(data)
+        bad = wrap(data, patch_batch=shorten_children)
+        report = arrow.read(good).validate(Keep, options=options)
+        assert report.valid and report.rows_examined == data.num_rows
+        with pytest.raises(lc.UnsupportedInputError, match=message):
+            arrow.read(bad).validate(Keep, options=options)
+        for source in (good, bad):
+            assert source.released == {"batch": 1, "schema": 1,
+                                       **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+
 @pytest.mark.parametrize("offset", [0, 1])
 def test_ignored_fixed_size_list_checks_child_span(offset):
     from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
