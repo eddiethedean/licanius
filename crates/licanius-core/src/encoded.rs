@@ -73,7 +73,8 @@ impl Accumulator {
                 array.data_type(),
                 arrow_schema::DataType::Binary | arrow_schema::DataType::LargeBinary
             );
-        if !field.spec().primitive.arrow_only()
+        if field.spec().primitive.is_variable()
+            && !field.spec().primitive.requires_view_buffers()
             && !needs_utf8
             && field.scalar_rules().is_none()
             && (field.spec().nullable || array.null_count() == 0)

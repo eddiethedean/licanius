@@ -1,7 +1,7 @@
 //! Serial nested Arrow validation over imported, borrowed batches.
 use std::mem::size_of;
 
-use arrow_array::{Array, BinaryArray, BooleanArray, LargeBinaryArray, RecordBatch, StructArray};
+use arrow_array::{Array, BooleanArray, RecordBatch, StructArray};
 
 use crate::exact::{Component, ExactArrowView, Finding};
 use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
@@ -658,7 +658,7 @@ fn scan_scalar(
         "nested scalar points to an invalid compiled leaf",
     ))?;
     let primitive = field.spec().primitive;
-    if primitive.arrow_only() {
+    if primitive.uses_extended_kernel() {
         return crate::arrow_layout::ScalarView::new(array, primitive)
             .and_then(|view| view.extended_code(field, index, pattern, views.get(array)))
             .map_err(ScanError::Core);
@@ -679,62 +679,6 @@ fn scan_scalar(
         } else {
             None
         });
-    }
-    if primitive.is_text() {
-        let bytes: &[u8] = match primitive {
-            PrimitiveType::Utf8 => array
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
-                .value(index),
-            PrimitiveType::LargeUtf8 => array
-                .as_any()
-                .downcast_ref::<LargeBinaryArray>()
-                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
-                .value(index),
-            _ => return Err(ScanError::Storage("unsupported Arrow text storage")),
-        };
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| ScanError::Storage("invalid UTF-8 in Arrow string"))?;
-        if let Some(rules) = field.scalar_rules() {
-            let char_count = text.chars().count();
-            if let Some(code) = rules.check_text_prefix(text.chars(), char_count, text.len() as u64)
-            {
-                return Ok(Some(code));
-            }
-            if let Some(code) = rules
-                .check_text_tail(text, pattern)
-                .map_err(ScanError::Core)?
-            {
-                return Ok(Some(code));
-            }
-        }
-        return Ok(None);
-    }
-    if matches!(
-        primitive,
-        PrimitiveType::Binary | PrimitiveType::LargeBinary
-    ) {
-        let bytes: &[u8] = if primitive == PrimitiveType::Binary {
-            array
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
-                .value(index)
-        } else {
-            array
-                .as_any()
-                .downcast_ref::<LargeBinaryArray>()
-                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
-                .value(index)
-        };
-        if let Some(code) = field
-            .scalar_rules()
-            .and_then(|rules| rules.check_binary(bytes))
-        {
-            return Ok(Some(code));
-        }
-        return Ok(None);
     }
     let scalar = match primitive {
         PrimitiveType::UInt8 => ScalarValue::Unsigned(primitive_value::<

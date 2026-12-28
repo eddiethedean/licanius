@@ -29,8 +29,8 @@ impl Storage {
             Self::Dictionary(_) => return Err("dictionary keys require an integer type"),
             Self::RunEnd(_) => return Err("run ends require Int16, Int32 or Int64"),
         }
-        if (primitive.is_variable() || primitive.arrow_only()) && self != Self::Flat {
-            return Err("variable-width value types require flat Arrow storage");
+        if !primitive.supports_encoding() && self != Self::Flat {
+            return Err("this value type requires flat Arrow storage");
         }
         Ok(())
     }
@@ -182,12 +182,12 @@ impl<P: Copy + Into<ScalarType>, R: From<ScalarRules> + AsMut<ScalarRules>> Scal
             if matches!(ty, ScalarType::FixedSizeBinary(width) if width < 0) {
                 return Err("fixed binary width must be nonnegative".into());
             }
-            if ty.is_variable() || ty == ScalarType::Null {
+            if ty.supports_length_rules() || ty == ScalarType::Null {
                 if field.lower.is_some()
                     || field.upper.is_some()
                     || field.rules != FieldRules::default()
                 {
-                    return Err("variable-width fields do not support numeric rules".into());
+                    return Err("text, binary and Null fields do not support numeric rules".into());
                 }
             } else {
                 validate_bounds(field)?;

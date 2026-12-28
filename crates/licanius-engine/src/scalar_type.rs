@@ -67,15 +67,72 @@ impl ScalarType {
         )
     }
 
+    /// True when the payload length can vary between values.
     pub fn is_variable(self) -> bool {
-        self.is_text()
-            || matches!(
-                self,
-                Self::Binary | Self::LargeBinary | Self::BinaryView | Self::FixedSizeBinary(_)
-            )
+        self.is_text() || matches!(self, Self::Binary | Self::LargeBinary | Self::BinaryView)
+    }
+
+    pub fn is_binary(self) -> bool {
+        matches!(
+            self,
+            Self::Binary | Self::LargeBinary | Self::BinaryView | Self::FixedSizeBinary(_)
+        )
+    }
+
+    pub fn supports_length_rules(self) -> bool {
+        self.is_text() || self.is_binary()
+    }
+
+    pub fn requires_view_buffers(self) -> bool {
+        matches!(self, Self::BinaryView | Self::Utf8View)
+    }
+
+    pub fn supports_encoding(self) -> bool {
+        matches!(
+            self,
+            Self::UInt8
+                | Self::UInt16
+                | Self::UInt32
+                | Self::UInt64
+                | Self::Int8
+                | Self::Int16
+                | Self::Int32
+                | Self::Int64
+                | Self::Float32
+                | Self::Float64
+                | Self::Bool
+        )
+    }
+
+    pub fn supports_text_conversion(self) -> bool {
+        !self.arrow_only() && !self.supports_length_rules()
     }
 
     pub fn is_text(self) -> bool {
         matches!(self, Self::Utf8 | Self::LargeUtf8 | Self::Utf8View)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ScalarType::*;
+
+    #[test]
+    fn binary_rules_are_independent_of_width_and_view_storage() {
+        for ty in [
+            Binary,
+            LargeBinary,
+            FixedSizeBinary(0),
+            FixedSizeBinary(16),
+            BinaryView,
+        ] {
+            assert!(ty.is_binary() && ty.supports_length_rules());
+            assert_eq!(ty.is_variable(), !matches!(ty, FixedSizeBinary(_)));
+            assert_eq!(ty.requires_view_buffers(), ty == BinaryView);
+            assert!(!ty.supports_encoding() && !ty.supports_text_conversion());
+        }
+        assert!(Utf8View.requires_view_buffers() && !Utf8View.is_binary());
+        assert!(!Float16.supports_encoding() && !Float16.supports_text_conversion());
+        assert!(Int32.supports_encoding() && Int32.supports_text_conversion());
     }
 }

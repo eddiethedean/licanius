@@ -146,3 +146,26 @@ lc.list(lc.int32()).nullable().jsonFormat();
 lc.largeList(lc.list(lc.int32()).jsonFormat());
 // @ts-expect-error Union variants cannot carry field formats.
 lc.denseUnion([[1, 'item', lc.object({ x: lc.int32() }).jsonFormat()]]);
+
+model.checkSupport('records', { trusted: true });
+model.estimateWorkspace('ipc', { maxLogicalVisits: 1 });
+model.checkSupport('json', { maxJsonBytes: 512 });
+// @ts-expect-error trusted reads apply to records only
+model.checkSupport('ipc', { trusted: true });
+// @ts-expect-error text sources require Arrow input
+model.estimateWorkspace('records', { textSources: { v: 'Utf8View' } });
+// @ts-expect-error workers require Arrow input
+model.checkSupport('json', { workers: 2 });
+const arrowLimits = { maxErrors: 1, maxLogicalVisits: 10 };
+// @ts-expect-error row inspection cannot use Arrow visit limits
+model.checkSupport('columns', arrowLimits);
+
+lc.map(lc.int32().gt(0), lc.string(), { uniqueKeys: true });
+lc.map(lc.largeBinary(), lc.string(), { uniqueKeys: true });
+lc.map(lc.stringView(), lc.int32(), { uniqueKeys: false });
+// @ts-expect-error floats cannot enforce unique keys
+lc.map(lc.float16(), lc.int32(), { uniqueKeys: true });
+// @ts-expect-error view keys do not support uniqueness
+lc.map(lc.binaryView(), lc.int32(), { uniqueKeys: true });
+// @ts-expect-error fixed-size binary keys do not support uniqueness
+lc.map(lc.fixedSizeBinary(3), lc.int32(), { uniqueKeys: true });

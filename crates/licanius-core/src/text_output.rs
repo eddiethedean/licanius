@@ -146,10 +146,7 @@ pub fn column_blocker(schema: &CompiledSchema, index: usize, mapped: bool) -> Op
         ) {
             return Some("arrow_text_interval");
         }
-    } else if mapped
-        && (schema.fields()[index].primitive.arrow_only()
-            || schema.fields()[index].primitive.is_variable())
-    {
+    } else if mapped && !schema.fields()[index].primitive.supports_text_conversion() {
         return Some("arrow_text_target");
     }
     None

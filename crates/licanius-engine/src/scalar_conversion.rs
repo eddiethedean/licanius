@@ -104,7 +104,7 @@ pub fn float_to_integer(value: f64, primitive: ScalarType) -> Result<ScalarValue
 /// Convert decoded numeric text. This grammar intentionally remains separate
 /// from JSON number lexemes: strings such as `"1.0"` are not integer tokens.
 pub fn parse_text_value(text: &str, primitive: ScalarType) -> Result<ScalarValue, ErrorCode> {
-    if primitive.is_variable() {
+    if !primitive.supports_text_conversion() {
         return Err(ErrorCode::TypeMismatch);
     }
     if text.chars().count() > MAX_TEXT_TOKEN_CHARS {
@@ -174,7 +174,7 @@ pub fn parse_json_number(
     primitive: ScalarType,
     coerce: bool,
 ) -> Result<ScalarValue, ErrorCode> {
-    if primitive.is_variable() {
+    if !primitive.supports_text_conversion() {
         return Err(ErrorCode::TypeMismatch);
     }
     let integer_token = kind == JsonNumberKind::Integer;

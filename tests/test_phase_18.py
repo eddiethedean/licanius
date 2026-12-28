@@ -421,3 +421,58 @@ def test_arrow_layout_cannot_be_an_embedded_json_target(name):
     model = lc.load_contract(path.read_bytes())
     with pytest.raises(lc.InvalidOptionError, match="struct or list"):
         arrow.read(None, formats={"x": lc.json.JsonFormat()}).check_support(model)
+
+
+@pytest.mark.parametrize("layout", [list, arrow.LargeList])
+@pytest.mark.parametrize("operation", ["check_support", "estimate_workspace", "validate"])
+def test_text_options_validated_before_collection_support(layout, operation):
+    model = compile_field(layout[lc.Int32])
+    for sources, message in [(None, "requires text_sources"), ({"missing": lc.Utf8}, "unknown text source")]:
+        reader = arrow.read(None, text_sources=sources)
+        with pytest.raises(lc.InvalidOptionError, match=message):
+            getattr(reader, operation)(model, coerce=True)
+    if layout is arrow.LargeList:
+        reader = arrow.read(None, text_sources={"x": lc.Utf8})
+        assert reader.check_support(model, coerce=True).reason.path == ("x",)
+
+
+@pytest.mark.parametrize("annotation,child", [
+    (arrow.Map[lc.Int32, list[lc.Int32]], "value"),
+    (arrow.DenseUnion[Annotated[list[lc.Int32], arrow.Variant(1, "items")]], "items"),
+])
+@pytest.mark.parametrize("fmt", [None, lc.json.JsonFormat()])
+def test_formats_cannot_target_synthetic_children(annotation, child, fmt):
+    for model in models(annotation):
+        with pytest.raises(lc.InvalidOptionError, match="declared field"):
+            arrow.read(None, formats={("x", child): fmt}).check_support(model)
+
+
+@pytest.mark.parametrize("view", [arrow.Utf8View, arrow.BinaryView])
+def test_nested_view_and_unique_map_estimate_reasons(view):
+    annotation = Annotated[arrow.Map[lc.Int32, list[view]], arrow.MapOptions(unique_keys=True)]
+    for model in models(annotation):
+        reader = arrow.read(None)
+        estimate = reader.estimate_workspace(model)
+        assert estimate.estimate == "unknown" and estimate.required_bytes is None
+        assert "Map lengths determine uniqueness workspace" in estimate.worker_assumptions
+        assert "Arrow view buffer counts determine additional workspace" in estimate.worker_assumptions
+        metadata = reader.estimate_workspace(model, operation="check_schema")
+        assert not any("view buffer" in reason or "Map lengths" in reason for reason in metadata.worker_assumptions)
+
+
+def test_format_path_through_map_to_declared_field():
+    class Payload(arrow.Model):
+        items: list[lc.Int32]
+
+    for model in models(arrow.Map[lc.Int32, Payload]):
+        path = ("x", "value", "items")
+        reader = arrow.read(None, formats={path: lc.json.JsonFormat()})
+        assert reader.check_support(model).reason.path == path
+
+
+def test_view_in_union_alone_makes_workspace_input_dependent():
+    annotation = arrow.DenseUnion[Annotated[arrow.BinaryView, arrow.Variant(1, "data")]]
+    for model in models(annotation):
+        estimate = arrow.read(None).estimate_workspace(model)
+        assert estimate.estimate == "unknown" and estimate.required_bytes is None
+        assert "Arrow view buffer counts determine additional workspace" in estimate.worker_assumptions

@@ -29,6 +29,7 @@ class NodeBinding:
     synthetic: bool = False
     layout: type | None = None
     has_unique_maps: bool = False
+    has_byte_views: bool = False
 
     @property
     def accepts_json_format(self) -> bool:
@@ -85,6 +86,7 @@ class StructBinding:
     # alternatives, opt-in Python names, exclusions or ignored extras.
     direct_ok: bool = True
     has_unique_maps: bool = False
+    has_byte_views: bool = False
     collection_path: tuple[str, ...] | None = None
 
     def wire_names(self, mode: WireMode) -> dict[str, FieldBinding]:
@@ -198,13 +200,16 @@ class _Binder:
             )
             binding = _finish(origin.__name__, None, fields, "forbid", False)
             children = NodeBinding("struct", struct=binding, synthetic=True,
-                                   has_unique_maps=binding.has_unique_maps)
+                                   has_unique_maps=binding.has_unique_maps,
+                                   has_byte_views=binding.has_byte_views)
             if mapping:
                 unique = any(isinstance(m, layouts.MapOptions) and m.unique_keys for m in metadata)
                 return NodeBinding("list", item=children, nullable=nullable, annotation=annotation,
-                                   layout=origin, has_unique_maps=unique or binding.has_unique_maps)
+                                   layout=origin, has_unique_maps=unique or binding.has_unique_maps,
+                                   has_byte_views=binding.has_byte_views)
             return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
-                               synthetic=True, layout=origin, has_unique_maps=binding.has_unique_maps)
+                               synthetic=True, layout=origin, has_unique_maps=binding.has_unique_maps,
+                               has_byte_views=binding.has_byte_views)
         if origin in (list, *layouts.LISTS):
             args = get_args(primitive)
             if len(args) != 1:
@@ -214,16 +219,22 @@ class _Binder:
             if any(isinstance(m, layouts.FixedSizeList) for m in metadata):
                 layout = layouts.FixedSizeList
             return NodeBinding("list", item=item, nullable=nullable, annotation=annotation,
-                               layout=layout, has_unique_maps=item.has_unique_maps)
+                               layout=layout, has_unique_maps=item.has_unique_maps,
+                               has_byte_views=item.has_byte_views)
         if isinstance(primitive, type) and issubclass(primitive, self.resolver.base):
             binding = self.model(primitive, depth + 1)
             return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
-                               has_unique_maps=binding.has_unique_maps)
+                               has_unique_maps=binding.has_unique_maps,
+                               has_byte_views=binding.has_byte_views)
         if isinstance(primitive, type) and _is_typed_dict(primitive):
             binding = self.typed_dict(primitive, depth + 1)
             return NodeBinding("struct", struct=binding, nullable=nullable, annotation=annotation,
-                               has_unique_maps=binding.has_unique_maps)
-        return NodeBinding("scalar", nullable=nullable, annotation=annotation)
+                               has_unique_maps=binding.has_unique_maps,
+                               has_byte_views=binding.has_byte_views)
+        from ._types import BinaryView, Utf8View
+
+        return NodeBinding("scalar", nullable=nullable, annotation=annotation,
+                           has_byte_views=primitive is BinaryView or primitive is Utf8View)
 
     def model(self, model: type, depth: int = 1) -> StructBinding:
         identity = id(model)
@@ -335,7 +346,9 @@ def _finish(
     return StructBinding(
         model_name, family, fields, active, extra, typed_dict, lookup,
         {binding.name: binding for binding in fields}, simple, direct_ok,
-        any(member.node.has_unique_maps for member in active), collection_path,
+        has_unique_maps=any(member.node.has_unique_maps for member in active),
+        has_byte_views=any(member.node.has_byte_views for member in active),
+        collection_path=collection_path,
     )
 
 

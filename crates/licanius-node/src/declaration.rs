@@ -267,7 +267,7 @@ fn scalar_member(value: &Value, ty: PrimitiveType, budget: &mut Budget<'_>) -> R
     if ty.is_text() {
         return Ok(Member::Text(text(value)?.to_owned()));
     }
-    if ty.is_variable() {
+    if ty.is_binary() {
         let entry = object(value)?;
         keys(entry, &["kind", "value"], &[])?;
         let bytes = text(&entry["value"])?;

@@ -97,10 +97,16 @@ export interface ArrowTable {
 }
 
 export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
-export type InspectionOptions = (RecordValidationOptions | JsonValidationOptions | ValidationOptions) & (
+type RouteOptions<R extends Route> =
+  R extends 'record' | 'records' ? RecordValidationOptions :
+  R extends 'columns' ? RowValidationOptions :
+  R extends 'json' ? JsonValidationOptions : ValidationOptions;
+type InspectionKeys = keyof (RecordValidationOptions & JsonValidationOptions & ValidationOptions);
+export type InspectionOptions<R extends Route = Route> = R extends Route ? RouteOptions<R> &
+  { [K in Exclude<InspectionKeys, keyof RouteOptions<R>>]?: never } & (
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
   | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
-);
+) : never;
 export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
   | { readonly supported: true; readonly reason: null };
 export type Estimate = Extract<Support, { supported: false }> | {
@@ -134,8 +140,8 @@ interface Operations<T,A> {
   exportContract(): Uint8Array;
   inspect(): { model_name: string; family: string; root: { fields: { name: string; type: { kind: string } }[] } };
   outputKeys(path?: readonly string[], names?: 'declared' | 'alias'): readonly string[];
-  checkSupport(route: Route, options?: InspectionOptions): Support;
-  estimateWorkspace(route: Route, options?: InspectionOptions): Estimate;
+  checkSupport<R extends Route>(route: R, options?: InspectionOptions<R>): Support;
+  estimateWorkspace<R extends Route>(route: R, options?: InspectionOptions<R>): Estimate;
   normalizeIpc(bytes: Uint8Array, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<Uint8Array>;
   normalizeTable(table: ArrowTable, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<ArrowTable>;
   checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
@@ -184,6 +190,7 @@ declare const output: unique symbol;
 declare const nullable: unique symbol;
 declare const formatted: unique symbol;
 declare const excluded: unique symbol;
+declare const uniqueKey: unique symbol;
 declare const aliased: unique symbol;
 
 export namespace lc {
@@ -315,10 +322,11 @@ export namespace lc {
   function largeList<S extends Builder>(item: Item<S>): List<Infer<S>,AliasValue<S>>;
   const listView: typeof largeList, largeListView: typeof largeList;
   function fixedSizeList<S extends Builder>(item: Item<S>, width: number): List<Infer<S>,AliasValue<S>>;
+  interface UniqueKey { readonly [uniqueKey]: true }
   interface MapOptions { keysSorted?: boolean; uniqueKeys?: boolean }
   function map<K extends Builder,V extends Builder>(
     key: [Infer<K>] extends [never] ? never : null extends Infer<K> ? never : Item<K>,
-    value: Item<V>, options?: MapOptions
+    value: Item<V>, options?: [K] extends [UniqueKey] ? MapOptions : MapOptions & { uniqueKeys?: false }
   ): List<[Infer<K>, Infer<V>], [AliasValue<K>, AliasValue<V>]>;
   type Variant = readonly [number, string, Builder];
   type VariantValue<T, Alias extends boolean> = T extends readonly [infer I, infer N, infer S extends Builder]
@@ -331,14 +339,14 @@ export namespace lc {
     variants: T & CheckedVariants<T>
   ): Field<VariantValue<T[number],false>,VariantValue<T[number],true>>;
   const sparseUnion: typeof denseUnion;
-  function int8(): Numeric<number>;
-  function int16(): Numeric<number>;
-  function int32(): Numeric<number>;
-  function int64(): Numeric<bigint>;
-  function uint8(): Numeric<number>;
-  function uint16(): Numeric<number>;
-  function uint32(): Numeric<number>;
-  function uint64(): Numeric<bigint>;
+  function int8(): Numeric<number> & UniqueKey;
+  function int16(): Numeric<number> & UniqueKey;
+  function int32(): Numeric<number> & UniqueKey;
+  function int64(): Numeric<bigint> & UniqueKey;
+  function uint8(): Numeric<number> & UniqueKey;
+  function uint16(): Numeric<number> & UniqueKey;
+  function uint32(): Numeric<number> & UniqueKey;
+  function uint64(): Numeric<bigint> & UniqueKey;
   function nullType(): Field<never>;
   function float16(): OrderedNumeric<number>;
   function fixedSizeBinary(width: number): Binary;
@@ -351,8 +359,8 @@ export namespace lc {
     runEnd(width: string): this;
   }
   function boolean(): BooleanField;
-  function string(): Text;
-  function largeString(): Text;
-  function binary(): Binary;
-  function largeBinary(): Binary;
+  function string(): Text & UniqueKey;
+  function largeString(): Text & UniqueKey;
+  function binary(): Binary & UniqueKey;
+  function largeBinary(): Binary & UniqueKey;
 }
