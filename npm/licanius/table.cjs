@@ -286,25 +286,53 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
 
   // The IPC writer never sees these fields. Walk their already checked
   // physical trees only after the original schema has matched.
-  function checkDiscardedViews(data) {
-    const kind = data.type.typeId;
-    if (kind !== Type.BinaryView && kind !== Type.Utf8View) {
-      for (const child of data.children) checkDiscardedViews(child);
-      if (data.dictionary) for (const chunk of data.dictionary.data) checkDiscardedViews(chunk);
-      return;
-    }
-    const { values, nullBitmap, variadicBuffers, length, offset } = data;
+  function checkDiscarded(data) {
+    const { type, children, dictionary } = data;
+    const kind = type.typeId;
+    if (kind === Type.Dictionary) checkKeys(data);
+    else if (kind === Type.Union) checkUnion(data);
+    else if (kind === Type.BinaryView || kind === Type.Utf8View) checkViews(data);
+    for (const child of children) checkDiscarded(child);
+    if (dictionary) for (const chunk of dictionary.data) checkDiscarded(chunk);
+  }
+
+  // Arrow JS slices value views but retains the original bitmap.
+  function checkPresent(data, check) {
+    const { nullBitmap, length, offset } = data;
     if (nullBitmap?.length && (!types.isUint8Array(nullBitmap)
       || nullBitmap.byteLength < Math.ceil((offset + length) / 8))) throw malformed();
-    // Arrow JS slices the values view but retains the original bitmap.
-    const slots = new DataView(bufferOf.call(values), viewOffset.call(values), viewLength.call(values));
     let nulls = 0;
     for (let row = 0; row < length; row++) {
       const bit = offset + row;
-      if (nullBitmap?.length && !(nullBitmap[bit >> 3] & (1 << (bit & 7)))) {
-        nulls++;
-        continue;
-      }
+      if (nullBitmap?.length && !(nullBitmap[bit >> 3] & (1 << (bit & 7)))) nulls++;
+      else check(row);
+    }
+    if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
+  }
+
+  function checkKeys(data) {
+    const { values, dictionary } = data;
+    // The vector caches its length. Its chunks hold the actual values.
+    const size = dictionary.data.reduce((sum, chunk) => sum + chunk.length, 0);
+    checkPresent(data, row => {
+      if (values[row] < 0 || values[row] >= size) throw malformed();
+    });
+  }
+
+  function checkUnion({ type, typeIds, valueOffsets, children, length }) {
+    const dense = type.mode !== UnionMode.Sparse;
+    const sizes = new Map(children.map((child, index) => [type.typeIds[index], child.length]));
+    for (let row = 0; row < length; row++) {
+      const slot = dense ? valueOffsets[row] : row;
+      // An undeclared type id has no size, so the comparison fails.
+      if (slot < 0 || !(slot < sizes.get(typeIds[row]))) throw malformed();
+    }
+  }
+
+  function checkViews(data) {
+    const { type: { typeId: kind }, values, variadicBuffers } = data;
+    const slots = new DataView(bufferOf.call(values), viewOffset.call(values), viewLength.call(values));
+    checkPresent(data, row => {
       const slot = row * 16;
       const size = slots.getInt32(slot, true);
       if (size < 0) throw malformed();
@@ -324,8 +352,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
         const span = new Uint8Array(bufferOf.call(buffer), viewOffset.call(buffer) + start, size);
         if (!isUtf8(span)) throw malformed();
       }
-    }
-    if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
+    });
   }
 
   function copyData(data) {
@@ -364,8 +391,8 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     for (const [index, child] of batch.data.children.entries()) {
       if (supported[index]) continue;
       if (child instanceof arrow.Vector) {
-        for (const chunk of child.data) checkDiscardedViews(chunk);
-      } else checkDiscardedViews(child);
+        for (const chunk of child.data) checkDiscarded(chunk);
+      } else checkDiscarded(child);
     }
   }
   const dataBudget = budget;

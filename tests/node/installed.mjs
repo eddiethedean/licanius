@@ -677,6 +677,23 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   assert.throws(() => order.validateTable(input, opts), { code: 'invalid_table' });
 }
 
+{
+  // The same ignored columns, checked in memory before the table is written.
+  const read = label => arrow.tableFromIPC(fixture('phase17-ignored-' + label + '.arrow'));
+  const labels = kinds => kinds.flatMap(kind => [8, 16, 32, 64].map(width => `dictionary-${kind}-${width}`));
+  for (const label of [...labels(['valid', 'masked']), 'dense-valid', 'sparse-valid',
+    'dictionary-delta', 'dictionary-replacement']) {
+    const table = read(label);
+    assert.equal(projectedScore.validateTable(table).rowsExamined, BigInt(table.numRows), label);
+    assert.equal(projectedScore.validateTable(table.slice(1)).valid, true, label);
+  }
+  for (const label of [...labels(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
+    for (const scan of [projectedScore.validateTable, projectedScore.normalizeTable]) {
+      assert.throws(() => scan(read(label), { maxErrors: 0 }), { code: 'invalid_table' }, label);
+    }
+  }
+}
+
 for (const width of [2, 4, 8]) {
   const ipc = fixture('phase17-ignored-runs-' + width + '.arrow');
   assert.equal(projectedScore.validateIpc(ipc).rowsExamined, 4n);

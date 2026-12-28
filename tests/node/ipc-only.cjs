@@ -1202,6 +1202,19 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
       assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' });
     }
   }
+  const widths = [8, 16, 32, 64];
+  const keys = labels => labels.flatMap(label => widths.map(width => `dictionary-${label}-${width}`));
+  for (const layout of [...keys(['valid', 'masked']), 'dense-valid', 'sparse-valid']) {
+    assert.equal(scores.validateIpc(read('ignored-' + layout + '.arrow')).rowsExamined, 3n, layout);
+  }
+  for (const layout of ['delta', 'replacement']) {
+    assert.equal(scores.validateIpc(read('ignored-dictionary-' + layout + '.arrow')).rowsExamined, 6n, layout);
+  }
+  for (const layout of [...keys(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
+    const batch = read('ignored-' + layout + '.arrow');
+    assert.equal(scores.checkSchemaIpc(batch).valid, true);
+    assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' }, layout);
+  }
   const reference = read('reference.json');
   assert.equal(require('node:crypto').createHash('sha256').update(reference).digest('hex'),
     '362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea');

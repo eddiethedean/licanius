@@ -108,6 +108,40 @@ def phase17(target: Path) -> None:
         batch.validate(full=True)
         write(f"ignored-runs-{width}", batch)
         write(f"ignored-runs-sliced-{width}", batch.slice(1, 2))
+    scores = pa.array([1, 2, 3], pa.int32())
+
+    def ignore(label, column):
+        write("ignored-" + label, pa.record_batch({"ignored": column, "score": scores}))
+
+    for label, keys, bitmap in [("valid", (0, 1, 0), 7), ("masked", (0, 9, 1), 5),
+                                ("high", (0, 1, 2), 7), ("negative", (0, -1, 1), 7)]:
+        for width, kind, code in [(8, pa.int8(), "b"), (16, pa.int16(), "h"),
+                                  (32, pa.int32(), "i"), (64, pa.int64(), "q")]:
+            indices = pa.Array.from_buffers(kind, 3, [
+                pa.py_buffer(bytes([bitmap])), pa.py_buffer(struct.pack("<3" + code, *keys))])
+            ignore(f"dictionary-{label}-{width}", pa.DictionaryArray.from_arrays(indices, extra, safe=False))
+    union = pa.dense_union([pa.field("t", extra.type), pa.field("n", pa.int32())], [5, 7])
+    for label, ids, offsets in [("valid", (5, 7, 5), (0, 0, 1)), ("high", (5, 7, 5), (0, 0, 2)),
+                                ("negative", (5, 7, 5), (-1, 0, 1)), ("id", (5, 6, 5), (0, 0, 1))]:
+        ignore("dense-" + label, pa.Array.from_buffers(union, 3, [
+            None, pa.py_buffer(struct.pack("<3b", *ids)), pa.py_buffer(struct.pack("<3i", *offsets)),
+        ], children=[extra, pa.array([1], pa.int32())]))
+    children = [pa.array(["abcdefghijklm", "abc", "d"], pa.string_view()), scores]
+    sparse = pa.sparse_union([pa.field("t", extra.type), pa.field("n", pa.int32())], [5, 7])
+    for label, ids in [("valid", (5, 7, 5)), ("id", (5, 6, 5))]:
+        ignore("sparse-" + label, pa.Array.from_buffers(
+            sparse, 3, [None, pa.py_buffer(struct.pack("<3b", *ids))], children=children))
+    # The second batch needs the values added by a delta or a replacement.
+    grown = [pa.record_batch({
+        "ignored": pa.DictionaryArray.from_arrays(pa.array(keys, pa.int8()), pa.array(words)),
+        "score": scores,
+    }) for keys, words in [([0, 1, 0], ["a", "b"]), ([0, 2, 1], ["a", "b", "c"])]]
+    for label, deltas in [("delta", True), ("replacement", False)]:
+        options = pa.ipc.IpcWriteOptions(emit_dictionary_deltas=deltas)
+        with pa.ipc.new_stream(str(target / f"phase17-ignored-dictionary-{label}.arrow"),
+                               grown[0].schema, options=options) as writer:
+            for batch in grown:
+                writer.write_batch(batch)
     write("runs-before-view", pa.record_batch({
         "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
         "order_id": values,

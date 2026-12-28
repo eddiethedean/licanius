@@ -561,6 +561,89 @@ def test_ignored_run_end_checks_child_counts_and_span(end_type, shorten_ends):
                                        **({"stream": 1} if isinstance(source, TrackedStream) else {})}
 
 
+def check_ignored(column, message, **patches):
+    """Read an ignored column through every producer route, flat and nested."""
+    from test_phase_04_ffi import TrackedArray, TrackedStream
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    nested = pa.StructArray.from_arrays([column], names=["item"])
+    for ignored in (column, nested) if not patches else (column,):
+        data = pa.record_batch({"ignored": ignored, "x": pa.array(range(len(column)), pa.int32())})
+        sources = [TrackedArray(data, **patches), TrackedStream([data], **patches)]
+        if not patches:
+            sources += [data, pa.Table.from_batches([data])]
+        for source in sources:
+            reader = arrow.read(source)
+            options = lc.ValidationOptions(max_errors=0)
+            if message is None:
+                report = reader.validate(Keep, options=options)
+                assert report.valid and report.rows_examined == len(column)
+            else:
+                with pytest.raises(lc.UnsupportedInputError, match=message):
+                    reader.validate(Keep, options=options)
+            if isinstance(source, (TrackedArray, TrackedStream)):
+                assert source.released["batch"] == source.released["schema"] == 1
+
+
+@pytest.mark.parametrize("kind,code", [
+    (pa.int8(), "b"), (pa.uint8(), "B"), (pa.int16(), "h"), (pa.uint16(), "H"),
+    (pa.int32(), "i"), (pa.uint32(), "I"), (pa.int64(), "q"), (pa.uint64(), "Q"),
+])
+def test_ignored_dictionary_keys_checked_before_projection(kind, code):
+    dictionary = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+
+    def column(keys, bitmap=None):
+        buffers = [None if bitmap is None else pa.py_buffer(bytes([bitmap])),
+                   pa.py_buffer(struct.pack(f"<{len(keys)}{code}", *keys))]
+        return pa.DictionaryArray.from_arrays(
+            pa.Array.from_buffers(kind, len(keys), buffers), dictionary, safe=False)
+
+    message = "key outside the dictionary"
+    check_ignored(column([0, 1, 0]), None)
+    check_ignored(column([0, 1, 2]), message)
+    check_ignored(column([0, 9, 1], bitmap=0b101), None)
+    check_ignored(column([0, 9, 1], bitmap=0b111), message)
+    # Only the sliced window has to be in range.
+    check_ignored(column([9, 0, 1]).slice(1), None)
+    check_ignored(column([0, 1, 9]).slice(1), message)
+    if code.islower():
+        check_ignored(column([0, -1, 1]), message)
+
+
+def test_ignored_union_children_checked_before_projection():
+    from test_phase_04_ffi import child, replace
+
+    text = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    numbers = pa.array([1], pa.int32())
+
+    def dense(ids, offsets):
+        kind = pa.dense_union([pa.field("t", text.type), pa.field("n", numbers.type)], [5, 7])
+        return pa.Array.from_buffers(kind, len(ids), [
+            None, pa.py_buffer(struct.pack(f"<{len(ids)}b", *ids)),
+            pa.py_buffer(struct.pack(f"<{len(ids)}i", *offsets))], children=[text, numbers])
+
+    outside = "outside its children"
+    check_ignored(dense([5, 7, 5], [0, 0, 1]), None)
+    check_ignored(dense([5, 7, 5], [9, 0, 1]).slice(1), None)
+    for ids, offsets in [([5, 7, 5], [0, 0, 2]), ([5, 7, 5], [0, 1, 1]), ([5, 7, 5], [-1, 0, 1]),
+                         ([5, 6, 5], [0, 0, 1]), ([5, -1, 5], [0, 0, 1])]:
+        check_ignored(dense(ids, offsets), outside)
+
+    def sparse(ids):
+        kind = pa.sparse_union([pa.field("t", text.type), pa.field("n", pa.int32())], [5, 7])
+        return pa.Array.from_buffers(kind, 2, [None, pa.py_buffer(struct.pack("<2b", *ids))],
+                                     children=[text, pa.array([1, 2], pa.int32())])
+
+    check_ignored(sparse([5, 7]), None)
+    check_ignored(sparse([9, 7]).slice(1), None)
+    check_ignored(sparse([5, 6]), "undeclared Arrow union type id")
+    for offset in (0, 1):
+        check_ignored(sparse([5, 7]).slice(offset), "sparse union child does not cover",
+                      patch_batch=lambda root: replace(child(child(root, 0), 0), "length", 1))
+
+
 @pytest.mark.parametrize("offset", [0, 1])
 def test_ignored_fixed_size_list_checks_child_span(offset):
     from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace

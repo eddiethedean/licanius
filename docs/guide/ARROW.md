@@ -241,7 +241,7 @@ Use `lc.arrow.Null | None` to accept all-null data. A nonnullable `lc.arrow.Null
 **Ignored columns in the 0.17 candidate.** With `extra="ignore"`, the reader checks the storage of ignored columns before dropping them. It still applies no rules to their values. This has two effects when upgrading from 0.16.0:
 
 - Every present value in an ignored `string_view` or `binary_view` column is checked, including UTF-8 for text, so read time grows with the size of the column. Polars exports its strings as views.
-- An ignored column with malformed storage raises `UnsupportedInputError`. For example, Polars 1.39.3 exports some sliced `Struct` and `Array` columns containing nulls with a child that is too short. Polars 2.2.0 exported the same test slices correctly.
+- An ignored column with malformed storage raises `UnsupportedInputError`. This includes dictionary keys outside the dictionary and union type IDs or offsets that select no child value. For example, Polars 1.39.3 exports some sliced `Struct` and `Array` columns containing nulls with a child that is too short. Polars 2.2.0 exported the same test slices correctly.
 
 To avoid both, select only the columns the model needs before calling `read`, for example `lc.arrow.read(frame.select("order_id"))`.
 

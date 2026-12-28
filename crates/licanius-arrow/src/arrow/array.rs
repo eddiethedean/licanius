@@ -728,6 +728,9 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             let values = check_run_children(*array, &end_type)?;
             return check_discarded(&values, field.nested_child(1).map_err(|_| INVALID)?);
         }
+        format if format.starts_with("+us:") || format.starts_with("+ud:") => {
+            check_union(array, &field)?;
+        }
         "n" => {
             array.null_shape()?;
             return array.check_known_nulls(array.len);
@@ -749,10 +752,21 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
         _ => {}
     }
     if let Some(dictionary) = field.dictionary().map_err(|_| INVALID)? {
-        check_discarded(
-            &array.borrow_child(array.raw.dictionary)?,
+        let key = match field.format() {
+            "c" => DataType::Int8,
+            "C" => DataType::UInt8,
+            "s" => DataType::Int16,
+            "S" => DataType::UInt16,
+            "i" => DataType::Int32,
+            "I" => DataType::UInt32,
+            "l" => DataType::Int64,
+            "L" => DataType::UInt64,
+            _ => return Err("Arrow dictionary key type must be an integer"),
+        };
+        return check_discarded(
+            &check_dictionary_keys(array, &key)?,
             super::metadata::SchemaView::new(dictionary).map_err(|_| INVALID)?,
-        )?;
+        );
     }
     for index in 0..field.child_count() {
         let child = array.child(index)?;
@@ -760,6 +774,45 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             return Err("Arrow struct child does not cover its parent span");
         }
         check_discarded(&child, field.nested_child(index).map_err(|_| INVALID)?)?;
+    }
+    Ok(())
+}
+
+// Type ids select a child by its position in the format string. A sparse child
+// shares the parent's slots, and each dense offset selects one child slot.
+fn check_union(array: &ArrayView<'_>, field: &super::metadata::SchemaView<'_>) -> Check<()> {
+    let dense = field.format().starts_with("+ud:");
+    array.shape(if dense { 2 } else { 1 }, field.child_count(), false)?;
+    array.check_known_nulls(0)?;
+    // An undeclared id has no selectable slots.
+    let mut limits = [0usize; 256];
+    let ids = field.format()[4..].split(',').take(field.child_count());
+    for (index, id) in ids.enumerate() {
+        let id = id
+            .parse::<i8>()
+            .map_err(|_| "invalid Arrow union type id")?;
+        let child = array.child(index)?;
+        if !dense && child.len < array.end {
+            return Err("Arrow sparse union child does not cover its parent span");
+        }
+        limits[usize::from(id as u8)] = if dense { child.len } else { array.end };
+    }
+    if array.len == 0 {
+        return Ok(());
+    }
+    let ids = checked_index_buffer::<i8>(array, 0, 0)?;
+    if !dense {
+        if ids.iter().any(|&id| limits[usize::from(id as u8)] == 0) {
+            return Err("undeclared Arrow union type id");
+        }
+        return Ok(());
+    }
+    let offsets = checked_index_buffer::<i32>(array, 1, 0)?;
+    for (&id, &offset) in ids.iter().zip(offsets) {
+        let limit = limits[usize::from(id as u8)];
+        if !usize::try_from(offset).is_ok_and(|offset| offset < limit) {
+            return Err("Arrow dense union offset or type id is outside its children");
+        }
     }
     Ok(())
 }
@@ -991,23 +1044,28 @@ fn borrow_buffer(
 }
 
 fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
-    array.shape(2, 0, true)?;
-    let values = array.borrow_child(array.raw.dictionary)?;
-    let nulls = match key {
-        DataType::UInt8 => check_keys::<u8>(&array, values.len),
-        DataType::UInt16 => check_keys::<u16>(&array, values.len),
-        DataType::UInt32 => check_keys::<u32>(&array, values.len),
-        DataType::UInt64 => check_keys::<u64>(&array, values.len),
-        DataType::Int8 => check_keys::<i8>(&array, values.len),
-        DataType::Int16 => check_keys::<i16>(&array, values.len),
-        DataType::Int32 => check_keys::<i32>(&array, values.len),
-        DataType::Int64 => check_keys::<i64>(&array, values.len),
-        _ => return Err("Arrow dictionary key type must be an integer"),
-    }?;
-    array.check_known_nulls(nulls)?;
+    let values = check_dictionary_keys(&array, key)?;
     let value_validity = values.primitive(value)?;
     values.check_value_alignment(value)?;
     values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))
+}
+
+fn check_dictionary_keys<'a>(array: &ArrayView<'a>, key: &DataType) -> Check<ArrayView<'a>> {
+    array.shape(2, 0, true)?;
+    let values = array.borrow_child(array.raw.dictionary)?;
+    let nulls = match key {
+        DataType::UInt8 => check_keys::<u8>(array, values.len),
+        DataType::UInt16 => check_keys::<u16>(array, values.len),
+        DataType::UInt32 => check_keys::<u32>(array, values.len),
+        DataType::UInt64 => check_keys::<u64>(array, values.len),
+        DataType::Int8 => check_keys::<i8>(array, values.len),
+        DataType::Int16 => check_keys::<i16>(array, values.len),
+        DataType::Int32 => check_keys::<i32>(array, values.len),
+        DataType::Int64 => check_keys::<i64>(array, values.len),
+        _ => return Err("Arrow dictionary key type must be an integer"),
+    }?;
+    array.check_known_nulls(nulls)?;
+    Ok(values)
 }
 
 fn check_keys<T: ArrowNativeType>(array: &ArrayView<'_>, dictionary_len: usize) -> Check<usize>
