@@ -456,13 +456,21 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
 }
 
 fn checked_offsets<'a, T: ArrowNativeType>(column: &ArrayView<'a>) -> Check<Option<&'a [T]>> {
-    let offset_ptr = column.buffer(1)?.cast::<T>();
-    if column.end == 0 && offset_ptr.is_null() {
+    if column.end == 0 && column.buffer(1)?.is_null() {
         return Ok(None);
     }
+    checked_index_buffer(column, 1, 1).map(Some)
+}
+
+fn checked_index_buffer<'a, T: ArrowNativeType>(
+    column: &ArrayView<'a>,
+    index: usize,
+    trailing: usize,
+) -> Check<&'a [T]> {
+    let offset_ptr = column.buffer(index)?.cast::<T>();
     let offset_bytes = column
         .end
-        .checked_add(1)
+        .checked_add(trailing)
         .and_then(|len| len.checked_mul(size_of::<T>()))
         .filter(|&bytes| bytes <= isize::MAX as usize)
         .ok_or("Arrow offsets buffer span overflow")?;
@@ -473,10 +481,8 @@ fn checked_offsets<'a, T: ArrowNativeType>(column: &ArrayView<'a>) -> Check<Opti
         return Err("missing, misaligned or overflowing Arrow offsets buffer");
     }
     // SAFETY: the live producer supplies initialized offsets over the checked
-    // logical window, including its terminal entry, with the required alignment.
-    Ok(Some(unsafe {
-        slice::from_raw_parts(offset_ptr.add(column.offset), column.len + 1)
-    }))
+    // logical window and any terminal entry, with the required alignment.
+    Ok(unsafe { slice::from_raw_parts(offset_ptr.add(column.offset), column.len + trailing) })
 }
 
 fn check_list<'a, T>(array: &ArrayView<'a>) -> Check<(ArrayView<'a>, bool)>
@@ -503,6 +509,29 @@ where
         return Err("Arrow list offset exceeds the child array length");
     }
     Ok((values, offsets.is_none()))
+}
+
+fn check_list_view<'a, T>(array: &ArrayView<'a>) -> Check<ArrayView<'a>>
+where
+    T: ArrowNativeType,
+    usize: TryFrom<T>,
+{
+    array.shape(3, 1, false)?;
+    let validity = array.validity()?;
+    array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+    let values = array.child(0)?;
+    if array.len != 0 {
+        let offsets = checked_index_buffer::<T>(array, 1, 0)?;
+        let sizes = checked_index_buffer::<T>(array, 2, 0)?;
+        for (&offset, &size) in offsets.iter().zip(sizes) {
+            let offset = usize::try_from(offset).map_err(|_| "negative Arrow list view offset")?;
+            let size = usize::try_from(size).map_err(|_| "negative Arrow list view size")?;
+            if offset > values.len || size > values.len - offset {
+                return Err("Arrow list view range exceeds the child array length");
+            }
+        }
+    }
+    Ok(values)
 }
 
 fn check_variable<T>(column: &ArrayView<'_>) -> Check<bool>
@@ -638,6 +667,32 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
                 check_list::<i32>(array)?
             };
             return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+        }
+        "+vl" | "+vL" => {
+            let values = if field.format() == "+vL" {
+                check_list_view::<i64>(array)?
+            } else {
+                check_list_view::<i32>(array)?
+            };
+            return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+        }
+        "n" => {
+            array.shape(0, 0, false)?;
+            return array.check_known_nulls(array.len);
+        }
+        format if format == "e" || format.starts_with("w:") => {
+            let width = match format.strip_prefix("w:") {
+                Some(width) => width
+                    .parse::<i32>()
+                    .ok()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("invalid Arrow fixed binary width")?,
+                None => 2,
+            };
+            array.shape(2, 0, false)?;
+            array.checked_value_pointer(array.fixed_width_bytes(width)?, 1)?;
+            let validity = array.validity()?;
+            return array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)));
         }
         _ => {}
     }

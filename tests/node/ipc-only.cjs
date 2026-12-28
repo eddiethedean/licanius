@@ -1195,6 +1195,13 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
       assert.deepEqual(plan.validateIpc(batch).errors.map(e => e.row), [1n], layout);
     }
   }
+  for (const layout of ['list-view', 'large-list-view']) {
+    for (const defect of ['offset', 'size', 'range']) {
+      const batch = read('ignored-' + layout + '-' + defect + '.arrow');
+      assert.equal(scores.checkSchemaIpc(batch).valid, true);
+      assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' });
+    }
+  }
   const reference = read('reference.json');
   assert.equal(require('node:crypto').createHash('sha256').update(reference).digest('hex'),
     '362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea');
@@ -1214,6 +1221,17 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
         }
         const normalize = route === 'record' ? plan.normalizeRecord : plan.normalizeRecords;
         assert.throws(() => normalize(null, { trusted }), { code: 'invalid_options' });
+      }
+    }
+    for (const inspect of [plan.checkSupport, plan.estimateWorkspace]) {
+      const schema = { operation: 'check_schema' };
+      assert.equal(inspect('table', schema).reason.feature, 'schema_check_route');
+      for (const bad of [{ workers: 0 }, { coerce: true }, { textSources: { unknown: 'Utf8View' } }]) {
+        assert.throws(() => inspect('table', { ...schema, ...bad }), { code: 'invalid_options' });
+      }
+      for (const route of ['record', 'records', 'columns', 'json']) {
+        assert.equal(inspect(route, schema).reason.feature, 'schema_check_route');
+        assert.throws(() => inspect(route, { ...schema, maxErrors: 2 ** 32 }), { code: 'invalid_options' });
       }
     }
     const good = read('first.arrow');

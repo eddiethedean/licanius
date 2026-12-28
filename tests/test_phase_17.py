@@ -466,3 +466,56 @@ def test_ignored_list_view_offsets_checked_before_projection(kind, code, middle)
         if isinstance(source, (TrackedArray, TrackedStream)):
             assert source.released == {"batch": 1, "schema": 1,
                                        **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+
+@pytest.mark.parametrize("kind,code", [(pa.list_view, "i"), (pa.large_list_view, "q")])
+@pytest.mark.parametrize("start,size", [(1, 1), (-1, 1), (0, -1), (1, 2)])
+def test_ignored_list_view_ranges(kind, code, start, size):
+    from test_phase_04_ffi import TrackedArray, TrackedStream
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    values = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    items = pa.Array.from_buffers(kind(values.type), 3, [
+        None, pa.py_buffer(struct.pack("<3" + code, 0, 0, start)),
+        pa.py_buffer(struct.pack("<3" + code, 1, 1, size)),
+    ], children=[values])
+    data = pa.record_batch({"ignored": items.slice(1), "x": pa.array([1, 2], pa.int32())})
+    options = lc.ValidationOptions(max_errors=0)
+    for source in (data, pa.Table.from_batches([data]), TrackedArray(data), TrackedStream([data])):
+        if (start, size) == (1, 1):
+            data.validate(full=True)
+            assert arrow.read(source).validate(Keep, options=options).valid
+        else:
+            with pytest.raises(pa.ArrowInvalid):
+                data.validate(full=True)
+            with pytest.raises(lc.UnsupportedInputError, match="list view"):
+                arrow.read(source).validate(Keep, options=options)
+        if isinstance(source, (TrackedArray, TrackedStream)):
+            assert source.released == {"batch": 1, "schema": 1,
+                                       **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+
+@pytest.mark.parametrize("values,attr,supplied", [
+    (pa.nulls(1), "null_count", 0),
+    (pa.array([1.0], pa.float16()), "n_buffers", 1),
+    (pa.array([b"AB"], pa.binary(2)), "n_buffers", 1),
+])
+def test_ignored_scalar_storage_checked_before_c_projection(values, attr, supplied):
+    from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
+
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: lc.Int32
+
+    def patch(root):
+        return replace(child(root, 0), attr, supplied)
+
+    data = pa.record_batch({"ignored": values, "x": pa.array([1], pa.int32())})
+    options = lc.ValidationOptions(max_errors=0)
+    assert arrow.read(data).validate(Keep, options=options).valid
+    for source in (TrackedArray(data, patch_batch=patch), TrackedStream([data], patch_batch=patch)):
+        with pytest.raises(lc.UnsupportedInputError):
+            arrow.read(source).validate(Keep, options=options)
+        assert source.released == {"batch": 1, "schema": 1,
+                                   **({"stream": 1} if isinstance(source, TrackedStream) else {})}

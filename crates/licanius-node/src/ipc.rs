@@ -4,7 +4,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::ArrayRef;
-use arrow_buffer::Buffer;
+use arrow_buffer::{Buffer, bit_chunk_iterator::UnalignedBitChunk};
 use arrow_ipc::{self as ipc, MessageHeader, MetadataVersion, Type, reader};
 use arrow_schema::{
     DataType, Field, Schema, UnionFields, UnionMode, extension::EXTENSION_TYPE_NAME_KEY,
@@ -267,6 +267,7 @@ impl Stream {
                 &frame.body,
                 layout,
                 has_views.then_some(&mut rewrite),
+                true,
                 |index| {
                     if dictionary.is_some() {
                         skip_dictionary
@@ -352,7 +353,14 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_batch(batch, &frame.body, self.fields.fields(), None, |_| false)?;
+                check_batch(
+                    batch,
+                    &frame.body,
+                    self.fields.fields(),
+                    None,
+                    false,
+                    |_| false,
+                )?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
@@ -368,6 +376,7 @@ impl Stream {
                     &frame.body,
                     std::slice::from_ref(field),
                     None,
+                    false,
                     |_| false,
                 )?;
             } else {
@@ -756,6 +765,7 @@ impl ViewLayout {
 }
 
 struct BatchLayout<'a, 'b> {
+    check_data: bool,
     rewrite: Option<&'b mut ViewLayout>,
     nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
     buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
@@ -820,6 +830,16 @@ impl<'a> BatchLayout<'a, '_> {
         } else {
             &[][..]
         };
+        // Arrow-rs can discard a supplied bitmap when null_count is zero.
+        if self.check_data
+            && matches!(kind, Float16 | FixedSizeBinary(_))
+            && !validity.is_empty()
+            && (validity.len() < len.div_ceil(8)
+                || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
+                    != node.null_count() as usize)
+        {
+            return Err(input("invalid IPC null bitmap or count"));
+        }
         let offsets = if len == 0 { 0 } else { len + 1 };
         match kind {
             Null => {
@@ -917,9 +937,22 @@ impl<'a> BatchLayout<'a, '_> {
                 } else {
                     4
                 };
-                self.buffer(len * width, width)?;
-                self.buffer(len * width, width)?;
-                self.field(child.data_type(), None, skipped)?;
+                let offsets = self.buffer(len * width, width)?;
+                let sizes = self.buffer(len * width, width)?;
+                let child_len = self.field(child.data_type(), None, skipped)?;
+                if skipped {
+                    for (offset, size) in offsets
+                        .chunks_exact(width)
+                        .zip(sizes.chunks_exact(width))
+                        .take(len)
+                    {
+                        let offset = ipc_offset(offset)?;
+                        let size = ipc_offset(size)?;
+                        if offset > child_len || size > child_len - offset {
+                            return Err(input("out-of-bounds IPC list view range"));
+                        }
+                    }
+                }
             }
             FixedSizeList(child, size) => {
                 let count = len
@@ -972,12 +1005,7 @@ impl<'a> BatchLayout<'a, '_> {
 fn check_offsets(bytes: &[u8], width: usize, len: usize, limit: usize) -> Result<()> {
     let mut previous = 0;
     for offset in bytes.chunks_exact(width).take(len + 1) {
-        let offset = if width == 4 {
-            i64::from(i32::from_le_bytes(offset.try_into().unwrap()))
-        } else {
-            i64::from_le_bytes(offset.try_into().unwrap())
-        };
-        let offset = usize::try_from(offset).map_err(|_| input("negative IPC value offset"))?;
+        let offset = ipc_offset(offset)?;
         if offset < previous || offset > limit {
             return Err(input("non-monotonic or out-of-bounds IPC value offsets"));
         }
@@ -986,11 +1014,21 @@ fn check_offsets(bytes: &[u8], width: usize, len: usize, limit: usize) -> Result
     Ok(())
 }
 
+fn ipc_offset(bytes: &[u8]) -> Result<usize> {
+    let offset = if bytes.len() == 4 {
+        i64::from(i32::from_le_bytes(bytes.try_into().unwrap()))
+    } else {
+        i64::from_le_bytes(bytes.try_into().unwrap())
+    };
+    usize::try_from(offset).map_err(|_| input("negative IPC value offset"))
+}
+
 fn check_batch(
     batch: ipc::RecordBatch<'_>,
     body: &Buffer,
     layout: &[Arc<Field>],
     rewrite: Option<&mut ViewLayout>,
+    check_data: bool,
     skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
@@ -1001,6 +1039,7 @@ fn check_batch(
     }
     let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
     let mut check = BatchLayout {
+        check_data,
         rewrite,
         nodes: batch
             .nodes()

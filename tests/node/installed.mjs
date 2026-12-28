@@ -260,6 +260,30 @@ for (const type of [new arrow.Utf8View(), new arrow.BinaryView()]) {
     assert.throws(() => scan(table, { maxErrors: 0 }), { code: 'invalid_table' });
   }
 }
+for (const [type, declaration, value] of [
+  [new arrow.Float16(), lc.float16(), 1],
+  [new arrow.FixedSizeBinary(2), lc.fixedSizeBinary(2), Uint8Array.of(65, 66)],
+]) {
+  const plan = lc.object({ x: declaration });
+  const table = new arrow.Table({ x: arrow.vectorFromArray([value, null], type) });
+  const ipc = Buffer.from(arrow.tableToIPC(table, 'stream'));
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const node = Message.getRootAsMessage(view).header(new WireBatch()).nodes(0);
+  assert.equal(node.nullCount(), 1n);
+  for (const report of [plan.validateTable(table), plan.validateIpc(ipc)]) {
+    assert.deepEqual(coordinates(report), [[1n, ['x'], 'null_not_allowed']]);
+  }
+
+  // Keep the bitmap and alter only the declared count.
+  for (const count of [0, 2]) {
+    ipc.writeBigInt64LE(BigInt(count), node.bb_pos + 8);
+    table.batches[0].data.children[0]._nullCount = count;
+    assert.equal(plan.checkSchemaIpc(ipc).valid, true);
+    assert.throws(() => plan.validateIpc(ipc, { maxErrors: 0 }), { code: 'invalid_ipc' });
+    assert.throws(() => plan.validateTable(table, { maxErrors: 0 }), { code: 'invalid_table' });
+  }
+}
 const batchKeysBefore = Reflect.ownKeys(mixed.batches[0]);
 const mixedReport = projectedScore.validateTable(mixed);
 assert.deepEqual(coordinates(mixedReport), [[1n, ['score'], 'lower_bound']]);

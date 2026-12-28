@@ -227,18 +227,19 @@ impl NativeContract {
         options: RowValidationOptions,
         json: bool,
     ) -> napi::Result<Option<Report>> {
+        let summarize = options.summarize;
+        RowOptions::try_from(options)?;
         if let Some(reason) = &self.0.host.embedded {
             if json {
                 return Ok(Some(Report::unsupported(reason)));
             }
-            if options.summarize {
+            if summarize {
                 return Ok(Some(Report::unsupported(&contract::Unsupported {
                     feature: "embedded_summary",
                     path: vec![],
                 })));
             }
         }
-        RowOptions::try_from(options)?;
         Ok(row::unsupported(&self.0, json).map(Report::unsupported))
     }
 

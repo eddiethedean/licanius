@@ -94,6 +94,14 @@ def phase17(target: Path) -> None:
         batch = pa.record_batch({"ignored": column, "score": pa.array([1, 0], pa.int32()), "title": extra})
         batch.validate(full=True)
         write("ignored-" + label, batch)
+    for label, kind, code in [("list-view", pa.list_view, "i"), ("large-list-view", pa.large_list_view, "q")]:
+        for defect, start, size in [("offset", -1, 1), ("size", 0, -1), ("range", 1, 2)]:
+            column = pa.Array.from_buffers(kind(extra.type), 2, [
+                None, pa.py_buffer(struct.pack("<2" + code, 0, start)),
+                pa.py_buffer(struct.pack("<2" + code, 1, size)),
+            ], children=[extra])
+            batch = pa.record_batch({"ignored": column, "score": pa.array([1, 1], pa.int32())})
+            write("ignored-" + label + "-" + defect, batch)
     write("runs-before-view", pa.record_batch({
         "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
         "order_id": values,

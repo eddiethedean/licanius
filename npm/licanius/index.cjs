@@ -299,17 +299,17 @@ function loadContract(input, configuration) {
     if (!normalize && (selected.names !== undefined || selected.maxOutputBytes !== undefined)) {
       throw new LicaniusError('invalid_options', 'Output options require normalize', 'InvalidOptionError');
     }
-    if (operation === 'check_schema' && route !== 'ipc') {
-      return Object.freeze({ supported: false, reason: Object.freeze({
-        adapter, operation, feature: 'schema_check_route', path: Object.freeze([]), pathTruncated: false,
-      }) });
-    }
     if (!normalize) { delete selected.names; delete selected.maxOutputBytes; }
     const options = record || json ? selected : arrowOptions(selected, normalize);
     const reason = invoke(() => record || json ? plan.preflightRows(options, json)
       : plan.preflight({ ...options, memoryBudgetBytes: Number.MAX_SAFE_INTEGER,
         metadataOnly: operation === 'check_schema', outputLimit: options.maxOutputBytes,
         aliasOutput: options.names === 'alias' }, route === 'table'));
+    if (operation === 'check_schema' && route !== 'ipc') {
+      return Object.freeze({ supported: false, reason: Object.freeze({
+        adapter, operation, feature: 'schema_check_route', path: Object.freeze([]), pathTruncated: false,
+      }) });
+    }
     if (reason) return Object.freeze({ supported: false,
       reason: Object.freeze({ ...immutable(reason, 0, adapter).unsupported, operation }) });
     if (!estimate) return Object.freeze({ supported: true, reason: null });

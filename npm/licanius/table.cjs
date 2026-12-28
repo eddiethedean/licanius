@@ -185,18 +185,21 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1
       || data._nullCount > length) throw malformed();
     const bitmapBytes = Math.ceil((data.offset + length) / 8);
+    const checkedNulls = kind === Type.FixedSizeBinary || (kind === Type.Float && type.precision === Precision.HALF);
     if (kind !== Type.Null && kind !== Type.Union
-      && (data._nullCount > 0 || (data._nullCount === -1 && data.nullBitmap?.length))
+      && (data._nullCount > 0 || ((checkedNulls || data._nullCount === -1) && data.nullBitmap?.length))
       && (!types.isUint8Array(data.nullBitmap) || data.nullBitmap.byteLength < bitmapBytes)) throw malformed();
 
-    let nulls = 0;
+    // The writer trusts a cached zero and can omit a bitmap with real nulls.
+    let nulls = kind === Type.Null ? length : data._nullCount;
+    if (checkedNulls || (write && nulls === -1)) {
+      nulls = new arrow.Data(data.type, data.offset, length, -1, data).nullCount;
+      if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
+    }
+    if (kind === Type.Null && data._nullCount !== -1 && data._nullCount !== length) throw malformed();
     if (write) {
       // Each field can contribute one node and at most three buffer descriptors.
       charge(128);
-      // Arrow JS caches null counts on Data. Compute them on a private view.
-      nulls = kind === Type.Null ? length : data._nullCount === -1
-        ? new arrow.Data(data.type, data.offset, length, -1, data).nullCount
-        : data._nullCount;
       if (!boundedInteger(nulls) || nulls > length) throw malformed();
       // The writer pads the entire bitmap view, even for a one-row slice.
       if (nulls && kind !== Type.Null) charge(align8(data.nullBitmap.byteLength));
