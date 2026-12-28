@@ -78,7 +78,7 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 
 In the 0.17 candidate the five new builders support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
-Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. [Detailed layout coverage](phases/0.15.md#routes-and-supported-layouts)
+Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. The 0.17 candidate also checks every present value in ignored view columns, which adds read time. [Detailed layout coverage](phases/0.15.md#routes-and-supported-layouts)
 
 ## Trusted records
 

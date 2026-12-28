@@ -238,6 +238,13 @@ Nested Arrow scans and scans with dataset rules run serially. They report one ef
 
 Use `lc.arrow.Null | None` to accept all-null data. A nonnullable `lc.arrow.Null` reports every row as `null_not_allowed`. Fixed binary accepts width zero. New physical types cannot appear in normalized output. To convert text views, keep the target model and pass `text_sources={"order_id": lc.arrow.Utf8View}` to `read`, then enable `coerce=True` on the operation.
 
+**Ignored columns in the 0.17 candidate.** With `extra="ignore"`, the reader checks the storage of ignored columns before dropping them. It still applies no rules to their values. This has two effects when upgrading from 0.16.0:
+
+- Every present value in an ignored `string_view` or `binary_view` column is checked, including UTF-8 for text, so read time grows with the size of the column. Polars exports its strings as views.
+- An ignored column with malformed storage raises `UnsupportedInputError`. For example, Polars 1.39.3 exports some sliced `Struct` and `Array` columns containing nulls with a child that is too short. Polars 2.2.0 exported the same test slices correctly.
+
+To avoid both, select only the columns the model needs before calling `read`, for example `lc.arrow.read(frame.select("order_id"))`.
+
 `str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `lc.arrow.LargeUtf8` with `pa.large_string()` and `lc.arrow.LargeBinary` with `pa.large_binary()`, on a model derived from `lc.arrow.Model`. Match the producer's offset width explicitly.
 
 ```python
