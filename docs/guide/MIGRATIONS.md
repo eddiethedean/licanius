@@ -32,7 +32,7 @@ Pin the installed version and compare reports on representative input before cha
 With `extra="ignore"`, a scan now checks storage before dropping extra columns. It applies no field rules to those columns. A source that passed in 0.16 can raise `UnsupportedInputError` in Python or `invalid_ipc` or `invalid_table` in Node.js. A successful metadata check alone cannot detect bad dictionary indices, union offsets or view references.
 
 - Test representative slices, including nulls and nested columns. If a producer exports incomplete children, upgrade it or [select the required columns before export](ARROW.md#ignored-columns).
-- Include ignored columns in performance tests. Checking each present view and validating UTF-8 in text views adds work. For a one-pass source, allow for [input-dependent workspace](RESOURCES.md#workspace-options) and reopen it after a failed scan.
+- Include ignored columns in performance tests. Checking each present view and validating UTF-8 in text views adds work. See the [measured cost of an ignored column](../releases/0.17.0.md#local-measurements). For a one-pass source, allow for [input-dependent workspace](RESOURCES.md#workspace-options) and reopen it after a failed scan.
 
 ### Choose the operation
 

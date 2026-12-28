@@ -31,6 +31,9 @@ LAYOUTS = {
 
 def run(args, folder):
     layout, size = args.layout, args.rows
+    ignored = getattr(args, "ignored", None)
+    buffers = getattr(args, "buffers", 1)
+    table_route = getattr(args, "table", False)
     field, dtype = LAYOUTS[layout]
     convert = args.mode != "strict"
     normalize = args.mode == "normalize"
@@ -48,7 +51,8 @@ def run(args, folder):
     else:
         annotation = Annotated[field, lc.MinLength(12)]
     model = type("Order", (lc.ValidationModel if convert else arrow.Model,),
-                 {"__annotations__": {"order_id": annotation}}).compile()
+                 {"__annotations__": {"order_id": annotation}},
+                 **({"extra": "ignore"} if ignored else {})).compile()
     contract = lc.export_contract(model)
     (folder / "order.json").write_bytes(contract)
 
@@ -57,13 +61,14 @@ def run(args, folder):
             return str(10**12 + i)
         return "123456789012" if args.values == "inline" or (args.values == "mixed" and i % 2 == 0) else "1234567890123"
 
-    def value(i):
-        if layout == "Float16":
-            return -1. if i in failures else 1.
-        if layout == "FixedSizeBinary":
-            return b"ZZ" if i in failures else b"AB"
-        text = "bad" if i in failures else token(i)
-        return text.encode() if "Binary" in layout else text
+    valid = [token(0), token(1)]
+    bad = "bad"
+    if layout == "Float16":
+        valid, bad = [1., 1.], -1.
+    elif layout == "FixedSizeBinary":
+        valid, bad = [b"AB", b"AB"], b"ZZ"
+    elif "Binary" in layout:
+        valid, bad = [v.encode() for v in valid], b"bad"
 
     def chunk(start):
         n = min(65536, size - start)
@@ -71,37 +76,67 @@ def run(args, folder):
             return pa.nulls(n)
         if args.values == "shared":
             data = token(0).encode()
-            slot = struct.pack("<i4sii", len(data), data[:4], 0, 0)
-            return pa.Array.from_buffers(dtype, n, [None, pa.py_buffer(slot*n), pa.py_buffer(data)])
-        return pa.array([value(i) for i in range(start, start+n)], type=dtype)
+            slots = b"".join(struct.pack("<i4sii", len(data), data[:4], i, 0) for i in range(buffers))
+            raw = (slots * ((n + buffers - 1) // buffers))[:16*n]
+            backing = [pa.py_buffer(memoryview(data).tobytes()) for _ in range(buffers)]
+            return pa.Array.from_buffers(dtype, n, [None, pa.py_buffer(raw), *backing])
+        if args.density == "dense":
+            return pa.array([bad] * n, type=dtype)
+        if args.values == "unique":
+            items = [token(i) for i in range(start, start+n)]
+            if "Binary" in layout:
+                items = [v.encode() for v in items]
+        else:
+            # All chunks start at an even index.
+            items = valid * (n // 2) + valid[:n % 2]
+        if args.density == "sparse":
+            for pos in range((999 - start) % 1000, n, 1000):
+                items[pos] = bad
+        elif args.density == "late" and start + n == size:
+            items[-1] = bad
+        return pa.array(items, type=dtype)
 
     table = pa.table({"order_id": pa.chunked_array([chunk(i) for i in range(0, size, 65536)])})
+    if ignored:
+        # Keep the projected column and the physical batch boundaries identical.
+        extra = pa.string_view() if ignored == "Utf8View" else pa.binary_view()
+        table = table.append_column("discard", pa.chunked_array([
+            pa.array([b"1234567890123"] * len(batch), type=extra)
+            for batch in table.column(0).chunks
+        ]))
     source = folder / "input.arrow"
     with pa.ipc.new_stream(str(source), table.schema) as writer:
         writer.write_table(table)
     digest = sha256(source.read_bytes()).hexdigest()
     expected = [[i, ["order_id"], code] for i in failures[:100]]
 
-    def verify(host, iteration, elapsed, rows, count, truncated, details, managed, copies, output):
+    def verify(host, iteration, elapsed, rows, count, truncated, details, managed, copies, output,
+               encoded=0, decoder_bound=0):
         assert rows == size and count == len(failures)
         assert details == expected and truncated == (count > 100)
         if normalize and not failures:
             assert output.num_rows == size and output.column(0).type == pa.uint64()
-            assert all(value.as_py() == int(token(i)) for i, value in enumerate(output.column(0)))
+            assert output.column(0).equals(expected_output)
         else:
             assert output is None
         print(json.dumps(dict(**vars(args), host=host, iteration=iteration, warmup=iteration < 2,
                               elapsed_ns=elapsed, count=count, managed_bytes=managed, ipc_copy_bytes=copies,
                               ipc_sha256=digest, producer_bytes=table.get_total_buffer_size(),
-                              ipc_bytes=source.stat().st_size, output_value_bytes=0 if output is None else output.nbytes)),
+                              ipc_bytes=source.stat().st_size, encoded_bytes=encoded, decoder_bound=decoder_bound,
+                              output_value_bytes=0 if output is None else output.nbytes)),
               flush=True)
 
+    if normalize and not failures:
+        expected_output = pa.chunked_array([
+            pa.array([int(token(i)) for i in range(start, min(size, start+65536))], pa.uint64())
+            for start in range(0, size, 65536)
+        ])
     sources = {"order_id": field} if convert else None
     for iteration in range(args.repeats + 2):
         start = perf_counter_ns()
         reader = arrow.read(table, text_sources=sources, max_batches=65536)
         if normalize:
-            report, output = reader.normalize(model, coerce=True)
+            report, output = reader.normalize(model, coerce=True, max_output_bytes=2**30)
         else:
             report, output = reader.validate(model, coerce=convert), None
         elapsed = perf_counter_ns() - start
@@ -110,13 +145,14 @@ def run(args, folder):
         del output
 
     script = Path(__file__).parent / "node/phase17.cjs"
-    raw = subprocess.check_output(["node", script, folder, layout, args.mode, str(args.repeats + 2)], text=True)
+    raw = subprocess.check_output(["node", script, folder, layout, args.mode, str(args.repeats + 2),
+                                   "table" if table_route else "ipc"], text=True)
     assert len(raw.splitlines()) == args.repeats + 2
     for iteration, line in enumerate(raw.splitlines()):
         result = json.loads(line)
         path = folder / f"{iteration}.arrow"
         output = pa.ipc.open_stream(str(path)).read_all() if path.exists() else None
-        verify("node", iteration, *result, output)
+        verify("node-table" if table_route else "node", iteration, *result[:-2], output, *result[-2:])
 
 
 if __name__ == "__main__":

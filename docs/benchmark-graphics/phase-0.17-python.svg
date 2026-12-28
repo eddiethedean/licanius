@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="446" viewBox="0 0 880 446" role="img" aria-labelledby="title description">
+<title id="title">Python · Arrow table · Licanius 0.17.0</title>
+<desc id="description">Median milliseconds for one million rows. A tick marks the 90th percentile.</desc>
+<rect width="880" height="446" rx="12" fill="#f5faf9"/>
+<g font-family="system-ui, sans-serif" fill="#173542">
+<text x="28" y="36" font-size="17" font-weight="600">Python · Arrow table   /   0.17.0 candidate</text>
+<text x="28" y="75" font-size="29" font-weight="700">Strict validation of one million rows</text>
+<text x="28" y="105" font-size="16" font-weight="400">1,000 length failures · first 100 retained · one worker · 15 measured calls</text>
+<text x="28" y="148" font-size="16" font-weight="500">Utf8</text>
+<rect x="174" y="132" width="415.65" height="20" fill="#426384" rx="3"/>
+<path d="M595.80 130v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="148" font-size="16" font-weight="600">16.46 ms</text>
+<text x="762" y="148" font-size="16" font-weight="400">16.70</text>
+<text x="28" y="186" font-size="16" font-weight="500">LargeUtf8</text>
+<rect x="174" y="170" width="427.97" height="20" fill="#426384" rx="3"/>
+<path d="M606.19 168v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="186" font-size="16" font-weight="600">16.95 ms</text>
+<text x="762" y="186" font-size="16" font-weight="400">17.11</text>
+<text x="28" y="224" font-size="16" font-weight="500">Utf8View</text>
+<rect x="174" y="208" width="444.79" height="20" fill="#00786e" rx="3"/>
+<path d="M629.00 206v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="224" font-size="16" font-weight="600">17.61 ms</text>
+<text x="762" y="224" font-size="16" font-weight="400">18.02</text>
+<text x="28" y="276" font-size="16" font-weight="500">Binary</text>
+<rect x="174" y="260" width="138.28" height="20" fill="#426384" rx="3"/>
+<path d="M318.36 258v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="276" font-size="16" font-weight="600">5.48 ms</text>
+<text x="762" y="276" font-size="16" font-weight="400">5.72</text>
+<text x="28" y="314" font-size="16" font-weight="500">LargeBinary</text>
+<rect x="174" y="298" width="142.96" height="20" fill="#426384" rx="3"/>
+<path d="M319.56 296v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="314" font-size="16" font-weight="600">5.66 ms</text>
+<text x="762" y="314" font-size="16" font-weight="400">5.76</text>
+<text x="28" y="352" font-size="16" font-weight="500">BinaryView</text>
+<rect x="174" y="336" width="161.60" height="20" fill="#00786e" rx="3"/>
+<path d="M341.35 334v24" stroke="#152e3c" stroke-width="2"/>
+<text x="661" y="352" font-size="16" font-weight="600">6.40 ms</text>
+<text x="762" y="352" font-size="16" font-weight="400">6.63</text>
+<text x="28" y="399" font-size="15" font-weight="400">Bars show median time. Ticks and the final column show p90 in milliseconds.</text>
+<text x="28" y="424" font-size="15" font-weight="400">Apple M4 Pro · macOS arm64 · mixed 12- and 13-byte values · lower is faster</text>
+</g></svg>
