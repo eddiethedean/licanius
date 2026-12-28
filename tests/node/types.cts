@@ -160,6 +160,26 @@ const arrowLimits = { maxErrors: 1, maxLogicalVisits: 10 };
 // @ts-expect-error row inspection cannot use Arrow visit limits
 model.checkSupport('columns', arrowLimits);
 
+const recordInspection: licanius.InspectionOptions = { trusted: true };
+model.checkSupport('records', recordInspection);
+declare const mixedRoute: 'records' | 'ipc';
+model.checkSupport(mixedRoute, { maxErrors: 1 });
+model.estimateWorkspace(mixedRoute, { operation: 'normalize', names: 'alias' });
+// @ts-expect-error IPC does not accept trusted reads
+model.checkSupport(mixedRoute, { trusted: true });
+// @ts-expect-error records do not accept Arrow visit limits, even via a variable
+model.estimateWorkspace(mixedRoute, arrowLimits);
+// @ts-expect-error unparameterized options cannot bypass the route check
+model.checkSupport(mixedRoute, recordInspection);
+// @ts-expect-error a fully dynamic route only supports common options
+const dynamicInspection: licanius.InspectionOptions<licanius.Route> = { workers: 2 };
+declare const rowRoute: 'records' | 'json';
+model.checkSupport(rowRoute, { maxRows: 10 });
+// @ts-expect-error only the JSON route accepts a byte limit
+model.estimateWorkspace(rowRoute, { maxJsonBytes: 20 });
+if (mixedRoute === 'records') model.checkSupport(mixedRoute, { trusted: true });
+else model.estimateWorkspace(mixedRoute, arrowLimits);
+
 lc.map(lc.int32().gt(0), lc.string(), { uniqueKeys: true });
 lc.map(lc.largeBinary(), lc.string(), { uniqueKeys: true });
 lc.map(lc.stringView(), lc.int32(), { uniqueKeys: false });

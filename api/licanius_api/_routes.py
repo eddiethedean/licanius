@@ -1456,21 +1456,22 @@ def prepare_arrow(
     mode: WireMode = "direct"
     text = getattr(settings, "text_sources", None)
     layouts: tuple[tuple[str, str], ...] | None = None
-    if req.coerce:
-        if not text:
-            raise InvalidOptionError("coerce=True on an Arrow reader requires text_sources")
+    if req.coerce and not text:
+        raise InvalidOptionError("coerce=True on an Arrow reader requires text_sources")
+    if text:
         names, ordered_names, ordered_keys = _active_keys(root, mode)
         if not names.issuperset(text):
             raise InvalidOptionError("unknown text source field")
-        # Settings snapshot the descriptor classes; the adapter takes layout
-        # names, in field order. Wide schemas name thousands of columns.
-        descriptors = list(map(text.get, ordered_names))
-        keys: Iterable[str] = ordered_keys
-        if None in descriptors:
-            keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
-            descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
-        large = {LargeUtf8: "LargeUtf8", Utf8View: "Utf8View"}
-        layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
+        if req.coerce:
+            # Settings snapshot the descriptor classes; the adapter takes layout
+            # names, in field order. Wide schemas name thousands of columns.
+            descriptors = list(map(text.get, ordered_names))
+            keys: Iterable[str] = ordered_keys
+            if None in descriptors:
+                keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
+                descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
+            large = {LargeUtf8: "LargeUtf8", Utf8View: "Utf8View"}
+            layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
     formats = effective_formats(root, getattr(settings, "formats", None))
     if formats:
         return _reason(adapter, op, "arrow_embedded_format", path=next(iter(formats)))

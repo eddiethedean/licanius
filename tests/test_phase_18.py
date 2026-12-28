@@ -424,16 +424,26 @@ def test_arrow_layout_cannot_be_an_embedded_json_target(name):
 
 
 @pytest.mark.parametrize("layout", [list, arrow.LargeList])
-@pytest.mark.parametrize("operation", ["check_support", "estimate_workspace", "validate"])
+@pytest.mark.parametrize("operation", ["check_support", "estimate_workspace", "validate", "normalize"])
 def test_text_options_validated_before_collection_support(layout, operation):
     model = compile_field(layout[lc.Int32])
-    for sources, message in [(None, "requires text_sources"), ({"missing": lc.Utf8}, "unknown text source")]:
-        reader = arrow.read(None, text_sources=sources)
-        with pytest.raises(lc.InvalidOptionError, match=message):
-            getattr(reader, operation)(model, coerce=True)
+    with pytest.raises(lc.InvalidOptionError, match="requires text_sources"):
+        getattr(arrow.read(None), operation)(model, coerce=True)
+    reader = arrow.read(None, text_sources={"missing": lc.Utf8})
+    for coerce in (False, True):
+        with pytest.raises(lc.InvalidOptionError, match="unknown text source"):
+            getattr(reader, operation)(model, coerce=coerce)
     if layout is arrow.LargeList:
         reader = arrow.read(None, text_sources={"x": lc.Utf8})
         assert reader.check_support(model, coerce=True).reason.path == ("x",)
+
+
+def test_valid_text_mapping_preserves_strict_arrow_layout():
+    model = compile_field(lc.Int32)
+    reader = arrow.read(batch(pa.array([1], pa.int32())), text_sources={"x": arrow.Utf8View})
+    assert reader.validate(model).valid
+    assert reader.estimate_workspace(model) == arrow.read(None).estimate_workspace(model)
+    assert reader.estimate_workspace(model, coerce=True).estimate == "unknown"
 
 
 @pytest.mark.parametrize("annotation,child", [

@@ -102,11 +102,15 @@ type RouteOptions<R extends Route> =
   R extends 'columns' ? RowValidationOptions :
   R extends 'json' ? JsonValidationOptions : ValidationOptions;
 type InspectionKeys = keyof (RecordValidationOptions & JsonValidationOptions & ValidationOptions);
-export type InspectionOptions<R extends Route = Route> = R extends Route ? RouteOptions<R> &
+// Keep keyof outside the route conditional so union routes share only common options.
+type OptionsForRoute<R extends Route> = RouteOptions<R> &
   { [K in Exclude<InspectionKeys, keyof RouteOptions<R>>]?: never } & (
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
   | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
-) : never;
+);
+// The standalone 0.17 type describes options for any one route.
+export type InspectionOptions<R extends Route | undefined = undefined> =
+  [R] extends [Route] ? OptionsForRoute<R> : { [K in Route]: OptionsForRoute<K> }[Route];
 export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
   | { readonly supported: true; readonly reason: null };
 export type Estimate = Extract<Support, { supported: false }> | {
