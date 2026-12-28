@@ -329,3 +329,49 @@ def test_present_struct_key_and_nullable_value():
         pa.map_(pa.struct([("n", pa.int32())]), pa.int32())))
     for model in models(arrow.Map[Key, Positive | None] | None):
         assert arrow.read(data, max_logical_visits=1).validate(model).valid
+
+
+def test_node_collection_contracts():
+    from pathlib import Path
+
+    contracts = Path(__file__).with_name("fixtures") / "phase18"
+    for name, annotation in {
+        "large": arrow.LargeList[Positive],
+        "fixed": Annotated[list[Positive], arrow.FixedSizeList(1)],
+        "view": arrow.ListView[Positive],
+        "largeview": arrow.LargeListView[Positive],
+        "map": Unique,
+        "dense": arrow.DenseUnion[Qty, Label],
+        "sparse": arrow.SparseUnion[Qty, Label],
+        "replay": arrow.ListView[arrow.DenseUnion[Qty, Label]],
+    }.items():
+        model = type("Collection", (arrow.Model,), {"__annotations__": {"x": annotation}})
+        assert lc.export_contract(model.compile()) == (contracts / f"phase18-{name}.json").read_bytes()
+
+
+def test_stream_workspace_peak_combines_only_live_batch_reservations():
+    class Model(arrow.Model):
+        x: Unique
+        v: arrow.Utf8View
+
+    def make_batch(entries, buffers):
+        view = pa.Array.from_buffers(
+            pa.string_view(), 1, [None, pa.py_buffer(bytes(16))] + [pa.py_buffer(b"x") for _ in range(buffers)]
+        )
+        pairs = pa.array([[(i, 1) for i in range(1, entries + 1)]], pa.map_(pa.int32(), pa.int32()))
+        return pa.record_batch({"x": pairs, "v": view})
+
+    def validate(batches, budget=1 << 20):
+        options = lc.ValidationOptions(max_errors=0, max_workspace_bytes=budget)
+        report = arrow.read(pa.Table.from_batches(batches)).validate(Model, options=options)
+        assert report.valid
+        return report.workspace
+
+    a, b = make_batch(100, 0), make_batch(1, 5)
+    peak = max((validate([a]), validate([b])), key=lambda ws: ws.managed_bytes)
+    for order in ([a, b], [b, a]):
+        actual = validate(order, peak.managed_bytes)
+        assert actual.managed_bytes == peak.managed_bytes
+        assert actual.categories == peak.categories
+        with pytest.raises(lc.MemoryBudgetError):
+            validate(order, peak.managed_bytes - 1)

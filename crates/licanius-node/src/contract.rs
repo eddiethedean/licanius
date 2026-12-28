@@ -739,6 +739,9 @@ impl Builder<'_, '_> {
                         }
                     }
                     path.push(name.to_owned());
+                    if retained && name.contains('\0') {
+                        self.reject("arrow_field_name", path);
+                    }
                     let node =
                         self.node(ty, array(&child["rules"])?, nullable, level, path, retained)?;
                     path.pop();

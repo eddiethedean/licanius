@@ -98,7 +98,7 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 | `invalid` | `false` | `metadata` or `data` | Exact BigInt | Check schema or findings. Metadata mismatches examine zero rows. |
 | `unsupported` | `false` | `null` | `null` | Inspect `unsupported.adapter`, `feature` and `path`. Choose a compatible route. No rows were scanned. |
 
-`rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
+`rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Arrow maps add a zero-based entry index followed by `key` or `value`. Unions add the active variant name. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
 
 Node checks support before reading input. For example, ordered dataset rules return an unsupported report on JSON without parsing it. With a supported schema, malformed syntax, duplicate decoded keys or trailing documents throw `invalid_json`. For unexpected record keys and columns, read `sourceName` on `extra_field`. The path identifies the containing object and `field` is null. [Migration example](guide/MIGRATIONS.md#upgrade-to-016)
 

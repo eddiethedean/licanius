@@ -192,7 +192,7 @@ assert issue.code == "lower_bound"
 - Use `list[T | None]` for nullable items and `list[T] | None` for a nullable list. Every declared object key must be present.
 - Apply `MinLength`, `MaxLength`, and `ExactLength` to the list dimension they annotate. A list's length includes null items. Licanius checks list length before checking its accessible items.
 - Use `Alias` for an external key on any `ValidationModel` field. A `TypedDict` uses its declared key as the external key.
-- A declaration supports up to 16 logical container levels, with the root at level one, and 4,096 schema entries across definitions and declaration edges. Recursive declarations, optional `TypedDict` keys, and container subclasses are unsupported.
+- A declaration supports up to 16 logical container levels, with the root at level one, and 4,096 schema entries across definitions and declaration edges. An Arrow map consumes two levels, one for the list of entries and one for the entry struct. A list or union consumes one level. Recursive declarations, optional `TypedDict` keys, and container subclasses are unsupported.
 
 [Python records](ROWS.md#nested-records) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [JSON framing and limits](JSON.md#framing-and-resource-limits)
 

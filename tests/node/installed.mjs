@@ -785,6 +785,18 @@ for (const width of [2, 4, 8]) {
 {
   const positive = lc.int32().gt(0);
   const variants = [[7, 'qty', positive], [2, 'label', lc.string().minLength(1)]];
+  for (const union of [lc.denseUnion, lc.sparseUnion]) {
+    const model = lc.object({ x: union([[7, 'a\0b', positive]]) }).compile();
+    for (const route of ['ipc', 'table']) {
+      for (const result of [model.checkSupport(route), model.estimateWorkspace(route)]) {
+        assert.equal(result.supported, false);
+        assert.equal(result.reason.feature, 'arrow_field_name');
+        assert.deepEqual(result.reason.path, ['x', 'a\0b']);
+      }
+    }
+    assert.equal(model.validateIpc(null).unsupported.feature, 'arrow_field_name');
+    assert.equal(model.validateTable(null).unsupported.feature, 'arrow_field_name');
+  }
   const dense = lc.denseUnion(variants);
   const sparse = lc.sparseUnion(variants);
   variants[0][0] = 0;

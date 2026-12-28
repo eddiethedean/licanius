@@ -123,7 +123,9 @@ def collection_cases():
 
 def phase18(target: Path) -> None:
     """Exchange the same ordered model and physical arrays on both bindings."""
-    from licanius import arrow
+    # CI replays the original archive with 0.14.0. Candidate exports are
+    # checked against these contracts by test_node_collection_contracts.
+    contracts = Path(__file__).resolve().parents[1] / "fixtures" / "phase18"
 
     cases = {}
     for name, values, issues in collection_cases():
@@ -137,9 +139,6 @@ def phase18(target: Path) -> None:
                 writer.write_batch(batch)
         (target / f"phase18-{name}-cases.json").write_text(json.dumps(findings))
 
-    positive = Annotated[lc.Int32, lc.Gt(0)]
-    qty = Annotated[positive, arrow.Variant(7, "qty")]
-    label = Annotated[lc.Utf8, arrow.Variant(2, "label"), lc.MinLength(1)]
     child = pa.array([2, 0, 3], pa.int32())
     tags = pa.array([7, 2, 7], pa.int8())
     names = dict(field_names=["qty", "label"], type_codes=[7, 2])
@@ -181,19 +180,18 @@ def phase18(target: Path) -> None:
         batch = pa.record_batch({"x": unordered, "y": child})
         with pa.ipc.new_stream(str(target / f"phase18-{label_name}.arrow"), batch.schema) as writer:
             writer.write_batch(batch)
-    for name, annotation, values in [
-        ("view", arrow.ListView[positive], pa.ListViewArray.from_arrays([0, 1], [2, 2], child)),
-        ("largeview", arrow.LargeListView[positive], pa.LargeListViewArray.from_arrays([0, 1], [2, 2], child)),
-        ("large", arrow.LargeList[positive], pa.LargeListArray.from_arrays([0, 2, 3], child)),
-        ("fixed", Annotated[list[positive], arrow.FixedSizeList(1)], pa.FixedSizeListArray.from_arrays(child, 1)),
-        ("map", Annotated[arrow.Map[positive, positive], arrow.MapOptions(unique_keys=True)],
-         pa.array([[(0, 1), (0, 0)], [(1, 2)]], pa.map_(pa.int32(), pa.int32()))),
-        ("dense", arrow.DenseUnion[qty, label], dense),
-        ("sparse", arrow.SparseUnion[qty, label], sparse),
-        ("replay", arrow.ListView[arrow.DenseUnion[qty, label]], pa.ListViewArray.from_arrays([1, 0], [2, 2], dense)),
+    for name, values in [
+        ("view", pa.ListViewArray.from_arrays([0, 1], [2, 2], child)),
+        ("largeview", pa.LargeListViewArray.from_arrays([0, 1], [2, 2], child)),
+        ("large", pa.LargeListArray.from_arrays([0, 2, 3], child)),
+        ("fixed", pa.FixedSizeListArray.from_arrays(child, 1)),
+        ("map", pa.array([[(0, 1), (0, 0)], [(1, 2)]], pa.map_(pa.int32(), pa.int32()))),
+        ("dense", dense),
+        ("sparse", sparse),
+        ("replay", pa.ListViewArray.from_arrays([1, 0], [2, 2], dense)),
     ]:
-        model = type("Collection", (arrow.Model,), {"__annotations__": {"x": annotation}})
-        (target / f"phase18-{name}.json").write_bytes(lc.export_contract(model.compile()))
+        filename = f"phase18-{name}.json"
+        (target / filename).write_bytes((contracts / filename).read_bytes())
         batch = pa.record_batch({"x": values})
         with pa.ipc.new_stream(str(target / f"phase18-{name}.arrow"), batch.schema) as writer:
             writer.write_batch(batch)

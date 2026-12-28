@@ -135,16 +135,17 @@ Here two orders share a zero quantity. The same physical value fails at two logi
 
 ```python
 from typing import Annotated
-import licanius as lc
+import licanius.api as lc
+import licanius.arrow as arrow
 import pyarrow as pa
 
-class Order(lc.arrow.Model):
-    qty: lc.arrow.ListView[Annotated[lc.Int32, lc.Gt(0)]]
+class Order(arrow.Model):
+    qty: arrow.ListView[Annotated[lc.Int32, lc.Gt(0)]]
 
 items = pa.array([2, 0, 3], pa.int32())
 ranges = pa.ListViewArray.from_arrays([0, 1], [2, 2], items)
 batch = pa.record_batch({"qty": ranges})
-report = lc.arrow.read(batch, max_logical_visits=4).validate(Order)
+report = arrow.read(batch, max_logical_visits=4).validate(Order)
 assert [(e.row, e.path) for e in report.errors] == [(0, ("qty", 1)), (1, ("qty", 0))]
 ```
 

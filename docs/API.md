@@ -159,9 +159,9 @@ report = lc.records.read([{
 assert report.valid
 ```
 
-In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `normalize` returns fresh rows after successful validation. Nested Arrow uses structs and standard 32-bit-offset lists with unencoded leaves. JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. Recursive declarations, optional TypedDict keys, container subclasses, alternate Arrow list layouts, and nested Arrow encodings are unsupported.
+In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `normalize` returns fresh rows after successful validation. Nested Arrow supports structs and standard 32-bit-offset lists with unencoded leaves. For other list layouts, maps and unions, use the explicit [Arrow collection declarations](#arrow-collections). JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. Recursive declarations, optional TypedDict keys, container subclasses, and nested Arrow encodings are unsupported.
 
-Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of Python field names and zero-based integer indices. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
+Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of names and zero-based indices. Map entries add the entry index and `key` or `value`. Unions add the active variant name. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
 
 `Model.compile()` returns the default cached schema for the class. Pass [typed predicates](#typed-predicates) or [dataset rules](#ordered-dataset-rules) in a nonempty tuple to compile a separate snapshot. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
 
@@ -457,7 +457,7 @@ else:
 | `row: int \| None` | Global zero-based row index. Schema findings use `None`. |
 | `field: str \| None` | Top-level Python field name, if available |
 | `field_index: int \| None` | Zero-based top-level declaration index |
-| `path: tuple[str \| int, ...]` | Python field names and zero-based list indices |
+| `path: tuple[str \| int, ...]` | Field names, zero-based list or map indices, map `key` or `value` and active union variant names |
 | `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name |
 | `rule_id: str \| None` | Declared rule ID for a predicate or ordered dataset issue |
 | `component: str \| None` | Failing interval component: `months`, `days`, `milliseconds`, or `nanoseconds` |

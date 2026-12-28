@@ -320,6 +320,11 @@ fn validate_stream(
     )?;
     drop(ffi_schema);
     let import_schema = arrow_state.import_schema(compiled, Some(nested));
+    // View metadata and map scratch are batch-local. Keep the categories
+    // from the same peak batch, and restore the base before each import.
+    let base = workspace.capacity;
+    let scratch_limit = workspace.scratch_limit;
+    let mut peak = (base, 0);
     let mut batches = 0usize;
     loop {
         py.check_signals()?;
@@ -349,6 +354,14 @@ fn validate_stream(
             workspace,
             request.metadata.memory_budget,
         )?;
+        if workspace.capacity.required_bytes + workspace.scratch_peak
+            > peak.0.required_bytes + peak.1
+        {
+            peak = (workspace.capacity, workspace.scratch_peak);
+        }
+        workspace.capacity = base;
+        workspace.scratch_limit = scratch_limit;
+        workspace.scratch_peak = 0;
         if let Some(dataset) = &mut dataset {
             dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
         }
@@ -362,6 +375,7 @@ fn validate_stream(
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
+    (workspace.capacity, workspace.scratch_peak) = peak;
     py.check_signals()?;
     let dataset = dataset
         .map(|state| state.finish(py, request.metadata.memory_budget))
