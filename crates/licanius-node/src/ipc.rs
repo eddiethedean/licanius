@@ -27,17 +27,21 @@ pub struct Stream {
     offset: usize,
     fields: Arc<Schema>,
     decode_schema: Arc<Schema>,
-    dictionary_fields: HashMap<i64, Arc<Field>>,
+    dictionary_fields: HashMap<i64, DictionaryField>,
     dictionaries: HashMap<i64, ArrayRef>,
     dictionary_bytes: HashMap<i64, usize>,
-    // Logical lengths, including dictionaries used only by skipped columns.
-    dictionary_lengths: HashMap<i64, usize>,
     options: Options,
     batches: usize,
     pub metadata_bytes: usize,
     pub peak_decoder_bytes: usize,
     pub alignment_copy_bytes: usize,
     pub peak_managed_bytes: usize,
+}
+
+struct DictionaryField {
+    field: Arc<Field>,
+    // Skipped dictionaries need a length for index checks without materialization.
+    len: Option<usize>,
 }
 
 struct Frame<'a> {
@@ -148,8 +152,8 @@ impl Stream {
         for field in raw_fields {
             count_fields(field, 1, &mut count, &mut metadata_bytes)?;
         }
-        // Account for the schema and decoder field trees, name tables, and
-        // message metadata before materializing either schema.
+        // Account for the schema and decoder field trees, name tables,
+        // dictionary state, and message metadata before materializing either schema.
         let schema_bytes = metadata_bytes
             .checked_mul(4)
             .and_then(|bytes| bytes.checked_add(count * 512))
@@ -184,7 +188,6 @@ impl Stream {
             dictionary_fields,
             dictionaries: HashMap::new(),
             dictionary_bytes: HashMap::new(),
-            dictionary_lengths: HashMap::new(),
             options,
             batches: 0,
             metadata_bytes: schema_bytes,
@@ -231,7 +234,7 @@ impl Stream {
                     .dictionary_fields
                     .get(&dictionary.id())
                     .ok_or_else(|| input("undeclared IPC dictionary"))?;
-                std::slice::from_ref(field)
+                std::slice::from_ref(&field.field)
             } else {
                 self.fields.fields().as_ref()
             };
@@ -270,7 +273,7 @@ impl Stream {
                 &frame.body,
                 layout,
                 has_views.then_some(&mut rewrite),
-                Some(&self.dictionary_lengths),
+                Some(&self.dictionary_fields),
                 |index| {
                     if dictionary.is_some() {
                         skip_dictionary
@@ -292,12 +295,18 @@ impl Stream {
             if let Some(dictionary) = dictionary {
                 // check_batch has rejected a negative length.
                 let added = batch.length() as usize;
-                let length = self.dictionary_lengths.entry(dictionary.id()).or_default();
-                *length = if dictionary.isDelta() {
-                    checked_sum(*length, added)?
+                let state = self
+                    .dictionary_fields
+                    .get_mut(&dictionary.id())
+                    .ok_or_else(|| input("undeclared IPC dictionary"))?;
+                state.len = Some(if dictionary.isDelta() {
+                    let base = state
+                        .len
+                        .ok_or_else(|| input("missing IPC dictionary base"))?;
+                    checked_sum(base, added)?
                 } else {
                     added
-                };
+                });
                 if skip_dictionary {
                     continue;
                 }
@@ -380,7 +389,7 @@ impl Stream {
                     dict.data()
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
                     &frame.body,
-                    std::slice::from_ref(field),
+                    std::slice::from_ref(&field.field),
                     None,
                     None,
                     |_| false,
@@ -499,7 +508,7 @@ fn exact_format(raw: ipc::Field<'_>) -> Result<Option<String>> {
 
 fn decode_field(
     raw: ipc::Field<'_>,
-    dictionary_fields: &mut HashMap<i64, Arc<Field>>,
+    dictionary_fields: &mut HashMap<i64, DictionaryField>,
 ) -> Result<Field> {
     let kind = raw.type_type();
     let child_count = raw.children().map_or(0, |children| children.len());
@@ -670,9 +679,12 @@ fn decode_field(
         return Err(input("invalid IPC field name"));
     }
     let field = if let Some(dictionary) = raw.dictionary() {
-        let value = Arc::new(Field::new("", data_type.clone(), true));
+        let value = DictionaryField {
+            field: Arc::new(Field::new("", data_type.clone(), true)),
+            len: None,
+        };
         if let Some(previous) = dictionary_fields.insert(dictionary.id(), value)
-            && previous.data_type() != &data_type
+            && previous.field.data_type() != &data_type
         {
             return Err(input("conflicting IPC dictionary declarations"));
         }
@@ -772,7 +784,7 @@ impl ViewLayout {
 
 struct BatchLayout<'a, 'b> {
     // Present when the scan checks values as well as buffer ranges.
-    dictionary_lengths: Option<&'b HashMap<i64, usize>>,
+    dictionary_fields: Option<&'b HashMap<i64, DictionaryField>>,
     rewrite: Option<&'b mut ViewLayout>,
     nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
     buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
@@ -880,7 +892,7 @@ impl<'a> BatchLayout<'a, '_> {
             &[][..]
         };
         // Arrow-rs can discard a supplied bitmap when null_count is zero.
-        if self.dictionary_lengths.is_some()
+        if self.dictionary_fields.is_some()
             && matches!(kind, Float16 | FixedSizeBinary(_))
             && !validity.is_empty()
             && (validity.len() < len.div_ceil(8)
@@ -1012,7 +1024,7 @@ impl<'a> BatchLayout<'a, '_> {
             RunEndEncoded(ends, values) => {
                 // Run ends are storage metadata. Only the values contribute
                 // a logical leaf when binding the projected batch.
-                if skipped && self.dictionary_lengths.is_some() {
+                if skipped && self.dictionary_fields.is_some() {
                     if node.null_count() != 0 {
                         return Err(input(
                             "IPC run-end parent must have zero physical null count",
@@ -1039,7 +1051,7 @@ impl<'a> BatchLayout<'a, '_> {
                     limits[usize::from(id as u8)] =
                         self.field(child, (!dense).then_some(len), skipped)?;
                 }
-                if skipped && self.dictionary_lengths.is_some() {
+                if skipped && self.dictionary_fields.is_some() {
                     for (row, &id) in ids[..len].iter().enumerate() {
                         let slot = if dense {
                             ipc_offset(&offsets[row * 4..row * 4 + 4])?
@@ -1059,11 +1071,14 @@ impl<'a> BatchLayout<'a, '_> {
                     .primitive_width()
                     .ok_or_else(|| input("invalid IPC scalar layout"))?;
                 let values = self.buffer(len * width, width)?;
-                if skipped && let Some(lengths) = self.dictionary_lengths {
+                if skipped && let Some(fields) = self.dictionary_fields {
                     #[expect(deprecated, reason = "IPC dictionaries are matched by id")]
                     let id = field.dict_id();
                     // A dictionary can be absent while every key is null.
-                    let limit = id.and_then(|id| lengths.get(&id)).copied().unwrap_or(0);
+                    let limit = id
+                        .and_then(|id| fields.get(&id))
+                        .and_then(|field| field.len)
+                        .unwrap_or(0);
                     let nulls = check_keys(&values[..len * width], keys, validity, limit)?;
                     if nulls != node.null_count() as usize {
                         return Err(input("invalid IPC null bitmap or count"));
@@ -1148,7 +1163,7 @@ fn check_batch(
     body: &Buffer,
     layout: &[Arc<Field>],
     rewrite: Option<&mut ViewLayout>,
-    dictionary_lengths: Option<&HashMap<i64, usize>>,
+    dictionary_fields: Option<&HashMap<i64, DictionaryField>>,
     skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
@@ -1159,7 +1174,7 @@ fn check_batch(
     }
     let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
     let mut check = BatchLayout {
-        dictionary_lengths,
+        dictionary_fields,
         rewrite,
         nodes: batch
             .nodes()

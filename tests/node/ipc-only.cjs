@@ -1210,7 +1210,8 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
   for (const layout of ['delta', 'replacement']) {
     assert.equal(scores.validateIpc(read('ignored-dictionary-' + layout + '.arrow')).rowsExamined, 6n, layout);
   }
-  for (const layout of [...keys(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
+  for (const layout of ['dictionary-orphan-delta', 'dictionary-shrunk',
+    ...keys(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
     const batch = read('ignored-' + layout + '.arrow');
     assert.equal(scores.checkSchemaIpc(batch).valid, true);
     assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' }, layout);

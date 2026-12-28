@@ -142,6 +142,14 @@ def phase17(target: Path) -> None:
                                grown[0].schema, options=options) as writer:
             for batch in grown:
                 writer.write_batch(batch)
+    delta_path = target / "phase17-ignored-dictionary-delta.arrow"
+    frames = list(pa.ipc.MessageReader.open_stream(pa.py_buffer(delta_path.read_bytes())))
+    assert [frame.type for frame in frames] == ["schema", "dictionary", "record batch", "dictionary", "record batch"]
+    (target / "phase17-ignored-dictionary-orphan-delta.arrow").write_bytes(
+        b"".join(frames[index].serialize().to_pybytes() for index in (0, 3, 4)) + bytes.fromhex("ffffffff00000000")
+    )
+    shrunk = pa.DictionaryArray.from_arrays(pa.array([0, 1, 0], pa.int8()), pa.array(["a"]), safe=False)
+    write("ignored-dictionary-shrunk", grown[0], pa.record_batch({"ignored": shrunk, "score": scores}))
     write("runs-before-view", pa.record_batch({
         "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
         "order_id": values,
