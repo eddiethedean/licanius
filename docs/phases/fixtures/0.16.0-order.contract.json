@@ -1,0 +1,1 @@
+{"dataset_rules":[],"family":"base","format":"licanius","model_name":"Order","predicates":[],"root":{"excluded":[],"extra":"forbid","fields":[{"accept":[],"alias":null,"allow_name":false,"name":"order_id","nullable":false,"rules":[{"kind":"ge","value":{"kind":"u64","value":"1"}}],"type":{"kind":"uint64"}}],"kind":"struct"},"version":1}

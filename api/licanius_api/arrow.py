@@ -12,6 +12,7 @@ from ._schema import ValidationModel as _ValidationModel
 from ._settings import ArrowSettings as Settings
 from ._settings import _name_settings_class, FormatMapping, TextSourceMapping
 from ._types import (
+    BinaryView, FixedSizeBinary, Float16, Null, Utf8View,
     Decimal32, Decimal64, Decimal128, Decimal256, Dictionary, LargeBinary, LargeUtf8, RunEndEncoded,
 )
 
@@ -52,6 +53,7 @@ def read(
 
 
 __all__ = [
+    "BinaryView", "FixedSizeBinary", "Float16", "Null", "Utf8View",
     "ArrowTable", "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Dictionary",
     "LargeBinary", "LargeUtf8", "Model", "Reader", "RunEndEncoded", "Settings", "read",
 ]

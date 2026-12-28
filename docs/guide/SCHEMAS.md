@@ -132,6 +132,10 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 |---|---|---|
 | `UInt8`, `UInt16`, `UInt32`, `UInt64` | uint8/16/32/64 | Exact `int`, unsigned width |
 | `Int8`, `Int16`, `Int32`, `Int64` | int8/16/32/64 | Exact `int`, signed width |
+| `lc.arrow.Null` | Null, with no value buffer | Arrow only |
+| `lc.arrow.Float16` | Finite binary16 | Arrow only |
+| `Annotated[bytes, lc.arrow.FixedSizeBinary(n)]` | Exactly `n` bytes per value, including width zero | Arrow only |
+| `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Binary view or UTF-8 view, respectively | Arrow only |
 | `Float32`, `Float64` | float32/64 | Exact finite `float`; Float32 must round-trip losslessly |
 | `Bool` | boolean (bit-packed) | Exact `bool` |
 | `str`, `Utf8` | UTF-8, 32-bit offsets | Exact `str` with Unicode scalar values |
@@ -142,6 +146,8 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` | Decimal128 (p ≤ 38) or Decimal256 | Exact finite `decimal.Decimal` with exponent `-s` |
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
+
+The five Arrow-only types above support strict checks on top-level fields, struct children and standard list items. They cannot appear in normalized output. See [layout examples](ARROW.md#text-and-binary-columns) and [conversion from UTF-8 views](ARROW.md#explicit-arrow-text-conversion).
 
 Arrow-specific declarations need a model derived from `lc.arrow.Model`. Install the Arrow adapter to read Arrow inputs. The base installation can validate compatible logical values in Python records. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 

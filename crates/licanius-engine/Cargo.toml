@@ -13,6 +13,7 @@ publish.workspace = true
 capture-index-test = []
 
 [dependencies]
+half = "=2.7.1"
 ethnum = { version = "=1.5.2", default-features = false }
 regex-automata = { version = "=0.4.19", default-features = false, features = ["std", "syntax", "unicode", "nfa-thompson"] }
 simdutf8 = "=0.1.5"

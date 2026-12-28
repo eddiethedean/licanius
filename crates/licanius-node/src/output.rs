@@ -214,8 +214,9 @@ pub fn encode(
     let exceeded = |_| limit("maxOutputBytes", ceiling);
     let mut writer =
         arrow_ipc::writer::StreamWriter::try_new(&mut sink, &schema).map_err(exceeded)?;
-    while let Some(raw) = stream.next_batch(total, binding.projection())? {
+    while let Some(mut raw) = stream.next_batch(total, binding.projection())? {
         let batch = binding.project(&raw)?;
+        raw.views.bind(&batch)?;
         let mut columns = Vec::with_capacity(batch.num_columns());
         for (i, field) in schema.fields().iter().enumerate() {
             let array = if layouts.get(i).is_some_and(Option::is_some) {
@@ -226,7 +227,12 @@ pub fn encode(
                 {
                     return Err(limit("maxOutputBytes", ceiling));
                 }
-                text_output::convert_column(&contract.schema, i, batch.column(i))?
+                text_output::convert_column(
+                    &contract.schema,
+                    i,
+                    batch.column(i),
+                    raw.views.get(batch.column(i).as_ref()),
+                )?
             } else {
                 raw.column(i).clone()
             };

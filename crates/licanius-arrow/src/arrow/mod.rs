@@ -1,6 +1,6 @@
 //! Arrow protocol selection, metadata preflight, and batch-scoped execution.
 pub(super) use array::ImportSchema;
-use arrow_array::{Array, RecordBatch, StructArray};
+use arrow_array::{Array, StructArray};
 use licanius_core::exact::SCHEMA_PREFLIGHT_BYTES;
 use licanius_core::{
     ArrowExecution, CompiledSchema, SchemaBudget, SchemaIssue, SchemaPlan, SchemaReport,
@@ -436,7 +436,15 @@ fn validate_array(
     }
     let ffi_array = ffi_array?;
     let import_schema = arrow_schema.import_schema(schema, None);
-    let batch = array::import_batch(ffi_array, import_schema)?;
+    let batch = array::import_budgeted(
+        py,
+        ffi_array,
+        import_schema,
+        SchemaBudget {
+            limit: memory_budget,
+            other_bytes: plan.required_bytes - plan.schema_bytes,
+        },
+    )?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
     if let Some(dataset) = &mut dataset {
         dataset.scan(py, &batch, schema, memory_budget)?;
@@ -494,12 +502,20 @@ fn validate_stream(
     loop {
         py.check_signals()?;
         if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
-            if reader.probe_batch()? {
+            if reader.probe_batch(py)? {
                 return Err(InputLimit::Batches.exceeded(py, limit));
             }
             break;
         }
-        let Some(batch) = reader.next_batch(import_schema)? else {
+        let Some(batch) = reader.next_batch(
+            py,
+            import_schema,
+            SchemaBudget {
+                limit: memory_budget,
+                other_bytes: plan.required_bytes - plan.schema_bytes,
+            },
+        )?
+        else {
             break;
         };
         scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
@@ -551,14 +567,14 @@ fn notify_batch(
 
 fn scan_arrow_batch(
     py: Python<'_>,
-    batch: &RecordBatch,
+    batch: &licanius_core::byte_views::ImportedBatch,
     execution: &mut ArrowExecution<'_>,
     memory_budget: usize,
 ) -> PyResult<()> {
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    py.detach(|| execution.add_imported_batch(batch))
+    py.detach(|| execution.add_imported_views(batch, &batch.views))
         .map_err(|error| map_core_error(py, error, memory_budget))?;
     py.check_signals()
 }

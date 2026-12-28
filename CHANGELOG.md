@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 — Arrow scalar and byte layouts
+
+- Validate Null, Float16, fixed-size binary, binary views and UTF-8 views in Python and Node IPC, including fields in structs and standard lists. Arrow JS tables support the first three.
+- Convert UTF-8 views explicitly to supported flat targets. Validation remains strict by default. The new declarations cannot appear in normalized output.
+- Exchange the five declarations in version 1 contracts. Older loaders reject the new tags. Node support and workspace checks now accept an operation.
+- **Upgrade impact.** Ignored Arrow columns undergo storage checks. Malformed input can now fail a scan, and checking ignored view data adds read time.
+
+[Release notes](docs/releases/0.17.0.md) · [Upgrade from 0.16](docs/guide/MIGRATIONS.md#upgrade-to-017) · [Publication status](docs/releases/0.17.0.md#publication)
+
 ## 0.16.0 — Portable contracts and normalization
 
 [Published December 27, 2026 UTC](docs/releases/0.16.0.md#publication)

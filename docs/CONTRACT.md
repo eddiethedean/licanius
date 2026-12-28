@@ -269,9 +269,11 @@ Phase 0.8 defines strict native and host domains. The [0.9 boundary fixtures](ph
 
 ### 0.17 Arrow text and binary views
 
-The [0.17 plan](phases/0.17.md#first-workflow) defines the cross-binding acceptance example and the decisions required before implementation.
+The [0.17 matrix](phases/0.17.md#proposed-declarations-and-scope) covers five Arrow layouts on both bindings. The [order workflow](phases/0.17.md#first-workflow) distinguishes strict validation, an explicit conversion check and typed output. Release qualification is pending.
 
-- Strict schemas declare `Utf8View` or `BinaryView` as exact physical layouts. Check inline and referenced spans before applying the existing text or binary rules. Validate directly from the original buffers. Explicit `Utf8View` conversion uses the same checked spans and typed output limits as 0.9.
+- Match the declared physical layout recursively under existing structs and lists. A Null array supplies an actual null at every position. A required field counts each reachable null. Float16 rules use the exact finite binary16 domain. FixedSizeBinary includes its byte width in schema identity, even at width zero.
+- For BinaryView and Utf8View, check [inline and referenced spans](phases/0.17.md#checked-view-access) directly. Count each logical occurrence of a shared range. A malformed live reference or invalid present UTF-8 aborts a scan even at cap zero. A readable layout mismatch produces metadata findings before scanning.
+- Extend [explicit Arrow text conversion](phases/0.17.md#17c--text-conversion-and-output) to Utf8View sources only within the existing flat conversion matrix. Reuse the checked spans, grammar and target rules. The source mapping leaves the portable target unchanged. Charge successful normalization under the released Python table and Node IPC budgets. Discard provisional output on any failure.
 
 ## User-facing validation helpers
 

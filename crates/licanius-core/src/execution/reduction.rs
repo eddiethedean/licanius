@@ -1,5 +1,5 @@
 //! Ordered report reduction after serial or partitioned Arrow scans.
-use arrow_array::RecordBatch;
+use crate::byte_views::ScanBatch;
 
 use super::policy::{available_details, partition};
 use crate::report::Accumulator;
@@ -8,7 +8,7 @@ use crate::{CompiledSchema, CoreError};
 
 pub(super) struct ReportReduction<'a> {
     schema: &'a CompiledSchema,
-    batch: &'a RecordBatch,
+    batch: ScanBatch<'a>,
     rows: usize,
     quota_fill: bool,
     tracking: bool,
@@ -18,7 +18,7 @@ pub(super) struct ReportReduction<'a> {
 impl<'a> ReportReduction<'a> {
     pub(super) fn new(
         schema: &'a CompiledSchema,
-        batch: &'a RecordBatch,
+        batch: ScanBatch<'a>,
         rows: usize,
         quota_fill: bool,
         tracking: bool,

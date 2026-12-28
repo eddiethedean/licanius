@@ -19,6 +19,8 @@ their array order. Optional members below may be omitted.
 | `struct` | `extra`, `fields`, `excluded` | Nested structures may carry `family` or `typed_dict` |
 | `list` | `item`, containing a type, nullability and rules | None |
 | `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`, `uint64`, `float32`, `float64`, `bool`, `utf8`, `binary`, `largeutf8`, `largebinary`, `date32`, `date64` | None | Compatible `annotation` label |
+| `null`, `float16`, `binaryview`, `utf8view` (0.17) | None | None |
+| `fixedsizebinary` (0.17) | `byte_width` as a tagged `i64` from 0 to 2147483647 inclusive | None |
 | `yearmonthinterval`, `daytimeinterval`, `monthdaynanointerval` | None | None |
 | `time32`, `time64`, `duration` | `unit` | None |
 | `timestamp` | `unit`, `timezone` | None |
@@ -31,6 +33,8 @@ An excluded field also gives its original zero-based `position` and its
 `if_present` policy, which is `"ignore"`, `"forbid"` or null to use
 the struct's extra policy.
 
+The five [0.17 declarations](0.17.md#proposed-declarations-and-scope) require the Arrow family. A 0.16 reader rejects these tags when loading the contract. Selecting a text view as a conversion source leaves the exported target contract unchanged.
+
 ## Literal objects
 
 Tagged values are JSON objects containing `kind` and the members below.
@@ -38,6 +42,7 @@ Tagged values are JSON objects containing `kind` and the members below.
 | Kind | Members and representation |
 |---|---|
 | `i64`, `u64`, `integer` | `value` as a canonical decimal string for signed 64-bit, unsigned 64-bit or the compiler's wider exact integer envelope |
+| `f16` (0.17) | `value` as four lowercase hexadecimal digits of finite binary16 bits in network order. Negative zero is `8000`. |
 | `f32`, `f64` | `value` as eight or sixteen lowercase hexadecimal digits of finite IEEE bits in network order |
 | `binary` | `value` as lowercase hexadecimal byte pairs |
 | `ticks`, `coefficient` | `value` as a tagged exact integer |

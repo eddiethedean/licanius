@@ -47,7 +47,8 @@ Use a [supported Node runtime](docs/guide/INSTALL.md#nodejs) and npm. For a comp
 ```sh
 python scripts/package_node.py --bundle node-dist --commit "$(git rev-parse HEAD)"
 npm ci --ignore-scripts --prefix tests/node
-npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node ./node-dist/licanius-0.16.0.tgz
+version=$(node -p "require('./npm/licanius/package.json').version")
+npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node "./node-dist/licanius-${version}.tgz"
 node tests/node/installed.mjs node-fixtures
 node tests/node/docs.mjs node-fixtures
 ```
@@ -61,7 +62,8 @@ For local addon changes, build `cargo build --release --locked -p licanius-node`
 ~~~bash
 python -m pip install -r requirements-build.txt "pytest==9.1.1" "typing_extensions==4.15.0; python_version < '3.13'"
 python scripts/build_adapter_wheels.py --out dist
-python -m pip install --no-index --find-links dist "licanius[json]==0.16.0"
+version=$(python scripts/release_artifacts.py version)
+python -m pip install --no-index --find-links dist "licanius[json]==${version}"
 python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
 ~~~
 
@@ -72,7 +74,8 @@ This selection works without PyArrow. Success ends with passing tests for the in
 ~~~bash
 python -m pip install -r requirements-build.txt -r requirements-test.txt
 python scripts/build_adapter_wheels.py --out dist
-python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.16.0"
+version=$(python scripts/release_artifacts.py version)
+python -m pip install --no-index --find-links dist "licanius[arrow,json]==${version}"
 python -m pytest -q tests/test_arrow_schema_matching.py tests/test_phase_04.py tests/test_phase_05.py tests/test_prepare_docs.py
 ~~~
 

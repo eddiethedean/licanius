@@ -25,7 +25,15 @@ impl Accumulator {
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
         let final_rows = self.preflight_batch(schema, batch, BatchLayout::Native)?;
-        self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
+        self.scan_batch(
+            schema,
+            crate::byte_views::ScanBatch {
+                batch,
+                views: &Default::default(),
+            },
+            0..batch.num_rows(),
+            None,
+        )?;
         self.rows_examined = final_rows;
         Ok(())
     }
@@ -69,7 +77,7 @@ impl Accumulator {
     pub(crate) fn scan_batch(
         &mut self,
         schema: &CompiledSchema,
-        batch: &RecordBatch,
+        batch: crate::byte_views::ScanBatch<'_>,
         rows: Range<usize>,
         partition_failures: Option<PartitionFailures<'_>>,
     ) -> Result<(), CoreError> {
@@ -88,9 +96,17 @@ impl Accumulator {
                     rows.start
                 }
                 ArrowStorage::Flat
-                    if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
+                    if field.primitive.arrow_only()
+                        || field.primitive.is_variable()
+                        || compiled.scalar_rules().is_some() =>
                 {
-                    self.scan_extended_flat(array, compiled, field_index, rows.clone())?;
+                    self.scan_extended_flat(
+                        array,
+                        compiled,
+                        field_index,
+                        rows.clone(),
+                        batch.views.get(array),
+                    )?;
                     rows.start
                 }
                 ArrowStorage::Flat if partition_failures.is_some() => {

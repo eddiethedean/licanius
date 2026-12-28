@@ -1,9 +1,9 @@
 {
   "name": "licanius",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Strict native validation for Apache Arrow, JavaScript records and JSON",
   "license": "MIT",
-  "homepage": "https://licanius.readthedocs.io/en/v0.16.0/docs/guide/NODE/",
+  "homepage": "https://licanius.readthedocs.io/en/v0.17.0/docs/guide/NODE/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/eddiethedean/licanius.git",

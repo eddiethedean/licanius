@@ -185,7 +185,19 @@ impl<'a> SchemaView<'a> {
         Ok(unsafe { &*child })
     }
 
-    fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, CoreError> {
+    pub(super) fn format(&self) -> &str {
+        self.format
+    }
+
+    pub(super) fn child_count(&self) -> usize {
+        self.children.len()
+    }
+
+    pub(super) fn nested_child(&self, index: usize) -> Result<Self, CoreError> {
+        Self::new(self.child(index)?)
+    }
+
+    pub(super) fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, CoreError> {
         let dictionary = self.raw.dictionary;
         if !dictionary.is_aligned() {
             return Err(malformed("unaligned Arrow dictionary schema"));
@@ -272,6 +284,10 @@ impl<'a> SchemaView<'a> {
             _ => match decode_unencoded_type(self.schema, self).map_err(|_| fmt::Error)? {
                 SourceType::Exact(layout) => {
                     write!(out, "{layout}")?;
+                    ""
+                }
+                SourceType::Scalar(PrimitiveType::FixedSizeBinary(width)) => {
+                    write!(out, "FixedSizeBinary({width})")?;
                     ""
                 }
                 source => source.name(),
@@ -398,6 +414,7 @@ pub(super) fn describe_expected(field: &Field) -> BoundedText<128> {
                 write_type(item, out)?;
                 out.write_str(">")
             }
+            DataType::FixedSizeBinary(width) => write!(out, "FixedSizeBinary({width})"),
             _ => out.write_str(SourceType::from(field.data_type()).name()),
         }
     }
@@ -564,6 +581,9 @@ fn decode_unencoded_type<'a>(
             let data_type = DataType::try_from(schema)
                 .map_err(|_| malformed("unsupported or malformed Arrow field format"))?;
             return match (&data_type).into() {
+                SourceType::Scalar(PrimitiveType::FixedSizeBinary(width)) if width < 0 => {
+                    Err(malformed("negative fixed binary width"))
+                }
                 SourceType::Scalar(kind) => Ok(SourceType::Scalar(kind)),
                 SourceType::Unsupported(name) => Ok(SourceType::Unsupported(name)),
                 SourceType::Exact(_) => unreachable!("exact formats handled before narrowing"),

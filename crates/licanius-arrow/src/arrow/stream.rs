@@ -1,10 +1,10 @@
-use arrow_array::RecordBatch;
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use licanius_core::bounded_text;
-use pyo3::{PyErr, PyResult};
+use licanius_core::byte_views::ImportedBatch;
+use pyo3::{PyErr, PyResult, Python};
 
-use super::array::{ImportSchema, import_batch};
+use super::array::{ImportSchema, import_budgeted};
 use super::project::ProjectedInput;
 use crate::NativeProducerError;
 
@@ -70,26 +70,31 @@ impl BatchInput {
         }
     }
 
-    pub(super) fn next_array(&mut self) -> PyResult<Option<FFI_ArrowArray>> {
+    pub(super) fn next_array(&mut self, py: Python<'_>) -> PyResult<Option<FFI_ArrowArray>> {
         match self {
             Self::Stream(source) => source.next_array(),
-            Self::Projected(source) => source.next_array(false),
+            Self::Projected(source) => source.next_array(py, false),
         }
     }
 
-    pub(super) fn probe_batch(&mut self) -> PyResult<bool> {
+    pub(super) fn probe_batch(&mut self, py: Python<'_>) -> PyResult<bool> {
         Ok(match self {
             Self::Stream(source) => source.next_array()?,
-            Self::Projected(source) => source.next_array(true)?,
+            Self::Projected(source) => source.next_array(py, true)?,
         }
         .is_some())
     }
 
-    pub(super) fn next_batch(&mut self, schema: &ImportSchema) -> PyResult<Option<RecordBatch>> {
-        let Some(array) = self.next_array()? else {
+    pub(super) fn next_batch(
+        &mut self,
+        py: Python<'_>,
+        schema: &ImportSchema,
+        budget: licanius_core::SchemaBudget,
+    ) -> PyResult<Option<ImportedBatch>> {
+        let Some(array) = self.next_array(py)? else {
             return Ok(None);
         };
-        import_batch(array, schema).map(Some)
+        import_budgeted(py, array, schema, budget).map(Some)
     }
 }
 

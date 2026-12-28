@@ -1,6 +1,6 @@
 # Memory, limits, and diagnostics
 
-Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. Native traversal of matching inputs uses fixed reservations at a given schema, error cap and worker setting. Embedded JSON in records or columns also needs temporary storage that depends on the encoded values and decoded structure.
+Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. The schema, error cap and worker setting determine the initial reservation. Arrow views can require additional space for backing buffer handles. Embedded JSON in records or columns also needs temporary storage that depends on the encoded values and decoded structure.
 
 <!-- typecheck -->
 ```python
@@ -31,12 +31,14 @@ else:
 Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
-- `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow metadata mismatches and embedded JSON decoding can require more workspace during execution.
+- `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow views, metadata mismatches and embedded JSON decoding can require more workspace during execution.
 - Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and standalone JSON calls and on records or columns without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
 Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Set `operation="check_schema"` to estimate the metadata-only capacity. It includes the schema report, its capped samples, and any scratch for the selected layout.
+
+A scan of `Utf8View` or `BinaryView` returns an unknown workspace estimate, including nested fields and explicit conversion from `Utf8View`. The number of backing buffers can change from batch to batch even when the schema matches. Schema-only checks still have a known estimate. A scan checks its fixed reservation before export and the additional buffer handles before importing each batch. Check `report.workspace.managed_bytes` for the observed peak reservation.
 
 With an embedded JSON decoder, `estimate_workspace()` returns `estimate="unknown"`, `required_bytes=None` and empty `categories`. Set an explicit budget or use the default. Use `report.workspace.managed_bytes` from representative inputs to observe peak reservations, and allow for larger payloads. If the budget runs out during decoding, the call raises `MemoryBudgetError`. Retrying a started one-pass input requires a fresh pass.
 
@@ -48,9 +50,9 @@ At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,0
 
 The `predicates` category accounts for bounded evaluation scratch when the compiled schema has rules. Every route includes its operand slots. Flat Arrow also reserves a separate predicate sample buffer sized to the detail cap. Nested paths share the existing capped report buffer with ordinary findings. Use the actual compiled schema for the estimate and the validation call. [Predicate workspace and routes](../phases/0.10.md#4-supported-routes-and-workspace)
 
-With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. The `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
+With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. A view field anywhere in the scan makes the estimate unknown, with no categories, even if the rule only uses [another field](DATASETS.md#check-float16-values-in-order). For known scan estimates, the `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
 
-Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. The JSON category `json_member_spans` covers ordering state and temporary detail prefixes for fields with alternative spellings. A late conflict can replace a field’s findings without displacing sibling details. The reader reuses scratch across rows. At cap zero it still counts failures but stores no details.
+Nested Arrow calls reserve for one serial scan at any requested worker ceiling. When known, the matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. The JSON category `json_member_spans` covers ordering state and temporary detail prefixes for fields with alternative spellings. A late conflict can replace a field’s findings without displacing sibling details. The reader reuses scratch across rows. At cap zero it still counts failures but stores no details.
 
 Pass `large_string_cache=True` to `lc.json.read` and normalize a nested schema to
 use 64 entries instead of eight for short strings. The reader's estimate uses
@@ -102,7 +104,7 @@ Arrow schema mismatches and columns name failures return an invalid report at th
 
 ## Exact failure summaries
 
-Pass `lc.ValidationOptions(summarize=True)` to validation or normalization, including with conversion enabled. Arrow, records, columns and standalone JSON arrays support grouped counts in 0.16.0. Embedded JSON decoders return an unsupported report for this option. Nested findings group by top-level field. Unexpected and invalid keys group under `None`. For JSON, use the same summary setting when estimating workspace so the estimate includes counters for tentative alias matches.
+Pass `lc.ValidationOptions(summarize=True)` to validation or normalization, including with conversion enabled. Arrow, records, columns and standalone JSON arrays support grouped counts. Embedded JSON decoders return an unsupported report for this option. Nested findings group by top-level field. Unexpected and invalid keys group under `None`. For JSON, use the same summary setting when estimating workspace so the estimate includes counters for tentative alias matches.
 
 ```python
 import licanius as lc

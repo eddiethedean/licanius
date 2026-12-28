@@ -213,6 +213,77 @@ const mixed = new arrow.Table({
   day: arrow.vectorFromArray([new Date(0), new Date(0)], new arrow.DateDay()),
 });
 const projectedScore = lc.object({ score: lc.int32().positive() }).compile({ extra: 'ignore' });
+for (const type of [new arrow.Utf8View(), new arrow.BinaryView()]) {
+  const text = type instanceof arrow.Utf8View;
+  const mismatch = textPlan.compile({ extra: 'ignore' });
+  const values = ['skip', null, '1234567890123', 'hi'].map(v => text || v === null ? v : Buffer.from(v));
+  const table = new arrow.Table({
+    name: arrow.vectorFromArray(values, type),
+    score: arrow.vectorFromArray([1, 1, 1, 1], new arrow.Int32()),
+  }).slice(1);
+  const data = table.batches[0].data.children[0];
+  const slots = data.values;
+  slots.fill(255, 0, 16); // Masked slot on a nonzero bitmap offset.
+  assert.equal(projectedScore.validateTable(table).valid, true);
+  const original = slots.slice();
+  for (const [index, value] of [
+    [19, 255], [20, 0], // Negative length and incorrect prefix.
+    [24, 1], [27, 255], // Missing and negative buffer indices.
+    [28, 1], [31, 255], // One byte past the end and negative offset.
+    [47, 1], // Nonzero padding in the inline slot.
+  ]) {
+    slots[index] = value;
+    for (const maxErrors of [0, 1]) {
+      assert.throws(() => projectedScore.validateTable(table, { maxErrors }), { code: 'invalid_table' });
+    }
+    assert.equal(mismatch.validateTable(table).errors[0].code, 'physical_type');
+    slots.set(original);
+  }
+  for (const [buffer, index] of [[slots, 36], [data.variadicBuffers[0], 12]]) {
+    const originalByte = buffer[index];
+    buffer[index] = 255;
+    if (text) assert.throws(() => projectedScore.validateTable(table, { maxErrors: 0 }), { code: 'invalid_table' });
+    else assert.equal(projectedScore.validateTable(table).valid, true);
+    buffer[index] = originalByte;
+  }
+  assert.deepEqual(slots, original);
+}
+{
+  const items = new arrow.List(new arrow.Field('item', new arrow.Utf8View(), true));
+  const table = new arrow.Table({
+    ignored: arrow.vectorFromArray([['1234567890123']], items),
+    score: arrow.vectorFromArray([1], new arrow.Int32()),
+  });
+  assert.equal(projectedScore.validateTable(table).valid, true);
+  table.batches[0].data.children[0].children[0].values[12] = 1;
+  for (const scan of [projectedScore.validateTable, projectedScore.normalizeTable]) {
+    assert.throws(() => scan(table, { maxErrors: 0 }), { code: 'invalid_table' });
+  }
+}
+for (const [type, declaration, value] of [
+  [new arrow.Float16(), lc.float16(), 1],
+  [new arrow.FixedSizeBinary(2), lc.fixedSizeBinary(2), Uint8Array.of(65, 66)],
+]) {
+  const plan = lc.object({ x: declaration });
+  const table = new arrow.Table({ x: arrow.vectorFromArray([value, null], type) });
+  const ipc = Buffer.from(arrow.tableToIPC(table, 'stream'));
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const node = Message.getRootAsMessage(view).header(new WireBatch()).nodes(0);
+  assert.equal(node.nullCount(), 1n);
+  for (const report of [plan.validateTable(table), plan.validateIpc(ipc)]) {
+    assert.deepEqual(coordinates(report), [[1n, ['x'], 'null_not_allowed']]);
+  }
+
+  // Keep the bitmap and alter only the declared count.
+  for (const count of [0, 2]) {
+    ipc.writeBigInt64LE(BigInt(count), node.bb_pos + 8);
+    table.batches[0].data.children[0]._nullCount = count;
+    assert.equal(plan.checkSchemaIpc(ipc).valid, true);
+    assert.throws(() => plan.validateIpc(ipc, { maxErrors: 0 }), { code: 'invalid_ipc' });
+    assert.throws(() => plan.validateTable(table, { maxErrors: 0 }), { code: 'invalid_table' });
+  }
+}
 const batchKeysBefore = Reflect.ownKeys(mixed.batches[0]);
 const mixedReport = projectedScore.validateTable(mixed);
 assert.deepEqual(coordinates(mixedReport), [[1n, ['score'], 'lower_bound']]);
@@ -604,4 +675,108 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   assert.deepEqual([...result.output.getChildAt(0)], [9007199254740993n]);
   input.batches[0].data.children[0].valueOffsets[1] = -1n;
   assert.throws(() => order.validateTable(input, opts), { code: 'invalid_table' });
+}
+
+{
+  // The same ignored columns, checked in memory before the table is written.
+  const read = label => arrow.tableFromIPC(fixture('phase17-ignored-' + label + '.arrow'));
+  const labels = kinds => kinds.flatMap(kind => [8, 16, 32, 64].map(width => `dictionary-${kind}-${width}`));
+  for (const label of [...labels(['valid', 'masked']), 'dense-valid', 'sparse-valid',
+    'dictionary-delta', 'dictionary-replacement']) {
+    const table = read(label);
+    assert.equal(projectedScore.validateTable(table).rowsExamined, BigInt(table.numRows), label);
+    assert.equal(projectedScore.validateTable(table.slice(1)).valid, true, label);
+  }
+  for (const label of [...labels(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
+    for (const scan of [projectedScore.validateTable, projectedScore.normalizeTable]) {
+      assert.throws(() => scan(read(label), { maxErrors: 0 }), { code: 'invalid_table' }, label);
+    }
+  }
+}
+
+for (const width of [2, 4, 8]) {
+  const ipc = fixture('phase17-ignored-runs-' + width + '.arrow');
+  assert.equal(projectedScore.validateIpc(ipc).rowsExamined, 4n);
+  assert.equal(projectedScore.validateIpc(fixture('phase17-ignored-runs-sliced-' + width + '.arrow')).rowsExamined, 2n);
+
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const batch = Message.getRootAsMessage(view).header(new WireBatch());
+  const values = batch.nodes(2);
+  assert.equal(values.length(), 2n);
+  const shortenedValues = Buffer.from(ipc);
+  shortenedValues.writeBigInt64LE(1n, values.bb_pos);
+  const options = { maxErrors: 0 };
+  assert.throws(() => projectedScore.validateIpc(shortenedValues, options), { code: 'invalid_ipc' });
+
+  const bodyStart = view.position() + ipc.readInt32LE(view.position() - 4);
+  const terminal = bodyStart + Number(batch.buffers(1).offset()) + width;
+  for (const [end, problem] of [[2, /strictly increasing/], [3, /do not cover/]]) {
+    const shortenedRange = Buffer.from(ipc);
+    if (width === 8) shortenedRange.writeBigInt64LE(BigInt(end), terminal);
+    else shortenedRange.writeIntLE(end, terminal, width);
+    assert.throws(() => projectedScore.validateIpc(shortenedRange, options), {
+      code: 'invalid_ipc', message: problem,
+    });
+  }
+}
+
+{
+  const order = lc.object({ order_id: lc.uint64().ge(1n) });
+  const ipc = fixture('phase17-counts.arrow');
+  const projected = lc.object({ order_id: lc.stringView().startsWith('1'), score: lc.int32().positive() })
+    .compile({ extra: 'ignore' });
+  assert.deepEqual(projected.validateIpc(ipc).errors.map(e => [e.row, e.path]), [
+    [1n, ['order_id']], [1n, ['score']],
+  ]);
+  const view = new ByteBuffer(ipc);
+  view.setPosition(16 + ipc.readInt32LE(4));
+  const batch = Message.getRootAsMessage(view).header(new WireBatch());
+  assert.equal(batch.variadicBufferCountsLength(), 2);
+  assert.deepEqual([batch.variadicBufferCounts(0), batch.variadicBufferCounts(1)], [1n, 2n]);
+  // A live reference in the discarded view must still fit its backing buffer.
+  const bodyStart = view.position() + ipc.readInt32LE(view.position() - 4);
+  const discardedSlot = bodyStart + Number(batch.buffers(1).offset());
+  const invalidExtra = Buffer.from(ipc);
+  assert.equal(invalidExtra.readInt32LE(discardedSlot), 13);
+  invalidExtra.writeInt32LE(1, discardedSlot + 12);
+  assert.throws(() => projected.validateIpc(invalidExtra, { maxErrors: 0 }), { code: 'invalid_ipc' });
+  // Field 4 of RecordBatch is variadicBufferCounts. Mutate only its vector.
+  const counts = view.__vector(batch.bb_pos + view.__offset(batch.bb_pos, 12));
+  for (const length of [0, 1, 3]) {
+    const bad = Buffer.from(ipc);
+    bad.writeUInt32LE(length, counts - 4);
+    assert.throws(() => projected.validateIpc(bad), { code: 'invalid_ipc' });
+  }
+  for (const count of [-1n, 0n, 3n, 2n ** 60n]) {
+    const bad = Buffer.from(ipc);
+    bad.writeBigInt64LE(count, counts + 8);
+    assert.throws(() => projected.validateIpc(bad), { code: 'invalid_ipc' });
+  }
+  const input = fixture('phase17-first.arrow');
+  const opts = { coerce: true, textSources: { order_id: 'Utf8View' } };
+  const { output } = order.normalizeIpc(input, opts);
+  input.fill(0);
+  assert.deepEqual([...arrow.tableFromIPC(output).getChildAt(0)], [123456789012n, 1234567890123n, 9007199254740993n]);
+  const nullable = lc.object({ x: lc.uint64().nullable() });
+  for (const mode of ['padding', 'span', 'utf8']) {
+    const data = fixture('phase17-text-' + mode + '-1.arrow');
+    const result = nullable.normalizeIpc(data, { coerce: true, textSources: { x: 'Utf8View' } });
+    assert.deepEqual([...arrow.tableFromIPC(result.output).getChildAt(0)], [1n, null]);
+  }
+  const table = arrow.tableFromIPC(fixture('phase17-scalars.arrow'));
+  for (const [key, field, codes] of [
+    ['absent', lc.nullType().nullable(), []], ['half', lc.float16().ge(0), ['lower_bound', 'non_finite']],
+    ['code', lc.fixedSizeBinary(2).oneOf([Buffer.from('AB')]), ['not_in_set', 'null_not_allowed']],
+  ]) {
+    const source = table.select([key]).slice(1);
+    const plan = lc.object({ [key]: field });
+    assert.equal(plan.checkSupport('table').supported, true);
+    assert.deepEqual(plan.validateTable(source).errors.map(e => e.code), codes);
+  }
+  for (const field of [lc.stringView(), lc.binaryView()]) {
+    const plan = lc.object({ x: field });
+    assert.equal(plan.checkSupport('table').supported, false);
+    assert.equal(plan.validateTable(null).encodedIpcBytes, 0);
+  }
 }

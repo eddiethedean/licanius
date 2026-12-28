@@ -34,8 +34,9 @@ _BASE = (
     ex.YearMonthInterval, ex.DayTimeInterval, ex.MonthDayNanoInterval,
 )
 _RUNTIME = (*_BASE, t.Timestamp, t.Duration, t.Time32, t.Time64, t.Decimal, ex._IntervalField)
-_PHYSICAL = {cls.__name__.lower(): cls for cls in (*_BASE, t.LargeUtf8, t.LargeBinary)}
+_PHYSICAL = {cls.__name__.lower(): cls for cls in (*_BASE, t.LargeUtf8, t.LargeBinary, t.Null, t.Float16, t.BinaryView, t.Utf8View)}
 _MARKERS = {
+    t.FixedSizeBinary: ("fixedsizebinary", bytes),
     ex.Time32: ("time32", time), ex.Time64: ("time64", time),
     ex.Timestamp: ("timestamp", datetime), ex.Duration: ("duration", timedelta),
     ex.Decimal32: ("decimal32", Decimal), ex.Decimal64: ("decimal64", Decimal),
@@ -158,7 +159,7 @@ class Encoder:
         self.budget.reserve(128)
         if value is None or type(value) is str or type(value) is bool:
             return value
-        if type(value) is int and scalar in (t.Float32, t.Float64):
+        if type(value) is int and scalar in (t.Float16, t.Float32, t.Float64):
             value = float(value)
         if type(value) is int:
             tag = _integer_tag(value, scalar)
@@ -169,7 +170,7 @@ class Encoder:
         if type(value) is float:
             if not math.isfinite(value):
                 raise SchemaError("contract floats must be finite")
-            tag, fmt = ("f32", ">f") if scalar is t.Float32 else ("f64", ">d")
+            tag, fmt = ("f16", ">e") if scalar is t.Float16 else ("f32", ">f") if scalar is t.Float32 else ("f64", ">d")
             return {"kind": tag, "value": struct.pack(fmt, value).hex()}
         if type(value) is bytes:
             self.budget.reserve(4 * len(value))
@@ -312,16 +313,16 @@ class Decoder:
             if not low <= integer <= high:
                 raise SchemaError("contract integer is outside its storage domain")
             return integer
-        if tag in ("f32", "f64", "binary"):
+        if tag in ("f16", "f32", "f64", "binary"):
             value = _text(_keys(tagged, "kind", "value")["value"])
-            width = {"f32": 8, "f64": 16}.get(tag)
+            width = {"f16": 4, "f32": 8, "f64": 16}.get(tag)
             if (width is not None and len(value) != width) or len(value) % 2 or _HEX.fullmatch(value) is None:
                 raise SchemaError("invalid width or digits in contract literal")
             self.budget.reserve(len(value) // 2)
             binary = bytes.fromhex(value)
             if width is None:
                 return binary
-            (number,) = struct.unpack(">f" if tag == "f32" else ">d", binary)
+            (number,) = struct.unpack({"f16": ">e", "f32": ">f", "f64": ">d"}[tag], binary)
             if not math.isfinite(number):
                 raise SchemaError("contract floats must be finite")
             return number
@@ -344,6 +345,17 @@ class Decoder:
         node = _mapping(raw)
         tag = node["kind"]
         primitive: object
+        if tag == "fixedsizebinary" and _mapping(node.get("byte_width"))["kind"] != "i64":
+            raise SchemaError("expected an i64 fixed binary width")
+        for rule in _list(rules):
+            entry = _mapping(rule)
+            operands = _list(entry["values"]) if entry["kind"] == "one_of" else [
+                entry[key] for key in ("value", "lower", "upper") if key in entry
+            ]
+            for operand in operands:
+                half = type(operand) is dict and operand.get("kind") == "f16"
+                if half != (tag == "float16"):
+                    raise SchemaError("incompatible Float16 literal")
         metadata = [self.rule(rule) for rule in _list(rules)]
         if _flag(nullable):
             metadata.append(Nullable())

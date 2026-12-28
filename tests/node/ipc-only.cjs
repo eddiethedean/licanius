@@ -757,7 +757,7 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
     assert.deepEqual(model.normalizeColumns({ order_id: ids.slice(0, 2) }, opts).output.order_id, first);
     assert.deepEqual(model.normalizeJson('[{"order_id":9007199254740992},{"order_id":9007199254740993}]').output.map(x => x.order_id), first);
     assert.equal(model.validateRecord({ order_id: 1 }).valid, false);
-    for (const width of ['Utf8', 'LargeUtf8']) {
+    for (const width of ['Utf8', 'LargeUtf8', 'Utf8View']) {
       const read = label => readFileSync(join(process.argv[2], 'phase16-' + label + '-' + width + '.arrow'));
       const source = read('orders');
       const textSources = { order_id: width };
@@ -827,7 +827,7 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
     assert.equal(normalized.output, null);
     assert.deepEqual(normalized.report.errors.map(e => e.code), ['invalid_token', 'precision_loss', 'precision_loss']);
   }
-  for (const width of ['Utf8', 'LargeUtf8']) {
+  for (const width of ['Utf8', 'LargeUtf8', 'Utf8View']) {
     const source = readFileSync(join(process.argv[2], 'phase16-entry-' + width + '.arrow'));
     const textSources = Object.fromEntries(Object.keys(good).map(key => [key, width]));
     const output = entry.normalizeIpc(source, { ...opts, textSources }).output;
@@ -1177,5 +1177,176 @@ for (const file of ['phase16-arrow-fields.json', 'phase16-order.json']) {
       [2n, 'x', ['x'], 'forbidden_name', 'x'],
       [3n, 'x', ['x'], 'forbidden_name', 'x'],
     ]);
+  }
+}
+
+// Phase 17. Read the producer's actual physical layout with no Arrow JS peer.
+{
+  const read = name => readFileSync(join(process.argv[2], 'phase17-' + name));
+  const mixed = lc.objectEntries([
+    ['runs', lc.int32().runEnd('int16')], ['order_id', lc.stringView().minLength(12)],
+  ]).compile();
+  assert.deepEqual(mixed.validateIpc(read('runs-before-view.arrow')).errors.map(e => e.row), [3n, 5n]);
+  const scores = lc.object({ score: lc.int32().positive() }).compile({ extra: 'ignore' });
+  const titles = lc.object({ title: lc.stringView().minLength(4) }).compile({ extra: 'ignore' });
+  for (const layout of ['large-list', 'fixed-list', 'list-view', 'large-list-view', 'map', 'runs', 'union']) {
+    const batch = read('ignored-' + layout + '.arrow');
+    for (const plan of [scores, titles]) {
+      assert.deepEqual(plan.validateIpc(batch).errors.map(e => e.row), [1n], layout);
+    }
+  }
+  for (const layout of ['list-view', 'large-list-view']) {
+    for (const defect of ['offset', 'size', 'range']) {
+      const batch = read('ignored-' + layout + '-' + defect + '.arrow');
+      assert.equal(scores.checkSchemaIpc(batch).valid, true);
+      assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' });
+    }
+  }
+  const widths = [8, 16, 32, 64];
+  const keys = labels => labels.flatMap(label => widths.map(width => `dictionary-${label}-${width}`));
+  for (const layout of [...keys(['valid', 'masked']), 'dense-valid', 'sparse-valid']) {
+    assert.equal(scores.validateIpc(read('ignored-' + layout + '.arrow')).rowsExamined, 3n, layout);
+  }
+  for (const layout of ['delta', 'replacement']) {
+    assert.equal(scores.validateIpc(read('ignored-dictionary-' + layout + '.arrow')).rowsExamined, 6n, layout);
+  }
+  for (const layout of ['dictionary-orphan-delta', 'dictionary-shrunk',
+    ...keys(['high', 'negative']), 'dense-high', 'dense-negative', 'dense-id', 'sparse-id']) {
+    const batch = read('ignored-' + layout + '.arrow');
+    assert.equal(scores.checkSchemaIpc(batch).valid, true);
+    assert.throws(() => scores.validateIpc(batch, { maxErrors: 0 }), { code: 'invalid_ipc' }, layout);
+  }
+  const reference = read('reference.json');
+  assert.equal(require('node:crypto').createHash('sha256').update(reference).digest('hex'),
+    '362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea');
+  const direct = lc.objectEntries([['order_id', lc.uint64().ge(1n)]]).compile({ name: 'Order' });
+  const text = lc.object({ order_id: lc.stringView().minLength(12) });
+  assert.deepEqual(text.validateIpc(read('empty.arrow')).errors.map(e => [e.row, e.code]),
+    [[3n, 'min_length'], [5n, 'min_length']]);
+  const config = { coerce: true, textSources: { order_id: 'Utf8View' }, summarize: true };
+  for (const plan of [direct, loadContract(reference)]) {
+    assert.deepEqual(plan.exportContract(), reference);
+    for (const route of ['record', 'records']) {
+      for (const trusted of [true, false]) {
+        for (const inspect of [plan.checkSupport, plan.estimateWorkspace]) {
+          assert.equal(inspect(route, { operation: 'validate', trusted }).supported, true);
+          assert.equal(inspect(route, { operation: 'normalize' }).supported, true);
+          assert.throws(() => inspect(route, { operation: 'normalize', trusted }), { code: 'invalid_options' });
+        }
+        const normalize = route === 'record' ? plan.normalizeRecord : plan.normalizeRecords;
+        assert.throws(() => normalize(null, { trusted }), { code: 'invalid_options' });
+      }
+    }
+    for (const inspect of [plan.checkSupport, plan.estimateWorkspace]) {
+      const schema = { operation: 'check_schema' };
+      assert.equal(inspect('table', schema).reason.feature, 'schema_check_route');
+      for (const bad of [{ workers: 0 }, { coerce: true }, { textSources: { unknown: 'Utf8View' } }]) {
+        assert.throws(() => inspect('table', { ...schema, ...bad }), { code: 'invalid_options' });
+      }
+      for (const route of ['record', 'records', 'columns', 'json']) {
+        assert.equal(inspect(route, schema).reason.feature, 'schema_check_route');
+        assert.throws(() => inspect(route, { ...schema, maxErrors: 2 ** 32 }), { code: 'invalid_options' });
+      }
+    }
+    const good = read('first.arrow');
+    const strict = plan.validateIpc(good, { textSources: config.textSources });
+    assert.equal(strict.rowsExamined, 0n);
+    assert.deepEqual(strict.errors.map(e => e.code), ['physical_type']);
+    const opts = { ...config, operation: 'normalize' };
+    assert.deepEqual(plan.estimateWorkspace('ipc', opts), {
+      supported: true, estimate: 'unknown', requiredBytes: null, categories: [],
+    });
+    assert.equal(plan.checkSupport('table', opts).supported, false);
+    assert.equal(plan.checkSchemaIpc(good, config).valid, true);
+    const { output } = plan.normalizeIpc(good, config);
+    assert.equal(plan.normalizeIpc(good, { ...config, maxOutputBytes: output.length }).report.valid, true);
+    assert.throws(() => plan.normalizeIpc(good, { ...config, maxOutputBytes: output.length - 1 }), { code: 'limit_exceeded' });
+    for (const file of ['split.arrow', 'empty.arrow']) {
+      const bytes = read(file);
+      for (const maxErrors of [0, 1, 2, 3, 4, 100]) {
+        const options = { ...config, maxErrors, maxBatches: 3 };
+        const norm = plan.normalizeIpc(bytes, options);
+        assert.equal(norm.output, null);
+        for (const report of [plan.validateIpc(bytes, options), norm.report]) {
+          assert.equal(report.rowsExamined, 6n);
+          assert.equal(report.errorCount, 3n);
+          assert.equal(report.truncated, maxErrors < 3);
+          assert.deepEqual(report.errors.map(e => [e.row, e.code]), [
+            [3n, 'lower_bound'], [4n, 'out_of_range'], [5n, 'invalid_token'],
+          ].slice(0, maxErrors));
+          assert.deepEqual(report.failureSummary.map(g => [g.code, g.count]), [
+            ['invalid_token', 1n], ['lower_bound', 1n], ['out_of_range', 1n],
+          ]);
+        }
+      }
+    }
+    assert.throws(() => plan.validateIpc(read('empty.arrow'), { ...config, maxBatches: 2 }), { code: 'limit_exceeded' });
+    for (const run of [plan.validateIpc, plan.normalizeIpc]) {
+      assert.throws(() => run(read('late.arrow'), { ...config, maxErrors: 1 }), { code: 'invalid_ipc' });
+      assert.equal(plan.validateIpc(good, config).valid, true);
+    }
+  }
+  const scalars = lc.object({
+    absent: lc.nullType().nullable(), half: lc.float16().ge(-0),
+    code: lc.fixedSizeBinary(2).oneOf([Buffer.from('AB')]),
+    blob: lc.binaryView().exactLength(12), title: lc.stringView().maxLength(6),
+  }).compile({ name: 'Scalars' });
+  for (const plan of [scalars, loadContract(read('scalars.json'))]) {
+    assert.deepEqual(plan.exportContract(), read('scalars.json'));
+    const input = read('scalars.arrow');
+    const result = plan.validateIpc(input);
+    assert.deepEqual(result.errors.map(e => [e.row, e.code]), [
+      [0n, 'min_length'], [1n, 'lower_bound'], [1n, 'not_in_set'], [1n, 'max_length'],
+      [2n, 'non_finite'], [2n, 'null_not_allowed'], [2n, 'max_length'],
+    ]);
+    assert.equal(plan.validateIpc(input, { memoryBudgetBytes: result.managedBytes }).errorCount, 7n);
+    assert.throws(() => plan.validateIpc(input, { memoryBudgetBytes: result.managedBytes - 1 }), { code: 'memory_budget' });
+    for (const route of ['json', 'records', 'record', 'columns', 'table']) {
+      assert.equal(plan.checkSupport(route).supported, false);
+      assert.equal(plan.checkSupport(route, { operation: 'check_schema' }).supported, false);
+    }
+    assert.equal(plan.checkSupport('ipc', { operation: 'check_schema' }).supported, true);
+    const options = { operation: 'normalize', names: 'alias', maxOutputBytes: 0 };
+    const support = plan.checkSupport('ipc', options);
+    assert.equal(support.supported, false);
+    assert.deepEqual(support.reason.path, ['absent']);
+    assert.deepEqual(plan.estimateWorkspace('ipc', options), support);
+    const rejected = plan.normalizeIpc(null);
+    assert.equal(rejected.output, null);
+    assert.deepEqual(rejected.report.unsupported, support.reason);
+    assert.equal(rejected.report.copiedIpcBytes, 0);
+    assert.equal(plan.checkSupport('ipc').supported, true);
+    for (const bad of [{ operation: 'unknown' }, { names: 'alias' }, { operation: 'validate', maxOutputBytes: 1 }]) {
+      assert.throws(() => plan.checkSupport('ipc', bad), { code: 'invalid_options' });
+    }
+  }
+  const nested = lc.object({ items: lc.list(lc.stringView().maxByteLength(12)) });
+  assert.deepEqual(nested.validateIpc(read('items.arrow')).errors.map(e => e.path), [['items', 0], ['items', 1]]);
+  for (const width of [null, -1, 1.5, true, 2 ** 31]) {
+    assert.throws(() => lc.fixedSizeBinary(width), { code: 'invalid_contract' });
+  }
+  assert.throws(() => lc.float16().ge(0.1), { code: 'invalid_contract' });
+  for (const [type, field] of [['text', lc.stringView()], ['bytes', lc.binaryView()]]) {
+    const required = lc.object({ x: field }), nullable = lc.object({ x: field.nullable() });
+    const target = lc.object({ x: lc.uint64().nullable() });
+    for (const mode of ['padding', 'span', 'utf8', 'control']) {
+      const masked = read(type + '-' + mode + '-1.arrow');
+      const present = read(type + '-' + mode + '-3.arrow');
+      const before = Buffer.from(masked);
+      assert.equal(nullable.validateIpc(masked).valid, true);
+      assert.deepEqual(required.validateIpc(masked).errors.map(e => e.code), ['null_not_allowed']);
+      const valid = mode === 'control' || (type === 'bytes' && mode === 'utf8');
+      for (const maxErrors of [0, 1]) {
+        if (valid) assert.equal(nullable.validateIpc(present, { maxErrors }).valid, true);
+        else assert.throws(() => nullable.validateIpc(present, { maxErrors }), { code: 'invalid_ipc' });
+        if (type === 'text') {
+          const opts = { coerce: true, textSources: { x: 'Utf8View' }, maxErrors };
+          assert.equal(target.validateIpc(masked, opts).valid, true);
+          assert.equal(target.validateIpc(target.normalizeIpc(masked, opts).output).valid, true);
+          if (!valid) assert.throws(() => target.normalizeIpc(present, opts), { code: 'invalid_ipc' });
+        }
+      }
+      assert.deepEqual(masked, before);
+    }
   }
 }

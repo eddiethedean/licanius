@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
 | 0.15.0 to 0.16.0 | [Update diagnostic handling and reader options](#upgrade-to-016). |
 | 0.14.0 to 0.15.0 | [Upgrade Python packages together](#upgrade-to-015). |
 | Adding Node.js 0.15.0 | [Define a Node schema](NODE.md) or [reuse a Python export](CONTRACTS.md#load-in-nodejs). |
@@ -21,6 +22,23 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.17
+
+[Upgrade the Python packages together](../releases/0.17.0.md#install). If you exchange contracts between services, upgrade consumers before producers. Version 1 contracts from 0.16 keep their meaning. A 0.16 loader rejects contracts declaring Null, Float16, fixed-size binary, binary views or UTF-8 views. A reader's text source mapping stays outside the contract.
+
+### Check ignored Arrow columns
+
+With `extra="ignore"`, a scan now checks storage before dropping extra columns. It applies no field rules to those columns. A source that passed in 0.16 can raise `UnsupportedInputError` in Python or `invalid_ipc` or `invalid_table` in Node.js. A successful metadata check alone cannot detect bad dictionary indices, union offsets or view references.
+
+- Test representative slices, including nulls and nested columns. If a producer exports incomplete children, upgrade it or [select the required columns before export](ARROW.md#ignored-columns).
+- Include ignored columns in performance tests. Checking each present view and validating UTF-8 in text views adds work. See the [measured cost of an ignored column](../releases/0.17.0.md#local-measurements). For a one-pass source, allow for [input-dependent workspace](RESOURCES.md#workspace-options) and reopen it after a failed scan.
+
+### Choose the operation
+
+Use the five new declarations for strict Arrow checks. Records, columns, JSON and normalized output schemas do not accept them. On Arrow JS tables, only Null, Float16 and fixed-size binary are available among these five. Use [IPC for views](NODE.md#convert-arrow-text-views).
+
+For typed output from a text view, keep the flat target schema, specify `lc.arrow.Utf8View` in Python's `text_sources` or `'Utf8View'` in Node's `textSources`, and enable coercion explicitly. In Node, pass `operation: 'normalize'` to `checkSupport` or `estimateWorkspace` to check output support before reading input. The default operation checks validation only.
 
 ## Upgrade to 0.16
 
@@ -251,7 +269,7 @@ When enabling predicates, update any code that reads findings. A row predicate h
 
 ## Upgrade from 0.8.1
 
-Strict Arrow, Python and JSON validation keep their existing defaults. For an Arrow source that supplies numbers as strings, configure `lc.arrow.read(source, text_sources=...)` with Python field names and the source text offset widths. Call `reader.validate(Model, coerce=True)` to check coercibility. Call `reader.normalize(Model, coerce=True)` for a typed table, with `max_batches` on the reader and `max_output_bytes` on the operation as needed. Keep shared source buffers stable for as long as output views use them. [Arrow text conversion](ARROW.md#explicit-arrow-text-conversion)
+Strict Arrow, Python and JSON validation keep their existing defaults. For an Arrow source that supplies numbers as strings, configure `lc.arrow.read(source, text_sources=...)` with Python field names and the exact source text layouts. Call `reader.validate(Model, coerce=True)` to check coercibility. Call `reader.normalize(Model, coerce=True)` for a typed table, with `max_batches` on the reader and `max_output_bytes` on the operation as needed. Keep shared source buffers stable for as long as output views use them. [Arrow text conversion](ARROW.md#explicit-arrow-text-conversion)
 
 For Python and JSON, explicitly enable coercion to accept strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python datetime output requires whole microseconds. Check schema and token boundaries against representative input before replacing an existing parser. [Dates, timestamps, and decimals](COERCION.md#dates-timestamps-and-decimals)
 

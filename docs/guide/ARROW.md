@@ -28,7 +28,7 @@ Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or v
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types and the relative order of declared columns must match. Names are case-sensitive and follow the model's alias policy. Missing and duplicate columns are rejected. Extra columns are rejected by default, and `extra="ignore"` permits extra top-level columns. Arrow validation and metadata checks support compatible capsule producers without PyArrow. PyArrow is required to return normalized tables. The declared field controls value nullability.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Flat integer, float, and Boolean columns support explicit dictionary or run-end storage. Dates, times, timestamps, durations, calendar intervals, and decimals require unencoded storage. Text and binary support 32- and 64-bit offsets. Nested schemas use `Struct` and standard 32-bit-offset `List` with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Flat integer, Float32, Float64 and Boolean columns support explicit dictionary or run-end storage. Dates, times, timestamps, durations, calendar intervals, and decimals require unencoded storage. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas use `Struct` and standard 32-bit-offset `List` with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time. A C Array export transfers both its schema and array owners, including when the schema is rejected before validation. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
@@ -139,7 +139,7 @@ Typed predicates compare fields over strict Arrow inputs. For a list of structs,
 
 ## Explicit Arrow text conversion
 
-Call `lc.arrow.read(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from Python field names to `lc.Utf8` or `lc.arrow.LargeUtf8`. The column itself is matched by the field's alias, if it has one. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+Call `lc.arrow.read(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow.read(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from Python field names to `lc.Utf8`, `lc.arrow.LargeUtf8` or `lc.arrow.Utf8View`. The column itself is matched by the field's alias, if it has one. Each selected column must have the specified physical layout. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
 
 This order arrives as text. The ID column is named `Order ID` and uses 32-bit offsets, and the quantity uses 64-bit offsets. The output table is keyed by Python field names.
 
@@ -226,6 +226,63 @@ Nested Arrow scans and scans with dataset rules run serially. They report one ef
 
 ## Text and binary columns
 
+### Scalar and byte layouts in 0.17
+
+On a model derived from `lc.arrow.Model`, use the following exact layouts for strict validation. The same declarations work under structs and standard lists.
+
+| Declaration | PyArrow type |
+|---|---|
+| `lc.arrow.Null` | `pa.null()` |
+| `lc.arrow.Float16` | `pa.float16()` |
+| `Annotated[bytes, lc.arrow.FixedSizeBinary(2)]` | `pa.binary(2)` |
+| `lc.arrow.BinaryView` | `pa.binary_view()` |
+| `lc.arrow.Utf8View` | `pa.string_view()` |
+
+Use `lc.arrow.Null | None` to accept all-null data. A nonnullable `lc.arrow.Null` reports every reachable slot as `null_not_allowed`. Fixed binary accepts width zero. These five declarations are restricted to Arrow schema checks and validation. They cannot appear in normalized output. To convert text views, keep the target model and pass `text_sources={"order_id": lc.arrow.Utf8View}` to `read`, then enable `coerce=True` on the operation.
+
+This batch uses all five layouts. A one-byte code would require a different declaration, even if all the values were null.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+import pyarrow as pa
+
+
+class Sample(lc.arrow.Model):
+    missing: lc.arrow.Null | None
+    score: Annotated[lc.arrow.Float16, lc.Ge(0.5)]
+    code: Annotated[bytes, lc.arrow.FixedSizeBinary(2)]
+    payload: lc.arrow.BinaryView
+    label: Annotated[lc.arrow.Utf8View, lc.MaxByteLength(12)]
+
+
+batch = pa.record_batch({
+    "missing": pa.nulls(2),
+    "score": pa.array([0.5, 1.0], type=pa.float16()),
+    "code": pa.array([b"AB", b"CD"], type=pa.binary(2)),
+    "payload": pa.array([b"", b"\xff"], type=pa.binary_view()),
+    "label": pa.array(["é" * 6, "é" * 6 + "x"], type=pa.string_view()),
+})
+reader = lc.arrow.read(batch)
+assert reader.check_schema(Sample, batch.schema).valid
+report = reader.validate(Sample)
+assert [(e.row, e.code) for e in report.errors] == [(1, "max_byte_length")]
+```
+
+The labels occupy 12 and 13 UTF-8 bytes. The first fits inline and the second references a backing buffer. `MaxLength` would count Unicode code points instead. View scans have [input-dependent workspace](RESOURCES.md#workspace-options).
+
+### Ignored columns
+
+With `extra="ignore"`, the reader checks the storage of ignored columns before dropping them. It still applies no rules to their values. This has two effects when upgrading from 0.16.0:
+
+- Every present value in an ignored `string_view` or `binary_view` column is checked, including UTF-8 for text, so read time grows with the size of the column. Polars exports its strings as views.
+- An ignored column with malformed storage raises `UnsupportedInputError`. This includes dictionary keys outside the dictionary and union type IDs or offsets that select no child value. For example, Polars 1.39.3 exports some sliced `Struct` and `Array` columns containing nulls with a child that is too short. Polars 2.2.0 exported the same test slices correctly.
+
+To avoid both, select only the columns the model needs before calling `read`, for example `lc.arrow.read(frame.select("order_id"))`.
+
+### Offset-based text and binary
+
 `str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `lc.arrow.LargeUtf8` with `pa.large_string()` and `lc.arrow.LargeBinary` with `pa.large_binary()`, on a model derived from `lc.arrow.Model`. Match the producer's offset width explicitly.
 
 ```python
@@ -251,7 +308,7 @@ report = lc.arrow.read(table).validate(schema)
 assert [(issue.row, issue.code) for issue in report.errors] == [(1, "max_byte_length")]
 ```
 
-Licanius checks offsets and present UTF-8 before applying field rules. A malformed offset or invalid UTF-8 in a present Arrow string raises `UnsupportedInputError`. Text and binary require flat offset-based layouts. Arrow view types, fixed-size binary, and encoded text or binary are unsupported. Flat text and binary can share a batch with encoded fixed-width fields. [Text constraints](SCHEMAS.md#text-binary-and-membership)
+Licanius checks offsets and present UTF-8 before applying field rules. A malformed offset or invalid UTF-8 in a present Arrow string raises `UnsupportedInputError`. For views, the reader checks each present descriptor and its referenced bytes. Invalid spans abort the scan even at `max_errors=0`. Encoded text and binary remain unsupported. Flat text and binary can share a batch with encoded fixed-width fields. [Text constraints](SCHEMAS.md#text-binary-and-membership)
 
 ## Encoded columns
 
@@ -288,10 +345,10 @@ The same declaration accepts logical scalar values on the Python-record path. In
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-For 0.16.0 use the [matching packages](../releases/0.16.0.md#python).
+Use the [matching Python packages](../releases/0.17.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.16.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.17.0" "polars==1.39.3"
 ~~~
 
 ~~~python

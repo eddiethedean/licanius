@@ -179,3 +179,64 @@ fn scalar_conversion_rejects_incompatible_targets() {
         assert_eq!(float_for_target(1.5, ty), Ok(ScalarValue::Float(1.5)));
     }
 }
+
+#[test]
+fn binary16_representation_precedes_numeric_rules() {
+    use licanius_engine::numeric::{Bound, BoundValue};
+    let plan = ScalarSchema::compile(
+        vec![FieldSpec {
+            name: "x".into(),
+            primitive: ScalarType::Float16,
+            nullable: false,
+            lower: Some(Bound {
+                value: BoundValue::Float(0.0),
+                inclusive: true,
+            }),
+            upper: None,
+            rules: Default::default(),
+        }],
+        vec![],
+    )
+    .unwrap();
+    let check = |x| plan.field(0).unwrap().check_scalar(ScalarValue::Float(x));
+    for x in [0.0, -0.0, 2f64.powi(-24), 65504.0] {
+        assert_eq!(check(x), None);
+    }
+    assert_eq!(check(-65504.0), Some(ErrorCode::LowerBound));
+    for x in [0.1, -0.1, 2f64.powi(-25), 1.0 + 2f64.powi(-11)] {
+        assert_eq!(check(x), Some(ErrorCode::PrecisionLoss));
+    }
+    for x in [-65505.0, 65505.0, 1e100] {
+        assert_eq!(check(x), Some(ErrorCode::OutOfRange));
+    }
+    for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(check(x), Some(ErrorCode::NonFinite));
+    }
+}
+
+#[test]
+fn fixed_binary_width_is_part_of_the_scalar_type() {
+    let field = FieldSpec {
+        name: "x".into(),
+        primitive: ScalarType::FixedSizeBinary(-1),
+        nullable: false,
+        lower: None,
+        upper: None,
+        rules: Default::default(),
+    };
+    assert!(ScalarSchema::compile(vec![field], vec![]).is_err());
+
+    for width in [0, 2] {
+        let rules = ScalarRules::compile(
+            ScalarRuleDeclaration::default(),
+            ScalarType::FixedSizeBinary(width),
+        )
+        .unwrap();
+        for value in [b"".as_slice(), b"A", b"AB", b"XYZ"] {
+            assert_eq!(
+                rules.check_binary(value),
+                (value.len() != width as usize).then_some(ErrorCode::TypeMismatch)
+            );
+        }
+    }
+}

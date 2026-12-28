@@ -33,6 +33,7 @@ pub fn convert_column(
     schema: &CompiledSchema,
     index: usize,
     input: &ArrayRef,
+    buffers: Option<&[arrow_buffer::Buffer]>,
 ) -> Result<ArrayRef, CoreError> {
     let rows = input.len();
     let stride = width(schema, index);
@@ -49,7 +50,7 @@ pub fn convert_column(
         .then(|| zeros(bitmap))
         .transpose()?;
     for row in 0..rows {
-        let value = crate::converted_value(schema, index, input.as_ref(), row)
+        let value = crate::converted_value(schema, index, input.as_ref(), row, buffers)
             .map_err(|_| CoreError::Execution("Arrow text changed during materialization"))?
             .map_err(|_| CoreError::Execution("validated token changed during materialization"))?;
         let Some(value) = value else {
@@ -145,7 +146,10 @@ pub fn column_blocker(schema: &CompiledSchema, index: usize, mapped: bool) -> Op
         ) {
             return Some("arrow_text_interval");
         }
-    } else if mapped && schema.fields()[index].primitive.is_variable() {
+    } else if mapped
+        && (schema.fields()[index].primitive.arrow_only()
+            || schema.fields()[index].primitive.is_variable())
+    {
         return Some("arrow_text_target");
     }
     None

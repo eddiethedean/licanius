@@ -1,6 +1,8 @@
 # Save and load a validation contract
 
-In 0.16.0, export a compiled model as version 1 JSON bytes from either Python or Node.js. Load it in the other runtime without carrying application code. The contract preserves field order, aliases, constraints and exact type parameters. Reader support depends on the operation. [Install options](INSTALL.md) · [Supported declarations](../phases/portable-contract-v1.md)
+Export a compiled model as version 1 JSON bytes from either Python or Node.js. Load it in the other runtime without carrying application code. The contract preserves field order, aliases, constraints and exact type parameters. Reader support depends on the operation. [Install options](INSTALL.md) · [Supported declarations](../phases/portable-contract-v1.md)
+
+Upgrade receivers to 0.17.0 before sending contracts that declare Null, Float16, fixed-size binary or either view layout. A 0.16 loader rejects those tags. Selecting a UTF-8 view as the source for an existing integer field leaves that field's contract unchanged. [Upgrade guidance](MIGRATIONS.md#upgrade-to-017)
 
 ## Reuse a model across records and columns
 

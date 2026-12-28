@@ -109,6 +109,41 @@ class Binary(_SimpleType["_BinaryRule"]):
     __slots__ = ()
 
 
+class Null(_SimpleType["Nullable"]):
+    """Arrow Null storage. Every logical slot is null."""
+    __slots__ = ()
+    _family = "arrow"
+
+
+class Float16(_SimpleType["_DivisibleRule[float] | Nullable"]):
+    """Finite IEEE binary16 values."""
+    __slots__ = ()
+    _family = "arrow"
+
+
+class BinaryView(Binary):
+    """Arrow variable-width binary views."""
+    __slots__ = ()
+    _family = "arrow"
+
+
+class Utf8View(Utf8):
+    """Arrow UTF-8 views."""
+    __slots__ = ()
+    _family = "arrow"
+
+
+@dataclass(frozen=True, slots=True)
+class FixedSizeBinary:
+    """Declare the exact byte width of an Annotated bytes field."""
+    byte_width: int
+    _family: ClassVar[str] = "arrow"
+
+    def __post_init__(self) -> None:
+        if type(self.byte_width) is not int or not 0 <= self.byte_width <= 2**31 - 1:
+            raise SchemaError("fixed binary width must be an integer in 0..2**31-1")
+
+
 class LargeUtf8(Utf8):
     """Arrow adapter: UTF-8 text with 64-bit offsets."""
     __slots__ = ()

@@ -10,6 +10,11 @@ pub enum ScalarType {
     Int16,
     Int32,
     Int64,
+    Null,
+    Float16,
+    BinaryView,
+    Utf8View,
+    FixedSizeBinary(i32),
     Float32,
     Float64,
     Bool,
@@ -30,6 +35,16 @@ impl ScalarType {
             "Int16" => Ok(Self::Int16),
             "Int32" => Ok(Self::Int32),
             "Int64" => Ok(Self::Int64),
+            "Null" => Ok(Self::Null),
+            "Float16" => Ok(Self::Float16),
+            "BinaryView" => Ok(Self::BinaryView),
+            "Utf8View" => Ok(Self::Utf8View),
+            s if let Some(width) = s.strip_prefix("FixedSizeBinary:") => width
+                .parse::<i32>()
+                .ok()
+                .filter(|w| *w >= 0)
+                .map(Self::FixedSizeBinary)
+                .ok_or_else(|| "invalid byte width".into()),
             "Float32" => Ok(Self::Float32),
             "Float64" => Ok(Self::Float64),
             "Bool" => Ok(Self::Bool),
@@ -41,11 +56,26 @@ impl ScalarType {
         }
     }
 
+    pub fn arrow_only(self) -> bool {
+        matches!(
+            self,
+            Self::Null
+                | Self::Float16
+                | Self::FixedSizeBinary(_)
+                | Self::BinaryView
+                | Self::Utf8View
+        )
+    }
+
     pub fn is_variable(self) -> bool {
-        self.is_text() || matches!(self, Self::Binary | Self::LargeBinary)
+        self.is_text()
+            || matches!(
+                self,
+                Self::Binary | Self::LargeBinary | Self::BinaryView | Self::FixedSizeBinary(_)
+            )
     }
 
     pub fn is_text(self) -> bool {
-        matches!(self, Self::Utf8 | Self::LargeUtf8)
+        matches!(self, Self::Utf8 | Self::LargeUtf8 | Self::Utf8View)
     }
 }

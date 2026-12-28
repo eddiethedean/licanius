@@ -233,15 +233,15 @@ else:
     (lc.Float64, "float64", ["-0.0", "1e400"], -0.0, "non_finite"),
     (lc.Bool, "bool_", [" TrUe ", "+1"], True, "invalid_token"),
 ])
-@pytest.mark.parametrize("large", [False, True])
-def test_numeric_output_and_late_findings(kind, pa_type, tokens, expected, failure, large):
+@pytest.mark.parametrize("layout", [lc.Utf8, lca.LargeUtf8, lca.Utf8View])
+def test_numeric_output_and_late_findings(kind, pa_type, tokens, expected, failure, layout):
     import math
 
     pa = pytest.importorskip("pyarrow")
     cls = type("Scalar", (lca.Model,), {"__annotations__": {"v": kind}})
     schema = cls.compile()
-    text_type = pa.large_string() if large else pa.string()
-    sources = {"v": lca.LargeUtf8 if large else lc.Utf8}
+    text_type = {lc.Utf8: pa.string, lca.LargeUtf8: pa.large_string, lca.Utf8View: pa.string_view}[layout]()
+    sources = {"v": layout}
     values = pa.array(["prefix", *tokens], type=text_type)
     batch = pa.record_batch([values], names=["v"]).slice(1)
     assert codes(lc.arrow.read(batch, text_sources=sources).validate(schema, coerce=True)) == [failure]

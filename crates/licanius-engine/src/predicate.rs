@@ -513,11 +513,20 @@ pub fn check_operand_types(
     if left.encoded || right.encoded {
         return Err("predicate operands must be unencoded");
     }
+    if left.primitive == Null || right.primitive == Null {
+        return Err("Null does not support comparisons");
+    }
     let ordered = match (left.exact, right.exact) {
         (Some(left), Some(right)) if left == right => !matches!(left.kind, Interval(_)),
         (None, None) if left.primitive == right.primitive => !matches!(
             left.primitive,
-            Bool | Utf8 | LargeUtf8 | Binary | LargeBinary
+            Bool | Utf8
+                | LargeUtf8
+                | Utf8View
+                | Binary
+                | LargeBinary
+                | BinaryView
+                | FixedSizeBinary(_)
         ),
         _ => return Err("predicate operands require matching canonical scalar types"),
     };

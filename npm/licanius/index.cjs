@@ -80,6 +80,13 @@ function settings(value, defaultValues) {
     const option = property.value;
     if (option === undefined) continue;
     if (key === 'release' || key === 'textSources') { result[key] = option; continue; }
+    if (key === 'operation') {
+      if (!['validate', 'normalize', 'check_schema'].includes(option)) {
+        throw new LicaniusError('invalid_options', 'Unknown operation', 'InvalidOptionError');
+      }
+      result[key] = option;
+      continue;
+    }
     if (key === 'names') {
       if (option !== 'declared' && option !== 'alias') {
         throw new LicaniusError('invalid_options', 'Expected declared or alias output names', 'InvalidOptionError');
@@ -249,7 +256,7 @@ function loadContract(input, configuration) {
   function arrowOptions(configuration, normalize = false) {
     const options = settings(configuration, normalize ? { ...defaults, maxOutputBytes: 256 * 1024 ** 2, names: 'declared' } : defaults);
     const map = options.textSources;
-    const invalid = () => { throw new LicaniusError('invalid_options', 'Conversion requires explicit Utf8 or LargeUtf8 sources', 'InvalidOptionError'); };
+    const invalid = () => { throw new LicaniusError('invalid_options', 'Conversion requires explicit Utf8, LargeUtf8 or Utf8View sources', 'InvalidOptionError'); };
     if (!options.coerce && map === undefined) return options;
     if (!map || typeof map !== 'object' || types.isProxy(map)
       || ![null, Object.prototype].includes(Object.getPrototypeOf(map))) invalid();
@@ -257,8 +264,8 @@ function loadContract(input, configuration) {
     const textLayouts = Array(keys.size).fill(0);
     for (const key of Reflect.ownKeys(map)) {
       const width = Object.getOwnPropertyDescriptor(map, key).value;
-      if (!keys.has(key) || !['Utf8', 'LargeUtf8'].includes(width)) invalid();
-      textLayouts[keys.get(key)] = width === 'Utf8' ? 1 : 2;
+      if (!keys.has(key) || !['Utf8', 'LargeUtf8', 'Utf8View'].includes(width)) invalid();
+      textLayouts[keys.get(key)] = width === 'Utf8' ? 1 : width === 'LargeUtf8' ? 2 : 3;
     }
     if (!textLayouts.some(Boolean)) invalid();
     return options.coerce ? { ...options, textLayouts } : options;
@@ -280,11 +287,31 @@ function loadContract(input, configuration) {
     if (!record && !json && route !== 'ipc' && route !== 'table') {
       throw new LicaniusError('invalid_options', 'Unknown validation route', 'InvalidOptionError');
     }
-    const options = record || json ? settings(configuration, json ? jsonDefaults : route === 'columns' ? recordDefaults : jsRecordDefaults) : arrowOptions(configuration);
+    const adapter = route === 'columns' ? 'columns' : record ? 'records' : json ? 'json' : 'arrow';
+    const base = json ? jsonDefaults : route === 'columns' ? recordDefaults : record ? jsRecordDefaults : defaults;
+    const { operation, ...selected } = settings(configuration, {
+      ...base, operation: 'validate', names: undefined, maxOutputBytes: undefined,
+    });
+    const normalize = operation === 'normalize';
+    if (normalize && Object.hasOwn(configuration, 'trusted')) {
+      throw new LicaniusError('invalid_options', 'Trusted records require validation', 'InvalidOptionError');
+    }
+    if (!normalize && (selected.names !== undefined || selected.maxOutputBytes !== undefined)) {
+      throw new LicaniusError('invalid_options', 'Output options require normalize', 'InvalidOptionError');
+    }
+    if (!normalize) { delete selected.names; delete selected.maxOutputBytes; }
+    const options = record || json ? selected : arrowOptions(selected, normalize);
     const reason = invoke(() => record || json ? plan.preflightRows(options, json)
-      : plan.preflight({ ...options, memoryBudgetBytes: Number.MAX_SAFE_INTEGER }, route === 'table'));
+      : plan.preflight({ ...options, memoryBudgetBytes: Number.MAX_SAFE_INTEGER,
+        metadataOnly: operation === 'check_schema', outputLimit: options.maxOutputBytes,
+        aliasOutput: options.names === 'alias' }, route === 'table'));
+    if (operation === 'check_schema' && route !== 'ipc') {
+      return Object.freeze({ supported: false, reason: Object.freeze({
+        adapter, operation, feature: 'schema_check_route', path: Object.freeze([]), pathTruncated: false,
+      }) });
+    }
     if (reason) return Object.freeze({ supported: false,
-      reason: immutable(reason, 0, route === 'columns' ? 'columns' : record ? 'records' : json ? 'json' : 'arrow').unsupported });
+      reason: Object.freeze({ ...immutable(reason, 0, adapter).unsupported, operation }) });
     if (!estimate) return Object.freeze({ supported: true, reason: null });
     // IPC decoding depends on the actual message and buffer layout.
     if ((!record && !json) || plan.embedded()) return Object.freeze({ supported: true, estimate: 'unknown',

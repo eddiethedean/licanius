@@ -7,6 +7,18 @@ import pytest
 from scripts.prepare_docs import documentation_version
 
 
+def documented_python_version(root):
+    """Keep Python pins on their own release for npm-only updates."""
+    import json
+
+    site = documentation_version(root)
+    npm = json.loads((root / "npm/licanius/package.json").read_text(encoding="utf-8"))
+    if site != npm["version"]:
+        # The documentation staging test checks that this is a pending coordinated release.
+        return site
+    return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
@@ -27,6 +39,7 @@ def test_readme_python_examples(capsys):
             False,
         ),  # Reports
         ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
+        ("[9007199254740993]", True),  # UTF-8 view to UInt64
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
         namespace = {"__name__": "__main__"}
@@ -235,33 +248,31 @@ def test_readme_badges_and_hosted_guide_links():
 ])
 def test_public_readme_install_uses_package_index(path, project):
     root = Path(__file__).resolve().parents[1]
-    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = documented_python_version(root)
     readme = (root / path).read_text(encoding="utf-8")
     command, = re.findall(r"^python -m pip install .+$", readme, re.MULTILINE)
     assert "--no-index" not in command and "--find-links" not in command
     assert f'"{project}=={version}"' in command
 
 
-def test_install_pins_match_package_versions():
+def test_install_pins_match_documented_release():
     root = Path(__file__).resolve().parents[1]
-    import json
-
-    npm = json.loads((root / "npm/licanius/package.json").read_text(encoding="utf-8"))
+    version = documentation_version(root)
     for path in ("README.md", "npm/licanius/README.md", "docs/guide/INSTALL.md", "docs/guide/NODE.md"):
         content = (root / path).read_text(encoding="utf-8")
-        assert f"npm install licanius@{npm['version']}" in content
+        assert re.findall(r"^npm install licanius@([\d.]+)$", content, re.M) == [version]
         assert "npm install ./" not in content
-    python_version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = documented_python_version(root)
     for path in ("README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
-        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {python_version}
+        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {version}
         assert re.search(
-            rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(python_version)}"', content,
+            rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(version)}"', content,
         )
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
-    assert f'licanius-core = "={python_version}"' in rust
-    assert f"https://docs.rs/licanius-core/{python_version}/" in rust
-    assert f"/blob/v{python_version}/crates/licanius-core/examples/validate_batch.rs" in rust
+    assert f'licanius-core = "={version}"' in rust
+    assert f"https://docs.rs/licanius-core/{version}/" in rust
+    assert f"/blob/v{version}/crates/licanius-core/examples/validate_batch.rs" in rust
 
 
 def test_offline_install_includes_the_conditional_backport():

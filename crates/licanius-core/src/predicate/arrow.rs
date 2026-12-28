@@ -42,6 +42,7 @@ impl Operands {
 }
 
 pub(crate) struct Row<'a> {
+    pub(crate) views: &'a crate::byte_views::ViewBuffers,
     pub(crate) columns: &'a [ArrayRef],
     pub(crate) schema: &'a CompiledSchema,
     pub(crate) index: usize,
@@ -85,7 +86,7 @@ impl Row<'_> {
     }
 
     fn scalar<'a>(
-        &self,
+        &'a self,
         leaf: usize,
         array: &'a dyn Array,
         validate: bool,
@@ -94,7 +95,7 @@ impl Row<'_> {
         let field = self.schema.field(leaf).expect("compiled predicate leaf");
         let primitive = field.spec().primitive;
         if self.mapped.get(leaf).is_some_and(Option::is_some) {
-            let text = crate::execution::text::text_at(array, self.index)?;
+            let text = crate::execution::text::text_at(array, self.index, self.views.get(array))?;
             return Ok(if let Some(exact) = exact {
                 crate::text_conversion::parse_predicate(text, exact, false)
                     .map_or(Operand::Unavailable, |value| Operand::Exact(value.into()))
@@ -108,6 +109,13 @@ impl Row<'_> {
         }
         let values = Values::new(array, primitive)?;
         let data = match values {
+            Values::Fixed(values) => Operand::Text(values.value(self.index)),
+            Values::Utf8View(values) => Operand::Text(values.value(self.index).as_bytes()),
+            Values::BinaryView(values) => Operand::Text(values.value(self.index)),
+            Values::ImportedView(values) => Self::bytes(
+                validate && primitive.is_text(),
+                crate::byte_views::value(values, self.index, self.views.get(array))?,
+            )?,
             Values::Utf8(values) => Operand::Text(values.value(self.index).as_bytes()),
             Values::LargeUtf8(values) => Operand::Text(values.value(self.index).as_bytes()),
             Values::Binary(values) => {
@@ -241,6 +249,7 @@ mod tests {
             for index in 0..2 {
                 slots.reset(scope);
                 let row = Row {
+                    views: &Default::default(),
                     columns: &columns,
                     schema: &schema,
                     index,

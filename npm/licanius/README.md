@@ -1,13 +1,13 @@
 # Licanius for Node.js
 
-Define a model in JavaScript or TypeScript and share it with Python. Version 0.16.0 adds columns, synchronous record readers, contract export and normalization across records, columns, JSON and Arrow. The npm tarball bundles the Rust addon.
+Define a model in JavaScript or TypeScript and share it with Python. Licanius 0.17.0 validates Arrow Null, Float16, fixed-size binary, binary views and UTF-8 views. It can also convert UTF-8 views to typed IPC output. The npm tarball bundles the Rust addon.
 
 ## Install
 
-Install [Licanius 0.16.0](https://www.npmjs.com/package/licanius/v/0.16.0) from npm. The [release assets](https://github.com/eddiethedean/licanius/releases/tag/v0.16.0) include checksums for the tarball and each native binary.
+Check [0.17.0 publication status](https://licanius.readthedocs.io/en/v0.17.0/docs/releases/0.17.0/#publication) and [upgrade notes](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/MIGRATIONS/#upgrade-to-017) before installing.
 
 ```sh
-npm install licanius@0.16.0
+npm install licanius@0.17.0
 ```
 
 Use Node.js 22.14+ within 22.x, 24.x or 26.x on Linux x64 or ARM64 with glibc 2.28+, macOS 15+ on Apple Silicon, or Windows x64. For `validateTable` and `normalizeTable`, also run `npm install apache-arrow@21.2.0`.
@@ -28,7 +28,7 @@ console.log(report.status, report.errorCount); // invalid 1n
 console.log(report.errors[0].row, report.errors[0].code); // 1n lower_bound
 ```
 
-## Convert and normalize in 0.16.0
+## Convert and normalize records
 
 Use `validateRecords` with `coerce: true` to check conversion without producing rows. Use `normalizeRecords` for a new array. The default output uses declared names. Choose `names: 'alias'` to feed an external-only alias back to the same plan.
 
@@ -48,6 +48,27 @@ assert.equal(output[0].orderId, 9007199254740993n);
 assert.equal(plan.validateRecords(output).valid, true);
 ```
 
+## Convert Arrow text views
+
+Use [this PyArrow example](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/NODE/#convert-arrow-text-views) to create `order-ids.arrow` or supply an IPC stream with a single `order_id` column of UTF-8 views. Run the following module in the same directory. The IPC methods work without the Arrow JS peer.
+
+```js
+import { readFileSync } from 'node:fs';
+import { lc } from 'licanius';
+
+const input = readFileSync('order-ids.arrow');
+const TextOrder = lc.object({ order_id: lc.stringView() });
+TextOrder.validateIpc(input).raiseForErrors();
+
+const Order = lc.object({ order_id: lc.uint64() });
+const options = { coerce: true, textSources: { order_id: 'Utf8View' } };
+const { report, output } = Order.normalizeIpc(input, options);
+report.raiseForErrors();
+console.log(Order.validateIpc(output).valid); // true
+```
+
+For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. Use IPC for both view layouts. For [explicit conversion from an Arrow JS table](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/NODE/#arrow-tables-and-ipc), choose `Utf8` or `LargeUtf8` in `textSources` to match the offset width. Arrow JS tables support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. All five new declarations are restricted to Arrow validation. They cannot appear in normalized output schemas.
+
 ## Choose an input
 
 | Method | Input | Limits on schema support |
@@ -56,14 +77,14 @@ assert.equal(plan.validateRecords(output).valid, true);
 | `validateColumns` | Object of equally long arrays | Even ignored columns must match the length. |
 | `readRecords(source).validate()` | Synchronous iterable or factory | Use a factory for a fresh iterator on each pass. |
 | `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary accepts only null on a nullable field. Other tokens give `type_mismatch`. |
-| `validateIpc` | One Arrow IPC stream | Use this for exact decimals, temporal and encoded layouts. |
-| `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#arrow). |
+| `validateIpc` | One Arrow IPC stream | Use this for views, exact decimals, temporal and encoded layouts. |
+| `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.17.0/docs/NODE_API/#arrow). |
 
 Check `report.status`. A valid scan has `errorCount === 0n`. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
 
 Use the matching `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc` or `normalizeTable` method for output. An invalid or unsupported report comes with null output. For `extra_field`, read the unexpected key from `sourceName`. The path identifies its parent.
 
-[Quickstart](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.16.0/docs/releases/0.16.0/)
+[Quickstart](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/NODE/) · [API and limits](https://licanius.readthedocs.io/en/v0.17.0/docs/NODE_API/) · [Troubleshooting](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/TROUBLESHOOTING/#nodejs) · [Release notes](https://licanius.readthedocs.io/en/v0.17.0/docs/releases/0.17.0/)
 
 ## Authoring models in Node
 
@@ -129,11 +150,11 @@ Use `minLength`, `maxLength` and `exactLength` for code points, bytes or list el
 
 An object snapshots its field mapping in JavaScript own property order. Use enumerable string keys and schema values. Membership rules snapshot their arrays and binary values. Invalid literal types, getters, proxy mappings and incompatible declarations fail during construction or compilation. The native compiler checks combined constraints before input access.
 
-Compilation expands reused fields by value and applies the same `limits` as `loadContract`. The temporary version 1 JSON string and UTF-8 buffer are JavaScript allocations. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. In 0.16.0, use `lc.objectEntries` for explicit key order, `.exclude('ignore')` for projection and `.jsonFormat()` to decode a struct or list field in records or columns. Declare exact layouts directly with builders such as `lc.date32()`, `lc.timestamp('us', 'UTC')`, `lc.decimal128(12, 2)` and `lc.int32().dictionary('int8')`. Pass portable v1 rule arrays to `compile({ predicates, datasetRules })`.
+Compilation expands reused fields by value and applies the same `limits` as `loadContract`. The temporary version 1 JSON string and UTF-8 buffer are JavaScript allocations. The artifact byte limit applies to that encoding. Native parsing and compilation use the managed workspace limit. Use `lc.objectEntries` for explicit key order, `.exclude('ignore')` for projection and `.jsonFormat()` to decode a struct or list field in records or columns. Declare exact layouts directly with builders such as `lc.date32()`, `lc.timestamp('us', 'UTC')`, `lc.decimal128(12, 2)` and `lc.int32().dictionary('int8')`. Pass portable v1 rule arrays to `compile({ predicates, datasetRules })`.
 
 ## Loading a portable contract
 
-Load the contract bytes exported by Python's `licanius.export_contract()`. Use the order fixtures above or [export your own schema](https://licanius.readthedocs.io/en/v0.16.0/docs/guide/CONTRACTS/#load-in-nodejs).
+Load the contract bytes exported by Python's `licanius.export_contract()`. Use the order fixtures above or [export your own schema](https://licanius.readthedocs.io/en/v0.17.0/docs/guide/CONTRACTS/#load-in-nodejs).
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -146,7 +167,7 @@ console.log(report.status, report.errorCount, report.errors);
 
 Use `contract.validateTable(table)` for an existing Apache Arrow JS table. Both methods are synchronous. Call them in a Node worker thread when validation needs to run off the calling thread. An IPC source must be a fixed, unshared `Uint8Array` or `Buffer` containing one little-endian uncompressed V5 IPC stream with an explicit end marker. The table route checks the layouts and serializes to IPC. The addon snapshots the exact input view.
 
-Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or string view supplied for `lc.string()` produces a `physical_type` finding. To build a plain UTF-8 column, use `arrow.vectorFromArray(['a', 'b'], new arrow.Utf8())`. Readable extra columns produce `extra_field` by default. Compile with `{ extra: 'ignore' }` to skip them, including dictionary and date columns.
+Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or string view supplied for `lc.string()` produces a `physical_type` finding. To build a plain UTF-8 column, use `arrow.vectorFromArray(['a', 'b'], new arrow.Utf8())`. Readable extra columns produce `extra_field` by default. Compile with `{ extra: 'ignore' }` to skip field rules for extra columns. The reader still checks their storage. Malformed references can abort a scan.
 
 The report is immutable. Row positions and exact counts are BigInts. For JSON, pass a replacer to `JSON.stringify` that converts each BigInt to its decimal string. Invalid data and metadata return reports. Invalid contracts, malformed input encountered during parsing, exceeded limits and insufficient managed workspace raise a `LicaniusError` with a stable `code`.
 
@@ -162,7 +183,7 @@ Reading.validateRecords([{ id: 9007199254740993n, temperature: 21.5 }], { maxRow
 Reading.validateJson('[{"id":9007199254740993,"temperature":21.5}]');
 ```
 
-Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. With a supported schema, malformed JSON and duplicate decoded keys throw `LicaniusError` with code `invalid_json`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. Both routes enforce fixed per-record limits, including 1 MiB per record and depth 32. JSON string tokens may occupy at most 256 KiB including quotes and escapes. See the [input and option limits](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#options-and-limits).
+Compiled plans expose the same methods. JavaScript records must use own data properties and dense arrays. Use BigInt for 64-bit integers. JSON accepts one top-level array as text or a UTF-8 byte view and preserves exact integer tokens. Write floating-point JSON inputs with a fraction or exponent, such as `21.0`. With a supported schema, malformed JSON and duplicate decoded keys throw `LicaniusError` with code `invalid_json`. The records and JSON routes work with the Arrow peer absent and return immutable, capped validation reports. Both routes enforce fixed per-record limits, including 1 MiB per record and depth 32. JSON string tokens may occupy at most 256 KiB including quotes and escapes. See the [input and option limits](https://licanius.readthedocs.io/en/v0.17.0/docs/NODE_API/#options-and-limits).
 
 ### Trusted JavaScript records
 
@@ -182,7 +203,7 @@ const report = Result.validateRecords(rows, { trusted: true, maxErrors: 100 });
 
 The fast path supports nested objects, dense lists, strings, BigInt, Number and Boolean values. Use BigInt literals for 64-bit bounds. String length checks count Unicode code points and byte limits count UTF-8 bytes.
 
-Only enable trusted access for data you control. See [trusted access and fallback](https://licanius.readthedocs.io/en/v0.16.0/docs/NODE_API/#trusted-records) for the full requirements.
+Only enable trusted access for data you control. See [trusted access and fallback](https://licanius.readthedocs.io/en/v0.17.0/docs/NODE_API/#trusted-records) for the full requirements.
 
 ```js
 import { lc } from 'licanius';

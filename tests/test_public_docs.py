@@ -165,3 +165,21 @@ def test_public_navigation_links_to_the_checked_release(project, monkeypatch, st
         prefix = f"/en/{stale_alias}/{stale_page}"
         with pytest.raises(ValueError, match=rf"{prefix} missing link to the 0\.4\.0 publication record"):
             checker.check_published_docs(project, verify_stable=True)
+
+
+def test_staged_npm_readme_does_not_change_public_package_checks(project):
+    site = "https://licanius.readthedocs.io/en/v0.17.0/"
+    (project / "README.md").write_text(f"[Documentation]({site})", encoding="utf-8")
+    npm = project / "npm/licanius"
+    npm.mkdir(parents=True)
+    (npm / "package.json").write_text(
+        json.dumps({"version": "0.4.0", "homepage": DOCS_BASE}), encoding="utf-8",
+    )
+    readme = npm / "README.md"
+    readme.write_text(f"[Arrow]({site}docs/NODE_API/#arrow)", encoding="utf-8")
+    assert checker.public_pages(project, local=True)[site + "docs/NODE_API/"] == {"arrow"}
+    with pytest.raises(ValueError, match="Expected a documentation link for v0.4.0"):
+        checker.public_pages(project)
+    readme.write_text(f"[Stale]({DOCS_BASE}docs/NODE_API/)", encoding="utf-8")
+    with pytest.raises(ValueError, match="Expected a documentation link for v0.17.0"):
+        checker.public_pages(project, local=True)

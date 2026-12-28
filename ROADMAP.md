@@ -9,7 +9,7 @@ search:
 
 **Published · [0.16.0](docs/releases/0.16.0.md#publication)** — Python and Node.js can author and exchange v1 contracts, validate and normalize records, columns, JSON and supported Arrow inputs, and request grouped diagnostics. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
-**Next planned release · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Implementation and release each require separate approval.
+**In development · [0.17](docs/phases/0.17.md)** — Arrow scalar and byte layouts. Release qualification and approval are pending.
 
 ## Release sequence
 
@@ -29,7 +29,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Use the [0.16.0 release evidence](docs/releases/0.16.0.md#qualification-matrix) as the baseline for the [0.17 order fixture](docs/phases/0.17.md#first-workflow). Retain the offset-based controls for comparison with proposed view layouts.
+Verify the [0.17 declarations and scope](docs/phases/0.17.md#proposed-declarations-and-scope). Replay the [six-row order fixture](docs/phases/0.17.md#first-workflow) with both offset widths against [0.16.0](docs/releases/0.16.0.md#qualification-matrix). Check [producer behavior](docs/phases/0.17.md#producer-and-transport-checks) for empty and sliced views on each supported transport.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -77,7 +77,7 @@ Require strict validation and deterministic reports on both bindings. Use immuta
 
 > **User story** As an Arrow pipeline engineer, I want to validate Float16, fixed-size binary and view-backed text or bytes in the producer's declared layouts so I can work directly with those buffers and request typed output from text views when needed.
 
-Follow the [0.17 phase plan](docs/phases/0.17.md) using the 15E route inventory. Add `Null`, `Float16`, `FixedSizeBinary`, `BinaryView`, and `Utf8View`. Collection layouts follow in 0.18. Keep the existing conversion grammar.
+Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `BinaryView` and `Utf8View`. Check these leaves directly and inside existing Struct and List layouts. Complete [strict validation](docs/phases/0.17.md#17a--strict-layout-checks) before [view conversion](docs/phases/0.17.md#17c--text-conversion-and-output), then qualify both under [17B](docs/phases/0.17.md#17b--installed-evidence). Collection layouts follow in 0.18.
 
 - Validate all-null arrays against the declared null policy, reuse applicable finite-value and numeric rules for Float16, and support applicable byte and text rules over fixed-stride and view buffers. Keep byte width and layout exact in strict schemas.
 - Validate `Utf8View` and `BinaryView` directly from inline and referenced buffers with the same logical rules as flat inputs. Extend the released Arrow text conversion API to explicitly declared `Utf8View` sources through the same checked view access, without repacking into an offset-based column. [Strict Arrow views](https://github.com/eddiethedean/licanius/issues/78) · [Utf8View conversion](https://github.com/eddiethedean/licanius/issues/81)
@@ -151,7 +151,7 @@ Extend the 0.20 checks to the canonical [`arrow.parquet.variant` extension](http
 | Phase | Installed workflow | Fixture handoff | Primary benchmark case |
 |---|---|---|---|
 | 0.16 | Author and exchange one order model, then validate and normalize equivalent records, columns, JSON and Arrow. | Frozen 0.15 fixtures, matched reports and typed offset-based outputs for 0.17. | Separate report-only scans, [normalization with explicit limits](docs/phases/0.16.md#benchmark-limits) and default-limit failures. Use 0.15 controls for existing routes. |
-| 0.17 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
+| 0.17 | Validate all five layouts and explicitly convert text views. | [Six-row order fixture](docs/phases/0.17.md#first-workflow), offset controls, scalar boundaries and malformed references. | [1M text views](docs/phases/0.17.md#measurements-and-handoff) from original input to report with 1,000 length failures. |
 | 0.18 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
 | 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
 | 0.20 | Check canonical extension metadata and values, including variable-shape tensors. | Valid and malformed extension metadata, shapes and encoded storage for 0.22 and qualification. | Variable-shape tensors to report, varying element counts at fixed row count. |

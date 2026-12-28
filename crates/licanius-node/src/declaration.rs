@@ -127,6 +127,10 @@ pub fn primitive(name: &str) -> Result<PrimitiveType> {
         "uint16" => UInt16,
         "uint32" => UInt32,
         "uint64" => UInt64,
+        "float16" => Float16,
+        "null" => Null,
+        "binaryview" => BinaryView,
+        "utf8view" => Utf8View,
         "float32" => Float32,
         "float64" => Float64,
         "bool" => Bool,
@@ -210,11 +214,17 @@ fn number(value: &Value, ty: PrimitiveType) -> Result<BoundValue> {
     if ty == Bool {
         return flag(value).map(BoundValue::Boolean);
     }
-    if matches!(ty, Float32 | Float64) {
+    if matches!(ty, Float16 | Float32 | Float64) {
         let entry = object(value)?;
         keys(entry, &["kind", "value"], &[])?;
         let bits = text(&entry["value"])?;
+        if ty == Float16 && tag(entry)? != "f16" {
+            return Err(schema("expected f16 literal"));
+        }
         let result = match tag(entry)? {
+            "f16" if ty == Float16 && bits.len() == 4 && hex_digits(bits) => {
+                half::f16::from_bits(u16::from_str_radix(bits, 16).unwrap()).to_f64()
+            }
             "f32" if bits.len() == 8 && hex_digits(bits) => {
                 f64::from(f32::from_bits(u32::from_str_radix(bits, 16).unwrap()))
             }

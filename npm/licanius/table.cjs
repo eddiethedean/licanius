@@ -1,5 +1,6 @@
 'use strict';
 
+const { isUtf8 } = require('node:buffer');
 const { readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { types } = require('node:util');
@@ -45,11 +46,11 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(budget) || budget > options.maxIpcBytes) throw exceeds('maxIpcBytes');
   };
   const boundedInteger = value => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff;
-  const known = new Set([Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
+  const known = new Set([Type.Null, Type.FixedSizeBinary, Type.Int, Type.Float, Type.Bool, Type.Binary, Type.Utf8, Type.LargeUtf8, Type.Struct, Type.List]);
   // These producer types can be described by the IPC schema writer.
   // They cannot supply values to the initial JS table validation route.
-  const metadataOnly = new Set([Type.Null, Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
-    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList, Type.FixedSizeBinary,
+  const metadataOnly = new Set([Type.Dictionary, Type.Date, Type.Time, Type.Timestamp,
+    Type.Duration, Type.Interval, Type.Decimal, Type.Map, Type.FixedSizeList,
     Type.LargeList, Type.LargeBinary, Type.BinaryView, Type.Utf8View, Type.Union]);
   const sameType = (actual, expected) => {
     if (actual === expected) return true;
@@ -116,7 +117,6 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     }
     if (type.typeId === Type.Float && type.precision !== Precision.SINGLE && type.precision !== Precision.DOUBLE) {
       if (type.precision !== Precision.HALF) throw unsupported();
-      readable = false;
     }
     charge(256 + align8(Buffer.byteLength(field.name) + 5));
     metadata(field.metadata);
@@ -174,7 +174,10 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     const kind = type.typeId;
     const viewType = kind === Type.BinaryView || kind === Type.Utf8View;
     if (viewType) {
-      for (const view of data.variadicBuffers) checkView(view);
+      for (const view of data.variadicBuffers) {
+        if (!types.isUint8Array(view)) throw malformed();
+        checkView(view);
+      }
     } else if (data.variadicBuffers.length) throw malformed();
     if (kind !== Type.Union && data.typeIds?.length) throw malformed();
     if (kind !== Type.Dictionary && data.dictionary) throw malformed();
@@ -182,21 +185,24 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1
       || data._nullCount > length) throw malformed();
     const bitmapBytes = Math.ceil((data.offset + length) / 8);
+    const checkedNulls = kind === Type.FixedSizeBinary || (kind === Type.Float && type.precision === Precision.HALF);
     if (kind !== Type.Null && kind !== Type.Union
-      && (data._nullCount > 0 || (data._nullCount === -1 && data.nullBitmap?.length))
+      && (data._nullCount > 0 || ((checkedNulls || data._nullCount === -1) && data.nullBitmap?.length))
       && (!types.isUint8Array(data.nullBitmap) || data.nullBitmap.byteLength < bitmapBytes)) throw malformed();
 
-    let nulls = 0;
+    // The writer trusts a cached zero and can omit a bitmap with real nulls.
+    let nulls = kind === Type.Null ? length : data._nullCount;
+    if (checkedNulls || (write && nulls === -1)) {
+      nulls = new arrow.Data(data.type, data.offset, length, -1, data).nullCount;
+      if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
+    }
+    if (kind === Type.Null && data._nullCount !== -1 && data._nullCount !== length) throw malformed();
     if (write) {
       // Each field can contribute one node and at most three buffer descriptors.
       charge(128);
-      // Arrow JS caches null counts on Data. Compute them on a private view.
-      nulls = data._nullCount === -1
-        ? new arrow.Data(data.type, data.offset, length, -1, data).nullCount
-        : data._nullCount;
       if (!boundedInteger(nulls) || nulls > length) throw malformed();
       // The writer pads the entire bitmap view, even for a one-row slice.
-      if (nulls) charge(align8(data.nullBitmap.byteLength));
+      if (nulls && kind !== Type.Null) charge(align8(data.nullBitmap.byteLength));
     }
 
     const children = type.children ?? [];
@@ -252,7 +258,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     else if (kind === Type.FixedSizeBinary) stride = type.byteWidth;
     else if (viewType) stride = 16;
     if (!boundedInteger(stride) || data.stride !== stride || values.length < length * stride) throw malformed();
-    if (write) charge(align8(length * values.BYTES_PER_ELEMENT));
+    if (write) charge(align8(length * stride * values.BYTES_PER_ELEMENT));
   }
 
   for (const batch of table.batches) {
@@ -278,8 +284,79 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     }
   }
 
+  // The IPC writer never sees these fields. Walk their already checked
+  // physical trees only after the original schema has matched.
+  function checkDiscarded(data) {
+    const { type, children, dictionary } = data;
+    const kind = type.typeId;
+    if (kind === Type.Dictionary) checkKeys(data);
+    else if (kind === Type.Union) checkUnion(data);
+    else if (kind === Type.BinaryView || kind === Type.Utf8View) checkViews(data);
+    for (const child of children) checkDiscarded(child);
+    if (dictionary) for (const chunk of dictionary.data) checkDiscarded(chunk);
+  }
+
+  // Arrow JS slices value views but retains the original bitmap.
+  function checkPresent(data, check) {
+    const { nullBitmap, length, offset } = data;
+    if (nullBitmap?.length && (!types.isUint8Array(nullBitmap)
+      || nullBitmap.byteLength < Math.ceil((offset + length) / 8))) throw malformed();
+    let nulls = 0;
+    for (let row = 0; row < length; row++) {
+      const bit = offset + row;
+      if (nullBitmap?.length && !(nullBitmap[bit >> 3] & (1 << (bit & 7)))) nulls++;
+      else check(row);
+    }
+    if (data._nullCount !== -1 && data._nullCount !== nulls) throw malformed();
+  }
+
+  function checkKeys(data) {
+    const { values, dictionary } = data;
+    // The vector caches its length. Its chunks hold the actual values.
+    const size = dictionary.data.reduce((sum, chunk) => sum + chunk.length, 0);
+    checkPresent(data, row => {
+      if (values[row] < 0 || values[row] >= size) throw malformed();
+    });
+  }
+
+  function checkUnion({ type, typeIds, valueOffsets, children, length }) {
+    const dense = type.mode !== UnionMode.Sparse;
+    const sizes = new Map(children.map((child, index) => [type.typeIds[index], child.length]));
+    for (let row = 0; row < length; row++) {
+      const slot = dense ? valueOffsets[row] : row;
+      // An undeclared type id has no size, so the comparison fails.
+      if (slot < 0 || !(slot < sizes.get(typeIds[row]))) throw malformed();
+    }
+  }
+
+  function checkViews(data) {
+    const { type: { typeId: kind }, values, variadicBuffers } = data;
+    const slots = new DataView(bufferOf.call(values), viewOffset.call(values), viewLength.call(values));
+    checkPresent(data, row => {
+      const slot = row * 16;
+      const size = slots.getInt32(slot, true);
+      if (size < 0) throw malformed();
+      let buffer = values;
+      let start = slot + 4;
+      if (size <= 12) {
+        for (let i = size; i < 12; i++) if (values[start + i] !== 0) throw malformed();
+      } else {
+        const index = slots.getInt32(slot + 8, true);
+        start = slots.getInt32(slot + 12, true);
+        if (index < 0 || index >= variadicBuffers.length || start < 0) throw malformed();
+        buffer = variadicBuffers[index];
+        if (start + size > viewLength.call(buffer)) throw malformed();
+        for (let i = 0; i < 4; i++) if (values[slot + 4 + i] !== buffer[start + i]) throw malformed();
+      }
+      if (kind === Type.Utf8View) {
+        const span = new Uint8Array(bufferOf.call(buffer), viewOffset.call(buffer) + start, size);
+        if (!isUtf8(span)) throw malformed();
+      }
+    });
+  }
+
   function copyData(data) {
-    return new arrow.Data(data.type, data.offset, data.length, data._nullCount, data,
+    return new arrow.Data(data.type, data.offset, data.length, data.type.typeId === Type.Null ? data.length : data._nullCount, data,
       data.children.map(copyData));
   }
   function write(schema, includeData, ceiling) {
@@ -310,6 +387,14 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   // metadata-only columns are ignored. Serialize only the remaining data.
   const check = validateIpc(write(table.schema, false, schemaBudget));
   if (check.stage !== 'data') return check;
+  for (const batch of table.batches) {
+    for (const [index, child] of batch.data.children.entries()) {
+      if (supported[index]) continue;
+      if (child instanceof arrow.Vector) {
+        for (const chunk of child.data) checkDiscarded(chunk);
+      } else checkDiscarded(child);
+    }
+  }
   const dataBudget = budget;
   charge(check.copiedIpcBytes);
   const report = validateIpc(write(table.schema.selectAt(projection), true, dataBudget));

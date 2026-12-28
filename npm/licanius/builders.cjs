@@ -58,12 +58,23 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       if (typeof value !== 'boolean') invalid('Expected a boolean');
       return value;
     }
-    if (kind === 'utf8' || kind === 'largeutf8') return ruleText(value);
-    if (kind === 'binary' || kind === 'largebinary') {
+    if (kind === 'utf8' || kind === 'largeutf8' || kind === 'utf8view') return ruleText(value);
+    if (['binary', 'largebinary', 'binaryview', 'fixedsizebinary'].includes(kind)) {
       if (!types.isUint8Array(value)) invalid('Expected binary data');
       const [offset, length, buffer] = bytes(value);
       if (length > 4096) invalid('Binary literal exceeds 4096 bytes');
       return { kind: 'binary', value: Buffer.from(buffer, offset, length).toString('hex') };
+    }
+    if (kind === 'float16') {
+      if (!Number.isFinite(value) || Math.abs(value) > 65504) invalid('Expected finite Float16');
+      // Normal and subnormal values are integer multiples of a power of two.
+      const magnitude = Math.abs(value);
+      const exponent = Math.max(-14, Math.floor(Math.log2(magnitude)));
+      const units = magnitude * 2 ** (10 - exponent);
+      if (!Number.isInteger(units)) invalid('Expected an exactly representable Float16');
+      const sign = value < 0 || Object.is(value, -0) ? 0x8000 : 0;
+      const bits = sign + (exponent + 14) * 1024 + units;
+      return { kind: 'f16', value: bits.toString(16).padStart(4, '0') };
     }
     if (kind === 'float32' || kind === 'float64') {
       const single = kind === 'float32';
@@ -223,9 +234,9 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       },
       jsonFormat: () => build({ ...state, format: 'json' }),
     };
-    const string = kind === 'utf8' || kind === 'largeutf8';
-    const binary = kind === 'binary' || kind === 'largebinary';
-    const scalar = kind !== 'struct' && kind !== 'list';
+    const string = kind === 'utf8' || kind === 'largeutf8' || kind === 'utf8view';
+    const binary = ['binary', 'largebinary', 'binaryview', 'fixedsizebinary'].includes(kind);
+    const scalar = kind !== 'struct' && kind !== 'list' && kind !== 'null';
     if (kind === 'struct' && !nullable && alias === null && !state.excluded && !state.format) {
       let cached;
       const encodeRoot = (...args) => encode(state, ...args);
@@ -242,7 +253,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       schema.validateRecords = (input, options) => schema.compile().validateRecords(input, options);
       schema.validateJson = (input, options) => schema.compile().validateJson(input, options);
     }
-    if (scalar && !string && !binary && !state.exact) {
+    if (scalar && !string && !binary && !state.exact && kind !== 'float16') {
       for (const [method, encoding, property] of [
         ['dictionary', 'dictionary', 'index_type'], ['runEnd', 'run_end', 'run_end_type'],
       ]) {
@@ -329,6 +340,14 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   for (const kind of ['int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float32', 'float64']) {
     lc[kind] = () => build({ kind });
   }
+  lc.nullType = () => build({ kind: 'null', arrow: true });
+  lc.float16 = () => build({ kind: 'float16', arrow: true });
+  lc.binaryView = () => build({ kind: 'binaryview', arrow: true });
+  lc.stringView = () => build({ kind: 'utf8view', arrow: true });
+  lc.fixedSizeBinary = width => {
+    if (!Number.isInteger(width) || width < 0 || width > 0x7fffffff) invalid('Invalid byte width');
+    return build({ kind: 'fixedsizebinary', arrow: true, parameters: { byte_width: integer(width) } });
+  };
   lc.boolean = () => build({ kind: 'bool' });
   lc.string = () => build({ kind: 'utf8' });
   lc.largeString = () => build({ kind: 'largeutf8', arrow: true });

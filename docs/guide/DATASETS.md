@@ -2,7 +2,7 @@
 
 Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp moving backward, or `GroupCount` and `GroupSum` to reconcile a run of rows with the same key. Licanius reads the rows in the order your producer supplies them. It never sorts the input.
 
-**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow.read` and call `validate`. Strict `normalize` runs the same ordered checks and returns a PyArrow table on success. Empty batches preserve state. A new call starts with no preceding value and no active group.
+**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow.read` and call `validate`. For supported output layouts, strict `normalize` runs the same ordered checks and returns a PyArrow table on success. Empty batches preserve state. A new call starts with no preceding value and no active group.
 
 ## Reconcile account events
 
@@ -82,7 +82,7 @@ The first two findings both belong to global row 2. Seeing account 8 closes acco
 
 | Rule | Supported operands | Check |
 |---|---|---|
-| `Monotonic` | Integers, finite Float32/64, dates, times, timestamps, durations and decimals | Nondecreasing order. Set `strict=True` to reject ties. Signed zeros compare equal. |
+| `Monotonic` | Integers, finite Float16, Float32 and Float64, dates, times, timestamps, durations and decimals | Nondecreasing order. Set `strict=True` to reject ties. Signed zeros compare equal. |
 | `SequenceStep` | Signed and unsigned fixed-width integers | The exact difference between adjacent values equals `step`, which defaults to 1. Zero and negative steps are valid. Integer wraparound fails a +1 check. |
 | `GroupCount` | One to eight distinct nonnullable keys | Count every row in a verified group, including rows with unrelated findings. |
 | `GroupSum` | Integers or Decimal32/64/128/256 | Compare the exact final sum. Negative terms can cancel earlier excesses. |
@@ -90,6 +90,35 @@ The first two findings both belong to global row 2. Seeing account 8 closes acco
 Use an exact tuple of up to 128 dataset declarations. Each `FieldRef` names one top-level, unencoded scalar by its Python field name. For `account: Annotated[lc.UInt64, lc.Alias("account.id")]`, write `lc.FieldRef("account")`; the reader still matches the `account.id` column. Nested and encoded siblings retain their usual validation. Other supported [predicates](PREDICATES.md) can run alongside dataset rules. Give each rule a unique ID across all scopes.
 
 Both group rules require an inclusive `lower`, `upper`, or both. Set both to the same value for equality. For decimal sums use integer coefficients at the field's scale. On a scale-2 column, `upper=lc.Coefficient(1250)` means 12.50. A group's bound can exceed the precision of one cell.
+
+### Check Float16 values in order
+
+`Monotonic` compares finite Float16 values across batches. The label in this example uses a UTF-8 view, so the scan's workspace depends on the backing buffers even though the rule only compares scores.
+
+```python
+import licanius as lc
+import pyarrow as pa
+
+
+class Sample(lc.arrow.Model):
+    score: lc.arrow.Float16
+    label: lc.arrow.Utf8View
+
+
+schema = Sample.compile(dataset_rules=(lc.Monotonic("ordered", lc.FieldRef("score")),))
+table = pa.table({
+    "score": pa.array([1.0, 0.5], type=pa.float16()),
+    "label": pa.array(["first", "second"], type=pa.string_view()),
+})
+reader = lc.arrow.read(table)
+estimate = reader.estimate_workspace(schema)
+assert estimate.estimate == "unknown"
+assert estimate.required_bytes is None and estimate.categories == ()
+report = reader.validate(schema)
+assert [(issue.row, issue.code) for issue in report.errors] == [(1, "not_monotonic")]
+```
+
+Use `validate` for schemas containing Null, Float16, fixed-size binary or either view layout. Even with correctly ordered values, `normalize` returns an unsupported report and no table for these layouts. For a view scan, set a workspace budget or keep the default and check `report.workspace.managed_bytes` after validation. [Workspace options](RESOURCES.md#workspace-options)
 
 ## When groups close
 

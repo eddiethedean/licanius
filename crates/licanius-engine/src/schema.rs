@@ -29,7 +29,7 @@ impl Storage {
             Self::Dictionary(_) => return Err("dictionary keys require an integer type"),
             Self::RunEnd(_) => return Err("run ends require Int16, Int32 or Int64"),
         }
-        if primitive.is_variable() && self != Self::Flat {
+        if (primitive.is_variable() || primitive.arrow_only()) && self != Self::Flat {
             return Err("variable-width value types require flat Arrow storage");
         }
         Ok(())
@@ -178,7 +178,11 @@ impl<P: Copy + Into<ScalarType>, R: From<ScalarRules> + AsMut<ScalarRules>> Scal
             }
         }
         for field in &mut fields {
-            if field.primitive.into().is_variable() {
+            let ty = field.primitive.into();
+            if matches!(ty, ScalarType::FixedSizeBinary(width) if width < 0) {
+                return Err("fixed binary width must be nonnegative".into());
+            }
+            if ty.is_variable() || ty == ScalarType::Null {
                 if field.lower.is_some()
                     || field.upper.is_some()
                     || field.rules != FieldRules::default()
@@ -314,6 +318,10 @@ fn checked_operand(primitive: ScalarType, value: BoundValue) -> Option<BoundValu
         (ScalarType::Int16, BoundValue::Signed(v)) => i16::try_from(v).is_ok(),
         (ScalarType::Int32, BoundValue::Signed(v)) => i32::try_from(v).is_ok(),
         (ScalarType::Int64, BoundValue::Signed(_)) => true,
+        (ScalarType::Float16, v) if !matches!(v, BoundValue::Boolean(_)) => {
+            let v = bound_as_float(v);
+            v.is_finite() && half::f16::from_f64(v).to_f64() == v
+        }
         (ScalarType::Float32, BoundValue::Float(v)) => v.is_finite() && (v as f32) as f64 == v,
         (ScalarType::Float32, BoundValue::Integer(v)) => (v as f32) as u128 == v as u128,
         (ScalarType::Float32, BoundValue::Signed(v)) => (v as f32) as i128 == v as i128,
@@ -324,7 +332,9 @@ fn checked_operand(primitive: ScalarType, value: BoundValue) -> Option<BoundValu
         _ => false,
     };
     representable.then(|| match primitive {
-        ScalarType::Float32 | ScalarType::Float64 => BoundValue::Float(bound_as_float(value)),
+        ScalarType::Float16 | ScalarType::Float32 | ScalarType::Float64 => {
+            BoundValue::Float(bound_as_float(value))
+        }
         _ => value,
     })
 }
@@ -552,6 +562,27 @@ fn effective_range(
         ScalarType::Int16 => integer_range!(i16, Signed),
         ScalarType::Int32 => integer_range!(i32, Signed),
         ScalarType::Int64 => integer_range!(i64, Signed),
+        ScalarType::Float16 => {
+            let endpoint = |bound: Bound, lower: bool| {
+                let v = bound_as_float(bound.value);
+                if bound.inclusive {
+                    return v;
+                }
+                // Finite binary16 magnitudes are ordered by their bit pattern.
+                let bits = half::f16::from_f64(v).to_bits();
+                let next = if v == 0.0 {
+                    if lower { 1 } else { 0x8001 }
+                } else if lower == (v > 0.0) {
+                    bits + 1
+                } else {
+                    bits - 1
+                };
+                half::f16::from_bits(next).to_f64()
+            };
+            let lo = field.lower.map_or(-65504., |b| endpoint(b, true));
+            let hi = field.upper.map_or(65504., |b| endpoint(b, false));
+            (lo <= hi).then_some((BoundValue::Float(lo), BoundValue::Float(hi)))
+        }
         ScalarType::Float32 => float_range!(f32),
         ScalarType::Float64 => float_range!(f64),
         ScalarType::Bool if field.lower.is_none() && field.upper.is_none() => {
@@ -607,6 +638,17 @@ pub fn check_scalar_without_membership(
                 } else {
                     check_float(value, field.lower, field.upper, field.rules)
                 }
+            }
+        }
+        (ScalarType::Float16, ScalarValue::Float(value)) => {
+            if !value.is_finite() {
+                Some(ErrorCode::NonFinite)
+            } else if value.abs() > half::f16::MAX.to_f64() {
+                Some(ErrorCode::OutOfRange)
+            } else if half::f16::from_f64(value).to_f64().to_bits() != value.to_bits() {
+                Some(ErrorCode::PrecisionLoss)
+            } else {
+                check_float(value, field.lower, field.upper, field.rules)
             }
         }
         (ScalarType::Float64, ScalarValue::Float(value)) => {

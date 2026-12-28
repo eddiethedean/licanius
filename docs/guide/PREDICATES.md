@@ -126,10 +126,10 @@ The schema's scalar types and input layouts still determine which routes you can
 
 Install both extras to run all four Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
 
-For 0.16.0 use the [matching packages](../releases/0.16.0.md#python).
+For 0.17.0 use the [matching packages](../releases/0.17.0.md#python).
 
 ```sh
-python -m pip install --only-binary=:all: "licanius[arrow,json]==0.16.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.17.0" "pyarrow==23.0.1"
 ```
 
 This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, Python columns, JSON and an Arrow stream report the same findings at every cap.

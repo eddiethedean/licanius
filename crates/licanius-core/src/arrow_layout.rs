@@ -22,6 +22,13 @@ macro_rules! scalar_views {
     ($($primitive:ident, $array:ty, $native:ty, $variant:ident, $converted:ty;)+) => {
         pub(crate) enum Values<'a> {
             $($primitive(&'a [$native]),)+
+            Null,
+            Half(&'a arrow_array::Float16Array),
+            Fixed(&'a arrow_array::FixedSizeBinaryArray),
+            // Native Arrow arrays already own and validate their backing buffers.
+            Utf8View(&'a arrow_array::StringViewArray),
+            BinaryView(&'a arrow_array::BinaryViewArray),
+            ImportedView(&'a arrow_array::FixedSizeBinaryArray),
             Bool(&'a BooleanArray),
             Utf8(&'a StringArray),
             LargeUtf8(&'a LargeStringArray),
@@ -36,6 +43,14 @@ macro_rules! scalar_views {
                     $(PrimitiveType::$primitive => Self::$primitive(
                         array.as_any().downcast_ref::<$array>().ok_or_else(err)?.values(),
                     ),)+
+                    PrimitiveType::Null => Self::Null,
+                    PrimitiveType::Float16 => Self::Half(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::FixedSizeBinary(_) => Self::Fixed(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::BinaryView | PrimitiveType::Utf8View
+                        if array.data_type() == &arrow_schema::DataType::FixedSizeBinary(16) =>
+                        Self::ImportedView(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::Utf8View => Self::Utf8View(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::BinaryView => Self::BinaryView(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Bool => Self::Bool(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Utf8 if array.data_type() == &arrow_schema::DataType::Binary =>
                         Self::Binary(array.as_any().downcast_ref().ok_or_else(err)?),
@@ -52,6 +67,7 @@ macro_rules! scalar_views {
             pub(crate) fn scalar(&self, index: usize) -> ScalarValue {
                 match self {
                     $(Self::$primitive(values) => ScalarValue::$variant(values[index] as $converted),)+
+                    Self::Half(values) => ScalarValue::Float(values.value(index).to_f64()),
                     Self::Bool(values) => ScalarValue::Boolean(values.value(index)),
                     _ => unreachable!("fixed-width scalar view required"),
                 }
@@ -98,8 +114,11 @@ impl<'a> ScalarView<'a> {
         field: CompiledField<'_>,
         index: usize,
         scratch: &mut PatternScratch,
+        buffers: Option<&[arrow_buffer::Buffer]>,
     ) -> Result<Option<ErrorCode>, CoreError> {
-        if self.nulls.is_some_and(|nulls| nulls.is_null(index)) {
+        if matches!(self.values, Values::Null)
+            || self.nulls.is_some_and(|nulls| nulls.is_null(index))
+        {
             return Ok((!field.spec().nullable).then_some(ErrorCode::NullNotAllowed));
         }
         let rules = field.scalar_rules();
@@ -117,6 +136,12 @@ impl<'a> ScalarView<'a> {
             }
         };
         match &self.values {
+            Values::Fixed(values) => check_bytes(values.value(index), scratch),
+            Values::Utf8View(values) => check_text(values.value(index), scratch),
+            Values::BinaryView(values) => check_bytes(values.value(index), scratch),
+            Values::ImportedView(values) => {
+                check_bytes(crate::byte_views::value(values, index, buffers)?, scratch)
+            }
             Values::Utf8(values) => check_text(values.value(index), scratch),
             Values::LargeUtf8(values) => check_text(values.value(index), scratch),
             Values::Binary(values) => check_bytes(values.value(index), scratch),

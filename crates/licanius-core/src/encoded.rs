@@ -66,13 +66,15 @@ impl Accumulator {
         field: CompiledField<'_>,
         index: usize,
         rows: Range<usize>,
+        buffers: Option<&[arrow_buffer::Buffer]>,
     ) -> Result<(), CoreError> {
         let needs_utf8 = field.spec().primitive.is_text()
             && matches!(
                 array.data_type(),
                 arrow_schema::DataType::Binary | arrow_schema::DataType::LargeBinary
             );
-        if !needs_utf8
+        if !field.spec().primitive.arrow_only()
+            && !needs_utf8
             && field.scalar_rules().is_none()
             && (field.spec().nullable || array.null_count() == 0)
         {
@@ -84,7 +86,7 @@ impl Accumulator {
         let result = self.scan_key_outcomes(
             index,
             rows.map(|row| {
-                view.extended_code(field, row, &mut scratch)
+                view.extended_code(field, row, &mut scratch, buffers)
                     .map(|code| (row, code))
             }),
         );

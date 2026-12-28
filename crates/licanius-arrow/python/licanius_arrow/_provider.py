@@ -14,6 +14,7 @@ NativeUnsupportedInputError = _native.NativeUnsupportedInputError
 schema_probe = _native.schema_probe
 NativeMemoryBudgetError = _native.NativeMemoryBudgetError
 NativeProducerError = _native.NativeProducerError
+check_ignored_views = _native.check_ignored_views
 own_schema = _native.own_schema
 open_raw_array = _native.open_raw_array
 open_raw_stream = _native.open_raw_stream

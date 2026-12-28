@@ -43,7 +43,7 @@ def phase16(target: Path) -> None:
 
     (target / "phase16-order.json").write_bytes(lc.export_contract(Order.compile()))
     ids = ["9007199254740992", "9007199254740993", "0", "18446744073709551616", "bad"]
-    for width, dtype in (("Utf8", pa.string()), ("LargeUtf8", pa.large_string())):
+    for width, dtype in (("Utf8", pa.string()), ("LargeUtf8", pa.large_string()), ("Utf8View", pa.string_view())):
         for label, data in (
             ("orders", {"order_id": ids}),
             ("orders-pass", {"order_id": ids[:2]}),
@@ -60,6 +60,144 @@ def phase16(target: Path) -> None:
                 writer.write_batch(batch.slice(0, split))
                 writer.write_batch(batch.slice(split, 0))
                 writer.write_batch(batch.slice(split))
+
+
+def phase17(target: Path) -> None:
+    """Build IPC directly with PyArrow, including slots the decoder must skip."""
+    import struct
+
+    root = Path(__file__).resolve().parents[2]
+    reference = (root / "docs/phases/fixtures/0.16.0-order.contract.json").read_bytes()
+    assert sha256(reference).hexdigest() == "362a8f35f1ecc0ac388fefc1885ab835669cab10f24f890b87439cd68ff7d8ea"
+    (target / "phase17-reference.json").write_bytes(reference)
+    (target / "phase17-scalars.json").write_bytes((root / "tests/fixtures/phase17-scalars.json").read_bytes())
+
+    def write(label, *batches):
+        with pa.ipc.new_stream(str(target / f"phase17-{label}.arrow"), batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+
+    strings = ["123456789012", "1234567890123", "9007199254740993", "0", "18446744073709551616", "bad"]
+    values = pa.array(strings, pa.string_view())
+    data = pa.record_batch({"order_id": values})
+    first = data.slice(0, 3)
+    extra = pa.array(["abcdefghijklm", "abc"], pa.string_view())
+    for label, column in {
+        "large-list": pa.LargeListArray.from_arrays([0, 1, 2], extra),
+        "fixed-list": pa.FixedSizeListArray.from_arrays(extra, 1),
+        "list-view": pa.ListViewArray.from_arrays([0, 1], [1, 1], extra),
+        "large-list-view": pa.LargeListViewArray.from_arrays([0, 1], [1, 1], extra),
+        "map": pa.MapArray.from_arrays([0, 1, 2], ["a", "b"], extra),
+        "runs": pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], pa.int16()), extra),
+        "union": pa.UnionArray.from_sparse(pa.array([5, 5], pa.int8()), [extra], type_codes=[5]),
+    }.items():
+        batch = pa.record_batch({"ignored": column, "score": pa.array([1, 0], pa.int32()), "title": extra})
+        batch.validate(full=True)
+        write("ignored-" + label, batch)
+    for label, kind, code in [("list-view", pa.list_view, "i"), ("large-list-view", pa.large_list_view, "q")]:
+        for defect, start, size in [("offset", -1, 1), ("size", 0, -1), ("range", 1, 2)]:
+            column = pa.Array.from_buffers(kind(extra.type), 2, [
+                None, pa.py_buffer(struct.pack("<2" + code, 0, start)),
+                pa.py_buffer(struct.pack("<2" + code, 1, size)),
+            ], children=[extra])
+            batch = pa.record_batch({"ignored": column, "score": pa.array([1, 1], pa.int32())})
+            write("ignored-" + label + "-" + defect, batch)
+    for width, end_type in [(2, pa.int16()), (4, pa.int32()), (8, pa.int64())]:
+        runs = pa.RunEndEncodedArray.from_arrays(pa.array([2, 4], end_type), extra)
+        batch = pa.record_batch({"ignored": runs, "score": pa.array([1, 2, 3, 4], pa.int32())})
+        batch.validate(full=True)
+        write(f"ignored-runs-{width}", batch)
+        write(f"ignored-runs-sliced-{width}", batch.slice(1, 2))
+    scores = pa.array([1, 2, 3], pa.int32())
+
+    def ignore(label, column):
+        write("ignored-" + label, pa.record_batch({"ignored": column, "score": scores}))
+
+    for label, keys, bitmap in [("valid", (0, 1, 0), 7), ("masked", (0, 9, 1), 5),
+                                ("high", (0, 1, 2), 7), ("negative", (0, -1, 1), 7)]:
+        for width, kind, code in [(8, pa.int8(), "b"), (16, pa.int16(), "h"),
+                                  (32, pa.int32(), "i"), (64, pa.int64(), "q")]:
+            indices = pa.Array.from_buffers(kind, 3, [
+                pa.py_buffer(bytes([bitmap])), pa.py_buffer(struct.pack("<3" + code, *keys))])
+            ignore(f"dictionary-{label}-{width}", pa.DictionaryArray.from_arrays(indices, extra, safe=False))
+    union = pa.dense_union([pa.field("t", extra.type), pa.field("n", pa.int32())], [5, 7])
+    for label, ids, offsets in [("valid", (5, 7, 5), (0, 0, 1)), ("high", (5, 7, 5), (0, 0, 2)),
+                                ("negative", (5, 7, 5), (-1, 0, 1)), ("id", (5, 6, 5), (0, 0, 1))]:
+        ignore("dense-" + label, pa.Array.from_buffers(union, 3, [
+            None, pa.py_buffer(struct.pack("<3b", *ids)), pa.py_buffer(struct.pack("<3i", *offsets)),
+        ], children=[extra, pa.array([1], pa.int32())]))
+    children = [pa.array(["abcdefghijklm", "abc", "d"], pa.string_view()), scores]
+    sparse = pa.sparse_union([pa.field("t", extra.type), pa.field("n", pa.int32())], [5, 7])
+    for label, ids in [("valid", (5, 7, 5)), ("id", (5, 6, 5))]:
+        ignore("sparse-" + label, pa.Array.from_buffers(
+            sparse, 3, [None, pa.py_buffer(struct.pack("<3b", *ids))], children=children))
+    # The second batch needs the values added by a delta or a replacement.
+    grown = [pa.record_batch({
+        "ignored": pa.DictionaryArray.from_arrays(pa.array(keys, pa.int8()), pa.array(words)),
+        "score": scores,
+    }) for keys, words in [([0, 1, 0], ["a", "b"]), ([0, 2, 1], ["a", "b", "c"])]]
+    for label, deltas in [("delta", True), ("replacement", False)]:
+        options = pa.ipc.IpcWriteOptions(emit_dictionary_deltas=deltas)
+        with pa.ipc.new_stream(str(target / f"phase17-ignored-dictionary-{label}.arrow"),
+                               grown[0].schema, options=options) as writer:
+            for batch in grown:
+                writer.write_batch(batch)
+    delta_path = target / "phase17-ignored-dictionary-delta.arrow"
+    frames = list(pa.ipc.MessageReader.open_stream(pa.py_buffer(delta_path.read_bytes())))
+    assert [frame.type for frame in frames] == ["schema", "dictionary", "record batch", "dictionary", "record batch"]
+    (target / "phase17-ignored-dictionary-orphan-delta.arrow").write_bytes(
+        b"".join(frames[index].serialize().to_pybytes() for index in (0, 3, 4)) + bytes.fromhex("ffffffff00000000")
+    )
+    shrunk = pa.DictionaryArray.from_arrays(pa.array([0, 1, 0], pa.int8()), pa.array(["a"]), safe=False)
+    write("ignored-dictionary-shrunk", grown[0], pa.record_batch({"ignored": shrunk, "score": scores}))
+    write("runs-before-view", pa.record_batch({
+        "runs": pa.RunEndEncodedArray.from_arrays(pa.array([6], pa.int16()), pa.array([1], pa.int32())),
+        "order_id": values,
+    }))
+    write("first", first)
+    write("split", first, data.slice(3))
+    write("empty", first, data.slice(0, 0), data.slice(3))
+    write("late", first, data.slice(3, 1), pa.record_batch({"order_id": pa.array(strings[4:], pa.string_view())}))
+    late = target / "phase17-late.arrow"
+    raw = bytearray(late.read_bytes())
+    slot = struct.pack("<i4sii", 20, b"1844", 0, 0)
+    assert raw.count(slot) == 1
+    raw[raw.index(slot) + 12] = 1
+    late.write_bytes(raw)
+    write("scalars", pa.record_batch({
+        "absent": pa.nulls(3),
+        "half": pa.array([-0., -1., float("inf")], pa.float16()),
+        "code": pa.array([b"AB", b"A\0", None], pa.binary(2)),
+        "blob": pa.array([b"", b"\0\xff" * 6, b"x" * 13], pa.binary_view()),
+        "title": pa.array(["é" * 6, "é" * 6 + "x", "ok"], pa.string_view()),
+    }))
+    span = b"1" * 13
+    slot = struct.pack("<i4sii", 13, span[:4], 0, 0)
+    items = pa.Array.from_buffers(pa.string_view(), 2, [None, pa.py_buffer(slot * 2), pa.py_buffer(span)])
+    # Different variadic counts, a nonzero buffer index, and a trailing scalar.
+    second = struct.pack("<i4sii", 13, b"2222", 1, 1)
+    multi = pa.Array.from_buffers(pa.string_view(), 2, [
+        None, pa.py_buffer(slot + second), pa.py_buffer(span), pa.py_buffer(b"_" + b"2" * 13),
+    ])
+    write("counts", pa.record_batch({
+        "discard": items, "order_id": multi, "score": pa.array([1, 0], pa.int32()),
+    }))
+    write("items", pa.record_batch({"items": pa.ListArray.from_arrays([0, 2], items)}))
+    for name, kind in [("text", pa.string_view()), ("bytes", pa.binary_view())]:
+        for label, second in [
+            ("control", struct.pack("<i12s", 1, b"2")),
+            ("padding", struct.pack("<i12s", 1, b"2\1")),
+            ("span", struct.pack("<i4sii", 13, span[:4], 0, 1)),
+            ("utf8", struct.pack("<i12s", 1, b"\xff")),
+        ]:
+            slots = struct.pack("<i12s", 1, b"1") + second
+            for bits in (1, 3):
+                column = pa.Array.from_buffers(kind, 2, [
+                    pa.py_buffer(bytes([bits])), pa.py_buffer(slots), pa.py_buffer(span),
+                ])
+                key = f"{name}-{label}-{bits}"
+                write(key, pa.record_batch({"x": column}))
+                assert slots in (target / f"phase17-{key}.arrow").read_bytes()
 
 
 def original(path: Path, target: Path) -> None:
@@ -81,14 +219,15 @@ def fixed(data_type, values, width):
     return pa.Array.from_buffers(data_type, len(values), [None, pa.py_buffer(content)])
 
 
-def guide_contract(target: Path) -> None:
-    """Run the documented Python exporter separately from the archived 14B order."""
-    guide = Path(__file__).resolve().parents[2] / "docs/guide/CONTRACTS.md"
-    exporter = re.search(r"^```python\n(.*?)^```", guide.read_text(encoding="utf-8"), re.M | re.S)
-    assert exporter
-    output = target / "guide"
-    output.mkdir(exist_ok=True)
-    subprocess.run([sys.executable, "-I", "-c", exporter[1]], cwd=output, check=True)
+def guide_examples(target: Path) -> None:
+    """Generate Node example inputs, keeping the archived 14B contract intact."""
+    guides = Path(__file__).resolve().parents[2] / "docs/guide"
+    for name, output in (("CONTRACTS.md", target / "guide"), ("NODE.md", target)):
+        page = (guides / name).read_text(encoding="utf-8")
+        exporter = re.search(r"^```python\n(.*?)^```", page, re.M | re.S)
+        assert exporter, name
+        output.mkdir(exist_ok=True)
+        subprocess.run([sys.executable, "-I", "-c", exporter[1]], cwd=output, check=True)
 
 
 def loader_cases(target: Path) -> None:
@@ -376,5 +515,6 @@ if __name__ == "__main__":
     original(args.archive, args.out)
     extra(args.out)
     phase16(args.out)
+    phase17(args.out)
     loader_cases(args.out)
-    guide_contract(args.out)
+    guide_examples(args.out)

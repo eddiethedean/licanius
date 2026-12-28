@@ -1,7 +1,7 @@
 //! Scan conversion columns in row order, keeping the same bounded report.
 use std::ops::Range;
 
-use arrow_array::{Array, BinaryArray, LargeBinaryArray, RecordBatch};
+use arrow_array::{Array, BinaryArray, LargeBinaryArray};
 
 use crate::arrow_layout::ScalarView;
 use crate::exact::ExactArrowView;
@@ -21,11 +21,25 @@ pub(crate) fn validate_utf8(bytes: &[u8]) -> Result<&str, CoreError> {
         .map_err(|_| CoreError::BatchSchema("invalid UTF-8 in a present Arrow string"))
 }
 
-pub fn text_at(array: &dyn Array, row: usize) -> Result<&str, CoreError> {
+pub fn text_at<'a>(
+    array: &'a dyn Array,
+    row: usize,
+    buffers: Option<&'a [arrow_buffer::Buffer]>,
+) -> Result<&'a str, CoreError> {
     let data = if let Some(array) = array.as_any().downcast_ref::<BinaryArray>() {
         array.value(row)
     } else if let Some(array) = array.as_any().downcast_ref::<LargeBinaryArray>() {
         array.value(row)
+    } else if let Some(array) = array
+        .as_any()
+        .downcast_ref::<arrow_array::StringViewArray>()
+    {
+        return Ok(array.value(row));
+    } else if let Some(slots) = array
+        .as_any()
+        .downcast_ref::<arrow_array::FixedSizeBinaryArray>()
+    {
+        crate::byte_views::value(slots, row, buffers)?
     } else {
         return Err(CoreError::BatchSchema(
             "expected borrowed Arrow text offsets",
@@ -39,6 +53,7 @@ pub fn converted_value(
     field: usize,
     array: &dyn Array,
     row: usize,
+    buffers: Option<&[arrow_buffer::Buffer]>,
 ) -> Result<Result<Option<Converted>, ErrorCode>, CoreError> {
     let compiled = schema.field(field).expect("validated field index");
     if array.is_null(row) {
@@ -48,13 +63,13 @@ pub fn converted_value(
             Err(ErrorCode::NullNotAllowed)
         });
     }
-    let token = text_at(array, row)?;
+    let token = text_at(array, row, buffers)?;
     Ok(convert_text(token, compiled, schema.exact_rules(field), false).map(Some))
 }
 
 pub(super) fn scan(
     schema: &CompiledSchema,
-    batch: &RecordBatch,
+    batch: crate::byte_views::ScanBatch<'_>,
     mapped: &[Option<PrimitiveType>],
     rows: Range<usize>,
     acc: &mut Accumulator,
@@ -63,14 +78,25 @@ pub(super) fn scan(
         for (index, array) in batch.columns().iter().enumerate() {
             let field = schema.field(index).expect("validated field index");
             let finding = if mapped[index].is_some() {
-                converted_value(schema, index, array.as_ref(), row)?
-                    .err()
-                    .map(Into::into)
+                converted_value(
+                    schema,
+                    index,
+                    array.as_ref(),
+                    row,
+                    batch.views.get(array.as_ref()),
+                )?
+                .err()
+                .map(Into::into)
             } else if let Some(exact) = schema.exact_rules(index) {
                 ExactArrowView::new(array.as_ref(), exact, field.spec().nullable)?.check(row)
             } else {
                 ScalarView::new(array.as_ref(), field.spec().primitive)?
-                    .extended_code(field, row, &mut acc.pattern_scratch)?
+                    .extended_code(
+                        field,
+                        row,
+                        &mut acc.pattern_scratch,
+                        batch.views.get(array.as_ref()),
+                    )?
                     .map(Into::into)
             };
             if let Some(finding) = finding {

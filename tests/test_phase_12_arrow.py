@@ -372,3 +372,47 @@ def test_text_plan_rejects_partial_output_limits_before_export(limit):
     plan = _plan(Order.compile()._wire("direct").description)
     with pytest.raises(ValueError, match="requires both"):
         plan.arrow_text(Source(), text_sources={"qty": "Utf8"}, **{limit: 1024})
+
+
+class ViewStream(Stream):
+    """C Data view descriptors and a trailing size vector without PyArrow."""
+
+    def schema(self):
+        return super().schema(b"vu")
+
+    def array(self, values):
+        import struct
+
+        text = b"1234567890123"
+        slots = self.string(struct.pack("<i4sii", 13, text[:4], 0, 0) + struct.pack("<i12s", 1, values))
+        sizes = self.hold((c.c_int64 * 1)(len(text)))
+        pointers = self.hold((c.c_void_p * 4)(None, slots, self.string(text), c.addressof(sizes)))
+        column = self.hold(_CArrowArray(
+            length=2, n_buffers=4, buffers=c.addressof(pointers),
+            release=self.release(_CArrowArray, "column"),
+        ))
+        return self.root_array(column, 2)
+
+
+def test_view_stream_conversion_budget_and_release():
+    mapping = {"qty": lca.Utf8View}
+    reader = lc.arrow.read(None, text_sources=mapping)
+    estimate = reader.estimate_workspace(Order, coerce=True)
+    assert (estimate.estimate, estimate.required_bytes, estimate.categories) == ("unknown", None, ())
+    # The fixed portion is still reserved before requesting a C export.
+    budget = lc.arrow.read(None, text_sources={"qty": lc.Utf8}).estimate_workspace(
+        Order, coerce=True).required_bytes
+    source = ViewStream([b"0", b"1"])
+    with pytest.raises(lc.MemoryBudgetError):
+        lc.arrow.read(source, text_sources=mapping).validate(
+            Order, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=budget - 1))
+    assert not source.exports
+    report = lc.arrow.read(source, text_sources=mapping).validate(
+        Order, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=budget))
+    assert report.rows_examined == 4 and [(e.row, e.code) for e in report.errors] == [(1, "lower_bound")]
+    assert source.releases == {"stream": 1, "batch": 2, "column": 2, "schema": 1, "field_schema": 1}
+    bad = ViewStream([b"0", b"1\1"])
+    with pytest.raises(lc.UnsupportedInputError):
+        lc.arrow.read(bad, text_sources=mapping).validate(
+            Order, coerce=True, options=lc.ValidationOptions(max_errors=1))
+    assert bad.releases == source.releases

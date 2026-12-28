@@ -69,6 +69,14 @@ fn scalar_types_map_to_exact_arrow_types() {
         (PrimitiveType::Int16, DataType::Int16),
         (PrimitiveType::Int32, DataType::Int32),
         (PrimitiveType::Int64, DataType::Int64),
+        (PrimitiveType::Null, DataType::Null),
+        (PrimitiveType::Float16, DataType::Float16),
+        (
+            PrimitiveType::FixedSizeBinary(2),
+            DataType::FixedSizeBinary(2),
+        ),
+        (PrimitiveType::BinaryView, DataType::BinaryView),
+        (PrimitiveType::Utf8View, DataType::Utf8View),
         (PrimitiveType::Float32, DataType::Float32),
         (PrimitiveType::Float64, DataType::Float64),
         (PrimitiveType::Bool, DataType::Boolean),
@@ -88,6 +96,11 @@ fn scalar_types_map_to_exact_arrow_types() {
                 PrimitiveType::Int16 => "Int16",
                 PrimitiveType::Int32 => "Int32",
                 PrimitiveType::Int64 => "Int64",
+                PrimitiveType::Null => "Null",
+                PrimitiveType::Float16 => "Float16",
+                PrimitiveType::FixedSizeBinary(_) => "FixedSizeBinary:2",
+                PrimitiveType::BinaryView => "BinaryView",
+                PrimitiveType::Utf8View => "Utf8View",
                 PrimitiveType::Float32 => "Float32",
                 PrimitiveType::Float64 => "Float64",
                 PrimitiveType::Bool => "Bool",
@@ -503,4 +516,76 @@ fn rejected_spellings_are_counted_exactly_at_every_cap() {
             ),
         ]
     );
+}
+
+#[test]
+fn native_arrow_views_validate_sliced_inline_and_referenced_values() {
+    use arrow_array::{BinaryViewArray, StringViewArray};
+    let rules = || {
+        Some(ScalarRuleDeclaration {
+            length: LengthLimits {
+                min: None,
+                max: Some(12),
+            },
+            ..Default::default()
+        })
+    };
+    let schema = CompiledSchema::with_scalar_rules(
+        vec![
+            field("text", PrimitiveType::Utf8View, true, None, None),
+            field("bytes", PrimitiveType::BinaryView, false, None, None),
+        ],
+        vec![],
+        vec![rules(), rules()],
+    )
+    .unwrap();
+    let text = StringViewArray::from(vec![
+        Some("skip"),
+        Some("ééééééé"),
+        None,
+        Some("1234567890123"),
+    ]);
+    let bytes = BinaryViewArray::from(vec![
+        Some(&b"skip"[..]),
+        Some(&b"\xff123456789012"[..]),
+        None,
+        Some(&b"123456789012"[..]),
+    ]);
+    let batch = RecordBatch::try_from_iter([
+        ("text", Arc::new(text) as ArrayRef),
+        ("bytes", Arc::new(bytes) as ArrayRef),
+    ])
+    .unwrap()
+    .slice(1, 3);
+    let (mut run, _) = ArrowExecution::try_new(&schema, 4, 1, true, 1024 * 1024).unwrap();
+    run.add_batch(&batch).unwrap();
+    let report = run.finish().unwrap();
+    assert_eq!((report.rows_examined, report.error_count), (3, 3));
+    assert_eq!(
+        report
+            .samples
+            .iter()
+            .map(|s| (s.row, s.field_index, s.code))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, 1, ErrorCode::MaxLength),
+            (1, 1, ErrorCode::NullNotAllowed),
+            (2, 0, ErrorCode::MaxLength),
+        ]
+    );
+}
+
+#[test]
+fn fixed_binary_rejects_negative_width_without_rules() {
+    let compile = |width| {
+        CompiledSchema::new(vec![field(
+            "x",
+            PrimitiveType::FixedSizeBinary(width),
+            false,
+            None,
+            None,
+        )])
+    };
+    assert!(compile(-1).is_err());
+    assert!(compile(0).is_ok());
 }

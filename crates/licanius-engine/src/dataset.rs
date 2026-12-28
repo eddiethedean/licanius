@@ -142,7 +142,7 @@ impl Field {
                 Int16 => integer!(i16),
                 Int32 => integer!(i32),
                 Int64 => integer!(i64),
-                Float32 | Float64 => Domain::Float,
+                Float16 | Float32 | Float64 => Domain::Float,
                 _ => return Err("unsupported dataset operand type"),
             }
         };
