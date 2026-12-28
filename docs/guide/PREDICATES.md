@@ -67,7 +67,7 @@ An ordinary field finding has `rule_id=None`. A row predicate finding has `path=
 ## Declare paths and expressions
 
 - `FieldRef(*segments)` takes Python field names, so a rule does not change when an alias does. `FieldRef("ordered")` names the field read from `"qty.ordered"` and `FieldRef("approval", "limit")` is a two-segment path.
-- A `RowPredicate(rule_id, expression)` resolves each operand from the row root through struct fields. An `ItemPredicate(rule_id, scope, expression)` takes a `FieldRef` from the row root to a standard list of structs. Its expression resolves from the current item. A rule cannot cross a second list boundary, compare different items or lists, or refer back to its parent.
+- A `RowPredicate(rule_id, expression)` resolves each operand from the row root through struct fields. An `ItemPredicate(rule_id, scope, expression)` takes a `FieldRef` from the row root to a list of structs. Its expression resolves from the current item. A rule cannot cross a second list boundary, compare different items or lists, or refer back to its parent.
 - `Compare(left, op, right)` takes two field references. Numeric, temporal, duration and decimal operands support `==`, `!=`, `<`, `<=`, `>` and `>=`. Boolean, text, binary and calendar interval operands support `==` and `!=`. An expression can use `AllOf` or `AnyOf` with two or more children, or `Not` with one. For literal bounds use [schema constraints](SCHEMAS.md).
 - Both operands must use the same canonical scalar descriptor. For example, `int` and `Int64` match, while `Int32` and `Int64` differ. Decimal scale and precision, time unit and timezone, and text and binary offset widths must also match. Referenced fields must be unencoded.
 - Rule IDs must be unique across row, item and [dataset rules](DATASETS.md). Use 1–64 ASCII characters matching `[A-Za-z_][A-Za-z0-9_]*`. Compilation allows up to 128 declarations and 1,024 expression nodes in total, with depth up to 16. A comparison has depth one, and each occurrence of a reused expression counts. Invalid declarations raise `SchemaError` when compiled. [Exact operand rules and limits](../phases/0.10.md#2-declarations-and-compilation)
@@ -117,7 +117,7 @@ assert [e.code for e in lc.records.read_one({"floor": 2, "ceiling": 6}).validate
 | Input | Predicate behavior |
 |---|---|
 | Python dictionaries, Python columns and JSON | Strict methods compare canonical values within the route's supported types. Explicit conversion checks compare successfully converted values. A failed predicate prevents normalized output. |
-| Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Nested rules use standard lists of structs. |
+| Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Item predicates support structs in List, LargeList, FixedSizeList, ListView and LargeListView. A shared item is checked once per logical position. Two ranges that start at the same failing item each report it at index zero in their own row. Map entries and union arms cannot be item scopes. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
 The schema's scalar types and input layouts still determine which routes you can use. With [ordered dataset rules](DATASETS.md), use strict Arrow `validate` or `normalize`. Normalization requires PyArrow. Workspace estimates include predicate evaluation. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
@@ -126,10 +126,10 @@ The schema's scalar types and input layouts still determine which routes you can
 
 Install both extras to run all four Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
 
-For 0.17.0 use the [matching packages](../releases/0.17.0.md#python).
+For 0.18.0 use the [matching packages](../releases/0.18.0.md#python).
 
 ```sh
-python -m pip install --only-binary=:all: "licanius[arrow,json]==0.17.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.18.0" "pyarrow==23.0.1"
 ```
 
 This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, Python columns, JSON and an Arrow stream report the same findings at every cap.

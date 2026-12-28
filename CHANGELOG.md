@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased — Arrow collections and unions
+## [0.18.0](docs/releases/0.18.0.md) — Arrow collections and unions
 
 - Validate LargeList, FixedSizeList, both ListView widths, Map and both union modes in Python and Node IPC. Arrow JS tables support the five non-view layouts.
+- Reject null map entries and keys even in ignored columns.
 - Exchange Arrow declarations in v1 contracts. Earlier releases reject the new tags.
-- Count each logical occurrence, including repeated ranges. Scans selecting these layouts default to 16,777,216 visits. [Migration notes](docs/guide/MIGRATIONS.md#arrow-collections-in-development) cover the limit and dense union ordering.
+- Count each logical occurrence, including repeated ranges. Scans selecting these layouts default to 16,777,216 visits. [Migration notes](docs/guide/MIGRATIONS.md#upgrade-to-018) cover the limit and dense union ordering.
 
 ## 0.17.0 — Arrow scalar and byte layouts
 

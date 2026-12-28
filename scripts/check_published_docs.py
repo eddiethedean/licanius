@@ -161,6 +161,12 @@ def required_navigation(version, benchmark):
         pages["docs/guide/ARROW/"] = {"text-and-binary-columns", "explicit-arrow-text-conversion"}
         pages["docs/guide/NODE/"].add("convert-arrow-text-views")
         pages["docs/guide/MIGRATIONS/"].update({"upgrade-to-017", "check-ignored-arrow-columns"})
+    if tuple(map(int, version.split("."))) >= (0, 18, 0):
+        pages["docs/guide/MIGRATIONS/"].add("upgrade-to-018")
+        pages["docs/guide/ARROW/"].add("collections-and-unions")
+        pages["docs/guide/RESOURCES/"] = {"logical-visits", "map-uniqueness"}
+        pages["docs/API/"].add("arrow-collections")
+        pages["docs/NODE_API/"].add("arrow-collections")
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)

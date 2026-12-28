@@ -9,7 +9,7 @@ search:
 
 **Published · [0.17.0](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0)** — Python and Node.js validate five additional Arrow layouts and support explicit conversion from text views. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
-**Next proposal · [0.18](docs/phases/0.18.md)** — Arrow collections and unions. Start with overlapping list ranges on both bindings.
+**[0.18.0 release guide](docs/releases/0.18.0.md)** — Validate overlapping list ranges, maps and unions on both bindings. [Publication status](docs/releases/0.18.0.md#publication)
 
 ## Release sequence
 
@@ -29,7 +29,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Replay the [two-order workflow](docs/phases/0.18.md#first-workflow) against ordinary List on 0.17.0. Verify the [producer routes](docs/phases/0.18.md#producer-probes), then compare the declared paths and exact counts for both list-view widths before adding nested cases.
+Track [0.18 release qualification](docs/phases/0.18.md#18b--installed-evidence) against the [release record](docs/releases/0.18.0.md). The next proposed phase covers [composable dictionary and run-end encoding](#0190--composable-dictionary-and-run-end-encoding).
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -94,7 +94,7 @@ Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `Binary
 
 Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Host-language maps and discriminated unions remain [separate proposals](#future-nested-model-phases).
 
-- Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Check [explicit map uniqueness](docs/phases/0.18.md#map-uniqueness-and-limits) with separately budgeted state. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-018019).
+- Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Check [explicit map uniqueness](docs/phases/0.18.md#map-uniqueness-and-limits) with separately budgeted state. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#arrow-collections-and-planned-encodings-018019).
 - Traverse `ListView` and `LargeListView` child ranges directly. Visit shared children once per logical occurrence under a [call-wide visit limit](docs/phases/0.18.md#logical-visit-limit). Check offsets and sizes and the applicable null-slot invariants before traversal. Keep child buffers borrowed. [Direct ListView validation](https://github.com/eddiethedean/licanius/issues/82)
 - **Node.js acceptance.** Declare collection widths, child rules, map policies and union type IDs in JavaScript and TypeScript. Compare builder and loaded-plan paths in the occurrence example below.
 - **[18A — correctness](docs/phases/0.18.md#18a--strict-validation).** Verify sliced offsets, empty and null parents, overlapping and out-of-order views, map non-null keys and sortedness metadata, and sparse and dense union tags, active children and offsets. Match the independent oracle on exact logical counts and paths when multiple occurrences share physical storage.

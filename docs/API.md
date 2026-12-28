@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.17.0. For JavaScript and TypeScript, see the [Node.js 0.17.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.18.0. For JavaScript and TypeScript, see the [Node.js 0.18.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.17.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.17.0 release notes](releases/0.17.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-017) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.18.0 release notes](releases/0.18.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-018) for changes.
 
 ## Models and descriptors
 
@@ -49,9 +49,9 @@ Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | N
 
 Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
-### Arrow collections in development
+### Arrow collections
 
-The working branch adds these declarations to `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. These declarations require the new interface and native adapter together.
+Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.18.0 interface and adapter packages.
 
 | Annotation | Required physical layout |
 |---|---|
@@ -61,7 +61,7 @@ The working branch adds these declarations to `lc.arrow.Model`. Use strict valid
 | `lc.arrow.Map[K, V]` | Ordered entries with non-null keys. Use `Annotated` with `lc.arrow.MapOptions(keys_sorted=True, unique_keys=True)` to require the sorted flag and check uniqueness. Both flags default to false. |
 | `lc.arrow.DenseUnion[A, B]`, `lc.arrow.SparseUnion[A, B]` | Ordered, named variants such as `A = Annotated[lc.Int32, lc.arrow.Variant(7, "qty")]`. Put nullability on the union. |
 
-`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. See [visit accounting and migration](guide/MIGRATIONS.md#arrow-collections-in-development) and the [overlapping ranges example](phases/0.18.md#first-workflow).
+`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. The ellipsis in the reader signature means omission. [Logical visits](guide/RESOURCES.md#logical-visits) default to 16,777,216 for these layouts. See [visit accounting and migration](guide/MIGRATIONS.md#upgrade-to-018) and the [overlapping ranges example](guide/ARROW.md#collections-and-unions).
 
 ### Model inheritance
 
@@ -244,7 +244,7 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `lc.records.read(rows, *, max_rows=None, formats=None)` | A list or iterable of dicts, including a one-pass iterator | A fresh list of dicts |
 | `lc.columns.read(data, *, max_rows=None, formats=None)` | Exact dict of equal-length exact lists or tuples | A fresh dict of fresh lists |
 | `lc.json.read(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
-| `lc.arrow.read(source, *, max_batches=None, workers=1, text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
+| `lc.arrow.read(source, *, max_batches=None, workers=1, max_logical_visits=..., text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream | A PyArrow table |
 
 The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.columns.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records and columns.
 
@@ -274,7 +274,7 @@ reader.validate(model, *, coerce=False, options=None) -> ValidationReport
 
 **Returns** A frozen `ValidationReport`. Invalid values never raise.
 
-**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows` or `max_batches`, `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `JsonDocumentError` for a malformed JSON document, `ColumnLengthError` for unequal column lengths, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
+**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows`, `max_batches` or the [logical visit limit](guide/RESOURCES.md#logical-visits), `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `JsonDocumentError` for a malformed JSON document, `ColumnLengthError` for unequal column lengths, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
 
 **Example**
 
@@ -511,7 +511,7 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
 | `exact_for_reserved_nested_vectors` | Reserved capacity for nested Python records or columns. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
-| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes Arrow view scans and conversion from `Utf8View`. |
+| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes map uniqueness checks, BinaryView and Utf8View scans and conversion from `Utf8View`. List views alone have a known estimate. |
 
 ## Diagnostic codes
 
@@ -632,4 +632,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.17.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.18.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

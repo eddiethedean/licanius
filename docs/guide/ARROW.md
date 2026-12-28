@@ -28,7 +28,7 @@ Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or v
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types and the relative order of declared columns must match. Names are case-sensitive and follow the model's alias policy. Missing and duplicate columns are rejected. Extra columns are rejected by default, and `extra="ignore"` permits extra top-level columns. Arrow validation and metadata checks support compatible capsule producers without PyArrow. PyArrow is required to return normalized tables. The declared field controls value nullability.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Flat integer, Float32, Float64 and Boolean columns support explicit dictionary or run-end storage. Dates, times, timestamps, durations, calendar intervals, and decimals require unencoded storage. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas use `Struct` and standard 32-bit-offset `List` with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Flat integer, Float32, Float64 and Boolean columns support explicit dictionary or run-end storage. Dates, times, timestamps, durations, calendar intervals, and decimals require unencoded storage. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time. A C Array export transfers both its schema and array owners, including when the schema is rejected before validation. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
@@ -125,7 +125,30 @@ assert [(issue.render_path(), issue.code) for issue in report.errors] == [
 ]
 ```
 
-Licanius preflights nested array layouts before importing them. Malformed child buffers or invalid UTF-8 in a reachable string raise `UnsupportedInputError`. Layouts such as `LargeList` or list views produce a schema mismatch.
+Licanius preflights nested array layouts before importing them. Malformed child buffers or invalid UTF-8 in a reachable string raise `UnsupportedInputError`. An ordinary `list[T]` expects 32-bit offsets. Match other list layouts with their own declarations.
+
+## Collections and unions
+
+Use [Arrow-specific fields](../API.md#arrow-collections) for LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion and DenseUnion. All seven support strict validation and schema checks on CPU batches and streams. Conversion, normalized output and host readers do not support these layouts. Node accepts all seven via IPC and [five on Arrow JS tables](../NODE_API.md#arrow).
+
+Here two orders share a zero quantity. The same physical value fails at two logical positions.
+
+```python
+from typing import Annotated
+import licanius as lc
+import pyarrow as pa
+
+class Order(lc.arrow.Model):
+    qty: lc.arrow.ListView[Annotated[lc.Int32, lc.Gt(0)]]
+
+items = pa.array([2, 0, 3], pa.int32())
+ranges = pa.ListViewArray.from_arrays([0, 1], [2, 2], items)
+batch = pa.record_batch({"qty": ranges})
+report = lc.arrow.read(batch, max_logical_visits=4).validate(Order)
+assert [(e.row, e.path) for e in report.errors] == [(0, ("qty", 1)), (1, ("qty", 0))]
+```
+
+Each range consumes two [logical visits](RESOURCES.md#logical-visits). For maps, the path includes the entry index followed by `key` or `value`. Map keys must be present. Optional [uniqueness checks](RESOURCES.md#map-uniqueness) report `duplicate_key` on each later occurrence. For unions, the path includes the active variant name. Apply nullability to the union itself. [Dense offsets](MIGRATIONS.md#upgrade-to-018) must increase per type ID.
 
 ## Preflight and limits
 
@@ -270,7 +293,7 @@ report = reader.validate(Sample)
 assert [(e.row, e.code) for e in report.errors] == [(1, "max_byte_length")]
 ```
 
-The labels occupy 12 and 13 UTF-8 bytes. The first fits inline and the second references a backing buffer. `MaxLength` would count Unicode code points instead. View scans have [input-dependent workspace](RESOURCES.md#workspace-options).
+The labels occupy 12 and 13 UTF-8 bytes. The first fits inline and the second references a backing buffer. `MaxLength` would count Unicode code points instead. Binary and UTF-8 view scans have [input-dependent workspace](RESOURCES.md#workspace-options).
 
 ### Ignored columns
 
@@ -345,10 +368,10 @@ The same declaration accepts logical scalar values on the Python-record path. In
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-Use the [matching Python packages](../releases/0.17.0.md#python).
+Use the [matching Python packages](../releases/0.18.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.17.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.18.0" "polars==1.39.3"
 ~~~
 
 ~~~python
