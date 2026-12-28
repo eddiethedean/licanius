@@ -416,3 +416,69 @@ def test_view_stream_conversion_budget_and_release():
         lc.arrow.read(bad, text_sources=mapping).validate(
             Order, coerce=True, options=lc.ValidationOptions(max_errors=1))
     assert bad.releases == source.releases
+
+
+class ListViewStream(Stream):
+    """Independent starts and sizes with one physical slot outside each slice."""
+
+    def __init__(self, large, sizes=(2, 2)):
+        super().__init__(((2, 0, 3), (2, 0, 3)))
+        self.large = large
+        self.sizes = sizes
+
+    def schema(self):
+        schema = super().schema(b"+vL" if self.large else b"+vl")
+        column = _CArrowSchema.from_address(c.c_void_p.from_address(schema.children).value)
+        item = self.hold(_CArrowSchema(
+            format=self.string(b"i"), name=self.string(b"element"),
+            release=self.release(_CArrowSchema, "item_schema"),
+        ))
+        column.n_children = 1
+        column.children = c.addressof(self.hold((c.c_void_p * 1)(c.addressof(item))))
+        column.release = self.release(_CArrowSchema, "field_schema", item)
+        return schema
+
+    def array(self, values):
+        data = self.hold((c.c_int32 * 4)(-1, *values))
+        buffers = self.hold((c.c_void_p * 2)(None, c.addressof(data)))
+        items = self.hold(_CArrowArray(
+            offset=1, length=3, n_buffers=2, buffers=c.addressof(buffers),
+            release=self.release(_CArrowArray, "items"),
+        ))
+        width = c.c_int64 if self.large else c.c_int32
+        offsets = self.hold((width * 3)(0, 0, 1))
+        sizes = self.hold((width * 3)(0, *self.sizes))
+        spans = self.hold((c.c_void_p * 3)(None, c.addressof(offsets), c.addressof(sizes)))
+        child = self.hold((c.c_void_p * 1)(c.addressof(items)))
+        column = self.hold(_CArrowArray(
+            offset=1, length=2, n_buffers=3, buffers=c.addressof(spans), n_children=1, children=c.addressof(child),
+            release=self.release(_CArrowArray, "column", items),
+        ))
+        return self.root_array(column, 2)
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_list_view_stream_limits_and_owner_release(large):
+    layout = lca.LargeListView if large else lca.ListView
+    model = type("Order", (lca.Model,), {
+        "__annotations__": {"qty": layout[Annotated[lc.Int32, lc.Gt(0)]]},
+    }).compile()
+    for limit, sizes, error in [
+        (8, (2, 2), None), (3, (2, 2), lc.LimitExceededError),
+        (0, (1, -1), lc.UnsupportedInputError), (8, (1, 3), lc.UnsupportedInputError),
+    ]:
+        source = ListViewStream(large, sizes)
+        reader = lca.read(source, max_logical_visits=limit)
+        if error:
+            with pytest.raises(error):
+                reader.validate(model, options=lc.ValidationOptions(max_errors=0))
+            assert source.pulls == 1
+            batches = 1
+        else:
+            report = reader.validate(model)
+            assert [(e.row, e.path) for e in report.errors] == [(i, ("qty", 1 - i % 2)) for i in range(4)]
+            batches = 2
+        assert source.releases == {
+            "schema": 1, "field_schema": 1, "item_schema": 1, "stream": 1,
+            "batch": batches, "column": batches, "items": batches,
+        }

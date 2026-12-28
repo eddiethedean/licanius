@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 import inspect
 import math
 import re
@@ -474,10 +475,26 @@ class JsonSettings(BaseSettings):
         formats: Formats | None = None
 
 
+class _VisitLimit(enum.Enum):
+    DEFAULT = "default"
+
+
+_OMITTED_VISITS = _VisitLimit.DEFAULT
+
+
+def _visits(name: str, value: object) -> object:
+    if value is _OMITTED_VISITS:
+        return value
+    if type(value) is not int or not 0 <= value < 2**53:
+        raise InvalidOptionError(f"{name} must be an integer in 0..2**53-1")
+    return value
+
+
 class ArrowSettings(BaseSettings):
     """Arrow reader settings."""
 
     max_batches: Size | None = None
+    max_logical_visits: Annotated[int | _VisitLimit, _Option(_visits)] = _OMITTED_VISITS
     workers: Workers = 1
     if typing.TYPE_CHECKING:
         text_sources: _TextSourcesField = _TextSourcesField()

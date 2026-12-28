@@ -9,6 +9,7 @@ const defaults = Object.freeze({
   memoryBudgetBytes: 64 * 1024 ** 2,
   maxIpcBytes: 512 * 1024 ** 2,
   maxBatches: 65_536,
+  maxLogicalVisits: undefined,
   summarize: false,
 });
 const recordDefaults = Object.freeze({
@@ -268,7 +269,7 @@ function loadContract(input, configuration) {
       textLayouts[keys.get(key)] = width === 'Utf8' ? 1 : width === 'LargeUtf8' ? 2 : 3;
     }
     if (!textLayouts.some(Boolean)) invalid();
-    return options.coerce ? { ...options, textLayouts } : options;
+    return { ...options, mappedSources: true, textLayouts: options.coerce ? textLayouts : undefined };
   }
   // Logical capacity for 4096 source bindings, sort references and one
   // projected row. Key strings are borrowed from the source and contract.
@@ -385,7 +386,7 @@ function loadContract(input, configuration) {
       let type = inspect().root;
       for (const key of path) {
         type = type.fields.find(field => field.name === key)?.type;
-        while (type?.kind === 'list') type = type.item.type;
+        while (type?.item) type = type.item.type;
         if (type?.kind !== 'struct') bad();
       }
       return Object.freeze(type.fields.map(field => names === 'alias' ? field.alias ?? field.name : field.name));

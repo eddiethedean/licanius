@@ -404,6 +404,7 @@ fn walk<'env>(
                 item,
                 minimum,
                 maximum,
+                ..
             },
             Some((0, items)),
         ) => {

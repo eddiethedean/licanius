@@ -11,8 +11,9 @@ import math
 import re
 import struct
 from types import GenericAlias
-from typing import Annotated, Any, TypedDict, cast
+from typing import Annotated, Any, TypedDict, cast, get_origin
 
+from . import _collections as layouts
 from . import _dataset as ds, _exact as ex, _predicates as pred, _types as t
 from ._canonical import JsonFormat
 from ._compiled import NodeBinding, StructBinding, _Binder
@@ -209,11 +210,34 @@ class Encoder:
         markers = [rule for rule in metadata if type(rule) in _MARKERS]
         rules = [rule for rule in metadata if type(rule) is not Nullable and type(rule) not in _MARKERS]
         scalar = None
-        if node.struct is not None:
+        origin = get_origin(primitive)
+        rules = [r for r in rules if type(r) not in layouts.PARAMETERS]
+
+        def child(binding: NodeBinding) -> dict[str, Any]:
+            typ, constraints = self.node(binding)
+            return {"nullable": binding.nullable, "type": typ, "rules": constraints}
+
+        if origin in layouts.UNIONS:
+            assert node.struct is not None
+            variants = []
+            for field in node.struct.active:
+                arm = next(m for m in _bound_items(field.node.annotation)[2] if isinstance(m, layouts.Variant))
+                variants.append({"name": arm.name, "type_id": self.value(arm.type_id), "item": child(field.node)})
+            kind: dict[str, Any] = {"kind": origin.__name__.lower(), "variants": variants}
+        elif origin is layouts.Map:
+            assert node.item and node.item.struct
+            key, value = node.item.struct.active
+            options = next((m for m in metadata if isinstance(m, layouts.MapOptions)), layouts.MapOptions())
+            kind = {"kind": "map", "key": child(key.node), "value": child(value.node),
+                    "keys_sorted": options.keys_sorted, "unique_keys": options.unique_keys}
+        elif node.struct is not None:
             kind = self.struct(node.struct)
         elif node.item is not None:
-            item, item_rules = self.node(node.item)
-            kind = {"kind": "list", "item": {"nullable": node.item.nullable, "type": item, "rules": item_rules}}
+            assert origin is not None
+            kind = {"kind": origin.__name__.lower(), "item": child(node.item)}
+            for option in metadata:
+                if isinstance(option, layouts.FixedSizeList):
+                    kind.update(kind="fixedsizelist", list_size=self.value(option.list_size))
         elif markers:
             if len(markers) != 1:
                 raise SchemaError("invalid portable scalar marker")
@@ -264,7 +288,12 @@ def _preflight_struct(root: StructBinding, budget: Budget, depth: int = 1) -> No
 
 
 def _preflight_node(node: NodeBinding, budget: Budget, depth: int) -> None:
-    if node.struct is not None:
+    if node.synthetic and node.struct is not None:
+        # Entry pairs and union arms have logical edges, but no v1 field declarations.
+        budget.node(depth + 1, 1 + len(node.struct.fields))
+        for field in node.struct.fields:
+            _preflight_node(field.node, budget, depth + 1)
+    elif node.struct is not None:
         _preflight_struct(node.struct, budget, depth + 1)
     elif node.item is not None:
         budget.node(depth + 1, 2)  # list and item edge
@@ -359,8 +388,42 @@ class Decoder:
         metadata = [self.rule(rule) for rule in _list(rules)]
         if _flag(nullable):
             metadata.append(Nullable())
+        def child(raw: object, levels: int = 1) -> Any:
+            c = _keys(raw, "type", "rules", "nullable")
+            return self.annotation(c["type"], c["rules"], c["nullable"], depth + levels,
+                                   arrow_decimal=arrow_decimal)
+
+        def integer(raw: object) -> int:
+            if _mapping(raw).get("kind") != "i64":
+                raise SchemaError("collection parameter requires a tagged i64")
+            return cast(int, self.value(raw))
+
         if tag == "struct":
             primitive = self.struct(node, depth + 1)
+        elif tag == "map":
+            _keys(node, "kind", "key", "value", "keys_sorted", "unique_keys")
+            self.budget.node(depth + 1, 2)
+            self.budget.node(depth + 2, 3)
+            metadata.append(layouts.MapOptions(_flag(node["keys_sorted"]), _flag(node["unique_keys"])))
+            primitive = GenericAlias(layouts.Map, (child(node["key"], 2), child(node["value"], 2)))
+        elif tag in ("denseunion", "sparseunion"):
+            raw_arms = _list(_keys(node, "kind", "variants")["variants"])
+            self.budget.node(depth + 1, 1 + len(raw_arms))
+            arms = []
+            for raw in raw_arms:
+                arm = _keys(raw, "type_id", "name", "item")
+                arm_marker = layouts.Variant(integer(arm["type_id"]), _text(arm["name"]))
+                arms.append(Annotated[(child(arm["item"]), arm_marker)])
+            primitive = GenericAlias(layouts.DenseUnion if tag == "denseunion" else layouts.SparseUnion, tuple(arms))
+        elif tag in ("largelist", "listview", "largelistview", "fixedsizelist"):
+            self.budget.node(depth + 1, 2)
+            if tag == "fixedsizelist":
+                _keys(node, "kind", "item", "list_size")
+                metadata.append(layouts.FixedSizeList(integer(node["list_size"])))
+                primitive = GenericAlias(list, child(node["item"]))
+            else:
+                _keys(node, "kind", "item")
+                primitive = GenericAlias(next(t for t in layouts.LISTS if t.__name__.lower() == tag), child(node["item"]))
         elif tag == "list":
             self.budget.node(depth + 1, 2)
             item = _keys(_keys(node, "kind", "item")["item"], "type", "rules", "nullable")

@@ -302,6 +302,7 @@ mod tests {
         let over_limit = format!("{at_limit}x");
         let names = vec![at_limit, over_limit];
         let root = Arc::new(Node::Struct {
+            union: None,
             fields: vec![
                 Field {
                     name_id: 0,

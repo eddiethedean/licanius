@@ -53,6 +53,7 @@ pub(crate) struct ContractLimits {
 pub struct ValidationOptions {
     pub workers: f64,
     pub text_layouts: Option<Vec<u32>>,
+    pub mapped_sources: Option<bool>,
     pub output_limit: Option<f64>,
     pub alias_output: Option<bool>,
     pub metadata_only: Option<bool>,
@@ -60,6 +61,7 @@ pub struct ValidationOptions {
     pub memory_budget_bytes: f64,
     pub max_ipc_bytes: f64,
     pub max_batches: f64,
+    pub max_logical_visits: Option<f64>,
     pub summarize: bool,
 }
 
@@ -70,6 +72,7 @@ pub(crate) struct Options {
     memory_budget: usize,
     max_ipc_bytes: usize,
     max_batches: usize,
+    max_logical_visits: Option<usize>,
     summarize: bool,
 }
 
@@ -106,6 +109,7 @@ impl TryFrom<ValidationOptions> for Options {
             memory_budget: size(options.memory_budget_bytes)?,
             max_ipc_bytes: size(options.max_ipc_bytes)?,
             max_batches: size(options.max_batches)?,
+            max_logical_visits: options.max_logical_visits.map(size).transpose()?,
             summarize: options.summarize,
         })
     }
@@ -195,7 +199,14 @@ impl NativeContract {
     ) -> napi::Result<Option<Report>> {
         let layouts = selection(&self.0, &options)?;
         let normalize = options.output_limit.is_some();
+        let mapped = options.mapped_sources.unwrap_or(false);
         let options = Options::try_from(options)?;
+        if mapped
+            && !normalize
+            && let Some(reason) = &self.0.text_unsupported
+        {
+            return Ok(Some(Report::unsupported(reason)));
+        }
         if let Some(reason) = blocked(&self.0, &layouts, normalize) {
             return Ok(Some(reason));
         }
@@ -439,6 +450,8 @@ fn reservation(contract: &Contract, options: Options, layouts: &Layouts) -> Resu
     Ok((scan, total))
 }
 
+// Keep the small nested workspace on the stack without another heap reservation.
+#[allow(clippy::large_enum_variant)]
 enum Execution<'a> {
     Flat(Box<ArrowExecution<'a>>),
     Nested(nested_arrow::Workspace),
@@ -458,7 +471,7 @@ fn validate(
             contract.bindings.fields.len(),
             options.max_errors,
             options.summarize,
-            scan,
+            options.memory_budget,
             options.max_errors,
             SCHEMA_PREFLIGHT_BYTES,
         )?)
@@ -506,6 +519,12 @@ fn validate(
             )
         })
         .transpose()?;
+    if let Execution::Nested(workspace) = &mut execution {
+        workspace.set_visit_limit(
+            contract.nested.as_ref().unwrap().root(),
+            options.max_logical_visits,
+        );
+    }
     while let Some(mut raw) = stream.next_batch(total, binding.projection())? {
         let batch = binding.project(&raw)?;
         raw.views.bind(&batch)?;
@@ -517,14 +536,22 @@ fn validate(
                 execution.add_text_batch(&batch, &raw.views, layouts)?
             }
             Execution::Flat(execution) => execution.add_imported_views(&batch, &raw.views)?,
-            Execution::Nested(workspace) => nested_arrow::scan_batch(
-                &batch,
-                &raw.views,
-                &contract.schema,
-                contract.nested.as_ref().unwrap().root(),
-                workspace,
-                &mut || true,
-            )?,
+            Execution::Nested(workspace) => {
+                let external = stream
+                    .batch_managed_bytes
+                    .checked_sub(scan)
+                    .ok_or(CoreError::WorkspaceOverflow)?;
+                workspace.begin_batch(0, external)?;
+                nested_arrow::scan_batch(
+                    &batch,
+                    &raw.views,
+                    &contract.schema,
+                    contract.nested.as_ref().unwrap().root(),
+                    workspace,
+                    &mut || true,
+                )?;
+                stream.peak_managed_bytes = stream.peak_managed_bytes.max(workspace.peak_total());
+            }
         }
     }
     if let (Some(dataset), Some(plan)) = (&mut dataset, dataset_plan) {

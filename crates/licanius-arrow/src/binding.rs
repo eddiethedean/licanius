@@ -62,7 +62,7 @@ impl ArrowPlan {
         })
     }
 
-    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, *, after_batch=None))]
+    #[pyo3(signature = (source, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, *, after_batch=None, max_logical_visits=None))]
     #[allow(clippy::too_many_arguments)]
     fn validate_many(
         &self,
@@ -73,6 +73,7 @@ impl ArrowPlan {
         workers: usize,
         summarize: bool,
         after_batch: Option<Py<PyAny>>,
+        max_logical_visits: Option<usize>,
     ) -> PyResult<Py<PyTuple>> {
         arrow::validate_many(
             &self.schema,
@@ -90,6 +91,7 @@ impl ArrowPlan {
                 workers,
                 summarize,
                 after_batch,
+                max_logical_visits,
             },
         )
     }
@@ -221,6 +223,7 @@ impl ArrowPlan {
                 workers,
                 summarize,
                 after_batch: None,
+                max_logical_visits: None,
             },
             match (max_output_bytes, output_schema_bytes) {
                 (Some(limit), Some(bytes)) => Some((limit, bytes)),

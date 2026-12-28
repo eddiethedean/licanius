@@ -4,7 +4,16 @@ use std::mem::size_of;
 
 use crate::diagnostics::ORDERED_CODES as CODES;
 
-const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize;
+// Keep existing wire discriminants stable without allocating dataset slots.
+const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize + 1;
+
+fn slot(code: ErrorCode) -> usize {
+    match code {
+        ErrorCode::DuplicateKey => ORDINARY_CODES - 1,
+        _ if (code as usize) < ORDINARY_CODES => code as usize - 1,
+        _ => ORDINARY_CODES,
+    }
+}
 type Group = [u64; ORDINARY_CODES];
 
 #[derive(Debug)]
@@ -60,7 +69,7 @@ impl FailureCounts {
             }
         };
         let slot = self.groups[index]
-            .get_mut(code as usize - 1)
+            .get_mut(slot(code))
             .ok_or(EngineError::InvalidOption("invalid ordinary summary code"))?;
         *slot = slot
             .checked_add(count)
@@ -102,7 +111,7 @@ impl FailureCounts {
             .enumerate()
             .flat_map(move |(field, group)| {
                 CODES.into_iter().filter_map(move |code| {
-                    let count = *group.get(code as usize - 1)?;
+                    let count = *group.get(slot(code))?;
                     (count != 0).then_some((
                         (field < self.field_count).then_some(field),
                         code,

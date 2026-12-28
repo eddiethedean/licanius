@@ -45,6 +45,22 @@ impl PrimitiveType {
         ScalarType::from(self).is_variable()
     }
 
+    pub fn is_binary(self) -> bool {
+        ScalarType::from(self).is_binary()
+    }
+
+    pub fn requires_view_buffers(self) -> bool {
+        ScalarType::from(self).requires_view_buffers()
+    }
+
+    pub fn supports_text_conversion(self) -> bool {
+        ScalarType::from(self).supports_text_conversion()
+    }
+
+    pub(crate) fn uses_extended_kernel(self) -> bool {
+        self.is_text() || self.is_binary() || matches!(self, Self::Float16 | Self::Null)
+    }
+
     pub fn is_text(self) -> bool {
         ScalarType::from(self).is_text()
     }

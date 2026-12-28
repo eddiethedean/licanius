@@ -37,9 +37,10 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | `lc.arrow.Float16` | Finite binary16 | Unsupported schema | Unsupported schema |
 | `Annotated[bytes, lc.arrow.FixedSizeBinary(n)]` | Exact byte width, including zero | Unsupported schema | Unsupported schema |
 | `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Matching binary or UTF-8 view | Unsupported schema | Unsupported schema |
-| List views, encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
+| [LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion, DenseUnion](ARROW.md#collections-and-unions) | Strict validation and schema checks only | Unsupported schema | Unsupported schema |
+| Encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
-The [five new Arrow layouts](ARROW.md#text-and-binary-columns) support strict validation, including inside structs and standard lists. They cannot be normalized as output fields. For typed output from a UTF-8 view, declare a supported target and [select the source explicitly](ARROW.md#explicit-arrow-text-conversion).
+The [five scalar and byte layouts](ARROW.md#text-and-binary-columns) support strict validation, including inside structs and standard lists. They cannot be normalized as output fields. For typed output from a UTF-8 view, declare a supported target and [select the source explicitly](ARROW.md#explicit-arrow-text-conversion).
 
 Arrow-specific declarations need a model derived from `lc.arrow.Model`. Install the Arrow adapter to read Arrow inputs. The base installation can validate compatible logical values in Python records. [Direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) works without PyArrow for compatible validation sources. Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
 

@@ -113,6 +113,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.18.0 release notes: docs/releases/0.18.0.md
       - 0.17.0 release notes: docs/releases/0.17.0.md
       - 0.16.0 release notes: docs/releases/0.16.0.md
       - 0.15.0 release notes: docs/releases/0.15.0.md
@@ -147,6 +148,7 @@ nav:
           - Python and Node.js parity from 0.16: docs/phases/node-parity.md
           - Node.js integration proposals: docs/phases/node-integrations.md
           - Phase 0.17 Arrow scalar and byte layouts: docs/phases/0.17.md
+          - Phase 0.18 Arrow collections and unions: docs/phases/0.18.md
           - Phase 0.21 CSV reader: docs/phases/csv-reader.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
           - Phase 0.14 portable contracts and columns: docs/phases/0.14.md

@@ -147,6 +147,8 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
 
+For large, fixed-size or view lists, maps and unions, use the [exact Arrow declarations](../API.md#arrow-collections). These seven layouts support strict Arrow validation and schema checks only.
+
 The five Arrow-only types above support strict checks on top-level fields, struct children and standard list items. They cannot appear in normalized output. See [layout examples](ARROW.md#text-and-binary-columns) and [conversion from UTF-8 views](ARROW.md#explicit-arrow-text-conversion).
 
 Arrow-specific declarations need a model derived from `lc.arrow.Model`. Install the Arrow adapter to read Arrow inputs. The base installation can validate compatible logical values in Python records. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
@@ -190,7 +192,7 @@ assert issue.code == "lower_bound"
 - Use `list[T | None]` for nullable items and `list[T] | None` for a nullable list. Every declared object key must be present.
 - Apply `MinLength`, `MaxLength`, and `ExactLength` to the list dimension they annotate. A list's length includes null items. Licanius checks list length before checking its accessible items.
 - Use `Alias` for an external key on any `ValidationModel` field. A `TypedDict` uses its declared key as the external key.
-- A declaration supports up to 16 logical container levels, with the root at level one, and 4,096 schema entries across definitions and declaration edges. Recursive declarations, optional `TypedDict` keys, and container subclasses are unsupported.
+- A declaration supports up to 16 logical container levels, with the root at level one, and 4,096 schema entries across definitions and declaration edges. An Arrow map consumes two levels, one for the list of entries and one for the entry struct. A list or union consumes one level. Recursive declarations, optional `TypedDict` keys, and container subclasses are unsupported.
 
 [Python records](ROWS.md#nested-records) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [JSON framing and limits](JSON.md#framing-and-resource-limits)
 

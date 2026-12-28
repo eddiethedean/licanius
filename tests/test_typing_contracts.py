@@ -61,8 +61,8 @@ def test_storage_constraints_check_width_and_field_domain():
     for declaration, message in (
         (lc.Int64().where(arrow.Dictionary(lc.Float32)), "requires one of"),
         (lc.Int64().where(arrow.RunEndEncoded(lc.UInt16)), "requires one of"),
-        (lc.String().where(arrow.Dictionary(lc.Int8)), "variable-width"),
-        (lc.Binary().where(arrow.RunEndEncoded(lc.Int16)), "variable-width"),
+        (lc.String().where(arrow.Dictionary(lc.Int8)), "requires flat Arrow storage"),
+        (lc.Binary().where(arrow.RunEndEncoded(lc.Int16)), "requires flat Arrow storage"),
     ):
         class Invalid(arrow.Model):
             x = declaration

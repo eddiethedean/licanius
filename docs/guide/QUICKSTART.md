@@ -2,9 +2,10 @@
 <a name="start-with-licanius-0140"></a>
 <a name="start-with-licanius-0150"></a>
 <a name="start-with-licanius-0160"></a>
-# Start with Licanius 0.17.0
+<a name="start-with-licanius-0170"></a>
+# Start with Licanius 0.18.0
 
-See the [0.17.0 installation instructions](../releases/0.17.0.md#install).
+See the [0.18.0 installation instructions](../releases/0.18.0.md#install).
 
 ## JavaScript and TypeScript
 

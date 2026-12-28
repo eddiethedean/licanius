@@ -67,7 +67,7 @@ A schema mismatch may need additional diagnostic space. Use a smaller detail cap
 
 ## LimitExceededError or a producer that stalls
 
-Check `exc.limit_name` and `exc.limit`. `max_rows` counts records and `max_batches` counts Arrow batches, including empty batches. At the limit, a generic source may yield one additional item while Licanius checks for exhaustion. Excess raises `LimitExceededError` without a partial report.
+Check `exc.limit_name` and `exc.limit`. For `max_logical_visits` (Node `maxLogicalVisits`), count repeated list positions, map entries and active union selections across the whole scan. Lowering the detail cap cannot prevent this failure. [Size the visit limit](RESOURCES.md#logical-visits) before retrying. `max_rows` counts records and `max_batches` counts Arrow batches, including empty batches. At the limit, a generic source may yield one additional item while Licanius checks for exhaustion. Excess raises `LimitExceededError` without a partial report.
 
 Create a fresh reader or iterator for a full retry. If a pull is blocking, set a deadline or cancellation policy on the producer. Row and batch limits count input items. [Stream and row limits](RESOURCES.md#stream-and-row-limits)
 

@@ -233,8 +233,65 @@ impl<'a> SchemaView<'a> {
                 }
                 Ok(true)
             }
-            DataType::List(item) if self.format == "+l" => {
-                Self::new(self.child(0)?)?.nested_matches(item)
+            DataType::List(item)
+            | DataType::LargeList(item)
+            | DataType::ListView(item)
+            | DataType::LargeListView(item)
+            | DataType::FixedSizeList(item, _) => {
+                let same = match expected {
+                    DataType::List(_) => self.format == "+l",
+                    DataType::LargeList(_) => self.format == "+L",
+                    DataType::ListView(_) => self.format == "+vl",
+                    DataType::LargeListView(_) => self.format == "+vL",
+                    DataType::FixedSizeList(_, width) => {
+                        self.format
+                            .strip_prefix("+w:")
+                            .and_then(|n| n.parse::<i32>().ok())
+                            == Some(*width)
+                    }
+                    _ => false,
+                };
+                Ok(same && Self::new(self.child(0)?)?.nested_matches(item)?)
+            }
+            DataType::Map(entries, sorted) if self.format == "+m" => {
+                let entry = Self::new(self.child(0)?)?;
+                let DataType::Struct(fields) = entries.data_type() else {
+                    return Ok(false);
+                };
+                if (self.raw.flags & 4 != 0) != *sorted
+                    || entry.format != "+s"
+                    || entry.raw.flags & 2 != 0
+                    || entry.children.len() != 2
+                {
+                    return Ok(false);
+                }
+                let key = Self::new(entry.child(0)?)?;
+                Ok(key.raw.flags & 2 == 0
+                    && key.nested_matches(&fields[0])?
+                    && Self::new(entry.child(1)?)?.nested_matches(&fields[1])?)
+            }
+            DataType::Union(fields, mode) => {
+                let prefix = if *mode == arrow_schema::UnionMode::Dense {
+                    "+ud:"
+                } else {
+                    "+us:"
+                };
+                let Some(ids) = self.format.strip_prefix(prefix) else {
+                    return Ok(false);
+                };
+                if self.children.len() != fields.len() {
+                    return Ok(false);
+                }
+                for (index, ((id, field), raw)) in fields.iter().zip(ids.split(',')).enumerate() {
+                    let child = Self::new(self.child(index)?)?;
+                    if raw.parse::<i8>().ok() != Some(id)
+                        || child.name()? != field.name()
+                        || !child.nested_matches(field)?
+                    {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
             }
             _ => Ok(!self.format.starts_with('+')
                 && decode_unencoded_type(schema, self)? == SourceType::from(expected)
@@ -328,7 +385,17 @@ impl<'a> SchemaView<'a> {
             extension |= Self::preflight_child(dictionary, active, depth, false)?;
         }
         match self.format {
-            "+s" | "+l" | "+L" | "+vl" | "+vL" | "+m" | "+r" => {}
+            "+s" | "+l" | "+L" | "+vl" | "+vL" | "+r" => {}
+            "+m" => {
+                let entry = Self::new(self.child(0)?)?;
+                if entry.format != "+s"
+                    || entry.raw.flags & 2 != 0
+                    || entry.children.len() != 2
+                    || Self::new(entry.child(0)?)?.raw.flags & 2 != 0
+                {
+                    return Err(malformed("invalid Arrow map entries or key"));
+                }
+            }
             format if format.starts_with("+ud:") || format.starts_with("+us:") => {
                 let ids = &format[4..];
                 let mut used = [false; 256];
@@ -337,12 +404,12 @@ impl<'a> SchemaView<'a> {
                     let id = id
                         .parse::<i8>()
                         .map_err(|_| malformed("invalid Arrow union type id"))?;
-                    if std::mem::replace(&mut used[id as u8 as usize], true) {
+                    if id < 0 || std::mem::replace(&mut used[id as u8 as usize], true) {
                         return Err(malformed("duplicate Arrow union type id"));
                     }
                     count += 1;
                 }
-                if count != self.children.len() {
+                if count == 0 || count != self.children.len() {
                     return Err(malformed("wrong Arrow union type id count"));
                 }
             }
@@ -414,6 +481,12 @@ pub(super) fn describe_expected(field: &Field) -> BoundedText<128> {
                 write_type(item, out)?;
                 out.write_str(">")
             }
+            DataType::Map(..) => out.write_str("Map"),
+            DataType::Union(_, mode) => write!(out, "{mode:?}Union"),
+            DataType::LargeList(_) => out.write_str("LargeList"),
+            DataType::ListView(_) => out.write_str("ListView"),
+            DataType::LargeListView(_) => out.write_str("LargeListView"),
+            DataType::FixedSizeList(_, w) => write!(out, "FixedSizeList({w})"),
             DataType::FixedSizeBinary(width) => write!(out, "FixedSizeBinary({width})"),
             _ => out.write_str(SourceType::from(field.data_type()).name()),
         }

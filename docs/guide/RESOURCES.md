@@ -1,6 +1,6 @@
 # Memory, limits, and diagnostics
 
-Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. The schema, error cap and worker setting determine the initial reservation. Arrow views can require additional space for backing buffer handles. Embedded JSON in records or columns also needs temporary storage that depends on the encoded values and decoded structure.
+Licanius reserves managed workspace for each validation call, separately from the caller's input and any normalized output. The schema, error cap and worker setting determine the initial reservation. Binary and UTF-8 views can require additional space for backing buffer handles. Embedded JSON in records or columns also needs temporary storage that depends on the encoded values and decoded structure.
 
 <!-- typecheck -->
 ```python
@@ -31,7 +31,7 @@ else:
 Pass a `ValidationOptions` to any reader method:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
-- `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Arrow views, metadata mismatches and embedded JSON decoding can require more workspace during execution.
+- `max_workspace_bytes=64 * 1024**2` sets the managed workspace budget in bytes. Known insufficient reservations fail before export or iteration. Map uniqueness, binary and UTF-8 views, metadata mismatches and embedded JSON decoding can require more workspace during execution.
 - Set `summarize=True` for exact grouped counts in `failure_summary` on Arrow and standalone JSON calls and on records or columns without an embedded decoder.
 
 Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
@@ -50,7 +50,7 @@ At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,0
 
 The `predicates` category accounts for bounded evaluation scratch when the compiled schema has rules. Every route includes its operand slots. Flat Arrow also reserves a separate predicate sample buffer sized to the detail cap. Nested paths share the existing capped report buffer with ordinary findings. Use the actual compiled schema for the estimate and the validation call. [Predicate workspace and routes](../phases/0.10.md#4-supported-routes-and-workspace)
 
-With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. A view field anywhere in the scan makes the estimate unknown, with no categories, even if the rule only uses [another field](DATASETS.md#check-float16-values-in-order). For known scan estimates, the `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
+With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. A BinaryView or Utf8View field anywhere in the scan makes the estimate unknown, with no categories, even if the rule only uses [another field](DATASETS.md#check-float16-values-in-order). For known scan estimates, the `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. When known, the matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. The JSON category `json_member_spans` covers ordering state and temporary detail prefixes for fields with alternative spellings. A late conflict can replace a field’s findings without displacing sibling details. The reader reuses scratch across rows. At cap zero it still counts failures but stores no details.
 
@@ -64,9 +64,21 @@ budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Neste
 
 Columns reserve space for source bindings, metadata findings and any row scratch. During the scan, reports itemize the binding as `column_binding` and row scratch as `column_row_scratch`. When metadata preparation needs the larger reservation, reports itemize that peak as `column_metadata`. Flat scalar scans use a fixed cursor. For nested fields, predicates or embedded JSON, the binding and ordered row scale with the number of active fields. Metadata findings also depend on the diagnostic cap and summary setting. [Measured workspace](../BENCHMARKS.md#0140-contract-and-columns-benchmarks)
 
+## Map uniqueness
+
+For `unique_keys=True` in Python or `uniqueKeys: true` in Node, the largest map encountered affects peak managed workspace. Each active map with at least two entries needs four bytes per entry. A 100-entry map needs 400 additional bytes. If its value contains a 20-entry map checked for uniqueness, both reservations can be live together, for 480 bytes. Siblings reuse space.
+
+Python validation returns `estimate="unknown"` and `required_bytes=None` from `estimate_workspace` for this option. Inspect `report.workspace.managed_bytes` on representative inputs. ListView and LargeListView alone have a known nested traversal estimate. BinaryView and Utf8View require input-dependent buffer handles.
+
+## Logical visits
+
+Strict Arrow validation defaults to **16,777,216 visits** when the selected schema includes LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion or DenseUnion. Ordinary lists alone have no default visit ceiling. Set `max_logical_visits` on `lc.arrow.read` or `maxLogicalVisits` on Node validation calls to an integer from 0 through 9,007,199,254,740,991. An explicit limit also covers ordinary lists. Omit the option to use the default. Explicit `None` and `null` are invalid.
+
+Count one visit per list position, map entry (key and value together) or active union selection. Count null items and repeated references each time. Null containers have no child visits. Nested visits add up across all fields, batches and workers. Schema checks and ignored columns spend no visits. Two overlapping two-item lists cost four visits even if they use three physical slots. With a limit of three the scan raises `LimitExceededError` in Python or `limit_exceeded` in Node and returns no report, even at detail cap zero.
+
 ## Stream and row limits
 
-`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. With `None`, validation has no reader-level input ceiling. Normalization defaults to 1,000,000 rows for batch records, columns and JSON or 65,536 batches for Arrow. An explicit limit applies to both methods. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The columns reader checks the common length before cell access. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
+`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. With `None`, validation has no row or batch ceiling. The [logical visit limit](#logical-visits) applies separately. Normalization defaults to 1,000,000 rows for batch records, columns and JSON or 65,536 batches for Arrow. An explicit limit applies to both methods. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The columns reader checks the common length before cell access. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
 
 ## Output limits
 
@@ -96,7 +108,7 @@ assert table is not None and table.to_pylist() == [{"order_id": 42}, {"order_id"
 
 Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `workspace.managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
-For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. Unexpected keys use a separate `source_name` with its own byte limit. If a key cannot be represented as UTF-8 at all, the report omits its spelling and marks the location incomplete. Treat shortened paths and source names as diagnostic context and skip direct lookup with them. `report.truncated` separately indicates that the report omitted some findings.
+For nested issues, `path` contains Python field names and zero-based list indices. Arrow maps add a zero-based entry index followed by `key` or `value`. Unions add the active variant name. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. Unexpected keys use a separate `source_name` with its own byte limit. If a key cannot be represented as UTF-8 at all, the report omits its spelling and marks the location incomplete. Treat shortened paths and source names as diagnostic context and skip direct lookup with them. `report.truncated` separately indicates that the report omitted some findings.
 
 Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing and its `source_name` is `None`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 

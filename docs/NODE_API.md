@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.17.0](releases/0.17.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.18.0](releases/0.18.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -27,7 +27,7 @@ Use `minLength`, `maxLength` and `exactLength` for length rules. Pass an array t
 Use `lc.objectEntries([['10', lc.int32()], ['2', lc.int32()]])` for explicit order, including integer-like names. Use `plan.outputKeys(path, names)` to recover that order through nested lists. The default path is the root. Use declared path segments and choose `'declared'` or `'alias'` for output names.
 
 - `.alias('orderId', { accept: ['id'], allowName: true })` permits the declared name too. Supply only one spelling per field. Alternate names are input-only.
-- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to a list or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
+- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to an ordinary `lc.list()` or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
 - See the [row predicate example](guide/NODE.md#check-a-relationship-between-fields). Pass portable v1 arrays as `predicates` or `datasetRules` to `compile`. Predicates can check related fields or list items. Ordered dataset rules require strict Arrow.
 - `inspect()` returns a detached declaration. `exportContract()` returns fresh v1 bytes for `loadContract` or [Python](guide/CONTRACTS.md#export-from-nodejs). Reader settings and data stay local.
 
@@ -73,6 +73,8 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 | `lc.binaryView()`, `lc.stringView()` (0.17) | Yes | Use IPC |
 | UTF-8 and binary | 32-bit and 64-bit offsets | 32-bit offsets |
 | Struct and standard List | Supported children | Supported children |
+| LargeList, FixedSizeList, Map, SparseUnion, DenseUnion | Yes | Yes, with table-compatible children |
+| ListView, LargeListView | Yes | Use IPC |
 | Dictionary and run-end encoded primitive values | Supported flat numeric and Boolean layouts | Use IPC |
 | Dates, times, timestamps, durations, intervals and decimals | Exact declared parameters | Use IPC |
 
@@ -80,7 +82,7 @@ For explicit text conversion, `validateTable` and `normalizeTable` accept both `
 
 The five builders marked 0.17 support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
-Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. A scan checks every present value in ignored view columns, which adds read time. Invalid storage can throw `invalid_ipc` or `invalid_table`. [Upgrade from 0.16](guide/MIGRATIONS.md#upgrade-to-017) · [Convert a text view](guide/NODE.md#convert-arrow-text-views)
+Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. A scan checks every present value in ignored view columns, which adds read time. Invalid storage can throw `invalid_ipc` or `invalid_table`. [Upgrade from 0.17](guide/MIGRATIONS.md#upgrade-to-018) · [Convert a text view](guide/NODE.md#convert-arrow-text-views)
 
 ## Trusted records
 
@@ -96,7 +98,7 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 | `invalid` | `false` | `metadata` or `data` | Exact BigInt | Check schema or findings. Metadata mismatches examine zero rows. |
 | `unsupported` | `false` | `null` | `null` | Inspect `unsupported.adapter`, `feature` and `path`. Choose a compatible route. No rows were scanned. |
 
-`rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
+`rowsExamined` and summary counts are BigInts. `errors` is an ordered, capped sample. `truncated` indicates omitted findings. `failureSummary` is nullable. Issue `row` is zero-based BigInt or null for schema issues. `path` uses declared names and numeric list indices. Arrow maps add a zero-based entry index followed by `key` or `value`. Unions add the active variant name. Check `pathTruncated` and branch on `code`. To serialize BigInts use `JSON.stringify(report, (_, v) => typeof v === 'bigint' ? v.toString() : v)`.
 
 Node checks support before reading input. For example, ordered dataset rules return an unsupported report on JSON without parsing it. With a supported schema, malformed syntax, duplicate decoded keys or trailing documents throw `invalid_json`. For unexpected record keys and columns, read `sourceName` on `extra_field`. The path identifies the containing object and `field` is null. [Migration example](guide/MIGRATIONS.md#upgrade-to-016)
 
@@ -114,10 +116,19 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
 | JSON only | `maxJsonBytes: 536870912` |
+| Strict Arrow validation | [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits) defaults to 16,777,216 when selecting any of the seven collection or union layouts added in 0.18. |
 | IPC and table | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
 | Compilation and loading, inside `limits` | `maxArtifactBytes: 2097152`, `maxDepth: 128`, `maxFields: 4096`, `maxMetadataBytes: 8388608`, `maxWorkspaceBytes: 268435456` |
 
 Numeric options use nonnegative safe integers within the native range. Unknown options throw. Set `maxErrors: 0` for counts only. `managedBytes` covers managed scratch and bounded diagnostic work. Account separately for caller data, JavaScript allocations, returned objects, serialization and copying. Arrow reports expose `encodedIpcBytes`, `copiedIpcBytes`, `alignmentCopyUpperBoundBytes` and `decoderPeakUpperBoundBytes`. These figures do not measure process RSS.
+
+### Arrow collections
+
+Use `lc.largeList(item)`, `lc.fixedSizeList(item, width)`, `lc.listView(item)`, `lc.largeListView(item)` and `lc.map(key, value, { keysSorted, uniqueKeys })`. Both map options default to false. Aliases, exclusions and embedded JSON formats apply only to named fields. Collection items, map keys and values, and union variants cannot carry these options. `lc.Infer` preserves the order of map entries as an array of pairs.
+
+Pass ordered triples to `lc.sparseUnion` or `lc.denseUnion`. For example, `lc.denseUnion([[7, 'qty', lc.int32()], [2, 'label', lc.string()]])` infers values with correlated `typeId`, `name` and `value` properties. Apply `.nullable()` to the union to accept null selections.
+
+Use `checkSchemaIpc` or `validateIpc` for all seven layouts. `validateTable` supports the five non-view layouts with Arrow JS 21.2.0. Both validation routes accept [`maxLogicalVisits`](guide/MIGRATIONS.md#upgrade-to-018). These declarations support strict validation only. A nullable or direct Null map key is invalid. See [map uniqueness workspace](guide/RESOURCES.md#map-uniqueness) and [dense offset ordering](guide/MIGRATIONS.md#upgrade-to-018).
 
 ### Estimate before reading
 

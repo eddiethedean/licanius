@@ -134,8 +134,7 @@ impl PrefixFill {
                     .div_ceil(2)
             && (0..fields).all(|index| {
                 schema.arrow_storage(index) == ArrowStorage::Flat
-                    && !schema.fields()[index].primitive.arrow_only()
-                    && !schema.fields()[index].primitive.is_variable()
+                    && !schema.fields()[index].primitive.uses_extended_kernel()
                     && schema.scalar_rules(index).is_none()
                     && schema.exact_rules(index).is_none()
             })
@@ -267,9 +266,7 @@ impl FailureCursor {
                 }
             }
             ArrowStorage::Flat
-                if field.primitive.arrow_only()
-                    || field.primitive.is_variable()
-                    || compiled.scalar_rules().is_some() =>
+                if field.primitive.uses_extended_kernel() || compiled.scalar_rules().is_some() =>
             {
                 let view = ScalarView::new(array, field.primitive)?;
                 self.find_cell(row..limit, |pos| {

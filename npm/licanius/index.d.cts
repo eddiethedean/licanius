@@ -14,6 +14,7 @@ export interface ValidationOptions {
   memoryBudgetBytes?: number;
   maxIpcBytes?: number;
   maxBatches?: number;
+  maxLogicalVisits?: number;
   summarize?: boolean;
 }
 
@@ -96,10 +97,20 @@ export interface ArrowTable {
 }
 
 export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
-export type InspectionOptions = (RecordValidationOptions | JsonValidationOptions | ValidationOptions) & (
+type RouteOptions<R extends Route> =
+  R extends 'record' | 'records' ? RecordValidationOptions :
+  R extends 'columns' ? RowValidationOptions :
+  R extends 'json' ? JsonValidationOptions : ValidationOptions;
+type InspectionKeys = keyof (RecordValidationOptions & JsonValidationOptions & ValidationOptions);
+// Keep keyof outside the route conditional so union routes share only common options.
+type OptionsForRoute<R extends Route> = RouteOptions<R> &
+  { [K in Exclude<InspectionKeys, keyof RouteOptions<R>>]?: never } & (
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
   | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
 );
+// The standalone 0.17 type describes options for any one route.
+export type InspectionOptions<R extends Route | undefined = undefined> =
+  [R] extends [Route] ? OptionsForRoute<R> : { [K in Route]: OptionsForRoute<K> }[Route];
 export type Support = { readonly supported: false; readonly reason: UnsupportedReason }
   | { readonly supported: true; readonly reason: null };
 export type Estimate = Extract<Support, { supported: false }> | {
@@ -133,8 +144,8 @@ interface Operations<T,A> {
   exportContract(): Uint8Array;
   inspect(): { model_name: string; family: string; root: { fields: { name: string; type: { kind: string } }[] } };
   outputKeys(path?: readonly string[], names?: 'declared' | 'alias'): readonly string[];
-  checkSupport(route: Route, options?: InspectionOptions): Support;
-  estimateWorkspace(route: Route, options?: InspectionOptions): Estimate;
+  checkSupport<R extends Route>(route: R, options?: InspectionOptions<R>): Support;
+  estimateWorkspace<R extends Route>(route: R, options?: InspectionOptions<R>): Estimate;
   normalizeIpc(bytes: Uint8Array, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<Uint8Array>;
   normalizeTable(table: ArrowTable, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<ArrowTable>;
   checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
@@ -181,12 +192,15 @@ export interface CompileOptions {
 declare const aliasOutput: unique symbol;
 declare const output: unique symbol;
 declare const nullable: unique symbol;
+declare const formatted: unique symbol;
 declare const excluded: unique symbol;
+declare const uniqueKey: unique symbol;
 declare const aliased: unique symbol;
 
 export namespace lc {
   interface Nullable { readonly [nullable]: true }
   interface Aliased<K extends string = string> { readonly [aliased]: K }
+  interface Formatted { readonly [formatted]: true }
   interface Excluded { readonly [excluded]: true }
   interface AliasOptions { accept?: readonly string[]; allowName?: boolean }
   interface Schema<T,A = T> {
@@ -202,7 +216,10 @@ export namespace lc {
     nullable(): this & Nullable;
     alias<K extends string>(name: K, options?: AliasOptions): this & Aliased<K>;
     exclude(ifPresent?: 'ignore' | 'forbid' | null): this & Excluded;
-    jsonFormat(): this;
+  }
+
+  interface JsonField<T,A = T> extends Field<T,A> {
+    jsonFormat(): this & Formatted;
   }
 
   interface Scalar<T> extends Field<T> {
@@ -252,12 +269,13 @@ export namespace lc {
 
   interface Binary extends Scalar<Uint8Array>, Lengths {}
   interface List<T,A = T> extends Field<T[],A[]>, Lengths {}
+  interface JsonList<T,A = T> extends List<T,A> { jsonFormat(): this & Formatted }
 
   interface ObjectSchema<T, A = T> extends Schema<T,A>, Operations<T,A> {
-    nullable(): Field<T | null,A | null>;
-    alias<K extends string>(name: K, options?: AliasOptions): Field<T,A> & Aliased<K>;
-    exclude(ifPresent?: 'ignore' | 'forbid' | null): Field<T,A> & Excluded;
-    jsonFormat(): Field<T,A>;
+    nullable(): JsonField<T | null,A | null>;
+    alias<K extends string>(name: K, options?: AliasOptions): JsonField<T,A> & Aliased<K>;
+    exclude(ifPresent?: 'ignore' | 'forbid' | null): JsonField<T,A> & Excluded;
+    jsonFormat(): JsonField<T,A> & Formatted;
     compile(options?: CompileOptions): CompiledContract<T,A> & Schema<T,A>;
   }
 
@@ -302,15 +320,37 @@ export namespace lc {
   function yearMonthInterval(): Interval<readonly [bigint]>;
   function dayTimeInterval(): Interval<readonly [bigint,bigint]>;
   function monthDayNanoInterval(): Interval<readonly [bigint,bigint,bigint]>;
-  function list<S extends Builder>(item: S extends Aliased ? never : S): List<Infer<S>,AliasValue<S>>;
-  function int8(): Numeric<number>;
-  function int16(): Numeric<number>;
-  function int32(): Numeric<number>;
-  function int64(): Numeric<bigint>;
-  function uint8(): Numeric<number>;
-  function uint16(): Numeric<number>;
-  function uint32(): Numeric<number>;
-  function uint64(): Numeric<bigint>;
+  type FieldOptions = Aliased | Excluded | Formatted;
+  type Item<S extends Builder> = S extends FieldOptions ? never : S;
+  function list<S extends Builder>(item: Item<S>): JsonList<Infer<S>,AliasValue<S>>;
+  function largeList<S extends Builder>(item: Item<S>): List<Infer<S>,AliasValue<S>>;
+  const listView: typeof largeList, largeListView: typeof largeList;
+  function fixedSizeList<S extends Builder>(item: Item<S>, width: number): List<Infer<S>,AliasValue<S>>;
+  interface UniqueKey { readonly [uniqueKey]: true }
+  interface MapOptions { keysSorted?: boolean; uniqueKeys?: boolean }
+  function map<K extends Builder,V extends Builder>(
+    key: [Infer<K>] extends [never] ? never : null extends Infer<K> ? never : Item<K>,
+    value: Item<V>, options?: [K] extends [UniqueKey] ? MapOptions : MapOptions & { uniqueKeys?: false }
+  ): List<[Infer<K>, Infer<V>], [AliasValue<K>, AliasValue<V>]>;
+  type Variant = readonly [number, string, Builder];
+  type VariantValue<T, Alias extends boolean> = T extends readonly [infer I, infer N, infer S extends Builder]
+    ? { typeId: I; name: N; value: Alias extends true ? AliasValue<S> : Infer<S> } : never;
+  type CheckedVariants<T extends readonly Variant[]> = {
+    [P in keyof T]: T[P][2] extends Nullable | FieldOptions ? never :
+      null extends Infer<T[P][2]> ? never : T[P]
+  };
+  function denseUnion<const T extends readonly [Variant, ...Variant[]]>(
+    variants: T & CheckedVariants<T>
+  ): Field<VariantValue<T[number],false>,VariantValue<T[number],true>>;
+  const sparseUnion: typeof denseUnion;
+  function int8(): Numeric<number> & UniqueKey;
+  function int16(): Numeric<number> & UniqueKey;
+  function int32(): Numeric<number> & UniqueKey;
+  function int64(): Numeric<bigint> & UniqueKey;
+  function uint8(): Numeric<number> & UniqueKey;
+  function uint16(): Numeric<number> & UniqueKey;
+  function uint32(): Numeric<number> & UniqueKey;
+  function uint64(): Numeric<bigint> & UniqueKey;
   function nullType(): Field<never>;
   function float16(): OrderedNumeric<number>;
   function fixedSizeBinary(width: number): Binary;
@@ -323,8 +363,8 @@ export namespace lc {
     runEnd(width: string): this;
   }
   function boolean(): BooleanField;
-  function string(): Text;
-  function largeString(): Text;
-  function binary(): Binary;
-  function largeBinary(): Binary;
+  function string(): Text & UniqueKey;
+  function largeString(): Text & UniqueKey;
+  function binary(): Binary & UniqueKey;
+  function largeBinary(): Binary & UniqueKey;
 }

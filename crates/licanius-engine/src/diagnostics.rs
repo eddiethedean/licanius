@@ -78,10 +78,11 @@ pub enum ErrorCode {
     SequenceStep = 38,
     ForbiddenName = 39,
     DuplicateField = 40,
+    DuplicateKey = 41,
 }
 
 impl ErrorCode {
-    pub const COUNT: usize = Self::DuplicateField as usize;
+    pub const COUNT: usize = Self::DuplicateKey as usize;
 
     /// Resolve a stored internal diagnostic discriminant.
     pub fn from_tag(tag: u8) -> Option<Self> {
@@ -106,6 +107,7 @@ impl ErrorCode {
             Self::UpperBound => "upper_bound",
             Self::NotEqual => "not_equal",
             Self::DuplicateField => "duplicate_field",
+            Self::DuplicateKey => "duplicate_key",
             Self::ForbiddenName => "forbidden_name",
             Self::ForbiddenValue => "forbidden_value",
             Self::NotMultipleOf => "not_multiple_of",
@@ -149,6 +151,7 @@ pub const ORDERED_CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::Blank,
     ErrorCode::DatasetNull,
     ErrorCode::DuplicateField,
+    ErrorCode::DuplicateKey,
     ErrorCode::ExtraField,
     ErrorCode::ForbiddenName,
     ErrorCode::ForbiddenValue,

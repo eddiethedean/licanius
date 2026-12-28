@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
 | 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
 | 0.15.0 to 0.16.0 | [Update diagnostic handling and reader options](#upgrade-to-016). |
 | 0.14.0 to 0.15.0 | [Upgrade Python packages together](#upgrade-to-015). |
@@ -22,6 +23,20 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.18
+
+[Upgrade Python packages together](../releases/0.18.0.md#python). Upgrade contract consumers before producers. A 0.18 loader can read existing v1 contracts. A 0.17 loader rejects contracts containing any of the seven new tags.
+
+**Check ignored maps before upgrading.** Even with `extra="ignore"` and a zero detail cap, a null map entry or key now fails the scan. For example, 0.17 could accept an ignored map whose key selected a Null union arm. Expect `UnsupportedInputError` in Python or `invalid_ipc` or `invalid_table` in Node. An inactive null arm is harmless. Repair the producer or remove the unused column before validation. A schema check cannot detect these values.
+
+Keep ordinary `list[T]` and `lc.list(item)`. Choose the [Python](../API.md#arrow-collections) or [Node](../NODE_API.md#arrow-collections) declaration that matches the actual Arrow layout. Readers reject a width, sorted flag or variant mapping mismatch at the schema stage. Keep conversion, normalization and host-format validation on schemas without these declarations.
+
+A strict scan selecting a new layout defaults to 16,777,216 visits across the whole call. Set `max_logical_visits` in Python or `maxLogicalVisits` in Node to an integer from 0 through 9,007,199,254,740,991. An explicit ceiling also applies to ordinary lists. Each list item, map entry or active union selection costs one visit, including null items and repeated references. A null list or map contributes no child visits. Empty batches and worker settings never reset the allowance. Exceeding it raises a limit error and discards the report.
+
+Map paths use the local entry index followed by `key` or `value`. The sorted flag matches producer metadata. It does not verify ordering. Optional uniqueness checks compare integer, UTF-8 or binary keys exactly, including large offset strings and binary values. Each later occurrence produces `duplicate_key` after any key rule failure and before the value. The [additional managed reservation](RESOURCES.md#map-uniqueness) depends on map lengths.
+
+A selected dense union requires strictly increasing offsets per type ID within each physical array slice. Gaps and nonzero starting offsets are valid. If a producer reuses or reverses offsets, write a fresh child slot for each occurrence in order. Projected-away unions retain the existing tag and bounds checks. Replaying a valid physical slot through a list view is allowed and can yield multiple findings.
 
 ## Upgrade to 0.17
 

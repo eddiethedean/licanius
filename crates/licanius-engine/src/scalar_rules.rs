@@ -179,7 +179,7 @@ impl ScalarRules {
             || decl.substring.is_some()
             || decl.pattern.is_some()
             || decl.format.is_some();
-        if (lengths && !ty.is_variable()) || (text_rules && !ty.is_text()) {
+        if (lengths && !ty.supports_length_rules()) || (text_rules && !ty.is_text()) {
             return Err("scalar constraint is incompatible with the declared type".into());
         }
         if !decl.length.valid() || !decl.byte_length.valid() {

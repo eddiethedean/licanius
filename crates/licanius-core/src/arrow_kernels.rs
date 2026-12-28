@@ -96,8 +96,7 @@ impl Accumulator {
                     rows.start
                 }
                 ArrowStorage::Flat
-                    if field.primitive.arrow_only()
-                        || field.primitive.is_variable()
+                    if field.primitive.uses_extended_kernel()
                         || compiled.scalar_rules().is_some() =>
                 {
                     self.scan_extended_flat(

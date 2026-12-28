@@ -152,6 +152,7 @@ pub(super) fn validate_many(
         workspace.capacity.required_bytes,
         budget,
     )?;
+    workspace.set_visit_limit(nested.root(), request.max_logical_visits);
     let work = AssertUnwindSafe(|| {
         let stream = if let Ok(raw) = source.cast::<super::RawSource>() {
             Some(raw.borrow_mut().scan_input(py)?)
@@ -259,6 +260,7 @@ fn validate_array(
         compiled,
         nested,
         workspace,
+        dataset.as_ref().map_or(0, DatasetScan::bytes),
         request.metadata.memory_budget,
     )?;
     if let Some(dataset) = &mut dataset {
@@ -345,6 +347,7 @@ fn validate_stream(
             compiled,
             nested,
             workspace,
+            dataset.as_ref().map_or(0, DatasetScan::bytes),
             request.metadata.memory_budget,
         )?;
         if let Some(dataset) = &mut dataset {
@@ -512,17 +515,14 @@ fn scan_batch(
     schema: &CompiledSchema,
     nested: &NestedSchema,
     workspace: &mut Workspace,
+    dataset_bytes: usize,
     memory_budget: usize,
 ) -> PyResult<()> {
     py.check_signals()?;
     let metadata = batch.views.metadata_bytes().map_err(invalid_option)?;
-    let capacity = &mut workspace.capacity;
-    let extra = metadata.saturating_sub(capacity.schema_bytes);
-    capacity.required_bytes = capacity
-        .required_bytes
-        .checked_add(extra)
-        .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
-    capacity.schema_bytes = capacity.schema_bytes.max(metadata);
+    workspace
+        .begin_batch(metadata, dataset_bytes)
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
     let mut signal = None;
     // Keep the importing owner outside the detached scan. Check Python
     // signals periodically even when the batch contains one very long list.
@@ -545,6 +545,7 @@ fn scan_batch(
 
 fn map_scan_error(py: Python<'_>, error: ScanError, signal: Option<PyErr>, budget: usize) -> PyErr {
     match error {
+        ScanError::Visits(n) => InputLimit::LogicalVisits.exceeded(py, n),
         ScanError::Interrupted => crate::scan_signal_error(signal),
         ScanError::Storage(message) => NativeUnsupportedInputError::new_err(message),
         ScanError::Count(message) => NativeCountOverflowError::new_err(message),
@@ -565,7 +566,7 @@ fn render_report(
     predicates: Option<&licanius_core::predicate::Plan>,
     dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyTuple>> {
-    let capacity = workspace.capacity;
+    let capacity = workspace.peak_scan();
     let mut wire = ValidationWire {
         rows: workspace.rows_examined,
         count: workspace.error_count,

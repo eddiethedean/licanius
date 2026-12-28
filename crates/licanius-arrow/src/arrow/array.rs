@@ -67,6 +67,18 @@ fn storage_field(
             (!storage.iter().zip(fields).all(|(a, b)| Arc::ptr_eq(a, b)))
                 .then(|| DataType::Struct(storage.into()))
         }
+        DataType::LargeList(c) => Some(DataType::LargeList(storage_field(c, memo))),
+        DataType::ListView(c) => Some(DataType::ListView(storage_field(c, memo))),
+        DataType::LargeListView(c) => Some(DataType::LargeListView(storage_field(c, memo))),
+        DataType::FixedSizeList(c, w) => Some(DataType::FixedSizeList(storage_field(c, memo), *w)),
+        DataType::Map(c, s) => Some(DataType::Map(storage_field(c, memo), *s)),
+        DataType::Union(fields, mode) => Some(DataType::Union(
+            fields
+                .iter()
+                .map(|(id, c)| (id, storage_field(c, memo)))
+                .collect(),
+            *mode,
+        )),
         DataType::List(child) => {
             let storage = storage_field(child, memo);
             (!Arc::ptr_eq(&storage, child)).then_some(DataType::List(storage))
@@ -413,7 +425,8 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
         array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
         return Ok(false);
     }
-    match field.data_type() {
+    let kind = field.data_type();
+    match kind {
         DataType::Struct(fields) => {
             array.shape(1, fields.len(), false)?;
             let validity = array.validity()?;
@@ -427,6 +440,52 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
                 manual |= check_array(&child, field, metadata)?;
             }
             Ok(manual)
+        }
+        DataType::LargeList(field)
+        | DataType::Map(field, _)
+        | DataType::ListView(field)
+        | DataType::LargeListView(field)
+        | DataType::FixedSizeList(field, _) => {
+            let values = match kind {
+                DataType::LargeList(_) => check_list::<i64>(array)?.0,
+                DataType::Map(..) => check_list::<i32>(array)?.0,
+                DataType::ListView(_) => check_list_view::<i32>(array)?,
+                DataType::LargeListView(_) => check_list_view::<i64>(array)?,
+                DataType::FixedSizeList(_, w) => {
+                    array.shape(1, 1, false)?;
+                    let validity = array.validity()?;
+                    array
+                        .check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+                    let values = array.child(0)?;
+                    if array
+                        .end
+                        .checked_mul(*w as usize)
+                        .is_none_or(|n| n > values.len)
+                    {
+                        return Err("fixed list child too short");
+                    }
+                    values
+                }
+                _ => unreachable!(),
+            };
+            check_array(&values, field, metadata)?;
+            Ok(true)
+        }
+        DataType::Union(fields, mode) => {
+            let dense = *mode == arrow_schema::UnionMode::Dense;
+            array.shape(if dense { 2 } else { 1 }, fields.len(), false)?;
+            array.check_known_nulls(0)?;
+            let mut limits = [0; 256];
+            for (i, (id, child)) in fields.iter().enumerate() {
+                let values = array.child(i)?;
+                if !dense && values.len < array.end {
+                    return Err("sparse union child too short");
+                }
+                limits[id as usize] = values.len;
+                check_array(&values, child, metadata)?;
+            }
+            check_union_slots(array, dense, limits)?;
+            Ok(true)
         }
         DataType::List(field) => {
             let (values, missing_offsets) = check_list::<i32>(array)?;
@@ -665,6 +724,40 @@ fn check_view_slots(array: &ArrayView<'_>, sizes: &[i64], text: bool) -> Check<(
     Ok(())
 }
 
+// The physical tree has already been checked, including union tags, offsets
+// and child coverage. Only the active arm determines whether a key is null.
+fn check_discarded_key(
+    array: ArrayView<'_>,
+    field: super::metadata::SchemaView<'_>,
+    row: usize,
+) -> Check<()> {
+    const INVALID: &str = "invalid ignored Arrow map key";
+    match field.format() {
+        "n" => Err(INVALID),
+        format if format.starts_with("+us:") || format.starts_with("+ud:") => {
+            let id = checked_index_buffer::<i8>(&array, 0, 0)?[row];
+            let index = format[4..]
+                .split(',')
+                .position(|item| item.parse::<i8>() == Ok(id))
+                .ok_or(INVALID)?;
+            let slot = if format.starts_with("+ud:") {
+                checked_index_buffer::<i32>(&array, 1, 0)?[row] as usize
+            } else {
+                array.offset + row
+            };
+            check_discarded_key(
+                array.child(index)?,
+                field.nested_child(index).map_err(|_| INVALID)?,
+                slot,
+            )
+        }
+        // Run-end parents have no validity buffer.
+        "+r" => Ok(()),
+        _ if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) => Err(INVALID),
+        _ => Ok(()),
+    }
+}
+
 // The original schema has already passed the depth and cycle checks in
 // SourceSchema::new. Follow its physical tree before dropping any columns.
 fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>) -> Check<()> {
@@ -684,7 +777,22 @@ fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>
             } else {
                 check_list::<i32>(array)?
             };
-            return check_discarded(&values, field.nested_child(0).map_err(|_| INVALID)?);
+            let child = field.nested_child(0).map_err(|_| INVALID)?;
+            check_discarded(&values, child)?;
+            if field.format() == "+m" {
+                if values
+                    .validity()?
+                    .is_some_and(|bits| bits.null_count(values.len) != 0)
+                {
+                    return Err("null ignored Arrow map entry");
+                }
+                let keys = values.child(0)?;
+                let key = child.nested_child(0).map_err(|_| INVALID)?;
+                for row in values.offset..values.end {
+                    check_discarded_key(keys, key, row)?;
+                }
+            }
+            return Ok(());
         }
         "+vl" | "+vL" => {
             let values = if field.format() == "+vL" {
@@ -797,6 +905,10 @@ fn check_union(array: &ArrayView<'_>, field: &super::metadata::SchemaView<'_>) -
         }
         limits[usize::from(id as u8)] = if dense { child.len } else { array.end };
     }
+    check_union_slots(array, dense, limits)
+}
+
+fn check_union_slots(array: &ArrayView<'_>, dense: bool, limits: [usize; 256]) -> Check<()> {
     if array.len == 0 {
         return Ok(());
     }
@@ -883,7 +995,25 @@ fn collect_views(
             }
             return Ok(());
         }
-        DataType::List(field) => {
+        DataType::Union(fields, _) => {
+            for (i, (_, field)) in fields.iter().enumerate() {
+                collect_views(
+                    &array.child(i)?,
+                    field.data_type(),
+                    owner,
+                    check_slots,
+                    leaf,
+                    views,
+                )?;
+            }
+            return Ok(());
+        }
+        DataType::List(field)
+        | DataType::LargeList(field)
+        | DataType::Map(field, _)
+        | DataType::ListView(field)
+        | DataType::LargeListView(field)
+        | DataType::FixedSizeList(field, _) => {
             return collect_views(
                 &array.child(0)?,
                 field.data_type(),
@@ -927,7 +1057,7 @@ fn import_checked_buffers(
         .len(view.len)
         .offset(view.offset)
         .align_buffers(true);
-    if view.raw.n_buffers != 0 && !view.buffer(0)?.is_null() {
+    if !matches!(ty, DataType::Union(..)) && view.raw.n_buffers != 0 && !view.buffer(0)?.is_null() {
         builder =
             builder.null_bit_buffer(Some(borrow_buffer(view, 0, view.end.div_ceil(8), owner)?));
     }
@@ -944,11 +1074,49 @@ fn import_checked_buffers(
                 builder = builder.add_child_data(child);
             }
         }
-        DataType::List(field) => {
-            let offsets = if view.buffer(1)?.is_null() {
-                Buffer::from_slice_ref([0i32])
+        DataType::Union(fields, mode) => {
+            builder = builder.add_buffer(borrow_buffer(view, 0, view.end, owner)?);
+            if *mode == arrow_schema::UnionMode::Dense {
+                builder =
+                    builder.add_buffer(borrow_buffer(view, 1, view.fixed_width_bytes(4)?, owner)?);
+            }
+            for (i, (_, field)) in fields.iter().enumerate() {
+                let child = import_checked_buffers(&view.child(i)?, field.data_type(), owner)?;
+                builder = builder.add_child_data(child);
+            }
+        }
+        DataType::FixedSizeList(field, _) => {
+            builder = builder.add_child_data(import_checked_buffers(
+                &view.child(0)?,
+                field.data_type(),
+                owner,
+            )?);
+        }
+        DataType::ListView(field) | DataType::LargeListView(field) => {
+            let bytes = view.fixed_width_bytes(if matches!(ty, DataType::ListView(_)) {
+                4
             } else {
-                borrow_buffer(view, 1, (view.end + 1) * size_of::<i32>(), owner)?
+                8
+            })?;
+            for i in [1, 2] {
+                builder = builder.add_buffer(borrow_buffer(view, i, bytes, owner)?)
+            }
+            builder = builder.add_child_data(import_checked_buffers(
+                &view.child(0)?,
+                field.data_type(),
+                owner,
+            )?);
+        }
+        DataType::List(field) | DataType::LargeList(field) | DataType::Map(field, _) => {
+            let width = if matches!(ty, DataType::LargeList(_)) {
+                8
+            } else {
+                4
+            };
+            let offsets = if view.buffer(1)?.is_null() {
+                Buffer::from_slice_ref([0i64])
+            } else {
+                borrow_buffer(view, 1, (view.end + 1) * width, owner)?
             };
             let child = import_checked_buffers(&view.child(0)?, field.data_type(), owner)?;
             builder = builder.add_buffer(offsets).add_child_data(child);

@@ -26,6 +26,7 @@ pub fn memory_budget_error(py: Python<'_>, required: usize, budget: usize) -> Py
 #[derive(Clone, Copy)]
 pub enum InputLimit {
     Batches,
+    LogicalVisits,
     OutputBytes,
     Rows,
 }
@@ -33,6 +34,7 @@ pub enum InputLimit {
 impl InputLimit {
     pub fn exceeded(self, py: Python<'_>, limit: usize) -> PyErr {
         let name = match self {
+            Self::LogicalVisits => "max_logical_visits",
             Self::Batches => "max_batches",
             Self::OutputBytes => "max_output_bytes",
             Self::Rows => "max_rows",

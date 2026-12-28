@@ -586,6 +586,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 minimum,
                 maximum,
                 item,
+                ..
             } => {
                 if self.reader.peek() != Some(b'[') {
                     self.reader

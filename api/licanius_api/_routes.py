@@ -256,7 +256,7 @@ def _merged_formats(
             continue
         if type(fmt) is not JsonFormat:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] is not a supported format")
-        if target.node.kind == "scalar":
+        if not target.node.accepts_json_format:
             raise InvalidOptionError(f"formats[{'.'.join(path)!r}] needs a struct or list target")
         formats[path] = fmt
     if overrides:
@@ -276,7 +276,10 @@ def _merged_formats(
 def _target(root: StructBinding, path: tuple[str, ...]) -> FieldBinding:
     struct: StructBinding | None = root
     binding: FieldBinding | None = None
-    for segment in path:
+    synthetic = False
+    for index, segment in enumerate(path):
+        if synthetic and index == len(path) - 1:
+            raise InvalidOptionError("formats must target a declared field")
         if struct is None:
             raise InvalidOptionError(f"unknown formats field {'.'.join(path)!r}")
         binding = struct.by_name.get(segment)
@@ -285,6 +288,7 @@ def _target(root: StructBinding, path: tuple[str, ...]) -> FieldBinding:
         node: NodeBinding | None = binding.node
         while node is not None and node.kind == "list":
             node = node.item
+        synthetic = node is not None and node.synthetic
         struct = node.struct if node is not None else None
     assert binding is not None
     return binding
@@ -460,7 +464,7 @@ def _settings_key(settings: object) -> object:
     # and re-walking the dataclass for the three fixed built-in layouts.
     if type(settings) is ArrowSettings and settings.formats is None:
         text = settings.text_sources
-        return settings.max_batches, settings.workers, None if text is None else tuple(text.items())
+        return settings.max_batches, settings.max_logical_visits, settings.workers, None if text is None else tuple(text.items())
     if type(settings) is RecordsSettings and settings.formats is None:
         return settings.max_rows
     if type(settings) is JsonSettings and settings.formats is None:
@@ -487,7 +491,11 @@ def _arrow_only_path(root: StructBinding) -> tuple[str, ...] | None:
 
     for field in root.active:
         node = field.node
-        while node.item is not None:
+        while True:
+            if node.layout is not None:
+                return (field.name,)
+            if node.item is None:
+                break
             node = node.item
         if node.struct is not None:
             child = _arrow_only_path(node.struct)
@@ -1445,9 +1453,30 @@ def prepare_arrow(
     op = req.operation
     metadata = op is ValidationOperation.CHECK_SCHEMA
     root = schema._binding
+    mode: WireMode = "direct"
+    text = getattr(settings, "text_sources", None)
+    layouts: tuple[tuple[str, str], ...] | None = None
+    if req.coerce and not text:
+        raise InvalidOptionError("coerce=True on an Arrow reader requires text_sources")
+    if text:
+        names, ordered_names, ordered_keys = _active_keys(root, mode)
+        if not names.issuperset(text):
+            raise InvalidOptionError("unknown text source field")
+        if req.coerce:
+            # Settings snapshot the descriptor classes; the adapter takes layout
+            # names, in field order. Wide schemas name thousands of columns.
+            descriptors = list(map(text.get, ordered_names))
+            keys: Iterable[str] = ordered_keys
+            if None in descriptors:
+                keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
+                descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
+            large = {LargeUtf8: "LargeUtf8", Utf8View: "Utf8View"}
+            layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
     formats = effective_formats(root, getattr(settings, "formats", None))
     if formats:
         return _reason(adapter, op, "arrow_embedded_format", path=next(iter(formats)))
+    if (req.coerce or text) and (path := root.collection_path):
+        return _reason(adapter, op, "arrow_only_scalar", path)
     spelling_path = _arrow_unrepresentable_spelling(root)
     if spelling_path is not None:
         return _reason(adapter, op, "arrow_field_name", path=spelling_path)
@@ -1462,29 +1491,11 @@ def prepare_arrow(
     # reports a rejected top-level Python name as forbidden_name for any
     # source, so a direct binding needs no Python pass. Other bindings map
     # accepted spellings to native names in Python first.
-    mode: WireMode = "direct"
     rebind = not root.direct_ok
     workers = cast(int, getattr(settings, "workers", 1))
     max_batches = getattr(settings, "max_batches", None)
     normalize = op is ValidationOperation.NORMALIZE
     batch_limit = max_batches if max_batches is not None or not normalize else DEFAULT_NORMALIZE_BATCHES
-    text = getattr(settings, "text_sources", None)
-    layouts: tuple[tuple[str, str], ...] | None = None
-    if req.coerce:
-        if not text:
-            raise InvalidOptionError("coerce=True on an Arrow reader requires text_sources")
-        names, ordered_names, ordered_keys = _active_keys(root, mode)
-        if not names.issuperset(text):
-            raise InvalidOptionError("unknown text source field")
-        # Settings snapshot the descriptor classes; the adapter takes layout
-        # names, in field order. Wide schemas name thousands of columns.
-        descriptors = list(map(text.get, ordered_names))
-        keys: Iterable[str] = ordered_keys
-        if None in descriptors:
-            keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
-            descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
-        large = {LargeUtf8: "LargeUtf8", Utf8View: "Utf8View"}
-        layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
     if normalize and schema._family == "arrow" and (path := _arrow_only_path(root)):
         return _reason(adapter, op, "arrow_scalar_output", path)
     ordered = bool(schema._dataset_rules)
@@ -1509,6 +1520,8 @@ def prepare_arrow(
     else:
         options = {**common, "max_batches": batch_limit, "workers": workers,
                    "summarize": req.summarize}
+        if type(limit := getattr(settings, "max_logical_visits", None)) is int:
+            options["max_logical_visits"] = limit
         execute = _native(schema, mode, adapter, "validate", options)
     if isinstance(execute, _Rejected):
         path = _arrow_capability_path(root, execute.path) if execute.path is not None else None
@@ -1522,20 +1535,19 @@ def prepare_arrow(
     elif req.coerce:
         estimate_options.update(mode="arrow_text_output" if normalize else "arrow_text", text_sources=layouts)
     native_estimate = _estimate(schema, mode, adapter, estimate_options, workers, ordered)
-    # Native planning covers the known reservation. Only the producer can
-    # tell us how many backing buffers each view has in each batch.
-    input_dependent = not metadata and (
-        any(layout == "Utf8View" for _, layout in layouts or ())
-        or any(field[1] in ("Utf8View", "BinaryView") for field in schema._wire(mode).description.fields)
-    )
+    assumptions: list[str] = []
+    if not metadata:
+        if root.has_unique_maps:
+            assumptions.append("Map lengths determine uniqueness workspace")
+        if root.has_byte_views or any(layout == "Utf8View" for _, layout in layouts or ()):
+            assumptions.append("Arrow view buffer counts determine additional workspace")
 
     @_memo
     def estimate() -> WorkspaceEstimate:
         result = native_estimate()
-        if input_dependent:
+        if assumptions:
             result = replace(result, required_bytes=None, categories=(), estimate="unknown",
-                             worker_assumptions=(*result.worker_assumptions,
-                                 "Arrow view buffer counts determine additional workspace"))
+                             worker_assumptions=(*result.worker_assumptions, *assumptions))
         if rebind:
             return replace(result, worker_assumptions=(
                 *result.worker_assumptions, "Source column count determines additional Arrow name binding workspace",

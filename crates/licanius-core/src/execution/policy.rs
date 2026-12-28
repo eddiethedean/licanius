@@ -171,13 +171,14 @@ pub(super) fn estimated_work(
                 } else {
                     (rows - nulls).saturating_mul(rule.layout().kind.stride())
                 }
-            } else if field.primitive.arrow_only() {
-                match field.primitive {
-                    PrimitiveType::Null => rows,
-                    PrimitiveType::Float16 => (rows - nulls).saturating_mul(2),
-                    PrimitiveType::FixedSizeBinary(w) => (rows - nulls).saturating_mul(w as usize),
-                    _ => (rows - nulls).saturating_mul(16 + UTF8_ROW_WORK),
-                }
+            } else if field.primitive.requires_view_buffers() {
+                (rows - nulls).saturating_mul(16 + UTF8_ROW_WORK)
+            } else if let PrimitiveType::FixedSizeBinary(width) = field.primitive {
+                (rows - nulls).saturating_mul(width as usize)
+            } else if field.primitive == PrimitiveType::Float16 {
+                (rows - nulls).saturating_mul(2)
+            } else if field.primitive == PrimitiveType::Null {
+                rows
             } else if field.primitive.is_variable() {
                 let bytes_per_offset = match field.primitive {
                     PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,

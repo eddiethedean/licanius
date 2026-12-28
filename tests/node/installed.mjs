@@ -780,3 +780,197 @@ for (const width of [2, 4, 8]) {
     assert.equal(plan.validateTable(null).encodedIpcBytes, 0);
   }
 }
+
+// Expected logical occurrences are independent of both validators.
+{
+  const positive = lc.int32().gt(0);
+  const variants = [[7, 'qty', positive], [2, 'label', lc.string().minLength(1)]];
+  for (const union of [lc.denseUnion, lc.sparseUnion]) {
+    const model = lc.object({ x: union([[7, 'a\0b', positive]]) }).compile();
+    for (const route of ['ipc', 'table']) {
+      for (const result of [model.checkSupport(route), model.estimateWorkspace(route)]) {
+        assert.equal(result.supported, false);
+        assert.equal(result.reason.feature, 'arrow_field_name');
+        assert.deepEqual(result.reason.path, ['x', 'a\0b']);
+      }
+    }
+    assert.equal(model.validateIpc(null).unsupported.feature, 'arrow_field_name');
+    assert.equal(model.validateTable(null).unsupported.feature, 'arrow_field_name');
+  }
+  const mixed = lc.object({ v: lc.stringView(), x: positive, ys: lc.largeList(positive) });
+  for (const coerce of [false, true]) {
+    const opts = { coerce, textSources: { x: 'Utf8' } };
+    for (const reason of [mixed.checkSupport('ipc', opts).reason, mixed.estimateWorkspace('ipc', opts).reason,
+      mixed.validateIpc(null, opts).unsupported]) {
+      assert.equal(reason.feature, 'arrow_text_plan');
+      assert.deepEqual(reason.path, ['ys']);
+    }
+  }
+  const budgetMap = lc.object({ x: lc.map(lc.int32(), lc.int32(), { uniqueKeys: true }), y: lc.int32() });
+  const input = fixture('phase18-map-budget.arrow');
+  const { managedBytes } = budgetMap.validateIpc(input, { maxErrors: 0 });
+  assert.equal(budgetMap.validateIpc(input, { maxErrors: 0, memoryBudgetBytes: managedBytes }).valid, true);
+  assert.throws(() => budgetMap.validateIpc(input, { maxErrors: 0, memoryBudgetBytes: managedBytes - 1 }),
+    e => code(e, 'memory_budget') && e.message.includes(String(managedBytes)) &&
+      e.message.includes(String(managedBytes - 1)));
+  const dense = lc.denseUnion(variants);
+  const sparse = lc.sparseUnion(variants);
+  variants[0][0] = 0;
+  const overlap = [[0, ['x', 1], 'lower_bound'], [1, ['x', 0], 'lower_bound']];
+  const active = [[1, ['x', 'label'], 'min_length'], [2, ['x', 'qty'], 'lower_bound']];
+  for (const [name, builder, visits, data, table] of [
+    ['view', lc.listView(positive), 4, overlap, false],
+    ['largeview', lc.largeListView(positive), 4, overlap, false],
+    ['fixed', lc.fixedSizeList(positive, 1), 3, [[1, ['x', 0], 'lower_bound']], true],
+    ['large', lc.largeList(positive), 3, [[0, ['x', 1], 'lower_bound']], true],
+    ['map', lc.map(positive, positive, { uniqueKeys: true }), 3, [
+      [0, ['x', 0, 'key'], 'lower_bound'], [0, ['x', 1, 'key'], 'lower_bound'],
+      [0, ['x', 1, 'key'], 'duplicate_key'], [0, ['x', 1, 'value'], 'lower_bound'],
+    ], true],
+    ['dense', dense, 3, active, true], ['sparse', sparse, 3, active, true],
+    ['replay', lc.listView(dense), 8, [
+      [0, ['x', 0, 'label'], 'min_length'], [0, ['x', 1, 'qty'], 'lower_bound'],
+      [1, ['x', 1, 'label'], 'min_length'],
+    ], false],
+  ]) {
+    const encoded = fixture('phase18-' + name + '.json');
+    const ipc = fixture('phase18-' + name + '.arrow');
+    const authored = lc.object({ x: builder }).compile({ name: 'Collection' });
+    assert.deepEqual(authored.exportContract(), encoded);
+    assert.equal(builder.jsonFormat, undefined);
+    const formatted = JSON.parse(encoded);
+    formatted.root.fields[0].format = 'json';
+    assert.throws(() => loadContract(Buffer.from(JSON.stringify(formatted))), e => code(e, 'invalid_contract'));
+    for (const model of [authored, loadContract(encoded)]) {
+      assert.equal(model.checkSchemaIpc(ipc, { maxLogicalVisits: 0 }).valid, true);
+      if (name !== 'replay') {
+        const stream = fixture('phase18-' + name + '-cases.arrow');
+        const triples = expected(JSON.parse(fixture('phase18-' + name + '-cases.json')));
+        for (const maxErrors of [0, 1, 100, triples.length + 1]) {
+          const result = model.validateIpc(stream, { maxErrors, summarize: true, workers: 2 });
+          assert.equal(result.errorCount, BigInt(triples.length));
+          assert.deepEqual(coordinates(result), triples.slice(0, maxErrors));
+          assert.equal(result.truncated, maxErrors < triples.length);
+        }
+      }
+      assert.equal(model.validateRecords(null).stage, null);
+      assert.deepEqual(model.normalizeIpc(null).report.unsupported.path, ['x']);
+      assert.equal(model.checkSupport('table').supported, table);
+      for (const validate of [
+        options => model.validateIpc(ipc, options),
+        ...(table ? [options => model.validateTable(arrow.tableFromIPC(ipc), options)] : []),
+      ]) {
+        assert.throws(() => validate({ maxLogicalVisits: visits - 1, maxErrors: 0 }),
+          e => code(e, 'limit_exceeded') && e.message.includes('maxLogicalVisits'));
+        const result = validate({ maxLogicalVisits: visits, workers: 2 });
+        assert.deepEqual(coordinates(result), expected(data));
+        if (table) {
+          const sliced = arrow.tableFromIPC(ipc).slice(1);
+          const tail = data.filter(([row]) => row > 0).map(([row, path, code]) => [row - 1, path, code]);
+          assert.deepEqual(coordinates(model.validateTable(sliced)), expected(tail));
+        }
+        const capped = validate({ summarize: true, maxErrors: 0 });
+        assert.equal(capped.errorCount, BigInt(data.length));
+        assert.deepEqual(capped.errors, []);
+        assert.equal(capped.failureSummary.reduce((n, g) => n + g.count, 0n), capped.errorCount);
+      }
+      if (!table) assert.equal(model.validateTable(null).unsupported.feature, 'arrow_js_layout');
+    }
+  }
+  const readCollection = name => fixture('phase18-' + name + '.arrow');
+  const collection = x => lc.object({ x }).compile({ extra: 'ignore' });
+  const keepY = lc.object({ y: positive }).compile({ extra: 'ignore' });
+  const zero = { maxErrors: 0, maxLogicalVisits: 0 };
+  for (const prefix of ['key', 'nested-key']) {
+    const good = readCollection(prefix + '-7');
+    const bad = readCollection(prefix + '-2');
+    assert.equal(keepY.validateIpc(good, zero).valid, true);
+    assert.equal(keepY.validateTable(arrow.tableFromIPC(good), zero).valid, true);
+    assert.equal(keepY.checkSchemaIpc(bad).valid, true);
+    assert.throws(() => keepY.validateIpc(bad, zero), { code: 'invalid_ipc' });
+    assert.throws(() => keepY.validateTable(arrow.tableFromIPC(bad), zero), { code: 'invalid_table' });
+  }
+  const map = collection(lc.map(lc.int32(), lc.int32()));
+  for (const key of [false, true]) {
+    const table = arrow.tableFromIPC(readCollection('map'));
+    const entries = table.batches[0].data.children[0].children[0];
+    const data = key ? entries.children[0] : entries;
+    data.nullBitmap = new Uint8Array([0b110]);
+    data._nullCount = 0;
+    assert.throws(() => map.validateTable(table, zero), { code: 'invalid_table' });
+    assert.equal(data._nullCount, 0);
+  }
+  const required = readCollection('required-value');
+  for (const validate of [
+    plan => plan.validateIpc(required),
+    plan => plan.validateTable(arrow.tableFromIPC(required)),
+  ]) {
+    assert.deepEqual(coordinates(validate(map)), [[0n, ['x', 1, 'value'], 'null_not_allowed']]);
+    assert.equal(validate(collection(lc.map(lc.int32(), lc.int32().nullable()))).valid, true);
+  }
+  const nullable = lc.nullType().nullable();
+  for (const [name, type] of [['large-null', lc.largeList(nullable)], ['map-null', lc.map(positive, nullable)]]) {
+    const ipc = readCollection(name);
+    const plan = collection(type);
+    assert.equal(plan.validateIpc(ipc).valid, true);
+    const table = arrow.tableFromIPC(ipc);
+    assert.equal(plan.validateTable(table).valid, true);
+    assert.equal(plan.validateTable(table.slice(1)).valid, true);
+  }
+  for (const [name, type, row, path] of [
+    ['gaps', dense, 2n, ['x', 'qty']],
+    ['list-gaps', lc.list(dense), 0n, ['x', 2, 'qty']],
+  ]) {
+    const table = arrow.tableFromIPC(readCollection(name)).slice(1);
+    const column = table.batches[0].data.children[0];
+    const original = column.offset;
+    assert.deepEqual(coordinates(collection(type).validateTable(table)), [[row, path, 'lower_bound']]);
+    assert.equal(keepY.validateTable(table, zero).valid, true);
+    assert.equal(column.offset, original);
+  }
+  for (const [name, type, buffer] of [
+    ['dense', dense, 'typeIds'], ['dense', dense, 'valueOffsets'], ['sparse', sparse, 'typeIds'],
+  ]) {
+    const table = arrow.tableFromIPC(readCollection(name));
+    const data = table.batches[0].data.children[0];
+    const padded = new data[buffer].constructor(65536 / data[buffer].BYTES_PER_ELEMENT);
+    padded.set(data[buffer]);
+    data[buffer] = padded;
+    const plan = collection(type);
+    try {
+      writer.write = () => assert.fail('writer called above the union byte ceiling');
+      assert.throws(() => plan.validateTable(table, { maxIpcBytes: 4096 }), { code: 'limit_exceeded' });
+    } finally {
+      writer.write = write;
+    }
+    assert.deepEqual(coordinates(plan.validateTable(table, { maxIpcBytes: 100000 })), expected(active));
+    assert.equal(data[buffer], padded);
+  }
+  for (const suffix of ['decreasing', 'repeated']) {
+    const ipc = fixture('phase18-' + suffix + '.arrow');
+    const selected = lc.object({ x: dense }).compile({ extra: 'ignore' });
+    const sibling = lc.object({ y: positive }).compile({ extra: 'ignore' });
+    assert.equal(selected.checkSchemaIpc(ipc).valid, true);
+    for (const validate of [
+      plan => plan.validateIpc(ipc, { maxErrors: 0 }),
+      plan => plan.validateTable(arrow.tableFromIPC(ipc), { maxErrors: 0 }),
+    ]) {
+      assert.throws(() => validate(selected), e => code(e, 'invalid_ipc'));
+      assert.equal(validate(sibling).errorCount, 1n);
+    }
+  }
+  for (const value of [null, -1, true, 0.5, 2 ** 53]) {
+    assert.throws(() => lc.object({ x: dense }).checkSupport('ipc', { maxLogicalVisits: value }),
+      e => code(e, 'invalid_options'));
+  }
+  let getter = false;
+  for (const bad of [
+    () => lc.map(positive.nullable(), positive), () => lc.map(lc.nullType(), positive),
+    () => lc.map(positive, positive, { get uniqueKeys() { getter = true; } }),
+    () => lc.map(lc.float32(), positive, { uniqueKeys: true }),
+    () => lc.denseUnion([[7, 'a', positive], [7, 'b', positive]]),
+    () => lc.sparseUnion([[7, 'a', positive.nullable()]]),
+    () => lc.fixedSizeList(positive, true),
+  ]) assert.throws(bad, e => code(e, 'invalid_contract'));
+  assert.equal(getter, false);
+}
