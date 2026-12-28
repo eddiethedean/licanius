@@ -619,6 +619,13 @@ console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership an
   const batch = Message.getRootAsMessage(view).header(new WireBatch());
   assert.equal(batch.variadicBufferCountsLength(), 2);
   assert.deepEqual([batch.variadicBufferCounts(0), batch.variadicBufferCounts(1)], [1n, 2n]);
+  // A live reference in the discarded view must still fit its backing buffer.
+  const bodyStart = view.position() + ipc.readInt32LE(view.position() - 4);
+  const discardedSlot = bodyStart + Number(batch.buffers(1).offset());
+  const invalidExtra = Buffer.from(ipc);
+  assert.equal(invalidExtra.readInt32LE(discardedSlot), 13);
+  invalidExtra.writeInt32LE(1, discardedSlot + 12);
+  assert.throws(() => projected.validateIpc(invalidExtra, { maxErrors: 0 }), { code: 'invalid_ipc' });
   // Field 4 of RecordBatch is variadicBufferCounts. Mutate only its vector.
   const counts = view.__vector(batch.bb_pos + view.__offset(batch.bb_pos, 12));
   for (const length of [0, 1, 3]) {

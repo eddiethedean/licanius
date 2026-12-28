@@ -636,7 +636,18 @@ pub fn check_scalar_without_membership(
                 }
             }
         }
-        (ScalarType::Float16 | ScalarType::Float64, ScalarValue::Float(value)) => {
+        (ScalarType::Float16, ScalarValue::Float(value)) => {
+            if !value.is_finite() {
+                Some(ErrorCode::NonFinite)
+            } else if value.abs() > half::f16::MAX.to_f64() {
+                Some(ErrorCode::OutOfRange)
+            } else if half::f16::from_f64(value).to_f64().to_bits() != value.to_bits() {
+                Some(ErrorCode::PrecisionLoss)
+            } else {
+                check_float(value, field.lower, field.upper, field.rules)
+            }
+        }
+        (ScalarType::Float64, ScalarValue::Float(value)) => {
             check_float(value, field.lower, field.upper, field.rules)
         }
         (ScalarType::Bool, ScalarValue::Boolean(value)) => check_bool(value, field.rules),

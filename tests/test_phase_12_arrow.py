@@ -397,7 +397,11 @@ class ViewStream(Stream):
 def test_view_stream_conversion_budget_and_release():
     mapping = {"qty": lca.Utf8View}
     reader = lc.arrow.read(None, text_sources=mapping)
-    budget = reader.estimate_workspace(Order, coerce=True).required_bytes
+    estimate = reader.estimate_workspace(Order, coerce=True)
+    assert (estimate.estimate, estimate.required_bytes, estimate.categories) == ("unknown", None, ())
+    # The fixed portion is still reserved before requesting a C export.
+    budget = lc.arrow.read(None, text_sources={"qty": lc.Utf8}).estimate_workspace(
+        Order, coerce=True).required_bytes
     source = ViewStream([b"0", b"1"])
     with pytest.raises(lc.MemoryBudgetError):
         lc.arrow.read(source, text_sources=mapping).validate(

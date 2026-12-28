@@ -355,3 +355,89 @@ def test_mixed_alias_ledger_and_sliced_empty():
         empty = source.slice(offset, 0)
         report = arrow.read(empty, text_sources=mapping).validate(Ledger, coerce=True)
         assert report.valid and report.rows_examined == 0 and report.stage == "data"
+
+
+@pytest.mark.parametrize("operation", ["strict", "convert", "normalize"])
+def test_input_dependent_view_budget(operation):
+    mapping = None if operation == "strict" else {"x": arrow.Utf8View}
+    model = plan(arrow.Utf8View if mapping is None else lc.UInt64)
+    buffers = [str(10**12 + i).encode() for i in range(3)]
+    data = batch(views(pa.string_view(), [ref(b, i) for i, b in enumerate(buffers)], *buffers))
+    data.validate(full=True)
+    reader = arrow.read(None, text_sources=mapping)
+    coerce = mapping is not None
+    op = "normalize" if operation == "normalize" else "validate"
+    options = lc.ValidationOptions(max_errors=0)
+    estimate = reader.estimate_workspace(model, operation=op, options=options, coerce=coerce)
+    assert (estimate.estimate, estimate.required_bytes, estimate.categories) == ("unknown", None, ())
+    metadata = reader.estimate_workspace(model, operation="check_schema", options=options, coerce=coerce)
+    assert metadata.required_bytes is not None
+
+    def run(limit):
+        reader = arrow.read(data, text_sources=mapping)
+        result = getattr(reader, op)(model, coerce=coerce, options=lc.ValidationOptions(
+            max_errors=0, max_workspace_bytes=limit))
+        if op == "normalize":
+            report, output = result
+            assert output.column(0).to_pylist() == list(map(int, buffers))
+        else:
+            report = result
+        assert report.valid
+        return report.workspace.managed_bytes
+
+    required = run(1 << 20)
+    assert run(required) == required
+    with pytest.raises(lc.MemoryBudgetError) as exc:
+        run(required - 1)
+    assert exc.value.required_bytes == required
+
+
+def test_nested_and_parallel_view_estimates():
+    for typ in [arrow.BinaryView, list[arrow.BinaryView], list[arrow.Utf8View]]:
+        model = plan(typ)
+        estimate = arrow.read(None, workers=2).estimate_workspace(model)
+        assert (estimate.estimate, estimate.required_bytes, estimate.categories) == ("unknown", None, ())
+    # A configured source does not affect strict validation.
+    strict = arrow.read(None, text_sources={"x": arrow.Utf8View}).estimate_workspace(plan(lc.UInt64))
+    assert strict.required_bytes is not None
+
+
+@pytest.mark.parametrize("kind,slot", [
+    (pa.string_view(), ref(b"1" * 13, offset=1)),
+    (pa.binary_view(), ref(b"1" * 13, index=1)),
+    (pa.string_view(), inline(b"\xff")),
+])
+@pytest.mark.parametrize("nested", [False, True])
+def test_ignored_views_checked_before_projection(kind, slot, nested):
+    from test_phase_04_ffi import TrackedArray, TrackedStream
+
+    class Keep(arrow.Model, extra="ignore"):
+        x: arrow.Utf8View
+
+    class Number(lc.ValidationModel, extra="ignore"):
+        x: lc.UInt64
+
+    options = lc.ValidationOptions(max_errors=0)
+    for present in (False, True):
+        discard = views(kind, [slot], b"1" * 13, bitmap=int(present))
+        if nested:
+            discard = pa.StructArray.from_arrays([pa.ListArray.from_arrays([0, 1], discard)], names=["items"])
+        data = pa.record_batch({"discard": discard, "x": pa.array(["1234567890123"], pa.string_view())})
+        for source in (data, pa.Table.from_batches([data]), pa.RecordBatchReader.from_batches(data.schema, [data]),
+                       TrackedArray(data), TrackedStream([data])):
+            if present:
+                with pytest.raises(lc.UnsupportedInputError):
+                    arrow.read(source).validate(Keep, options=options)
+            else:
+                assert arrow.read(source).validate(Keep, options=options).valid
+            if isinstance(source, (TrackedArray, TrackedStream)):
+                assert source.released == {"batch": 1, "schema": 1,
+                                           **({"stream": 1} if isinstance(source, TrackedStream) else {})}
+
+        reader = arrow.read(data, text_sources={"x": arrow.Utf8View})
+        if present:
+            with pytest.raises(lc.UnsupportedInputError):
+                reader.normalize(Number, options=options, coerce=True)
+        else:
+            report, output = reader.normalize(Number, options=options, coerce=True)
+            assert report.valid and output.column(0).to_pylist() == [1234567890123]

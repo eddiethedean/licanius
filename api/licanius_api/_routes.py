@@ -1522,17 +1522,27 @@ def prepare_arrow(
     elif req.coerce:
         estimate_options.update(mode="arrow_text_output" if normalize else "arrow_text", text_sources=layouts)
     native_estimate = _estimate(schema, mode, adapter, estimate_options, workers, ordered)
+    # Native planning covers the known reservation. Only the producer can
+    # tell us how many backing buffers each view has in each batch.
+    input_dependent = not metadata and (
+        any(layout == "Utf8View" for _, layout in layouts or ())
+        or any(field[1] in ("Utf8View", "BinaryView") for field in schema._wire(mode).description.fields)
+    )
 
     @_memo
     def estimate() -> WorkspaceEstimate:
         result = native_estimate()
+        if input_dependent:
+            result = replace(result, required_bytes=None, categories=(), estimate="unknown",
+                             worker_assumptions=(*result.worker_assumptions,
+                                 "Arrow view buffer counts determine additional workspace"))
         if rebind:
             return replace(result, worker_assumptions=(
                 *result.worker_assumptions, "Source column count determines additional Arrow name binding workspace",
             ))
         return result
 
-    workspace_check = _preflight(req, estimate)
+    workspace_check = _preflight(req, native_estimate)
 
     shared_translator = Translator(root, mode, schema)
     direct_report = None
@@ -1859,6 +1869,12 @@ def prepare_arrow(
                             del batch
                             raise ProducerError("Arrow batch schema differs from the declared stream schema")
                         if names is not None:
+                            if len(names.indices) != batch.num_columns:
+                                try:
+                                    _arrow_probe("check_ignored_views", batch.__arrow_c_array__(), names.indices)
+                                except UnsupportedInputError as error:
+                                    interrupted = error
+                                    raise
                             batch = pa.RecordBatch.from_arrays(
                                 [batch.column(index) for index in names.indices], schema=arrow_schema,
                             )

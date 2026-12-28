@@ -25,7 +25,10 @@ macro_rules! scalar_views {
             Null,
             Half(&'a arrow_array::Float16Array),
             Fixed(&'a arrow_array::FixedSizeBinaryArray),
-            View(&'a arrow_array::FixedSizeBinaryArray),
+            // Native Arrow arrays already own and validate their backing buffers.
+            Utf8View(&'a arrow_array::StringViewArray),
+            BinaryView(&'a arrow_array::BinaryViewArray),
+            ImportedView(&'a arrow_array::FixedSizeBinaryArray),
             Bool(&'a BooleanArray),
             Utf8(&'a StringArray),
             LargeUtf8(&'a LargeStringArray),
@@ -43,7 +46,11 @@ macro_rules! scalar_views {
                     PrimitiveType::Null => Self::Null,
                     PrimitiveType::Float16 => Self::Half(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::FixedSizeBinary(_) => Self::Fixed(array.as_any().downcast_ref().ok_or_else(err)?),
-                    PrimitiveType::BinaryView|PrimitiveType::Utf8View => Self::View(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::BinaryView | PrimitiveType::Utf8View
+                        if array.data_type() == &arrow_schema::DataType::FixedSizeBinary(16) =>
+                        Self::ImportedView(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::Utf8View => Self::Utf8View(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::BinaryView => Self::BinaryView(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Bool => Self::Bool(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Utf8 if array.data_type() == &arrow_schema::DataType::Binary =>
                         Self::Binary(array.as_any().downcast_ref().ok_or_else(err)?),
@@ -130,7 +137,9 @@ impl<'a> ScalarView<'a> {
         };
         match &self.values {
             Values::Fixed(values) => check_bytes(values.value(index), scratch),
-            Values::View(values) => {
+            Values::Utf8View(values) => check_text(values.value(index), scratch),
+            Values::BinaryView(values) => check_bytes(values.value(index), scratch),
+            Values::ImportedView(values) => {
                 check_bytes(crate::byte_views::value(values, index, buffers)?, scratch)
             }
             Values::Utf8(values) => check_text(values.value(index), scratch),

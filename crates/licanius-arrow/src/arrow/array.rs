@@ -7,7 +7,7 @@ use arrow_buffer::{
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Schema};
 use licanius_core::SchemaBudget;
-use licanius_core::byte_views::{ImportedBatch, ViewBuffers, present_bytes};
+use licanius_core::byte_views::{ImportedBatch, ViewBuffers, present_bytes_with};
 use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use pyo3::PyResult;
 use std::collections::HashMap;
@@ -455,28 +455,11 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
             Ok(true)
         }
         DataType::BinaryView | DataType::Utf8View => {
-            array.shape(array.raw.n_buffers, 0, false)?;
-            array.checked_value_pointer(array.fixed_width_bytes(16)?, 1)?;
-            array.check_known_nulls(
-                array
-                    .validity()?
-                    .map_or(0, |bits| bits.null_count(array.len)),
-            )?;
-            let sizes = view_sizes(array)?;
+            let sizes = check_view_layout(array)?;
             // Includes each Buffer, its allocation owner and the field entry.
             *metadata = ViewBuffers::charge(sizes.len())
                 .and_then(|n| n.checked_add(*metadata))
                 .ok_or("view metadata overflow")?;
-            for (index, &size) in sizes.iter().enumerate() {
-                let len = usize::try_from(size).map_err(|_| "negative Arrow view buffer size")?;
-                let ptr = array.buffer(index + 2)?;
-                if len > isize::MAX as usize
-                    || (len != 0 && ptr.is_null())
-                    || ptr.addr().checked_add(len).is_none()
-                {
-                    return Err("invalid Arrow view data buffer");
-                }
-            }
             Ok(true)
         }
         DataType::Utf8 | DataType::Binary => check_variable::<i32>(array),
@@ -575,6 +558,106 @@ fn view_sizes<'a>(array: &ArrayView<'a>) -> Check<&'a [i64]> {
     Ok(unsafe { slice::from_raw_parts(sizes, count) })
 }
 
+fn check_view_layout<'a>(array: &ArrayView<'a>) -> Check<&'a [i64]> {
+    array.shape(array.raw.n_buffers, 0, false)?;
+    array.checked_value_pointer(array.fixed_width_bytes(16)?, 1)?;
+    array.check_known_nulls(
+        array
+            .validity()?
+            .map_or(0, |bits| bits.null_count(array.len)),
+    )?;
+    let sizes = view_sizes(array)?;
+    for (index, &size) in sizes.iter().enumerate() {
+        let len = usize::try_from(size).map_err(|_| "negative Arrow view buffer size")?;
+        let ptr = array.buffer(index + 2)?;
+        if len > isize::MAX as usize
+            || (len != 0 && ptr.is_null())
+            || ptr.addr().checked_add(len).is_none()
+        {
+            return Err("invalid Arrow view data buffer");
+        }
+    }
+    Ok(sizes)
+}
+
+// Check discarded views in place. Resolving one range at a time keeps the
+// projection scan independent of the producer's number of backing buffers.
+fn check_view_slots(array: &ArrayView<'_>, sizes: &[i64], text: bool) -> Check<()> {
+    let slots = array.buffer(1)?;
+    let validity = array.validity()?;
+    for row in 0..array.len {
+        if validity.is_some_and(|bits| !bits.is_valid(row)) {
+            continue;
+        }
+        // SAFETY: check_view_layout checked the full 16-byte stride and span.
+        // Only a present descriptor is required to be initialized.
+        let slot = unsafe { slice::from_raw_parts(slots.add((array.offset + row) * 16), 16) };
+        let bytes = present_bytes_with(slot, |index, range| {
+            if range.end > *sizes.get(index)? as usize {
+                return None;
+            }
+            let data = array.buffer(index + 2).ok()?;
+            // SAFETY: check_view_layout verified the data pointer and its
+            // declared size. The nonempty range is within that live C buffer.
+            Some(unsafe { slice::from_raw_parts(data.add(range.start), range.len()) })
+        })
+        .map_err(|_| "invalid Arrow byte view")?;
+        if text {
+            std::str::from_utf8(bytes).map_err(|_| "invalid UTF-8 in Arrow view")?;
+        }
+    }
+    Ok(())
+}
+
+// The original schema has already passed the depth and cycle checks in
+// SourceSchema::new. Follow its physical tree before dropping any columns.
+fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>) -> Check<()> {
+    const INVALID: &str = "invalid ignored Arrow field";
+    if matches!(field.format(), "vu" | "vz") {
+        return check_view_slots(array, check_view_layout(array)?, field.format() == "vu");
+    }
+    if let Some(dictionary) = field.dictionary().map_err(|_| INVALID)? {
+        check_discarded(
+            &array.borrow_child(array.raw.dictionary)?,
+            super::metadata::SchemaView::new(dictionary).map_err(|_| INVALID)?,
+        )?;
+    }
+    for index in 0..field.child_count() {
+        let child = array.child(index)?;
+        if field.format() == "+s" && child.len < array.end {
+            return Err("Arrow struct child does not cover its parent span");
+        }
+        check_discarded(&child, field.nested_child(index).map_err(|_| INVALID)?)?;
+    }
+    Ok(())
+}
+
+pub(super) fn check_ignored_views(
+    array: &FFI_ArrowArray,
+    record: &super::metadata::RecordSchema<'_>,
+    selection: impl Iterator<Item = usize>,
+) -> Check<()> {
+    let root = ArrayView::new(array)?;
+    root.shape(1, record.len(), false)?;
+    let mut selected = selection.peekable();
+    for index in 0..record.len() {
+        if selected.next_if_eq(&index).is_some() {
+            continue;
+        }
+        let column = root.child(index)?;
+        if column.len < root.end {
+            return Err("Arrow child does not cover the record span");
+        }
+        check_discarded(
+            &column,
+            record
+                .nested_field(index)
+                .map_err(|_| "invalid Arrow field")?,
+        )?;
+    }
+    Ok(())
+}
+
 fn collect_views(
     array: &ArrayView<'_>,
     kind: &DataType,
@@ -601,21 +684,7 @@ fn collect_views(
             for (i, &size) in sizes.iter().enumerate() {
                 buffers.push(borrow_buffer(array, i + 2, size as usize, owner)?);
             }
-            let slots = array.buffer(1)?;
-            let validity = array.validity()?;
-            for row in 0..array.len {
-                if validity.is_some_and(|bits| !bits.is_valid(row)) {
-                    continue;
-                }
-                // SAFETY: preflight checked the full 16-byte stride and span.
-                // Only a present descriptor is required to be initialized.
-                let slot =
-                    unsafe { slice::from_raw_parts(slots.add((array.offset + row) * 16), 16) };
-                let bytes = present_bytes(slot, &buffers).map_err(|_| "invalid Arrow byte view")?;
-                if *kind == DataType::Utf8View {
-                    std::str::from_utf8(bytes).map_err(|_| "invalid UTF-8 in Arrow view")?;
-                }
-            }
+            check_view_slots(array, sizes, *kind == DataType::Utf8View)?;
             views
                 .push(*leaf, buffers)
                 .map_err(|_| "could not reserve view table")?;

@@ -8,7 +8,7 @@ use pyo3::types::{PyList, PyTuple};
 
 mod arrow;
 mod arrow_report;
-use arrow::project::{open_raw_array, open_raw_stream, own_schema};
+use arrow::project::{check_ignored_views, open_raw_array, open_raw_stream, own_schema};
 mod binding;
 mod errors;
 mod schema;
@@ -88,6 +88,7 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "NativeMemoryBudgetError",
         module.py().get_type::<errors::NativeMemoryBudgetError>(),
     )?;
+    module.add_function(wrap_pyfunction!(check_ignored_views, module)?)?;
     module.add_function(wrap_pyfunction!(own_schema, module)?)?;
     module.add_function(wrap_pyfunction!(open_raw_array, module)?)?;
     module.add_function(wrap_pyfunction!(open_raw_stream, module)?)?;

@@ -37,12 +37,16 @@ impl SourceSchema {
         })
     }
 
+    fn original(&self) -> PyResult<metadata::SharedSchema> {
+        self.schema
+            .lock()
+            .expect("Arrow schema state")
+            .clone()
+            .ok_or_else(|| NativeUnsupportedInputError::new_err("Arrow source schema is closed"))
+    }
+
     fn export(&self) -> PyResult<FFI_ArrowSchema> {
-        let slot = self.schema.lock().expect("Arrow schema state");
-        let schema = slot
-            .as_ref()
-            .ok_or_else(|| NativeUnsupportedInputError::new_err("Arrow source schema is closed"))?;
-        metadata::export_projection(schema, self.selection.as_ref())
+        metadata::export_projection(&self.original()?, self.selection.as_ref())
     }
 }
 
@@ -98,8 +102,46 @@ impl Source {
     }
 }
 
+// The selected schema omits discarded columns. Keep the original schema
+// alive until their descriptors have been checked in the last batch.
+fn check_before_projection(
+    array: &FFI_ArrowArray,
+    original: &metadata::SharedSchema,
+    selection: Option<&Projection>,
+) -> PyResult<()> {
+    let Some(selection) = selection else {
+        return Ok(());
+    };
+    let original = original.lock().expect("Arrow schema view lock");
+    let record = metadata::RecordSchema::new(&original)
+        .map_err(|_| NativeUnsupportedInputError::new_err("invalid Arrow schema"))?;
+    if selection.len() != record.len() {
+        array::check_ignored_views(array, &record, selection.iter().map(|(i, _)| *i))
+            .map_err(NativeUnsupportedInputError::new_err)?;
+    }
+    Ok(())
+}
+
+// PyArrow projects batches in Python. Check the original paired export
+// before that projection, with the same checks as the raw C routes.
+#[pyfunction]
+pub(crate) fn check_ignored_views(pair: &Bound<'_, PyAny>, retained: Vec<usize>) -> PyResult<()> {
+    let py = pair.py();
+    let (schema, array) = capsule::unpack_capsule_pair(pair)?;
+    let schema = capsule::take_schema_capsule(py, &schema)?;
+    let array = capsule::take_array_capsule(py, &array)?;
+    let record = metadata::RecordSchema::new(&schema)
+        .map_err(|error| super::map_core_error(py, error, 0))?;
+    record
+        .preflight_nested()
+        .map_err(|error| super::map_core_error(py, error, 0))?;
+    array::check_ignored_views(&array, &record, retained.into_iter())
+        .map_err(NativeUnsupportedInputError::new_err)
+}
+
 pub(super) struct ProjectedInput {
     source: Source,
+    original: metadata::SharedSchema,
     schema: Option<FFI_ArrowSchema>,
     fields: usize,
     selection: Option<Projection>,
@@ -119,6 +161,7 @@ impl ProjectedInput {
         }
         array
             .map(|array| {
+                check_before_projection(&array, &self.original, self.selection.as_ref())?;
                 array::export_projection(array, self.fields, self.selection.as_deref())
                     .map_err(NativeUnsupportedInputError::new_err)
             })
@@ -145,6 +188,7 @@ impl RawSource {
             .ok_or_else(|| NativeUnsupportedInputError::new_err("Arrow source is closed"))?;
         Ok(BatchInput::Projected(ProjectedInput {
             source,
+            original: selected.original()?,
             schema: Some(schema),
             fields: selected.fields,
             selection: selected.selection.clone(),
@@ -172,6 +216,7 @@ impl RawSource {
         if probe {
             return Ok((true, None));
         }
+        check_before_projection(&array, &projected.original()?, projected.selection.as_ref())?;
         let array =
             array::export_projection(array, projected.fields, projected.selection.as_deref())
                 .map_err(NativeUnsupportedInputError::new_err)?;

@@ -30,6 +30,11 @@ pub fn text_at<'a>(
         array.value(row)
     } else if let Some(array) = array.as_any().downcast_ref::<LargeBinaryArray>() {
         array.value(row)
+    } else if let Some(array) = array
+        .as_any()
+        .downcast_ref::<arrow_array::StringViewArray>()
+    {
+        return Ok(array.value(row));
     } else if let Some(slots) = array
         .as_any()
         .downcast_ref::<arrow_array::FixedSizeBinaryArray>()

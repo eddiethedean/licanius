@@ -490,7 +490,7 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
 | `exact_for_reserved_nested_vectors` | Reserved capacity for nested Python records or columns. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
-| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. |
+| `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes Arrow view scans in the 0.17 candidate. |
 
 ## Diagnostic codes
 

@@ -517,3 +517,60 @@ fn rejected_spellings_are_counted_exactly_at_every_cap() {
         ]
     );
 }
+
+#[test]
+fn native_arrow_views_validate_sliced_inline_and_referenced_values() {
+    use arrow_array::{BinaryViewArray, StringViewArray};
+    let rules = || {
+        Some(ScalarRuleDeclaration {
+            length: LengthLimits {
+                min: None,
+                max: Some(12),
+            },
+            ..Default::default()
+        })
+    };
+    let schema = CompiledSchema::with_scalar_rules(
+        vec![
+            field("text", PrimitiveType::Utf8View, true, None, None),
+            field("bytes", PrimitiveType::BinaryView, false, None, None),
+        ],
+        vec![],
+        vec![rules(), rules()],
+    )
+    .unwrap();
+    let text = StringViewArray::from(vec![
+        Some("skip"),
+        Some("ééééééé"),
+        None,
+        Some("1234567890123"),
+    ]);
+    let bytes = BinaryViewArray::from(vec![
+        Some(&b"skip"[..]),
+        Some(&b"\xff123456789012"[..]),
+        None,
+        Some(&b"123456789012"[..]),
+    ]);
+    let batch = RecordBatch::try_from_iter([
+        ("text", Arc::new(text) as ArrayRef),
+        ("bytes", Arc::new(bytes) as ArrayRef),
+    ])
+    .unwrap()
+    .slice(1, 3);
+    let (mut run, _) = ArrowExecution::try_new(&schema, 4, 1, true, 1024 * 1024).unwrap();
+    run.add_batch(&batch).unwrap();
+    let report = run.finish().unwrap();
+    assert_eq!((report.rows_examined, report.error_count), (3, 3));
+    assert_eq!(
+        report
+            .samples
+            .iter()
+            .map(|s| (s.row, s.field_index, s.code))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, 1, ErrorCode::MaxLength),
+            (1, 1, ErrorCode::NullNotAllowed),
+            (2, 0, ErrorCode::MaxLength),
+        ]
+    );
+}

@@ -110,7 +110,9 @@ impl Row<'_> {
         let values = Values::new(array, primitive)?;
         let data = match values {
             Values::Fixed(values) => Operand::Text(values.value(self.index)),
-            Values::View(values) => Self::bytes(
+            Values::Utf8View(values) => Operand::Text(values.value(self.index).as_bytes()),
+            Values::BinaryView(values) => Operand::Text(values.value(self.index)),
+            Values::ImportedView(values) => Self::bytes(
                 validate && primitive.is_text(),
                 crate::byte_views::value(values, self.index, self.views.get(array))?,
             )?,

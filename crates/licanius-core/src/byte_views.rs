@@ -105,6 +105,15 @@ impl std::ops::Deref for ScanBatch<'_> {
 }
 
 pub fn present_bytes<'a>(slot: &'a [u8], buffers: &'a [Buffer]) -> Result<&'a [u8], CoreError> {
+    present_bytes_with(slot, |index, range| buffers.get(index)?.get(range))
+}
+
+/// Resolve only the referenced span. C Data projection can inspect discarded
+/// views without allocating a table of buffer handles or retaining the owner.
+pub fn present_bytes_with<'a>(
+    slot: &'a [u8],
+    resolve: impl FnOnce(usize, std::ops::Range<usize>) -> Option<&'a [u8]>,
+) -> Result<&'a [u8], CoreError> {
     let invalid = CoreError::BatchSchema("invalid Arrow byte view descriptor");
     let slot: &[u8; 16] = slot.try_into().map_err(|_| invalid)?;
     let word = |start| {
@@ -120,10 +129,9 @@ pub fn present_bytes<'a>(slot: &'a [u8], buffers: &'a [Buffer]) -> Result<&'a [u
         }
         return Ok(&slot[4..4 + len]);
     }
-    let buffer = buffers.get(word(8)?).ok_or(invalid)?;
     let start = word(12)?;
-    let bytes = buffer
-        .get(start..start.checked_add(len).ok_or(invalid)?)
+    let bytes = resolve(word(8)?, start..start.checked_add(len).ok_or(invalid)?)
+        .filter(|bytes| bytes.len() == len)
         .ok_or(invalid)?;
     if bytes[..4] != slot[4..8] {
         return Err(invalid);

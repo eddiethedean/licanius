@@ -185,7 +185,19 @@ impl<'a> SchemaView<'a> {
         Ok(unsafe { &*child })
     }
 
-    fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, CoreError> {
+    pub(super) fn format(&self) -> &str {
+        self.format
+    }
+
+    pub(super) fn child_count(&self) -> usize {
+        self.children.len()
+    }
+
+    pub(super) fn nested_child(&self, index: usize) -> Result<Self, CoreError> {
+        Self::new(self.child(index)?)
+    }
+
+    pub(super) fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, CoreError> {
         let dictionary = self.raw.dictionary;
         if !dictionary.is_aligned() {
             return Err(malformed("unaligned Arrow dictionary schema"));
