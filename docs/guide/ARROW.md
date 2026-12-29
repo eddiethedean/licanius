@@ -373,6 +373,17 @@ Use `lc.arrow.EncodingChain(lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionar
 
 Try the [dictionary of lists example](../../README.md#validate-a-dictionary-of-lists) or the [Node IPC equivalent](NODE.md#encoded-lists). The two lists each contain two quantities. Three order rows spend six [logical visits](RESOURCES.md#logical-visits). For adjacent encodings, check the [transport limits](../releases/0.19.0.md#layout-support) before choosing a producer.
 
+### Encoding depth
+
+`EncodingChain` in Python and `encodingChain` in Node accept 2–32 layers in a declaration. Both compilers also check the physical depth of each path from the root. The limit is 33 levels, including the root, field and item wrappers, containers, storage layers and the final scalar.
+
+| Path to the scalar | Levels before adding storage | Available storage layers along the path |
+|---|---|---|
+| Top-level field | 3 (root, field wrapper, scalar) | 30 |
+| Item in a top-level standard list | 5 (root, field wrapper, list, item wrapper, scalar) | 28 |
+
+For example, if the list itself uses a dictionary, its items have room for at most 27 more layers. A 31-layer chain on a top-level scalar fails compilation even though the declaration fits the 32-layer limit. Storage leaves the [16-level logical container limit](SCHEMAS.md#arrow-storage) and diagnostic paths unchanged. [Transport restrictions](../releases/0.19.0.md#layout-support) apply separately.
+
 ## Validate a Polars DataFrame
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.

@@ -171,7 +171,8 @@ def required_navigation(version, benchmark):
         pages["docs/guide/MIGRATIONS/"].add("upgrade-to-019")
         pages["docs/releases/0.19.0/"] = {"publication", "layout-support", "install"}
         pages["docs/guide/RESOURCES/"].add("ipc-dictionary-workspace")
-        pages["docs/guide/ARROW/"].add("composed-storage")
+        pages["docs/guide/ARROW/"].update({"composed-storage", "encoding-depth"})
+        pages["docs/NODE_API/"].add("mixed-dictionary-schemas")
         pages["docs/guide/NODE/"].add("encoded-lists")
         pages["docs/guide/SCHEMAS/"].add("arrow-storage")
         pages["docs/guide/INPUTS/"] = {"supported-inputs-and-types"}

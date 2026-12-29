@@ -76,19 +76,33 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 | Struct and standard List | Supported children | Supported children |
 | LargeList, FixedSizeList, Map, SparseUnion, DenseUnion | Yes | Yes, with table-compatible children |
 | ListView, LargeListView | Yes | Use IPC |
-| Flat plans with dictionary-encoded integers, Float32, Float64 or Boolean | Yes | Use IPC |
+| Dictionary of integers, Float32, Float64 or Boolean in a [flat scalar plan](#mixed-dictionary-schemas) | Yes | Use IPC |
+| Same numeric or Boolean dictionary alongside a list or dictionary text | Yes | Yes, with table-compatible fields |
 | Dictionary of Utf8, Binary or a supported container, or a dictionary item in a list | Yes | Yes, with table-compatible values |
 | Run-end encoding, including runs of dictionaries | Yes, when representable | Use IPC |
 | Two adjacent dictionaries on one field | Unsupported | Unsupported |
 | Dates, times, timestamps, durations, intervals and decimals | Exact declared parameters | Use IPC |
 
-Apply `.dictionary('int8')` or `.runEnd('int16')` to a field or item. Index types are signed or unsigned integers of 8, 16, 32 or 64 bits. Run ends are signed 16-, 32- or 64-bit integers. Use `.encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` for adjacent layers, outermost first. New compositions support strict validation and IPC schema checks only. Check `plan.checkSupport('table')` for the complete plan. [Encoded list example](guide/NODE.md#encoded-lists)
+Apply `.dictionary('int8')` or `.runEnd('int16')` to a field or item. Index types are signed or unsigned integers of 8, 16, 32 or 64 bits. Run ends are signed 16-, 32- or 64-bit integers. Use `.encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` for adjacent layers, outermost first. New compositions support strict validation and IPC schema checks only. A chain accepts 2–32 layers. The [33-level physical depth limit](guide/ARROW.md#encoding-depth) leaves room for 30 layers on a top-level scalar or 28 on a scalar inside a plain standard list. [Encoded list example](guide/NODE.md#encoded-lists)
 
 For explicit text conversion, `validateTable` and `normalizeTable` accept both `Utf8` and `LargeUtf8` as source layouts. A strict `lc.largeString()` declaration still requires IPC. See [converting a table column](guide/NODE.md#arrow-tables-and-ipc).
 
 The five builders marked 0.17 support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
 Physical types must match. For example, a dictionary string column supplied for plain UTF-8 yields a metadata finding. Use `vectorFromArray(values, new Utf8())` for an unencoded column. Extra columns produce `extra_field` by default. Ignoring extra columns still requires structurally readable input. A scan checks every present value in ignored view columns, which adds read time. Invalid storage can throw `invalid_ipc` or `invalid_table`. [Upgrade from 0.18](guide/MIGRATIONS.md#upgrade-to-019) · [Convert a text view](guide/NODE.md#convert-arrow-text-views)
+
+### Mixed dictionary schemas
+
+Check the complete model with `plan.checkSupport('table')`, `plan.checkSupport('ipc')` or `plan.checkSupport('records')` before reading input. Adding a field can change which routes accept an existing dictionary. For example, start with `n: lc.int32().dictionary('int8')` and vary the second field.
+
+| Second field | Arrow JS table | IPC | JavaScript records |
+|---|---|---|---|
+| None | Use IPC | Yes | Yes |
+| `sku: lc.string()` | Use IPC | Yes | Yes |
+| `sku: lc.string().dictionary('int32')` | Yes | Yes | Unsupported |
+| `items: lc.list(lc.string())` | Yes | Yes | Unsupported |
+
+The first two plans keep the flat scalar behavior. A dictionary of text or a list selects the composed validation path for the entire model. It accepts numeric dictionaries on tables when every field is table-compatible. These mixed plans support strict Arrow validation only.
 
 ## Trusted records
 

@@ -12,7 +12,7 @@
 
 Define a schema once and validate records, columns, UTF-8 JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
-**New in 0.19.0** · Validate [dictionary and run-end encoded Arrow data](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/ARROW/#composed-storage) in Python and Node.js. When orders share a list of quantities, each order gets its own error path.
+**New in 0.19.0** · Validate [dictionary and run-end encoded Arrow data](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/ARROW/#composed-storage) in Python and Node.js. When two orders share a failing quantity, the report counts a failure on each row at the same item path.
 
 [Documentation](https://licanius.readthedocs.io/en/v0.19.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.19.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.19.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.19.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.19.0/docs/BENCHMARKS/)
 
@@ -220,7 +220,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## Validate a dictionary of lists
 
-With `licanius[arrow]`, validate the quantities for three orders. Orders 1 and 2 share a list whose second item fails. The report counts both failures even when you keep one detail.
+With `licanius[arrow]`, validate the quantities for three orders. Orders 1 and 2 share a list whose second item fails. Both failures have the path `qty[1]`. With the detail cap set to one, the report counts both and shows only row 1.
 
 ```python
 from typing import Annotated

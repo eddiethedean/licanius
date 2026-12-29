@@ -73,10 +73,10 @@ bytes and parser scratch.
 | `component` | `name`, `rule` |
 | `dictionary` | `index_type` |
 | `run_end` | `run_end_type` |
-| `encoding_chain` (0.19) | `layers`, an outermost-first array of two or more single `dictionary` or `run_end` rules |
+| `encoding_chain` (0.19) | `layers`, an outermost-first array of 2–32 single `dictionary` or `run_end` rules |
 | `not_blank`, `email`, `url`, `uuid` | None |
 
-In the [0.19 bindings](0.19.md#declarations-and-exchange), attach one storage rule per Arrow field or item. Layers retain their tagged integer widths. Nested chains and multiple markers at the same location are invalid. Upgrade consumers to 0.19 before using new placements or chains. [Migration notes](../guide/MIGRATIONS.md#upgrade-to-019)
+In the [0.19 bindings](0.19.md#declarations-and-exchange), attach one storage rule per Arrow field or item. Layers retain their tagged integer widths. Nested chains and multiple markers at the same location are invalid. Each layer counts toward the [33-level physical depth limit](../guide/ARROW.md#encoding-depth). At most 30 layers fit on a top-level scalar. Upgrade consumers to 0.19 before using new placements or chains. [Migration notes](../guide/MIGRATIONS.md#upgrade-to-019)
 
 Row and item predicates use `row` and `item` tags. Both have `rule_id`,
 `expression` and `on_null`. An item predicate also carries `scope`.

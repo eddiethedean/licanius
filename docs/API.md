@@ -42,13 +42,13 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `lc.arrow.LargeUtf8`, `lc.arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
 | `lc.arrow.Decimal32`–`lc.arrow.Decimal256` | Decimal with an explicit Arrow storage width |
 | `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end storage on a field or item |
-| `lc.arrow.EncodingChain(*layers)` | Combine two or more storage markers on one value, outermost first |
+| `lc.arrow.EncodingChain(*layers)` | Declare 2–32 storage layers, outermost first, subject to the [physical depth limit](guide/ARROW.md#encoding-depth) |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
 Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | None` to accept an Arrow Null column. The five [layouts added in 0.17](guide/ARROW.md#text-and-binary-columns) support strict schema checks and validation, including under structs and standard lists. Records, columns, JSON and normalized output schemas do not support these five types.
 
-Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Use one storage marker per field or item in `Annotated` on `lc.arrow.Model`. Use `EncodingChain` for adjacent layers. Keep the root a plain struct. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Existing flat encodings of integers, Float32, Float64 and Boolean retain logical record support. New compositions support strict Arrow validation and schema checks only. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Use one storage marker per field or item in `Annotated` on `lc.arrow.Model`. Use `EncodingChain` for adjacent layers. A top-level scalar fits at most 30 layers. A scalar inside one standard list fits 28 if the list itself is plain. Keep the root a plain struct. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Existing flat encodings of integers, Float32, Float64 and Boolean retain logical record support. New compositions support strict Arrow validation and schema checks only. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Arrow collections
 
