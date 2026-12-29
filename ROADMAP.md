@@ -26,6 +26,18 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 | [0.22 · 22A–E](#0220--parquet-reader) | Check a Parquet footer, stream accepted Arrow batches and get one report. Validate all three Variant forms. | Compare accepted rows and reports on decoded batches and qualify Variant independently on both bindings. |
 | [0.23 · 23A–C](#0230--sqlalchemy-reader) | Consume accepted SQLAlchemy rows and get one report over the entire query result. | Replay the CSV acceptance cases on ordered Python and Node cursor results. |
 | [0.24 · 24A–C](#0240--spark-dataframes) | Validate a batch DataFrame in Spark and use accepted rows in a Spark pipeline. | Compare distributed findings and membership with both installed bindings on the same portable contract. |
+| [0.25 · 25A–C](#0250--dataset-fundamentals) | Check unique keys, volume, completeness and required values across a full input. | Compare duplicate positions and final findings across batch boundaries. |
+| [0.26 · 26A–C](#0260--unordered-groups-and-aggregates) | Check interleaved groups, dependencies and exact aggregate bounds. | Compare group attribution, integer and decimal results against an independent oracle. |
+| [0.27 · 27A–C](#0270--referential-integrity) | Check foreign keys, disjoint sets and row counts against named references. | Bind matching snapshots in each runtime and compare source coordinates. |
+| [0.28 · 28A–C](#0280--collection-constraints) | Check list contents, ordering and overlap within a row. | Compare logical item paths and accepted rows across supported list representations. |
+| [0.29 · 29A–C](#0290--identifiers-and-network-types) | Validate native identifiers, addresses and networks. | Compare typed values and explicit text or binary conversions. |
+| [0.30 · 30A–C](#0300--portable-collections-and-unions) | Describe categorical, structured and alternative values across readers. | Exchange key order, tuple positions and discriminator mappings. |
+| [0.31 · 31A–C](#0310--financial-and-business-types) | Validate money, ratios, business identifiers and standard codes. | Match scaled values and pinned reference data in both runtimes. |
+| [0.32 · 32A–C](#0320--temporal-and-range-types) | Check calendar periods, time zones, business days and typed intervals. | Exchange exact endpoints, inclusion flags and calendar revisions. |
+| [0.33 · 33A–C](#0330--geospatial-types) | Check coordinates, bounding boxes and structured geometry. | Verify coordinate order, reference systems and nested positions. |
+| [0.34 · 34A–C](#0340--scientific-and-machine-learning-types) | Validate numerical shapes, embeddings, probability distributions and units. | Compare logical shapes, sparse indices and explicit tolerances. |
+| [0.35 · 35A–C](#0350--extended-adapter-types) | Require source-specific encodings and SQL dialect declarations. | Check shared logical values and reject missing source evidence. |
+| [0.36 · 36A–C](#0360--reusable-constrained-types) | Define a named type once and specialize it across models. | Compare reusable and expanded declarations, diagnostics and generated types. |
 
 **Dependencies.** The Arrow work builds from scalar layouts to collections, encodings and extensions in 0.17–0.20. Variant depends on the 0.20 extension checks. CSV establishes the streaming validation shared by the Parquet reader in 0.22 and SQL in 0.23. Spark in 0.24 reuses the same contract and test cases with distributed execution. [Arrow qualification](#full-arrow-type-coverage-before-10) can start after 0.22 independently. A 1.0 release requires a separate decision.
 
@@ -94,7 +106,7 @@ Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `Binary
 
 > **User story** As a developer validating Arrow collections, I want rules to follow list ranges, map entries and the active union member so I can locate every failing logical item even when items share physical storage.
 
-Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Host-language maps and discriminated unions remain [separate proposals](#future-nested-model-phases).
+Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Portable host mappings and discriminated unions follow in [0.30](#0300--portable-collections-and-unions).
 
 - Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Check [explicit map uniqueness](docs/phases/0.18.md#map-uniqueness-and-limits) with separately budgeted state. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#arrow-collections-and-planned-encodings-018019).
 - Traverse `ListView` and `LargeListView` child ranges directly. Visit shared children once per logical occurrence under a [call-wide visit limit](docs/phases/0.18.md#logical-visit-limit). Check offsets and sizes and the applicable null-slot invariants before traversal. Keep child buffers borrowed. [Direct ListView validation](https://github.com/eddiethedean/licanius/issues/82)
@@ -126,13 +138,23 @@ Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opa
 - **20A — extension correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies for these seven types with independent positive and negative fixtures. Validate JSON syntax with bounded parser budgets, UUID storage, Bool8 nonzero truth semantics, Opaque external type identity and storage, UTC timestamps and minute offsets. Check tensor shapes and element counts with checked arithmetic, including overflow.
 - **20B — extension release evidence.** Verify metadata survives each designated ingestion route on both installed bindings. Benchmark variable-shape tensors with valid and inconsistent shapes and record JSON parser controls. Measure parser and tensor scratch separately from producer buffers and any explicit output allocation. Retain these cases for the complete extension regression suite in 0.22.
 
+## Reader API for 0.21 through 0.24
+
+Use [one reader interface](docs/READERS.md#shared-reader-api-for-021-through-024) across the four phases. Construct a reader with `lc.csv.read`, `lc.parquet.read`, `lc.sql.read` or `lc.spark.read`. Use `reader.validate(model)` for diagnostics or `with reader.open_valid(model) as result` for accepted data and the same full report. Both operations take keyword-only `coerce=False` and `options=None`. Keep `result.report` and `result.rows_skipped` on the context result. Streaming readers finalize on exhaustion. Spark validates a stable snapshot before exposing the DataFrame.
+
+Keep portable models usable across sources. Add [adapter-specific field types](docs/READERS.md#adapter-specific-field-types) for checks that need original tokens or source metadata. Test each with equal logical values in different representations.
+
+Run [filtered read preflight](docs/READERS.md#filtered-read-preflight) with `operation="filter"` on every reader. Reject dataset rules before acquisition. Verify the [same four orders](docs/phases/csv-reader.md#reuse-checks) across all phases, including caps of zero and one and the case where two rejected rows produce three findings.
+
 ## 0.21.0 — native CSV ingestion
 
 > **User story** As a pipeline maintainer, I want to validate a CSV as it arrives in Python or Node.js and choose between a report, typed rows and a stream of accepted records.
 
 Ship `lc.csv.read()` through standalone `licanius.csv` and the `licanius[csv]` extra. Include CSV in the existing npm package. Keep automatic inference and general DataFrame readers out of scope. Build on the reader lifecycle and shared text conversion rules, and verify parity for portable models supported by CSV. Ship file streaming, atomic normalization and accepted-record output in both bindings. Apply [V1–V7 to the npm package](docs/phases/csv-reader.md#nodejs-acceptance) with Node streams and the shared Rust scanner. Keep the Python file-like and pandas checks. [CSV implementation milestones and acceptance gates](docs/phases/csv-reader.md#implementation-milestones) · [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
-Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reader.md#shared-streaming-validation) can serve other readers. Use [`operation="filter"`](docs/READERS.md#filtered-read-preflight) to check support and workspace before acquisition. All filtered reads reject dataset rules. Under V2 and V7, feed the same Rust validation state from the CSV scanner and a test source of batched rows. Both must identify the same accepted rows and count every finding, even when the caller retains no error details. Hand these cases to the [0.22 Parquet reader](#0220--parquet-reader) and [0.23 SQLAlchemy reader](#0230--sqlalchemy-reader).
+Check [quoted and unquoted strings](docs/phases/csv-reader.md#adapter-specific-types) while the scanner still has the original field spelling.
+
+Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reader.md#shared-streaming-validation) can serve other readers. Under V2 and V7, feed the same Rust validation state from the CSV scanner and a test source of batched rows. Both must identify the same accepted rows and count every finding, even when the caller retains no error details. Hand these cases to the [0.22 Parquet reader](#0220--parquet-reader) and [0.23 SQLAlchemy reader](#0230--sqlalchemy-reader).
 
 The revised 0.21 slot retains the V6 performance targets approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
 
@@ -142,10 +164,12 @@ The revised 0.21 slot retains the V6 performance targets approved on December 21
 
 > **User story** As a lakehouse engineer, I want to check a Parquet file against my model, consume accepted rows as Arrow batches and see every failure count across the row groups I selected.
 
-Use [`lc.arrow.read_parquet()`](docs/phases/parquet-reader.md#first-workflow) for footer checks, validation, atomic normalization and accepted batches. Reuse the streaming state established in 0.21. Keep the canonical [`arrow.parquet.variant` extension](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant) on its own 22A–B checks so ordinary files need no Variant data.
+Use [`lc.parquet.read()`](docs/phases/parquet-reader.md#first-workflow) for footer checks, validation, atomic normalization and accepted batches. Reuse the streaming state established in 0.21. Keep the canonical [`arrow.parquet.variant` extension](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant) on its own 22A–B checks so ordinary files need no Variant data.
+
+Add an optional [Parquet decimal declaration](docs/phases/parquet-reader.md#adapter-specific-types) to verify the storage type in the footer before reading values.
 
 - **22C — footer and batch input.** Check names and physical types before decoding data pages. Prove the decoder selects exactly the bound leaves or reject ambiguous projections before decoding. Read only selected row groups. Preserve logical row positions across batches. [P1–P2](docs/phases/parquet-reader.md#22c--footer-and-batch-input)
-- **22D — accepted batches.** Stream original accepted values through `open_valid_batches(model)` and expose the complete report and skipped count after exhaustion. Test cancellation and late errors. [P3](docs/phases/parquet-reader.md#22d--accepted-batches-and-reporting)
+- **22D — accepted batches.** Stream original accepted values through `open_valid(model)` and expose the complete report and skipped count after exhaustion. Test cancellation and late errors. [P3](docs/phases/parquet-reader.md#22d--accepted-batches-and-reporting)
 - **22E — installed evidence.** Verify PyArrow consumers and Node batch parity, then measure pruning, memory and end-to-end throughput. [P4–P5](docs/phases/parquet-reader.md#22e--installed-evidence)
 
 ### Parquet Variant
@@ -158,17 +182,125 @@ Use [`lc.arrow.read_parquet()`](docs/phases/parquet-reader.md#first-workflow) fo
 
 > **User story** As a pipeline maintainer, I want to consume valid rows through familiar SQLAlchemy result methods and see why other rows in my query were rejected.
 
+Check [declared VARCHAR and NUMERIC parameters](docs/phases/sql-reader.md#adapter-specific-types) on selected expressions. Start [dialect-specific types](docs/phases/sql-reader.md#sql-dialects) with PostgreSQL CITEXT and test rejection on SQLite.
+
 - **23A — one ordered result.** Add optional `licanius.sql`. Execute a Core statement once per pass and reuse [CSV's streaming validation](docs/phases/csv-reader.md#shared-streaming-validation) across bounded fetches. Keep the caller's connection and transaction under caller control.
-- **23B — accepted rows.** Use `open_valid_result(model)` for original rows, mappings and partitions. Publish the full report and skipped count after exhaustion. Check late failures and early close.
+- **23B — accepted rows.** Use `open_valid(model)` for original rows, mappings and partitions. Publish the full report and skipped count after exhaustion. Check late failures and early close.
 - **23C — installed evidence.** Replay ordered results with a Node cursor, compare both bindings against the shared oracle and measure driver buffering separately. Retain the fixture for Spark. [SQL reader plan](docs/phases/sql-reader.md)
 
 ## 0.24.0 — Spark DataFrames
 
 > **User story** As a Spark developer, I want to validate a batch with the same Licanius model, pass accepted rows to downstream Spark operations and get a report for the complete batch.
 
+Check [Spark integer and Boolean field types](docs/phases/spark-reader.md#adapter-specific-types) with explicit schema nullability independent of row-level null handling.
+
 - **24A — native expressions.** Compile supported rules to PySpark columns. Verify null handling, diagnostic precedence and explicit rejection of unsupported plans before scanning.
-- **24B — DataFrame and report.** Derive accepted rows and exact counts from the same stable input. Require a deterministic total order for row details. Keep source rows distributed.
+- **24B — DataFrame and report.** Expose `result.frame`, the full report and the skipped count together on entry to `open_valid`. Require a deterministic total order for row details. [Check ordering values on the snapshot](docs/phases/spark-reader.md#failure-stages) before publishing results. Keep source rows distributed.
 - **24C — installed evidence.** Compare real Spark runs across partition layouts and retries against independent expectations and Python and Node contract results. Measure summary and ordered execution separately. [Spark reader plan](docs/phases/spark-reader.md)
+
+## Constraint phases from 0.25 through 0.28
+
+Use the [shared constraint contract](docs/phases/dataset-fundamentals.md#shared-constraint-contract) on both bindings. The first three phases apply to whole inputs. Keep [filtered reads](docs/READERS.md#filtered-read-preflight) restricted to row-local rules. In 0.28 a complete list can be checked before releasing its row. Keep the [ordered rules](docs/guide/DATASETS.md) and their existing diagnostics intact.
+
+## 0.25.0 — dataset fundamentals
+
+> **User story** As a pipeline owner, I want to catch duplicate orders and incomplete extracts even when they arrive in several batches.
+
+- **25A — keys.** Add `Unique`, `PrimaryKey` and `NoDuplicates` for unsorted data. Verify composite keys, null policy and late duplicates. [Issue #95](https://github.com/eddiethedean/licanius/issues/95)
+- **25B — coverage.** Add `RowCount`, `DistinctCount`, `NullCount`, `Completeness`, `RequiredValues` and `DuplicateRate`. Report failed bounds even on empty inputs where defined.
+- **25C — installed evidence.** Check finalization, exact counts under caps, key storage and explicit budget failure. [Dataset plan](docs/phases/dataset-fundamentals.md)
+
+## 0.26.0 — unordered groups and aggregates
+
+> **User story** As a billing analyst, I want to reconcile invoices by customer without sorting the extract or losing its original row numbers.
+
+- **26A — grouping.** Add unordered `GroupCount` and `GroupSum`, `Frequency`, `UniqueWithin`, `GroupDistinctCount`, `GroupUnique` and `FunctionalDependency` using the 0.25 key rules. [Issue #94](https://github.com/eddiethedean/licanius/issues/94)
+- **26B — aggregates.** Check `Sum`, `Mean`, `Minimum` and `Maximum` on the full input or by key. Compare exact integer and fixed-scale decimal values.
+- **26C — installed evidence.** Test interleaved groups, skew, final ordering and cancellation of positive and negative terms. [Grouping plan](docs/phases/unordered-groups.md)
+
+## 0.27.0 — referential integrity
+
+> **User story** As an importer, I want to identify orphaned orders, conflicting IDs and missing rows against a known reference snapshot.
+
+- **27A — references.** Bind named reference snapshots outside the portable contract. Verify [ordered target paths, types and policies](docs/phases/referential-integrity.md#27a--build-and-bind-references) before source access. Reuse 0.25 key equality and resource accounting.
+- **27B — comparisons.** Add `ForeignKey`, `Disjoint` and `RowCountMatch`. Preserve source coordinates and distinguish reference setup failures from invalid source rows. [Issue #95](https://github.com/eddiethedean/licanius/issues/95)
+- **27C — installed evidence.** Test snapshot reuse, missing references, cancellation and cleanup across both bindings. [Reference plan](docs/phases/referential-integrity.md)
+
+## 0.28.0 — collection constraints
+
+> **User story** As an order processor, I want to check line items and required tags before forwarding each order.
+
+- **28A — list values.** Add `UniqueItems`, `SortedItems`, `ContainsAll` and `ContainsAny` with deterministic positions inside each list.
+- **28B — relationships.** Add `DisjointItems` across sibling lists and `ItemCountWhere` for bounded counts of matching items.
+- **28C — installed evidence.** Verify logical paths, per-row workspace reuse and filtering on readers that support the declared lists. [Collection plan](docs/phases/collection-constraints.md)
+
+## Type phases from 0.29 through 0.36
+
+The [type contract](docs/CONTRACT.md#planned-type-families) applies across these eight phases. Use built-in declarations and existing constrained aliases for common values. Add source requirements only when the representation matters. In 0.36 expose reusable named definitions to application authors after exercising the same composition rules in the earlier phases.
+
+## 0.29.0 — identifiers and network types
+
+> **User story** As an event producer, I want the same identifier to survive a CSV import and a typed database round trip.
+
+- **29A — Identifiers.** Add native `UUID` and `ULID` while retaining the existing `Uuid()` string check.
+- **29B — Network values.** Add `IPv4`, `IPv6`, `IPAddress`, `IPNetwork`, `MACAddress`, `Hostname` and `DomainName`.
+- **29C — Installed evidence.** Compare canonical values, syntax failures and key equality under explicit conversion. [Phase plan](docs/phases/identifiers-network.md)
+
+## 0.30.0 — portable collections and unions
+
+> **User story** As an API developer, I want to model tagged messages and dynamic fields once across records and JSON.
+
+- **30A — Categories and containers.** Add `Literal`, `Enum`, `Map`, `Tuple` and `Set` with deterministic logical paths.
+- **30B — Alternative and JSON values.** Add `Union`, `DiscriminatedUnion`, `JsonValue` and `JsonObject` with bounded traversal.
+- **30C — Installed evidence.** Verify Python and TypeScript narrowing, unsupported representations and nested diagnostics. [Phase plan](docs/phases/portable-collections.md)
+
+## 0.31.0 — financial and business types
+
+> **User story** As an importer, I want to reject malformed business identifiers and preserve currency and decimal scale.
+
+- **31A — Amounts.** Add `Money`, `Percentage` and `Ratio` with explicit units, scale and exact comparisons.
+- **31B — Codes and identifiers.** Add `CurrencyCode`, `CountryCode`, `LanguageCode`, `IBAN`, `ISBN`, `GTIN` and `E164PhoneNumber`.
+- **31C — Installed evidence.** Check reference revisions, lexical forms and independent check-digit fixtures offline. [Phase plan](docs/phases/business-types.md)
+
+## 0.32.0 — temporal and range types
+
+> **User story** As a reporting analyst, I want to validate reporting periods and business dates against an explicit calendar.
+
+- **32A — Calendars.** Add `Year`, `YearMonth`, `Quarter`, `ISOWeek`, `TimeZone`, `UTCOffset` and `BusinessDate`.
+- **32B — Ranges.** Add `Interval[T]`, `DateRange` and `TimestampRange`. Preserve the existing scalar `Range` constraint.
+- **32C — Installed evidence.** Check calendar boundaries, open endpoints and equivalent instants across zones. [Phase plan](docs/phases/temporal-ranges.md)
+
+## 0.33.0 — geospatial types
+
+> **User story** As a mapping developer, I want to catch reversed or out-of-bounds coordinates before publishing locations.
+
+- **33A — Coordinates.** Add `Latitude`, `Longitude`, `Coordinate`, `Point` and `BoundingBox`.
+- **33B — Geometry.** Add `Geometry`, `GeoJSON` and `Geohash` with explicit scope and traversal limits.
+- **33C — Installed evidence.** Test antimeridian crossings, geometry paths and invalid coordinate sequences. [Phase plan](docs/phases/geospatial-types.md)
+
+## 0.34.0 — scientific and machine learning types
+
+> **User story** As a model pipeline owner, I want to catch malformed embeddings and invalid probability outputs at ingestion.
+
+- **34A — Shapes.** Add `Vector`, `Embedding`, `Matrix`, `Tensor` and `SparseVector` with explicit element and shape rules.
+- **34B — Domains.** Add `Probability`, `ProbabilityDistribution` and `Quantity` with explicit tolerance and unit policies.
+- **34C — Installed evidence.** Compare dense, sparse and supported Arrow tensor representations against independent numerical controls. [Phase plan](docs/phases/scientific-types.md)
+
+## 0.35.0 — extended adapter types
+
+> **User story** As an integration maintainer, I want to verify the source declaration as well as the decoded value.
+
+- **35A — SQL dialects.** Extend PostgreSQL, MySQL and SQL Server types under their own SQL namespaces.
+- **35B — Files and Spark.** Check CSV token formats, Parquet storage and Spark decimal, nested and timestamp declarations.
+- **35C — Installed evidence.** Require real server and producer fixtures, wrong-dialect checks and portable controls. [Phase plan](docs/phases/extended-adapter-types.md)
+
+## 0.36.0 — reusable constrained types
+
+> **User story** As a library author, I want to publish one business definition that consumers can refine without changing other models.
+
+- **36A — Definitions.** Add immutable named types over existing declarations and compatible constraints.
+- **36B — Composition.** Support refinements, nested reuse, inspection and lossless portable exchange.
+- **36C — Installed evidence.** Match explicit declarations in both bindings without per-value callback dispatch. [Phase plan](docs/phases/constrained-types.md)
 
 ## Planning and evidence for remaining phases
 
@@ -189,6 +321,18 @@ Use [`lc.arrow.read_parquet()`](docs/phases/parquet-reader.md#first-workflow) fo
 | 0.22 | Drain accepted Parquet batches and validate three Variant forms. | CSV orders split across row groups for SQL and Spark. Independent Variant paths and counts for Arrow qualification. | 1M rows from a wide file to drained output and report. Measure mixed Variant storage separately against single-form controls. |
 | 0.23 | Drain a SQLAlchemy result and a Node cursor with rejected rows across fetch boundaries. | Ordered CSV cases, typed values, accepted positions and exact reports for Spark. | 1M ordered rows from query execution through exhaustion. Record first accepted row latency and driver buffering. |
 | 0.24 | Validate a Spark batch and consume the accepted DataFrame. | Repartitioned results and ordered findings checked against the 0.23 corpus and both bindings. | 1M rows through a complete report and accepted output action. Measure ordering and snapshot costs separately. |
+| 0.25 | Check a late duplicate and a missing required region. | Composite keys, nulls and exact rate boundaries for grouping and references. | 1M orders with varying distinct key counts, plus a constant-space row-count control. |
+| 0.26 | Reconcile interleaved invoices and check one currency per customer. | Reusable keys and grouped totals with independently calculated expected results. | 1M transactions with varied skew and group counts, compared with an ordered control on sorted data. |
+| 0.27 | Validate orders against customer and blocked-ID snapshots. | Missing, repeated and conflicting keys for list membership tests. | 1M probes against varied reference sizes. Measure snapshot construction and reuse separately. |
+| 0.28 | Check repeated items and overlapping tags before forwarding orders. | Portable lists, repeated logical views and capped item paths for regression tests. | 1M orders with fixed total item visits and varied maximum list lengths. Measure validation and filtered output separately. |
+| 0.29 | Validate native identifiers, addresses and networks. | UUID bytes, IP families and lexical boundary cases for SQL. | 1M identifiers and addresses. Separate strict native checks from text parsing and normalization. |
+| 0.30 | Describe categorical, structured and alternative values across readers. | Tagged events, maps and heterogeneous tuples for domain models. | 1M messages with variable fan-out. Compare explicit models and tagged dispatch at fixed logical visits. |
+| 0.31 | Validate money, ratios, business identifiers and standard codes. | Exact amounts, reference revisions and leading-zero identifiers. | 1M invoice lines. Measure prepared membership, exact amount checks and identifier parsing separately. |
+| 0.32 | Check calendar periods, time zones, business days and typed intervals. | Typed range bounds, open endpoints and calendar fixtures for SQL. | 1M periods and intervals across leap years and zone transitions. Isolate calendar setup. |
+| 0.33 | Check coordinates, bounding boxes and structured geometry. | Ordered pairs and nested coordinate arrays for numeric shape checks. | 1M points and a fixed total of 1M vertices with varied nesting. Track logical visits. |
+| 0.34 | Validate numerical shapes, embeddings, probability distributions and units. | Shape declarations, indexing and numerical tolerances for adapter and custom type checks. | Fixed total scalar visits across variable shapes and sparsity. Time norm and distribution checks separately. |
+| 0.35 | Require source-specific encodings and SQL dialect declarations. | Source-specific definitions and unsupported mappings for constrained-type composition. | 1M equivalent values per reader. Isolate metadata binding, token checks and decoding from logical validation. |
+| 0.36 | Define a named type once and specialize it across models. | Named and fully expanded schemas for future compatibility and regression checks. | Compare cold compilation, contract loading and repeated 1M-row scans with equivalent explicit constraints. |
 
 ## Universal gates U1–U9 (every phase)
 
@@ -247,7 +391,7 @@ Track unnumbered proposals in [GitHub enhancement issues](https://github.com/edd
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.records.read_tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.records.read_objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
 - **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow.read` producers, read immutable frames more than once and document their exported Arrow types.
-- **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
+- **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints beyond the [scheduled reader types](docs/READERS.md#adapter-specific-field-types).
 
 ## Planned validation follow-ups
 
@@ -259,15 +403,9 @@ These features have scoped acceptance criteria. Assign release versions when the
 
 ## Future nested-model phases
 
-These candidates extend the 0.7 type foundation. Each requires a separately scoped phase, version assignment, and a decision on 1.0 compatibility.
+[Phase 0.30](docs/phases/portable-collections.md) now covers literal annotations, host mappings, fixed heterogeneous tuples and discriminated unions. [Phase 0.36](docs/phases/constrained-types.md) adds application-defined constrained types.
 
-- Evaluate string `Literal` annotations first among new scalar aliases. Compile `Literal["pending", "paid"]` to `Utf8` with the existing exact `OneOf` membership rule. Verify that Python, Arrow and raw JSON agree on accepted values and diagnostics for the equivalent explicit schema.
-- Evaluate host mappings for dynamic-key records, such as an exact Python `dict[str, T]` and a JSON object. Define key traversal, duplicate-key behavior, and parity with the explicit Arrow `Map` representation planned in 0.18.
-- Consider fixed-arity heterogeneous tuples when a concrete positional schema needs them. Map `tuple[int, str, bool]` to an exact Python tuple, a fixed-arity JSON array, and an Arrow `Struct` with stable position-based child names such as `_0`, `_1`, and `_2`. Verify arity and index-based diagnostics across input modes. The planned 0.7 list length rule covers homogeneous fixed-length collections. The Arrow coverage gate separately requires the explicit `FixedSizeList` layout.
-- Evaluate host discriminated unions with a required literal discriminator and one compiled variant dispatch. Verify missing and unknown discriminators, variant-specific diagnostics, and OpenAPI mappings where supported. Phase 0.18 covers both explicit Arrow union layouts.
-- Retain recursive model declarations with checked cycle/depth limits and statically parameterized generic models as candidates.
-
-Define source and physical representations, error paths and counts, managed workspace bounds, strict and opt-in coercion semantics, and applicable OpenAPI and raw JSON coverage before accepting each feature. Require independent-oracle checks and matched benchmarks. See the [future nested contract](docs/CONTRACT.md#future-nested-model-extensions).
+Recursive model declarations with checked cycle and depth limits and statically parameterized generic models remain unscheduled. Apply the [future nested contract](docs/CONTRACT.md#future-nested-model-extensions) before assigning either a release.
 
 ## Explicitly deferred / research queue
 

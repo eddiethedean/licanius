@@ -18,26 +18,26 @@ search:
 ```python
 import licanius as lc
 
-class Order(lc.ValidationModel):
+class OrderNote(lc.ValidationModel):
     order_id: int
     note: str | None
 
 data = b'order_id,note\r\n1,"two, three"\r\n2,\r\nx,ok\r\n'
-report, rows = lc.csv.read(data, null_tokens=("",)).normalize(Order, coerce=True)
+report, rows = lc.csv.read(data, null_tokens=("",)).normalize(OrderNote, coerce=True)
 assert [(e.row, e.field, e.code) for e in report.errors] == [(2, "order_id", "invalid_token")]
 assert rows is None
 ```
 
 ## API
 
-The following signatures describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
+The following signatures follow the [shared reader API](../READERS.md#shared-reader-api-for-021-through-024). JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
 
 | Call | Behavior |
 |---|---|
-| `lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, chunk_bytes=DEFAULT, formats=None)` | Returns a `CsvReader[CsvSettings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
-| `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts. No `check_schema`. |
-| `reader.open_valid_csv(model, *, coerce=False, options=None)` | Returns a context-managed, forward-only binary stream of the source header and accepted records. Requires `header=True`. |
-| `licanius.csv` | New native distribution `licanius.csv`, optional through `licanius[csv]`. Exports `read`, `CsvReader`, `CsvSettings` and `Model`. |
+| `lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=DEFAULT, max_fields=DEFAULT, chunk_bytes=DEFAULT, formats=None)` | Returns an `lc.csv.Reader[lc.csv.Settings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
+| `validate`, `normalize`, `check_support`, `estimate_workspace` | Use the shared signatures. Successful normalization returns a fresh list of dictionaries alongside the report. No `check_schema`. |
+| `reader.open_valid(model, *, coerce=False, options=None)` | Returns a context-managed, forward-only binary stream of the source header and accepted records. Requires `header=True`. |
+| `licanius.csv` | New native distribution `licanius.csv`, optional through `licanius[csv]`. Exports `read`, `Reader`, `Settings` and `Model`. |
 
 ### File input and normalization
 
@@ -46,14 +46,32 @@ The following signatures describe the Python binding. JavaScript and TypeScript 
 
 ### Valid-row stream for pandas
 
+Use the [four orders](#reuse-checks) with a header. The CSV fields arrive as text, so this example explicitly checks conversion to integers.
+
 ```python
+from typing import Annotated
+
+import licanius as lc
 import pandas as pd
 
-orders = lc.csv.read("orders.csv")
-with orders.open_valid_csv(Order, coerce=True) as source:
-    frame = pd.read_csv(source)
-    skipped = source.rows_skipped
-    report = source.report
+
+class Order(lc.ValidationModel):
+    order_id: int
+    quantity: Annotated[int, lc.Ge(1)]
+    price_cents: Annotated[int, lc.Ge(0)]
+
+
+reader = lc.csv.read("orders.csv")
+options = lc.ValidationOptions(max_errors=1, summarize=True)
+with reader.open_valid(Order, coerce=True, options=options) as result:
+    assert result.report is None
+    frame = pd.read_csv(result)
+    report = result.report
+    assert result.rows_skipped == 2
+
+assert frame["order_id"].tolist() == [1, 3]
+assert (report.status, report.rows_examined, report.error_count) == ("invalid", 4, 3)
+assert report.truncated and report.errors[0].row == 1
 ```
 
 - Use the same parser, field checks, strict default, opt-in conversion, and diagnostics as `validate`. Emit the original header once, then emit accepted logical records byte for byte in source order. Skip a record after any row or field finding. Coercion affects admission. pandas controls dtype and missing-value interpretation. Match the parser's delimiter and quoting options in the consumer when using a custom delimiter. pandas is an optional consumer for integration testing.
@@ -72,7 +90,7 @@ CSV is the first consumer of the internal Rust logic that the [Parquet](parquet-
 
 ### Reuse checks
 
-Under V2, drive the same state with CSV and a test source that supplies typed rows in batches without invoking the CSV parser. Under V7, check accepted positions against the same independent expectations. Use a required integer `order_id` for ordering and required integers with `quantity >= 1` and `price_cents >= 0`. Enable explicit conversion for CSV and use strict integers for the test source.
+Under V2, drive the same state with CSV and a test source that supplies typed rows in batches without invoking the CSV parser. Under V7, check accepted positions against the same independent expectations. Use the [Order model](#valid-row-stream-for-pandas) in all four phase examples. Order by `order_id` for SQL and Spark diagnostics. Enable explicit conversion for CSV and use strict integers for the test source.
 
 | Source index | order_id | quantity | price_cents | Expected findings |
 |---|---|---|---|---|
@@ -81,7 +99,7 @@ Under V2, drive the same state with CSV and a test source that supplies typed ro
 | 2 | 3 | 1 | 0 | None |
 | 3 | 4 | 0 | 25 | One `lower_bound` on quantity |
 
-Expect accepted positions 0 and 2, four examined rows, two skipped rows and three issues. With summaries enabled, expect one finding for `price_cents` and two for `quantity`. Repeat with one-row, uneven and single batches, varied byte splits and detail caps of 0, 1 and 3. Compare status, stage, counts, truncation, ordered details and requested summaries against each source's standalone validation. Measure source-specific workspace separately. Exercise these same cases on the Python and Node CSV streams.
+Expect accepted positions 0 and 2 (IDs 1 and 3), four examined rows, two skipped rows and three issues. At cap one retain only `(1, "quantity", "lower_bound")`. At cap zero retain no issues. Both reports are truncated. With summaries enabled, expect one finding for `price_cents` and two for `quantity`. Repeat with one-row, uneven and single batches, varied byte splits and detail caps of 0, 1 and 3. Compare status, stage, counts, truncation, ordered details and requested summaries against each source's standalone validation. Measure source-specific workspace separately. Exercise these same cases on the Python and Node CSV streams.
 
 ## Parsing rules
 
@@ -101,6 +119,22 @@ Expect accepted positions 0 and 2, four examined rows, two skipped rows and thre
 ## Types and conversion
 
 Strict validation accepts only text-compatible targets: `str` and string constraints. Any other declared type gives `type_mismatch` without `coerce=True`. With `coerce=True`, apply the [0.9 conversion grammar](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/phases/0.9.md) shared with Arrow text, including exact integer, float and Boolean tokens. Use `invalid_token`, `out_of_range` and `precision_loss` exactly as Arrow text does. Temporal and decimal text follow enhancement [#92](https://github.com/eddiethedean/licanius/issues/92). Embedded JSON through `formats` applies to string cells.
+
+## Adapter-specific types
+
+Use `lc.csv.QuotedString()` and `lc.csv.UnquotedString()` when the spelling of a field matters. Both specialize `lc.String`. Keep `str` for either form. The [shared type rules](../READERS.md#adapter-specific-field-types) apply.
+
+```python
+import licanius as lc
+
+class Shipment(lc.csv.Model):
+    code = lc.csv.QuotedString().where(lc.MinLength(1))
+    zone = lc.csv.UnquotedString()
+```
+
+For `code,zone`, accept `"A",B`. Reject `A,"B"` with two field findings and one skipped row. A portable pair of strings accepts both rows. Preserve each field's quote flag across chunk boundaries. A decoded string alone cannot establish how it was written.
+
+**V1–V3 and V7.** Handle document errors, missing cells and explicit nulls first. Nullable nulls bypass the spelling check. For a present non-null cell, a wrong quote flag gives `type_mismatch` before string constraints, even with `coerce=True`. Check decoded text for length and normalize to plain strings. Filtering preserves every accepted byte. Test both bindings with escaped quotes, multiline fields, quoted empty text versus an unquoted null token, and every split of the pair above. At cap zero still reject the second row and count both findings. Use hand-authored quote flags as the oracle.
 
 ## Resources
 

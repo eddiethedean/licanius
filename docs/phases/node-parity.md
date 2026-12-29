@@ -54,6 +54,14 @@ These rows define the 0.16 acceptance cases. Retain them as regression tests. On
 
 Carry these checks forward with every [later phase](../../ROADMAP.md#release-sequence). Include both bindings from the first declaration through installed operation tests. Apply the same requirements to [CSV in 0.21](csv-reader.md#nodejs-acceptance), [accepted Parquet batches](parquet-reader.md#22e--installed-evidence) and all three [Variant forms in 0.22](../../ROADMAP.md#parquet-variant), the [0.23 cursor workflow](sql-reader.md#23c--installed-evidence-and-handoff) and [0.24 Spark contract comparisons](spark-reader.md#24c--installed-evidence).
 
+For the [0.21–0.24 reader API](../READERS.md#shared-reader-api-for-021-through-024), compare the same four orders, accepted IDs, skipped counts, diagnostic positions and completion boundaries on each applicable stream. Use `operation: "filter"` in Node support and workspace checks for filtered routes. Keep the existing report operation `validate`. Use the Node records comparison for Spark and verify distributed execution separately in Python.
+
+For [adapter-specific field types](../READERS.md#adapter-specific-field-types), test independent builders and exchanged plans for CSV quoting and Parquet decimal storage. Require a footer-aware producer for the Parquet check. Reject execution from decoded batches alone. Exercise explicit export rejection for SQLAlchemy and Spark schema declarations and retain the portable value controls on both bindings.
+
+Apply the [shared constraint contract](dataset-fundamentals.md#shared-constraint-contract) in 0.25–0.28. Author each rule independently in Python and JavaScript with TypeScript checks. Exchange composite keys, exact bounds, named reference requirements and list rules both ways. Build runtime reference snapshots separately. Compare full and capped results on records and Arrow IPC, including exact large integers, decimal coefficients and findings without a source row.
+
+For [0.29–0.36](../../ROADMAP.md#type-phases-from-029-through-036), apply the [type contract](../CONTRACT.md#planned-type-families) to each portable type. Cover immutable JS builders, TypeScript inference, lossless host representations, independent reference fixtures and bidirectional exchange. Verify that [named constraints](constrained-types.md) expand to the same checks without a runtime dependency on the authoring package. Record host-only source requirements under N1.
+
 Freeze exact host representations and signatures in the relevant phase plan before implementation. An Arrow-only layout does not imply a new JavaScript record representation. Preserve precision, scale, units and timezone labels. Do not round through JavaScript Number or Date when they cannot represent a value exactly. Model unsupported host combinations explicitly. No new conversion grammar, implicit conversion or default-on normalization is authorized here.
 
 ## Field order

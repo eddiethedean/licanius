@@ -1,4 +1,5 @@
 import licanius as lc
+import ast
 import hashlib
 import html
 import inspect
@@ -30,6 +31,77 @@ def test_contributor_build_examples_use_the_coordinated_distributions():
         'npm install --offline --ignore-scripts --no-save --no-audit --prefix tests/node '
         '"./node-dist/licanius-${version}.tgz"'
     ) in guide
+
+
+@pytest.mark.parametrize("source", ["csv", "parquet", "sql", "spark"])
+def test_planned_reader_examples_share_the_filtered_api(source):
+    """Check proposed calls statically and run the documented model with today's records reader."""
+    path = ROOT / "docs/phases" / f"{source}-reader.md"
+    markdown = path.read_text(encoding="utf-8")
+    assert f"lc.{source}.Reader[lc.{source}.Settings]" in markdown
+    examples = re.findall(r"```python\n(.*?)\n```", markdown, re.S)
+    example, = (code for code in examples if ".open_valid(" in code)
+    tree = ast.parse(example, filename=str(path))
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    assert any(ast.unparse(call.func) == f"lc.{source}.read" for call in calls)
+    opening, = (call for call in calls if ast.unparse(call.func) == "reader.open_valid")
+    assert [ast.unparse(arg) for arg in opening.args] == ["Order"]
+    expected = {"options": "options"}
+    if source == "csv":
+        expected["coerce"] = "True"
+    assert {kw.arg: ast.unparse(kw.value) for kw in opening.keywords} == expected
+    assert "result.report" in example and "result.rows_skipped" in example
+    assert "reader.open_valid(model, *, coerce=False, options=None)" in markdown
+
+    model, = (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Order")
+    namespace = {}
+    exec("from typing import Annotated\nimport licanius as lc\n" + ast.unparse(model), namespace)
+    rows = [
+        dict(order_id=i, quantity=qty, price_cents=price)
+        for i, qty, price in [(1, 2, 100), (2, 0, -1), (3, 1, 0), (4, 0, 25)]
+    ]
+    if source == "csv":
+        rows = [{key: str(value) for key, value in row.items()} for row in rows]
+    reader = lc.records.read(rows)
+    report = reader.validate(namespace["Order"], coerce=source == "csv")
+    assert [(e.row, e.field, e.code) for e in report.errors] == [
+        (1, "quantity", "lower_bound"),
+        (1, "price_cents", "lower_bound"),
+        (3, "quantity", "lower_bound"),
+    ]
+    options, = (call for call in calls if ast.unparse(call.func) == "lc.ValidationOptions")
+    settings = lc.ValidationOptions(**{kw.arg: ast.literal_eval(kw.value) for kw in options.keywords})
+    capped = reader.validate(namespace["Order"], coerce=source == "csv", options=settings)
+    assert (capped.status, capped.rows_examined, capped.error_count) == ("invalid", 4, 3)
+    assert capped.truncated and capped.errors == report.errors[:1]
+    assert [(group.field, group.count) for group in capped.failure_summary] == [("quantity", 2), ("price_cents", 1)]
+
+
+@pytest.mark.parametrize(
+    ("source", "declarations"),
+    [
+        ("csv", {"QuotedString", "UnquotedString"}),
+        ("parquet", {"Decimal"}),
+        ("sql", {"VarChar", "Numeric", "postgresql.CIText"}),
+        ("spark", {"LongType", "BooleanType"}),
+    ],
+)
+def test_planned_field_examples_use_their_own_model_family(source, declarations):
+    """Cross-check proposed types without importing unreleased adapters."""
+    path = ROOT / "docs/phases" / f"{source}-reader.md"
+    section = path.read_text(encoding="utf-8").split("## Adapter-specific types\n", 1)[1].split("\n## ", 1)[0]
+    code, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+    tree = ast.parse(code, filename=str(path))
+    prefix = f"lc.{source}."
+    models = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    assert models
+    for model in models:
+        assert [ast.unparse(base) for base in model.bases] == [prefix + "Model"]
+    calls = {ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    assert {prefix + name for name in declarations} <= calls
+    shared = (ROOT / "docs/READERS.md").read_text(encoding="utf-8")
+    row, = (line for line in shared.splitlines() if f"(phases/{source}-reader.md#adapter-specific-types)" in line)
+    assert all(f"`{name}`" in row for name in declarations)
 
 
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
