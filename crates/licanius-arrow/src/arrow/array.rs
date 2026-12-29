@@ -783,6 +783,38 @@ fn check_discarded_key(
     row: usize,
 ) -> Check<()> {
     const INVALID: &str = "invalid ignored Arrow map key";
+    if row >= array.len {
+        return Err(INVALID);
+    }
+    if let Some(dictionary) = field.dictionary().map_err(|_| INVALID)? {
+        if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) {
+            return Err(INVALID);
+        }
+        macro_rules! index {
+            ($t:ty) => {{
+                let key = array.fixed_values::<$t>()?[row];
+                // SAFETY: check_dictionary_keys verified the span and range,
+                // and the validity check above excludes unspecified null keys.
+                usize::try_from(unsafe { key.assume_init() }).map_err(|_| INVALID)?
+            }};
+        }
+        let slot = match field.format() {
+            "c" => index!(i8),
+            "C" => index!(u8),
+            "s" => index!(i16),
+            "S" => index!(u16),
+            "i" => index!(i32),
+            "I" => index!(u32),
+            "l" => index!(i64),
+            "L" => index!(u64),
+            _ => return Err(INVALID),
+        };
+        return check_discarded_key(
+            array.borrow_child(array.raw.dictionary)?,
+            super::metadata::SchemaView::new(dictionary).map_err(|_| INVALID)?,
+            slot,
+        );
+    }
     match field.format() {
         "n" => Err(INVALID),
         format if format.starts_with("+us:") || format.starts_with("+ud:") => {
@@ -802,8 +834,28 @@ fn check_discarded_key(
                 slot,
             )
         }
-        // Run-end parents have no validity buffer.
-        "+r" => Ok(()),
+        "+r" => {
+            let ends = array.child(0)?;
+            let logical = array.offset + row;
+            // check_run_children has established sorted, non-null ends.
+            macro_rules! covering_run {
+                ($t:ty) => {
+                    checked_index_buffer::<$t>(&ends, 1, 0)?
+                        .partition_point(|&end| end as usize <= logical)
+                };
+            }
+            let slot = match field.nested_child(0).map_err(|_| INVALID)?.format() {
+                "s" => covering_run!(i16),
+                "i" => covering_run!(i32),
+                "l" => covering_run!(i64),
+                _ => return Err(INVALID),
+            };
+            check_discarded_key(
+                array.child(1)?,
+                field.nested_child(1).map_err(|_| INVALID)?,
+                slot,
+            )
+        }
         _ if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) => Err(INVALID),
         _ => Ok(()),
     }

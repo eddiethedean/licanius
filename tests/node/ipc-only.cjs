@@ -1368,11 +1368,32 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const qty = items.encodingChain(layers);
   layers[0][1] = 'int32';
   const repeated = loadContract(readFileSync(join(process.argv[2], 'phase19-empty.json')));
-  const empty = readFileSync(join(process.argv[2], 'phase19-empty.arrow'));
-  const large = repeated.validateIpc(empty, { maxErrors: 3, maxLogicalVisits: 0, summarize: true });
-  assert.equal(large.errorCount, 2000000000n);
-  assert.deepEqual(large.errors.map(e => e.row), [0n, 1n, 2n]);
-  assert.equal(large.failureSummary[0].count, large.errorCount);
+  const read = name => readFileSync(join(process.argv[2], 'phase19-' + name + '.arrow'));
+  const lists = lc.list(lc.int32()).runEnd('int32').minLength(1);
+  for (const [name, model, path] of [
+    ['empty', repeated, ['items']],
+    ['wrapped', lc.object({ row: lc.object({ items: lists }) }), ['row', 'items']],
+    ['sibling', lc.object({ items: lists, other: lc.nullType().nullable() }), ['items']],
+  ]) {
+    const large = model.validateIpc(read(name), { maxErrors: 3, maxLogicalVisits: 0, summarize: true });
+    assert.equal(large.errorCount, 2000000000n);
+    assert.deepEqual(large.errors.map(e => [e.row, e.path]), [0n, 1n, 2n].map(row => [row, path]));
+    assert.equal(large.failureSummary[0].count, large.errorCount);
+  }
+  const pair = lc.object({ a: lc.int32(), b: lc.int32() });
+  const view = lc.object({ x: pair.dictionary('int8'), y: lc.stringView().minLength(10) });
+  const result = view.validateIpc(read('view'));
+  assert.deepEqual(result.errors.map(e => [e.row, e.path, e.code]), [[0n, ['y'], 'min_length']]);
+  const keep = lc.object({ y: lc.int32() }).compile({ extra: 'ignore' });
+  const options = { maxErrors: 0, maxLogicalVisits: 0 };
+  for (const label of ['map-dict', 'map-runs', 'bad-text', 'bad-large']) {
+    assert.throws(() => keep.validateIpc(read(label), options), { code: 'invalid_ipc' }, label);
+  }
+  const valid = read('map-unused');
+  const budget = keep.validateIpc(valid, options).managedBytes;
+  assert.throws(() => keep.validateIpc(valid, { ...options, memoryBudgetBytes: budget - 1 }),
+    { code: 'memory_budget' });
+  assert.equal(keep.validateIpc(valid, { ...options, memoryBudgetBytes: budget }).valid, true);
   assert.throws(() => items.encodingChain([['dictionary', 'int8']]));
   assert.throws(() => lc.object({ qty }).dictionary('int8').compile());
   const adjacent = lc.string().encodingChain([['dictionary', 'int8'], ['dictionary', 'int8']]);

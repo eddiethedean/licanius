@@ -303,7 +303,15 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     const { type, children, dictionary } = data;
     const kind = type.typeId;
     if (kind === Type.Dictionary) checkKeys(data);
-    else if (kind === Type.Union) checkUnion(data);
+    else if (kind === Type.Utf8 || kind === Type.LargeUtf8) {
+      checkPresent(data, row => {
+        const start = Number(data.valueOffsets[row]);
+        const end = Number(data.valueOffsets[row + 1]);
+        if (!isUtf8(new Uint8Array(bufferOf.call(data.values), viewOffset.call(data.values) + start, end - start))) {
+          throw malformed();
+        }
+      });
+    } else if (kind === Type.Union) checkUnion(data);
     else if (kind === Type.BinaryView || kind === Type.Utf8View) checkViews(data);
     for (const child of children) checkDiscarded(child);
     if (dictionary) for (const chunk of dictionary.data) checkDiscarded(chunk);
@@ -340,9 +348,18 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       if (data.type.mode === UnionMode.Dense) row = data.valueOffsets[row];
       data = data.children[index];
     }
+    if (!boundedInteger(row) || row >= data.length) throw malformed();
     const bit = data.offset + row;
     if (data.type.typeId === Type.Null || (data.nullBitmap?.length
       && (!types.isUint8Array(data.nullBitmap) || !(data.nullBitmap[bit >> 3] & (1 << (bit & 7)))))) {
+      throw malformed();
+    }
+    if (data.type.typeId === Type.Dictionary) {
+      let index = Number(data.values[row]);
+      for (const chunk of data.dictionary.data) {
+        if (index < chunk.length) return requirePresent(chunk, index);
+        index -= chunk.length;
+      }
       throw malformed();
     }
   }

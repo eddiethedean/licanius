@@ -127,7 +127,7 @@ pub(crate) fn children(array: &dyn Array, mut visit: impl FnMut(&dyn Array)) -> 
     true
 }
 
-fn key_null(mut a: &dyn Array, mut i: usize) -> bool {
+pub fn key_null(mut a: &dyn Array, mut i: usize) -> bool {
     loop {
         let Ok(pair) = resolve(a, i) else {
             return true;

@@ -1,6 +1,8 @@
 //! Serial nested Arrow validation over imported, borrowed batches.
 use std::mem::size_of;
 
+pub use crate::collections::key_null as map_key_is_null;
+
 use arrow_array::{Array, BooleanArray, RecordBatch, StructArray};
 
 use crate::exact::{Component, ExactArrowView, Finding};
@@ -361,6 +363,42 @@ struct BatchScan<'a> {
     path: [Segment; PATH_CAPACITY],
 }
 
+// A plain struct carries only parent validity. Its children can still
+// describe long constant intervals without any per-row storage.
+fn repeatable(array: &dyn Array) -> bool {
+    use arrow_schema::DataType;
+    match array.data_type() {
+        DataType::RunEndEncoded(..) | DataType::Null => true,
+        DataType::Struct(_) => {
+            array.null_count() == array.len()
+                || (array.null_count() == 0
+                    && array
+                        .as_any()
+                        .downcast_ref::<StructArray>()
+                        .is_some_and(|s| s.columns().iter().all(|c| repeatable(c.as_ref()))))
+        }
+        _ => false,
+    }
+}
+
+fn span_end(array: &dyn Array, index: usize) -> Result<usize, ScanError> {
+    if let Some(s) = array.as_any().downcast_ref::<StructArray>() {
+        let mut end = s.len();
+        if s.null_count() == 0 {
+            for child in s.columns() {
+                end = end.min(span_end(child.as_ref(), index)?);
+            }
+        }
+        return Ok(end);
+    }
+    if matches!(array.data_type(), arrow_schema::DataType::Null) {
+        return Ok(array.len());
+    }
+    crate::collections::run(array, index)
+        .map(|(_, _, end)| end)
+        .ok_or(ScanError::Storage("invalid run"))
+}
+
 impl BatchScan<'_> {
     fn scan<const EXACT: bool>(
         &mut self,
@@ -376,19 +414,15 @@ impl BatchScan<'_> {
             ));
         }
         let mut index = 0;
-        let runs = batch
-            .columns()
-            .iter()
-            .all(|a| matches!(a.data_type(), arrow_schema::DataType::RunEndEncoded(..)));
+        let weighted = batch.columns().iter().all(|a| repeatable(a.as_ref()));
         while index < batch.num_rows() {
             // Evaluate one representative of the intersection of all current
             // runs. Replay retained details in row order only up to the cap.
             let mut span = 1;
-            if runs {
+            if weighted {
                 span = batch.num_rows() - index;
                 for a in batch.columns() {
-                    let (_, _, end) = crate::collections::run(a.as_ref(), index)
-                        .ok_or(ScanError::Storage("invalid run"))?;
+                    let end = span_end(a.as_ref(), index)?;
                     span = span.min(end - index);
                 }
                 if span == 0 {

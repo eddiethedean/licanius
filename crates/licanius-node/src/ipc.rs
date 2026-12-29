@@ -43,6 +43,8 @@ struct DictionaryField {
     field: Arc<Field>,
     // Skipped dictionaries need a length for index checks without materialization.
     len: Option<usize>,
+    // Map keys must resolve through dictionaries even under projection.
+    key_values: Option<ArrayRef>,
 }
 
 struct Frame<'a> {
@@ -107,24 +109,32 @@ fn next_frame<'a>(bytes: &'a Buffer, offset: &mut usize) -> Result<Option<Frame<
 }
 
 #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
-fn uses_dictionary(field: &Field, id: i64) -> bool {
-    fn nested(ty: &DataType, id: i64) -> bool {
+fn uses_dictionary(field: &Field, id: i64, keys_only: bool) -> bool {
+    fn nested(ty: &DataType, id: i64, keys_only: bool) -> bool {
         use DataType::*;
         match ty {
-            Struct(fields) => fields.iter().any(|f| uses_dictionary(f, id)),
-            Union(fields, _) => fields.iter().any(|(_, f)| uses_dictionary(f, id)),
+            Struct(fields) => fields.iter().any(|f| uses_dictionary(f, id, keys_only)),
+            Union(fields, _) => fields
+                .iter()
+                .any(|(_, f)| uses_dictionary(f, id, keys_only)),
+            Map(entries, _) if keys_only => {
+                let Struct(pair) = entries.data_type() else {
+                    return false;
+                };
+                uses_dictionary(&pair[0], id, false) || uses_dictionary(&pair[1], id, true)
+            }
             Map(f, _)
             | List(f)
             | LargeList(f)
             | ListView(f)
             | LargeListView(f)
             | FixedSizeList(f, _)
-            | RunEndEncoded(_, f) => uses_dictionary(f, id),
-            Dictionary(_, v) => nested(v, id),
+            | RunEndEncoded(_, f) => uses_dictionary(f, id, keys_only),
+            Dictionary(_, v) => nested(v, id, keys_only),
             _ => false,
         }
     }
-    field.dict_id() == Some(id) || nested(field.data_type(), id)
+    (!keys_only && field.dict_id() == Some(id)) || nested(field.data_type(), id, keys_only)
 }
 
 impl Stream {
@@ -261,12 +271,13 @@ impl Stream {
             } else {
                 self.fields.fields().as_ref()
             };
-            // Nested fields may reference a dictionary below the projected root.
+            // Retain dependencies of selected columns and of discarded map
+            // keys. Their logical nullability depends on dictionary values.
             let skip_dictionary = dictionary.is_some_and(|dictionary| {
                 projection.is_some_and(|indices| {
-                    !indices
-                        .iter()
-                        .any(|&i| uses_dictionary(self.fields.field(i), dictionary.id()))
+                    !self.fields.fields().iter().enumerate().any(|(i, field)| {
+                        uses_dictionary(field, dictionary.id(), indices.binary_search(&i).is_err())
+                    })
                 })
             });
             let has_views = batch
@@ -363,6 +374,7 @@ impl Stream {
                     &MetadataVersion::V5,
                 )
                 .map_err(|_| input("invalid IPC dictionary data"))?;
+                state.key_values = self.dictionaries.get(&dictionary.id()).cloned();
                 self.dictionary_bytes.insert(dictionary.id(), next);
             } else {
                 if retained != 0 {
@@ -717,6 +729,7 @@ fn decode_field(
         let value = DictionaryField {
             field: Arc::new(Field::new("", data_type.clone(), true)),
             len: None,
+            key_values: None,
         };
         if let Some(previous) = dictionary_fields.insert(dictionary.id(), value)
             && previous.field.data_type() != &data_type
@@ -900,7 +913,7 @@ impl<'a> BatchLayout<'a, '_> {
         Ok(node)
     }
 
-    fn check_skipped_run_ends(&mut self, kind: &DataType, logical_len: usize) -> Result<usize> {
+    fn check_run_ends(&mut self, kind: &DataType, logical_len: usize) -> Result<(&'a [u8], usize)> {
         let node = self.field_node(None)?;
         let len = node.length() as usize;
         let width = match kind {
@@ -932,7 +945,7 @@ impl<'a> BatchLayout<'a, '_> {
         if previous < logical_len {
             return Err(input("IPC run ends do not cover the logical span"));
         }
-        Ok(len)
+        Ok((&bytes[..len * width], width))
     }
 
     fn field(&mut self, field: &Field, expected: Option<usize>, skipped: bool) -> Result<usize> {
@@ -1023,6 +1036,24 @@ impl<'a> BatchLayout<'a, '_> {
                 let values = self.buffer(0, 1)?;
                 if skipped {
                     check_offsets(offsets, width, len, values.len())?;
+                    if self.dictionary_fields.is_some() && matches!(kind, Utf8 | LargeUtf8) {
+                        if !validity.is_empty()
+                            && (validity.len() < len.div_ceil(8)
+                                || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
+                                    != node.null_count() as usize)
+                        {
+                            return Err(input("invalid ignored IPC text bitmap"));
+                        }
+                        for row in 0..len {
+                            if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
+                                continue;
+                            }
+                            let start = ipc_offset(&offsets[row * width..(row + 1) * width])?;
+                            let end = ipc_offset(&offsets[(row + 1) * width..(row + 2) * width])?;
+                            std::str::from_utf8(&values[start..end])
+                                .map_err(|_| input("invalid ignored IPC UTF-8"))?;
+                        }
+                    }
                 }
             }
             BinaryView | Utf8View => {
@@ -1142,8 +1173,32 @@ impl<'a> BatchLayout<'a, '_> {
                             "IPC run-end parent must have zero physical null count",
                         ));
                     }
-                    let runs = self.check_skipped_run_ends(ends.data_type(), len)?;
-                    self.field(values, Some(runs), skipped)?;
+                    let (bytes, width) = self.check_run_ends(ends.data_type(), len)?;
+                    let runs = bytes.len() / width;
+                    if let MapSlot::Key(count, parent) = slot {
+                        let select = |row| {
+                            let row = parent(row)?;
+                            if row >= len {
+                                return None;
+                            }
+                            // Ends are checked, strictly increasing and cover len.
+                            let (mut lo, mut hi) = (0, runs);
+                            while lo < hi {
+                                let mid = lo + (hi - lo) / 2;
+                                let end =
+                                    ipc_offset(&bytes[mid * width..(mid + 1) * width]).ok()?;
+                                if end <= row {
+                                    lo = mid + 1;
+                                } else {
+                                    hi = mid;
+                                }
+                            }
+                            Some(lo)
+                        };
+                        self.field_at(values, Some(runs), skipped, MapSlot::Key(count, &select))?;
+                    } else {
+                        self.field(values, Some(runs), skipped)?;
+                    }
                 } else {
                     self.field(ends, None, true)?;
                     self.field(values, None, skipped)?;
@@ -1211,6 +1266,25 @@ impl<'a> BatchLayout<'a, '_> {
                     if nulls != node.null_count() as usize {
                         return Err(input("invalid IPC null bitmap or count"));
                     }
+                    if let MapSlot::Key(count, select) = slot {
+                        for row in (0..count).filter_map(select) {
+                            let dictionary = id
+                                .and_then(|id| fields.get(&id))
+                                .and_then(|d| d.key_values.as_deref())
+                                .ok_or_else(|| input("missing IPC map key dictionary"))?;
+                            if row >= len {
+                                return Err(input("invalid IPC map key index"));
+                            }
+                            // check_keys excluded negative and out-of-range keys.
+                            let mut key = [0; 8];
+                            key[..width].copy_from_slice(&values[row * width..(row + 1) * width]);
+                            let index = usize::try_from(u64::from_le_bytes(key))
+                                .map_err(|_| input("invalid IPC map key index"))?;
+                            if licanius_core::nested_arrow::map_key_is_null(dictionary, index) {
+                                return Err(input("null IPC dictionary map key"));
+                            }
+                        }
+                    }
                 }
             }
             _ => {
@@ -1235,9 +1309,28 @@ impl<'a> BatchLayout<'a, '_> {
             )
             && let Some(layout) = &mut self.rewrite
         {
-            layout.leaf += 1;
+            // Dictionary values live in another message, but binding walks
+            // their entire decoded tree before the next record column.
+            layout.leaf += leaf_count(kind);
         }
         Ok(len)
+    }
+}
+
+fn leaf_count(kind: &DataType) -> usize {
+    use DataType::*;
+    match kind {
+        Struct(fields) => fields.iter().map(|f| leaf_count(f.data_type())).sum(),
+        Union(fields, _) => fields.iter().map(|(_, f)| leaf_count(f.data_type())).sum(),
+        Map(f, _)
+        | List(f)
+        | LargeList(f)
+        | ListView(f)
+        | LargeListView(f)
+        | FixedSizeList(f, _)
+        | RunEndEncoded(_, f) => leaf_count(f.data_type()),
+        Dictionary(_, values) => leaf_count(values),
+        _ => 1,
     }
 }
 

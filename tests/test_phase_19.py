@@ -185,3 +185,86 @@ def test_million_order_run_control():
     assert [(e.row, e.path) for e in report.errors] == [(i, ("x", 1)) for i in range(100)]
     with pytest.raises(lc.LimitExceededError):
         arrow.read(source, workers=1, max_logical_visits=1_999_999).validate(plan, options=options)
+
+
+def test_node_encoding_contracts():
+    from pathlib import Path
+
+    contracts = Path(__file__).with_name("fixtures") / "phase19"
+    for name, field, annotation in [
+        ("Text", "sku", Annotated[lc.Utf8, D, lc.MinLength(2)]),
+        ("Order", "qty", Annotated[list[Positive], arrow.EncodingChain(R, D)]),
+        ("Empty", "items", Annotated[list[lc.Int32], arrow.RunEndEncoded(lc.Int32), lc.MinLength(1)]),
+    ]:
+        model = type(name, (arrow.Model,), {"__annotations__": {field: annotation}})
+        expected = (contracts / f"phase19-{name.lower()}.json").read_bytes()
+        assert lc.export_contract(model.compile()) == expected
+        assert lc.export_contract(lc.load_contract(expected)) == expected
+
+
+@pytest.mark.parametrize("storage", ["dictionary", "runs", "chain"])
+@pytest.mark.parametrize("missing", [True, False])
+def test_ignored_encoded_map_keys(storage, missing):
+    class Keep(arrow.Model, extra="ignore"):
+        y: lc.Int32
+
+    values = pa.array(["ok", None])
+    if storage == "dictionary":
+        keys = dictionary([0, 0, int(missing)], values).slice(1)
+    else:
+        if storage == "chain":
+            values = dictionary([0, int(missing)], values)
+        elif not missing:
+            values = pa.array(["ok", "ok"])
+        keys = pa.RunEndEncodedArray.from_arrays(pa.array([2, 3], pa.int16()), values).slice(1)
+    numbers = pa.array([1, 2], pa.int32())
+    maps = pa.MapArray.from_arrays([0, 1, 2], keys, numbers)
+    batch = pa.record_batch({"x": maps, "y": numbers})
+    for source in (batch, pa.Table.from_batches([batch])):
+        reader = arrow.read(source, max_logical_visits=0)
+        if missing:
+            with pytest.raises(lc.UnsupportedInputError, match="map key"):
+                reader.validate(Keep, options=lc.ValidationOptions(max_errors=0))
+        else:
+            assert reader.validate(Keep).valid
+
+
+def test_zero_visit_runs_through_struct_and_null_sibling():
+    class Inner(arrow.Model):
+        items: Annotated[list[lc.Int32], arrow.RunEndEncoded(lc.Int32), lc.MinLength(1)]
+
+    class Outer(arrow.Model):
+        row: Inner
+        other: arrow.Null | None
+
+    n = 2_000_000_000
+    values = pa.array([[]], pa.list_(pa.int32()))
+    runs = pa.RunEndEncodedArray.from_arrays(pa.array([n], pa.int32()), values)
+    batch = pa.record_batch({"row": pa.StructArray.from_arrays([runs], names=["items"]), "other": pa.nulls(n)})
+    report = arrow.read(batch, max_logical_visits=0).validate(
+        Outer, options=lc.ValidationOptions(max_errors=3, summarize=True))
+    assert report.rows_examined == report.error_count == n
+    assert [(e.row, e.path) for e in report.errors] == [(i, ("row", "items")) for i in range(3)]
+    assert report.failure_summary[0].count == n
+
+
+def test_struct_validity_and_child_boundaries_split_runs():
+    class Inner(arrow.Model):
+        items: Annotated[list[lc.Int32], R, lc.MinLength(1)]
+
+    class Outer(arrow.Model):
+        row: Inner
+
+    values = pa.array([[], [1]], pa.list_(pa.int32()))
+    runs = pa.RunEndEncodedArray.from_arrays(pa.array([3, 5], pa.int16()), values)
+    for mask in (None, pa.array([False, True, False, False, True])):
+        rows = pa.StructArray.from_arrays([runs], names=["items"], mask=mask)
+        batch = pa.record_batch({"row": rows}).slice(1)
+        result = arrow.read(batch).validate(Outer)
+        assert [(e.row, e.path, e.code) for e in result.errors] == (
+            [(0, ("row", "items"), "min_length"), (1, ("row", "items"), "min_length")]
+            if mask is None else [
+                (0, ("row",), "null_not_allowed"), (1, ("row", "items"), "min_length"),
+                (3, ("row",), "null_not_allowed"),
+            ]
+        )

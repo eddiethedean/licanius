@@ -198,6 +198,14 @@ assert.deepEqual(capped.errors, []);
 assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
 
 {
+  const keep = lc.object({ y: lc.int32() }).compile({ extra: 'ignore' });
+  const scan = name => keep.validateTable(arrow.tableFromIPC(fixture('phase19-' + name + '.arrow')),
+    { maxErrors: 0, maxLogicalVisits: 0 });
+  assert.throws(() => scan('map-dict'), { code: 'invalid_table' });
+  assert.equal(scan('map-unused').valid, true);
+  for (const name of ['bad-text', 'bad-large']) {
+    assert.throws(() => scan(name), { code: 'invalid_ipc' });
+  }
   const sku = lc.object({ sku: lc.string().dictionary('int8').minLength(2) });
   const table = arrow.tableFromIPC(fixture('phase19-text.arrow'));
   const report = sku.validateTable(table);

@@ -22,18 +22,14 @@ ARCHIVE_SHA256 = "81f986056717a12538c2bf3b45f5db3af46c92577ae2c6b6f9c039e7e4cf84
 
 
 def phase19(target: Path) -> None:
-    class Text(lc.arrow.Model):
-        sku: Annotated[lc.Utf8, lc.arrow.Dictionary(lc.Int8), lc.MinLength(2)]
+    # The replay environment uses the released 0.14 compiler. Verify these
+    # frozen contract bytes separately with the candidate Python package.
+    contracts = Path(__file__).resolve().parents[1] / "fixtures" / "phase19"
+    for name in ("text", "order", "empty"):
+        filename = f"phase19-{name}.json"
+        (target / filename).write_bytes((contracts / filename).read_bytes())
 
-    class Order(lc.arrow.Model):
-        qty: Annotated[list[Annotated[lc.Int32, lc.Gt(0)]], lc.arrow.EncodingChain(
-            lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionary(lc.Int8))]
-
-    class Empty(lc.arrow.Model):
-        items: Annotated[list[lc.Int32], lc.arrow.RunEndEncoded(lc.Int32), lc.MinLength(1)]
-
-    def write(name, model, field, arrays):
-        (target / f"phase19-{name}.json").write_bytes(lc.export_contract(model.compile()))
+    def write(name, field, arrays):
         batches = [pa.record_batch({field: a}) for a in arrays]
         options = pa.ipc.IpcWriteOptions(emit_dictionary_deltas=True)
         with pa.ipc.new_stream(str(target / f"phase19-{name}.arrow"), batches[0].schema, options=options) as stream:
@@ -43,15 +39,36 @@ def phase19(target: Path) -> None:
     def dictionary(keys, values):
         return pa.DictionaryArray.from_arrays(pa.array(keys, pa.int8()), values)
 
+    def case(name, fields):
+        batch = pa.record_batch(fields)
+        with pa.ipc.new_stream(str(target / f"phase19-{name}.arrow"), batch.schema) as stream:
+            stream.write_batch(batch)
+
+    numbers = pa.array([1, 2], pa.int32())
+    pair = pa.StructArray.from_arrays([numbers, numbers], names=["a", "b"])
+    case("view", {"x": dictionary([0, 1], pair), "y": pa.array(["a", "0123456789abcdef"], pa.string_view())})
+    for label, keys in [
+        ("dict", dictionary([0, 1], pa.array(["ok", None]))),
+        ("unused", dictionary([0, 0], pa.array(["ok", None]))),
+        ("runs", pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], pa.int16()), pa.array(["ok", None]))),
+    ]:
+        case("map-" + label, {"x": pa.MapArray.from_arrays([0, 1, 2], keys, numbers), "y": numbers})
+    for label, kind, width in [("text", pa.string(), pa.int32()), ("large", pa.large_string(), pa.int64())]:
+        offsets = pa.array([0, 2, 3], width).buffers()[1]
+        bad = pa.Array.from_buffers(kind, 2, [None, offsets, pa.py_buffer(b"ok\xff")])
+        case("bad-" + label, {"x": dictionary([0, 0], bad), "y": numbers})
+
     first = dictionary([1, 0, None, 2, 1], pa.array(["ok", "é", None, ""]))
-    write("text", Text, "sku", [first, first.slice(0, 0), dictionary([1, 0, 1], pa.array(["x", "ok"])),
+    write("text", "sku", [first, first.slice(0, 0), dictionary([1, 0, 1], pa.array(["x", "ok"])),
                                 dictionary([2, 1], pa.array(["x", "ok", ""]))])
     lists = dictionary([0, 1], pa.array([[2, 3], [2, 0]], pa.list_(pa.int32())))
-    write("order", Order, "qty", [pa.RunEndEncodedArray.from_arrays(pa.array([1, 3], pa.int16()), lists)])
+    write("order", "qty", [pa.RunEndEncodedArray.from_arrays(pa.array([1, 3], pa.int16()), lists)])
     empty = pa.array([[]], pa.list_(pa.int32()))
-    write("empty", Empty, "items", [
-        pa.RunEndEncodedArray.from_arrays(pa.array([2_000_000_000], pa.int32()), empty)
-    ])
+    size = 2_000_000_000
+    run = pa.RunEndEncodedArray.from_arrays(pa.array([size], pa.int32()), empty)
+    write("empty", "items", [run])
+    case("wrapped", {"row": pa.StructArray.from_arrays([run], names=["items"])})
+    case("sibling", {"items": run, "other": pa.nulls(size)})
 
 
 def phase16(target: Path) -> None:
