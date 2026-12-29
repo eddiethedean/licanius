@@ -58,6 +58,8 @@ For the [0.21–0.24 reader API](../READERS.md#shared-reader-api-for-021-through
 
 For [adapter-specific field types](../READERS.md#adapter-specific-field-types), test independent builders and exchanged plans for CSV quoting and Parquet decimal storage. Require a footer-aware producer for the Parquet check. Reject execution from decoded batches alone. Exercise explicit export rejection for SQLAlchemy and Spark schema declarations and retain the portable value controls on both bindings.
 
+Apply the [shared constraint contract](dataset-fundamentals.md#shared-constraint-contract) in 0.25–0.28. Author each rule independently in Python and JavaScript with TypeScript checks. Exchange composite keys, exact bounds, named reference requirements and list rules both ways. Build runtime reference snapshots separately. Compare full and capped results on records and Arrow IPC, including exact large integers, decimal coefficients and findings without a source row.
+
 Freeze exact host representations and signatures in the relevant phase plan before implementation. An Arrow-only layout does not imply a new JavaScript record representation. Preserve precision, scale, units and timezone labels. Do not round through JavaScript Number or Date when they cannot represent a value exactly. Model unsupported host combinations explicitly. No new conversion grammar, implicit conversion or default-on normalization is authorized here.
 
 ## Field order

@@ -153,6 +153,10 @@ nav:
           - Phase 0.22 Parquet reader: docs/phases/parquet-reader.md
           - Phase 0.23 SQLAlchemy reader: docs/phases/sql-reader.md
           - Phase 0.24 Spark DataFrames: docs/phases/spark-reader.md
+          - Phase 0.25 Dataset fundamentals: docs/phases/dataset-fundamentals.md
+          - Phase 0.26 Unordered groups and aggregates: docs/phases/unordered-groups.md
+          - Phase 0.27 Referential integrity: docs/phases/referential-integrity.md
+          - Phase 0.28 Collection constraints: docs/phases/collection-constraints.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
           - Phase 0.14 portable contracts and columns: docs/phases/0.14.md
           - Portable contract version 1: docs/phases/portable-contract-v1.md

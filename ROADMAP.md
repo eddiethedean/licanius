@@ -26,6 +26,10 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 | [0.22 · 22A–E](#0220--parquet-reader) | Check a Parquet footer, stream accepted Arrow batches and get one report. Validate all three Variant forms. | Compare accepted rows and reports on decoded batches and qualify Variant independently on both bindings. |
 | [0.23 · 23A–C](#0230--sqlalchemy-reader) | Consume accepted SQLAlchemy rows and get one report over the entire query result. | Replay the CSV acceptance cases on ordered Python and Node cursor results. |
 | [0.24 · 24A–C](#0240--spark-dataframes) | Validate a batch DataFrame in Spark and use accepted rows in a Spark pipeline. | Compare distributed findings and membership with both installed bindings on the same portable contract. |
+| [0.25 · 25A–C](#0250--dataset-fundamentals) | Check unique keys, volume, completeness and required values across a full input. | Compare duplicate positions and final findings across batch boundaries. |
+| [0.26 · 26A–C](#0260--unordered-groups-and-aggregates) | Check interleaved groups, dependencies and exact aggregate bounds. | Compare group attribution, integer and decimal results against an independent oracle. |
+| [0.27 · 27A–C](#0270--referential-integrity) | Check foreign keys, disjoint sets and row counts against named references. | Bind matching snapshots in each runtime and compare source coordinates. |
+| [0.28 · 28A–C](#0280--collection-constraints) | Check list contents, ordering and overlap within a row. | Compare logical item paths and accepted rows across supported list representations. |
 
 **Dependencies.** The Arrow work builds from scalar layouts to collections, encodings and extensions in 0.17–0.20. Variant depends on the 0.20 extension checks. CSV establishes the streaming validation shared by the Parquet reader in 0.22 and SQL in 0.23. Spark in 0.24 reuses the same contract and test cases with distributed execution. [Arrow qualification](#full-arrow-type-coverage-before-10) can start after 0.22 independently. A 1.0 release requires a separate decision.
 
@@ -186,6 +190,42 @@ Check [Spark integer and Boolean field types](docs/phases/spark-reader.md#adapte
 - **24B — DataFrame and report.** Expose `result.frame`, the full report and the skipped count together on entry to `open_valid`. Require a deterministic total order for row details. Keep source rows distributed.
 - **24C — installed evidence.** Compare real Spark runs across partition layouts and retries against independent expectations and Python and Node contract results. Measure summary and ordered execution separately. [Spark reader plan](docs/phases/spark-reader.md)
 
+## Constraint phases from 0.25 through 0.28
+
+Use the [shared constraint contract](docs/phases/dataset-fundamentals.md#shared-constraint-contract) on both bindings. The first three phases apply to whole inputs. Keep [filtered reads](docs/READERS.md#filtered-read-preflight) restricted to row-local rules. In 0.28 a complete list can be checked before releasing its row. Keep the [ordered rules](docs/guide/DATASETS.md) and their existing diagnostics intact.
+
+## 0.25.0 — dataset fundamentals
+
+> **User story** As a pipeline owner, I want to catch duplicate orders and incomplete extracts even when they arrive in several batches.
+
+- **25A — keys.** Add `Unique`, `PrimaryKey` and `NoDuplicates` for unsorted data. Verify composite keys, null policy and late duplicates. [Issue #95](https://github.com/eddiethedean/licanius/issues/95)
+- **25B — coverage.** Add `RowCount`, `DistinctCount`, `NullCount`, `Completeness`, `RequiredValues` and `DuplicateRate`. Report failed bounds even on empty inputs where defined.
+- **25C — installed evidence.** Check finalization, exact counts under caps, key storage and explicit budget failure. [Dataset plan](docs/phases/dataset-fundamentals.md)
+
+## 0.26.0 — unordered groups and aggregates
+
+> **User story** As a billing analyst, I want to reconcile invoices by customer without sorting the extract or losing its original row numbers.
+
+- **26A — grouping.** Add unordered `GroupCount` and `GroupSum`, `Frequency`, `UniqueWithin`, `GroupDistinctCount`, `GroupUnique` and `FunctionalDependency` using the 0.25 key rules. [Issue #94](https://github.com/eddiethedean/licanius/issues/94)
+- **26B — aggregates.** Check `Sum`, `Mean`, `Minimum` and `Maximum` on the full input or by key. Compare exact integer and fixed-scale decimal values.
+- **26C — installed evidence.** Test interleaved groups, skew, final ordering and cancellation of positive and negative terms. [Grouping plan](docs/phases/unordered-groups.md)
+
+## 0.27.0 — referential integrity
+
+> **User story** As an importer, I want to identify orphaned orders, conflicting IDs and missing rows against a known reference snapshot.
+
+- **27A — references.** Bind named, typed reference snapshots outside the portable contract. Reuse 0.25 key equality and resource accounting.
+- **27B — comparisons.** Add `ForeignKey`, `Disjoint` and `RowCountMatch`. Preserve source coordinates and distinguish reference setup failures from invalid source rows. [Issue #95](https://github.com/eddiethedean/licanius/issues/95)
+- **27C — installed evidence.** Test snapshot reuse, missing references, cancellation and cleanup across both bindings. [Reference plan](docs/phases/referential-integrity.md)
+
+## 0.28.0 — collection constraints
+
+> **User story** As an order processor, I want to check line items and required tags before forwarding each order.
+
+- **28A — list values.** Add `UniqueItems`, `SortedItems`, `ContainsAll` and `ContainsAny` with deterministic positions inside each list.
+- **28B — relationships.** Add `DisjointItems` across sibling lists and `ItemCountWhere` for bounded counts of matching items.
+- **28C — installed evidence.** Verify logical paths, per-row workspace reuse and filtering on readers that support the declared lists. [Collection plan](docs/phases/collection-constraints.md)
+
 ## Planning and evidence for remaining phases
 
 - Start each approved phase with one runnable public workflow and independent expected results. Include a successful and a failing case. For phases with explicit output, verify the output and a late failure. Use the workflow in the documentation and installed-artifact smoke tests.
@@ -205,6 +245,10 @@ Check [Spark integer and Boolean field types](docs/phases/spark-reader.md#adapte
 | 0.22 | Drain accepted Parquet batches and validate three Variant forms. | CSV orders split across row groups for SQL and Spark. Independent Variant paths and counts for Arrow qualification. | 1M rows from a wide file to drained output and report. Measure mixed Variant storage separately against single-form controls. |
 | 0.23 | Drain a SQLAlchemy result and a Node cursor with rejected rows across fetch boundaries. | Ordered CSV cases, typed values, accepted positions and exact reports for Spark. | 1M ordered rows from query execution through exhaustion. Record first accepted row latency and driver buffering. |
 | 0.24 | Validate a Spark batch and consume the accepted DataFrame. | Repartitioned results and ordered findings checked against the 0.23 corpus and both bindings. | 1M rows through a complete report and accepted output action. Measure ordering and snapshot costs separately. |
+| 0.25 | Check a late duplicate and a missing required region. | Composite keys, nulls and exact rate boundaries for grouping and references. | 1M orders with varying distinct key counts, plus a constant-space row-count control. |
+| 0.26 | Reconcile interleaved invoices and check one currency per customer. | Reusable keys and grouped totals with independently calculated expected results. | 1M transactions with varied skew and group counts, compared with an ordered control on sorted data. |
+| 0.27 | Validate orders against customer and blocked-ID snapshots. | Missing, repeated and conflicting keys for list membership tests. | 1M probes against varied reference sizes. Measure snapshot construction and reuse separately. |
+| 0.28 | Check repeated items and overlapping tags before forwarding orders. | Portable lists, repeated logical views and capped item paths for regression tests. | 1M orders with fixed total item visits and varied maximum list lengths. Measure validation and filtered output separately. |
 
 ## Universal gates U1–U9 (every phase)
 

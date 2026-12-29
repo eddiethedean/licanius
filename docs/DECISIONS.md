@@ -77,8 +77,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
 | ADR-064 | planning direction | Use the same reader operations across CSV, Parquet, SQL and Spark. |
 | ADR-065 | planning direction | Check source representations through opt-in field types in the four reader phases. |
+| ADR-066 | planning direction | Schedule exact dataset, group, reference and collection checks in 0.25–0.28. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-066 — 2026-12-29 — Constraint phases after the readers
+
+Schedule [four phases](../ROADMAP.md#constraint-phases-from-025-through-028). Establish exact key comparison, memory accounting and end-of-input findings in 0.25. Reuse them for [unsorted groups](https://github.com/eddiethedean/licanius/issues/94) and [reference checks](https://github.com/eddiethedean/licanius/issues/95). A whole-input aggregate uses the same accumulator as one group, so it belongs in 0.26. Reference ownership warrants a separate 0.27 phase. Collection constraints in 0.28 reuse the comparison rules with state confined to one row.
+
+Keep ADR-063 in force. Checking all occurrences of a key or a final count can require the rest of the input. Do not silently choose a winning row or publish partial totals. Preserve ordered group semantics and portable artifacts. Scheduling leaves implementation and release gates pending.
 
 ### ADR-065 — 2026-12-29 — Source representation checks
 
