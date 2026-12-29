@@ -65,7 +65,7 @@ class Event(lc.spark.Model):
 
 **24A.** Add `lc.spark.ByteType`, `ShortType`, `IntegerType`, `LongType` and `BooleanType` for the existing `Int8`, `Int16`, `Int32`, `Int64` and `Bool` domains respectively. Require the keyword-only Boolean `schema_nullable` to match the resolved field's `nullable` flag. Check both type and flag before any checkpoint or data action. The flag describes what the schema allows. Only `.nullable()` permits an actual null in a row. Retain strict mode and the flat 24A support boundary.
 
-**24B–C.** Use two frames with the same non-null values and opposite schema flags for `event_id`. Both pass a portable integer declaration. Only the non-nullable schema passes `Event`. Check an empty frame and a width mismatch with no action or checkpoint. With matching metadata, a null `active` yields `null_not_allowed` and excludes one row. Repeat with `.nullable()` and accept that row. Verify the original schema on `result.frame` and use the portable model for Node records comparisons.
+**24B–C.** Use two frames with the same non-null values and opposite schema flags for `event_id`. Both pass a portable integer declaration. Only the non-nullable schema passes `Event`. Repeat the schema mismatch on an empty frame and with a wrong integer width. Reject both before any data action or checkpoint. A matching schema still requires execution to establish that the frame is empty. With matching metadata, a null `active` yields `null_not_allowed` and excludes one row. Repeat with `.nullable()` and accept that row. Verify the original schema on `result.frame` and use the portable model for Node records comparisons.
 
 ## 24A — Compile native Spark expressions
 
@@ -86,7 +86,17 @@ class Event(lc.spark.Model):
 
 ## 24C — Installed evidence
 
-1. Pin supported Python, PySpark, JVM and cluster versions. Test real Spark locally and on multiple executors. Check plans for native expressions, bounded driver results and distributed ordering. Verify standalone `licanius.spark`, the `licanius[spark]` extra and the base installation without PySpark. Instrument preflight, unsupported normalization and rejected opens to verify zero Spark actions and no checkpoint writes.
+1. Pin supported Python, PySpark, JVM and cluster versions. Test real Spark locally and on multiple executors. Check plans for native expressions, bounded driver results and distributed ordering. Verify standalone `licanius.spark`, the `licanius[spark]` extra and the base installation without PySpark. Instrument analysis, actions, checkpoint writes and cleanup separately for the [failure stages](#failure-stages) below.
 2. Match the independent [CSV fixture](csv-reader.md#reuse-checks) and [SQL workflow](sql-reader.md#first-workflow). Require accepted IDs 1 and 3, two skipped rows and three findings. Compare the same artifact in installed Python and Node records validation, including exact BigInt values on Node. Check acceptance per row and compare complete logical reports on the ordered corpus. PySpark is Python-specific. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).
 3. Vary partition counts, input order, skew, empty partitions, retries and detail caps. Include all-valid, all-invalid, duplicate and null keys, required and nullable nulls, simultaneous predicate and field failures, and overflow boundaries. Change the upstream data after validation and prove the accepted frame still matches the report. Exercise checkpoint failure, cancellation and early consumer exit.
 4. Measure 1M rows against equivalent hand-written Spark expressions on the same cluster. Time summary-only validation separately from ordered validation through the final accepted output action. Include snapshot I/O, shuffles, spill, driver transfer, peak driver and executor memory and retained output. Verify bounded driver diagnostics at 100K, 1M and 5M rows with fixed settings. Record thresholds before tuning.
+
+### Failure stages
+
+| Stage | Test case | Required behavior |
+|---|---|---|
+| Preflight | Unsupported model, coercion, normalization or missing `order_by` with a positive detail cap | Reject through the operation's unsupported outcome. No Spark analysis, actions or checkpoint writes. |
+| Metadata | Wrong field width or schema nullability, including on an empty input | Allow schema resolution. Return the invalid metadata report from `validate` or raise `SchemaMismatchError` on filtered entry. No data action or checkpoint write. |
+| Execution | Duplicate or null ordering keys with a positive detail cap | Check key values on the materialized snapshot. Allow checkpoint writes and actions. Raise the ordering error before yielding a frame or publishing a report or skipped count. Clean up owned resources on failure. |
+
+Run the execution cases on frames with identical schemas and keys `[1, 2]`, `[1, 1]` and `[1, None]`. Use a nullable integer key and place the two rows in different partitions. The first frame must succeed. The others must pass preflight, fail during execution and leave the caller's session and caches usable. With `max_errors=0` and no ordering request, verify that duplicate keys alone do not cause an ordering failure.

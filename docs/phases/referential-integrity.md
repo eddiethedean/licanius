@@ -21,12 +21,13 @@ class Order(lc.ValidationModel):
 
 class Customer(lc.ValidationModel):
     id: int
+    region_id: int
 
 schema = Order.compile(dataset_rules=(
     lc.ForeignKey("known_customer", by=(lc.FieldRef("customer_id"),),
                   reference="customers", target=(lc.FieldRef("id"),)),
 ))
-customers = lc.records.read([{"id": 3}, {"id": 5}])
+customers = lc.records.read([{"id": 3, "region_id": 3}, {"id": 5, "region_id": 7}])
 snapshot = customers.snapshot(Customer, by=(lc.FieldRef("id"),))
 bound = schema.bind_references(customers=snapshot)
 rows = [{"customer_id": 3}, {"customer_id": 7}, {"customer_id": 7}]
@@ -35,13 +36,14 @@ assert report.error_count == 2
 assert [issue.row for issue in report.errors] == [1, 2]
 ```
 
-Build a fresh snapshot that includes ID 7 and expect a valid result on the same orders. The old snapshot must still produce the original report.
+Build a fresh snapshot that includes customer ID 7 and expect a valid result on the same orders. The old snapshot must still produce the original report.
 
 ## 27A — Build and bind references
 
-1. Export only symbolic names, key paths, types and comparison policies. Never embed reference rows, credentials, connections or executable lookup functions. Require the same portable contract to work with separately prepared local snapshots.
-2. Make snapshot creation an explicit consuming operation. Validate the reference once and freeze owned keys and an exact row count. Require unique non-null target keys for foreign keys. Reject an invalid reference with diagnostics before reading the source. Support count-only snapshots for count comparisons. Preserve caller-owned files, connections and transactions.
-3. Bind immutable snapshots to a compiled plan without mutating the class cache. Reject missing names, unknown bindings, mismatched key widths, incompatible domains or insufficient snapshot capabilities before source acquisition. Inspection must never fetch a reference. A bound plan retains its snapshots through execution. Export the unbound schema only.
+1. Export the symbolic reference name and its required capabilities. For keyed checks, include the ordered target field paths, canonical types and parameters, target null policy and equality semantics. Never embed reference rows, credentials, connections or executable lookup functions. Require the same portable contract to work with separately prepared local snapshots.
+2. Make snapshot creation an explicit consuming operation. Validate the reference once and freeze owned keys and an exact row count. Store the ordered key paths and their type, null and comparison metadata with the keys. Require unique non-null target keys for foreign keys. Reject an invalid reference with diagnostics before reading the source. Support count-only snapshots for count comparisons. Preserve caller-owned files, connections and transactions.
+3. At `bind_references`, match each snapshot to the requirement for its name. For `ForeignKey` and `Disjoint`, compare each snapshot `by` path with the rule's **target** path at the same position. Use exact tuples of model field names, preserving literal dots and ignoring external aliases. Require matching arity, canonical types and parameters, target null policy and equality semantics. Source paths can differ from the target, as `customer_id` and `id` do above. A count-only requirement needs only an exact row count.
+4. Reject missing names, unknown bindings, mismatched keys or insufficient capabilities before acquiring the source. Inspection never fetches a reference. Binding returns a new plan that retains its snapshots without mutating the class cache. Export the unbound schema only.
 
 ## 27B — Compare inputs
 
@@ -55,6 +57,8 @@ Require identical canonical domains in matching tuple order. Skip nullable sourc
 
 ## 27C — Installed evidence
 
+- **Wrong field, same type.** In the [first workflow](#first-workflow), build a second snapshot with `by=(lc.FieldRef("region_id"),)` on a fresh pass. Both fields are unique, non-null integers. The region keys include 7, which would silently admit two orphaned orders. Require `schema.bind_references(customers=wrong_snapshot)` to fail with zero source reads. Rebind the correct snapshot and verify failures at rows 1 and 2.
+- Repeat with two integer components in reversed target order and with changed null or equality policies. Check both directly compiled and reloaded schemas. Changing only an external alias must preserve binding. Exercise `Disjoint` with the wrong key and `RowCountMatch` with a count-only snapshot.
 - Compare against independent set membership and count oracles. Include empty targets, repeated source keys, null targets, composite keys, a missing last reference and simultaneous missing and forbidden key checks on different fields. Compare counts when source rows have other findings.
 - Charge construction scratch and owned snapshot storage separately. Enforce explicit limits for both. Repeated passes account for retained memory once per live snapshot. Test cancellation during construction and probing, failed binding, concurrent reuse and release after the last owner. No partially built snapshot may escape.
 - Replay the same contract with reference rows permuted and split across batches. Compare cold construction plus validation and warm reuse. Check that unbound plans and any reference rule passed to filtered entry fail before consuming input.

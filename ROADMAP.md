@@ -195,7 +195,7 @@ Check [declared VARCHAR and NUMERIC parameters](docs/phases/sql-reader.md#adapte
 Check [Spark integer and Boolean field types](docs/phases/spark-reader.md#adapter-specific-types) with explicit schema nullability independent of row-level null handling.
 
 - **24A — native expressions.** Compile supported rules to PySpark columns. Verify null handling, diagnostic precedence and explicit rejection of unsupported plans before scanning.
-- **24B — DataFrame and report.** Expose `result.frame`, the full report and the skipped count together on entry to `open_valid`. Require a deterministic total order for row details. Keep source rows distributed.
+- **24B — DataFrame and report.** Expose `result.frame`, the full report and the skipped count together on entry to `open_valid`. Require a deterministic total order for row details. [Check ordering values on the snapshot](docs/phases/spark-reader.md#failure-stages) before publishing results. Keep source rows distributed.
 - **24C — installed evidence.** Compare real Spark runs across partition layouts and retries against independent expectations and Python and Node contract results. Measure summary and ordered execution separately. [Spark reader plan](docs/phases/spark-reader.md)
 
 ## Constraint phases from 0.25 through 0.28
@@ -222,7 +222,7 @@ Use the [shared constraint contract](docs/phases/dataset-fundamentals.md#shared-
 
 > **User story** As an importer, I want to identify orphaned orders, conflicting IDs and missing rows against a known reference snapshot.
 
-- **27A — references.** Bind named, typed reference snapshots outside the portable contract. Reuse 0.25 key equality and resource accounting.
+- **27A — references.** Bind named reference snapshots outside the portable contract. Verify [ordered target paths, types and policies](docs/phases/referential-integrity.md#27a--build-and-bind-references) before source access. Reuse 0.25 key equality and resource accounting.
 - **27B — comparisons.** Add `ForeignKey`, `Disjoint` and `RowCountMatch`. Preserve source coordinates and distinguish reference setup failures from invalid source rows. [Issue #95](https://github.com/eddiethedean/licanius/issues/95)
 - **27C — installed evidence.** Test snapshot reuse, missing references, cancellation and cleanup across both bindings. [Reference plan](docs/phases/referential-integrity.md)
 

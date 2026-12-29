@@ -34,7 +34,8 @@ PLANNED_READERS = (
     ("ndjson", "lc.ndjson()", "lc.json.read_lines()"),
     ("tuples", "lc.tuples(", "lc.records.read_tuples("),
     ("objects", "lc.objects()", "lc.records.read_objects()"),
-    ("parquet", "lc.parquet()", "lc.arrow.read_parquet()"),
+    ("parquet", "lc.parquet(", "lc.parquet.read()"),
+    ("parquet", "lc.arrow.read_parquet(", "lc.parquet.read()"),
 )
 
 
@@ -171,10 +172,12 @@ def test_roadmap_uses_the_names_from_reader_phase_plans(plan, old, new):
     root = Path(__file__).resolve().parents[1]
     roadmap = (root / "ROADMAP.md").read_text(encoding="utf-8")
     phase = (root / "docs" / "phases" / f"{plan}-reader.md").read_text(encoding="utf-8")
-    assert new in roadmap and new.rstrip(")") in phase and old not in roadmap
+    assert new in roadmap and new.rstrip(")") in phase
+    assert old not in roadmap and old not in phase
     _, namespace, factory = new.split("(")[0].split(".")
     assert f"`lc.{namespace}.{factory}(" in roadmap
-    assert hasattr(getattr(lc, namespace), factory) is (plan == "columns")
+    adapter = getattr(lc, namespace, None)
+    assert hasattr(adapter, factory) is (plan == "columns")
 
 
 def test_required_json_boundary_revalidates_with_default_in_place():
