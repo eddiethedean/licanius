@@ -1,17 +1,15 @@
-"""Publish the existing approved tag only after its distributions are public."""
+"""Publish the approved tag and checksums independently of npm maintainer approval."""
 
 import argparse
 import json
 import os
 import re
 import subprocess
-import time
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.error import HTTPError
 
-from scripts.verify_npm_release import already_public, approval
+from scripts.verify_npm_release import approval
 
 
 def gh(*args):
@@ -40,7 +38,6 @@ def assets(tag, commit, ci_run, ci_sha, node_run, node_sha):
     raw, distribution = manifest(ci_run, "release-distributions", ci_sha, tag, commit)
     files = {name: item["sha256"] for name, item in distribution["files"].items()}
     result = {"manifest.json": raw, "digests.sha256": checksums(files)}
-    node = None
     if node_run:
         raw, node = manifest(node_run, "node-release-candidate", node_sha, tag, commit)
         if node["name"] != "licanius" or node["tarball"] != f"licanius-{tag[1:]}.tgz":
@@ -48,23 +45,7 @@ def assets(tag, commit, ci_run, ci_sha, node_run, node_sha):
         files[node["tarball"]] = node["sha256"]
         result["npm-manifest.json"] = raw
         result["public-files.sha256"] = checksums(files)
-    return result, node
-
-
-def wait_for_npm(node):
-    deadline = time.monotonic() + 20 * 60
-    print("Waiting for maintainer approval and the verified public npm tarball.", flush=True)
-    while True:
-        try:
-            if already_public(node):
-                return
-        except HTTPError as error:
-            # npm metadata can appear before the tarball reaches the download cache.
-            if error.code != 404:
-                raise
-        if time.monotonic() >= deadline:
-            raise TimeoutError("After npm approval, rerun only the failed GitHub Release job")
-        time.sleep(30)
+    return result
 
 
 def check_tag(tag, tag_object, commit, node_run, node_sha):
@@ -117,7 +98,8 @@ def notes(tag, commit, ci_run, node_run):
         links.insert(2, f"[npm](https://www.npmjs.com/package/licanius/v/{version})")
         evidence.append(f"[Node candidate]({repo}/actions/runs/{node_run})")
         details += (" `npm-manifest.json` covers the npm tarball and its native binaries. "
-                    "`public-files.sha256` lists all registry downloads.")
+                    "`public-files.sha256` lists the approved checksums for all three registries. "
+                    "The npm link may be unavailable until a maintainer approves publication on npm.")
     return "\n\n".join([" · ".join(links), details, " · ".join(evidence)])
 
 
@@ -128,12 +110,10 @@ def release(*, publish):
     tag_object = os.environ["TAG_OBJECT"]
     ci_run, node_run = os.environ["CI_RUN"], os.environ["NODE_RUN"]
     node_sha = os.environ["NODE_MANIFEST_SHA"]
-    expected, node = assets(tag, commit, ci_run, os.environ["MANIFEST_SHA"], node_run, node_sha)
+    expected = assets(tag, commit, ci_run, os.environ["MANIFEST_SHA"], node_run, node_sha)
     body = notes(tag, commit, ci_run, node_run)
     print(f"Release assets for {tag}: {', '.join(expected)}")
     check_tag(tag, tag_object, commit, node_run, node_sha)
-    if publish and node:
-        wait_for_npm(node)
     if published(tag, expected):
         return
     if not publish:

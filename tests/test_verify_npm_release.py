@@ -102,3 +102,32 @@ def test_retries_check_the_public_bytes(monkeypatch, case):
     else:
         with pytest.raises(HTTPError if case == "missing archive" else ValueError):
             npm.already_public(MANIFEST)
+
+
+@pytest.mark.parametrize("case", ["published", "pending", "changed", "wrong_commit"])
+def test_post_approval_check(monkeypatch, case):
+    raw = json.dumps(dict(MANIFEST, commit=COMMIT)).encode()
+    annotation = {
+        "object": {"sha": "c" * 40 if case == "wrong_commit" else COMMIT},
+        "message": MESSAGE.replace("a" * 64, sha256(raw).hexdigest()),
+    }
+    responses = iter([
+        json.dumps({"object": {"type": "tag", "sha": "d" * 40}}),
+        json.dumps(annotation),
+        raw + b" " if case == "changed" else raw,
+    ])
+    monkeypatch.setattr(npm.subprocess, "check_output", lambda args: next(responses))
+    checked = []
+
+    def check(manifest):
+        checked.append(manifest)
+        return case == "published"
+
+    monkeypatch.setattr(npm, "already_public", check)
+    if case == "published":
+        npm.verify_public_release("0.15.0")
+    else:
+        errors = {"pending": "not yet public", "changed": "Unapproved", "wrong_commit": "does not match"}
+        with pytest.raises(ValueError, match=errors[case]):
+            npm.verify_public_release("0.15.0")
+    assert checked == ([json.loads(raw)] if case in ("published", "pending") else [])
