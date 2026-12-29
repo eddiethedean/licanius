@@ -72,8 +72,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-058 | proposed integrations | Prioritize Standard Schema, worker threads and streams, then framework and database examples. |
 | ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
 | ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
+| ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-061 — 2026-12-29 — Share streaming validation across readers
+
+CSV consumers need original bytes and SQLAlchemy consumers need original rows. Both need an exact report over the entire input. Filtering from retained errors would admit invalid rows once the sample fills. Separate per-batch reports would also require reconstructing global positions and diagnostic order.
+
+Use one internal Rust validation state per pass. Each adapter provides field access and emits the original record only after the engine accepts it. Keep parsing, driver access and consumer interfaces in the adapters. Preserve atomic normalization as a separate operation.
+
+The package maintainer will review the [CSV reuse checks](phases/csv-reader.md#shared-streaming-validation) under V2 and V7. Schedule [SQLAlchemy](phases/sql-reader.md) for 0.23 and [Spark](phases/spark-reader.md) for 0.24 after Variant. Spark shares the contract and acceptance fixtures, with native distributed expressions in place of a driver-side row loop. Arrow qualification can still start after 0.22. Implementation and release evidence are pending.
 
 ### ADR-060 — 2026-12-24 — Ordered declarations and portable equivalence
 

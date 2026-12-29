@@ -61,6 +61,28 @@ with orders.open_valid_csv(Order, coerce=True) as source:
 - After the scan reaches EOF, expose `report` for the entire source with operation `validate`, and `rows_skipped` as the number of rejected source records. One rejected record may contribute several findings. Report row indices continue to refer to the original CSV. Before EOF or after early close, both properties are `None`. A completed report remains available after close.
 - Check the header before emitting bytes. An unusable schema header raises `SchemaMismatchError` with its metadata report. Malformed CSV, encoding errors, input limits, and I/O failures raise during the scan. On a late failure, the consumer may already have received earlier accepted bytes. `max_rows` counts examined records, including rejected records. Early close releases the pass without reading the remainder.
 
+## Shared streaming validation
+
+CSV is the first consumer of the internal Rust logic that the [SQLAlchemy reader](sql-reader.md) will reuse. Keep this boundary inside Licanius under [ADR-061](../DECISIONS.md#adr-061--2026-12-29--share-streaming-validation-across-readers). The CSV release requires no database or SQLAlchemy dependency.
+
+1. **Prepare once per pass.** Bind the compiled schema, options and limits once. The adapter supplies source metadata and field access. CSV owns quoting, null tokens, record boundaries and original bytes. SQL will supply result keys and driver values. Neither adapter needs to serialize rows into the other's format.
+2. **Decide once per row.** Run the same validation rules for report-only and filtered reads. Record every finding against the original logical row index. Decide acceptance from the complete row before emitting it, independently of the diagnostic cap. Count each rejected row once. Before opening a filtered read, reject any rule that can invalidate an earlier row after emission.
+3. **Accumulate across chunks.** Keep one checked row counter, skipped count, exact issue total, ordered bounded sample and optional summary for the pass. Reuse the engine's diagnostic and summary machinery. Retain no input-sized mask or collection of batch reports. The adapter owns bounded pending output and pauses input when the consumer stops reading.
+4. **Finish once.** Publish the standard validation report and skipped count only on clean exhaustion after pending output drains. Abort on failure or early close, release reservations and discard unfinished totals. A late error cannot recall records already delivered.
+
+### Reuse checks
+
+Under V2, drive the same state with CSV and a test source that supplies typed rows in batches without invoking the CSV parser. Under V7, check accepted positions against the same independent expectations. Use a required integer `order_id` for ordering and required integers with `quantity >= 1` and `price_cents >= 0`. Enable explicit conversion for CSV and use strict integers for the test source.
+
+| Source index | order_id | quantity | price_cents | Expected findings |
+|---|---|---|---|---|
+| 0 | 1 | 2 | 100 | None |
+| 1 | 2 | 0 | -1 | Two `lower_bound` findings in field order |
+| 2 | 3 | 1 | 0 | None |
+| 3 | 4 | 0 | 25 | One `lower_bound` on quantity |
+
+Expect accepted positions 0 and 2, four examined rows, two skipped rows and three issues. With summaries enabled, expect one finding for `price_cents` and two for `quantity`. Repeat with one-row, uneven and single batches, varied byte splits and detail caps of 0, 1 and 3. Compare status, stage, counts, truncation, ordered details and requested summaries against each source's standalone validation. Measure source-specific workspace separately. Exercise these same cases on the Python and Node CSV streams.
+
 ## Parsing rules
 
 - RFC 4180 records. Fields separated by `delimiter`, one byte other than CR, LF or `"`. Records end with CRLF or LF. A final terminator is optional.
@@ -120,7 +142,7 @@ Build the independent oracle first. Use Python's `csv` parser with documented se
 
 ### 2. Header binding and validation reports
 
-Bind columns to the model once per pass and validate directly against the parsed fields. Wire the reader into shared settings, preparation, and report construction. Verify strict checking, aliases, supplied headers, and capability checks on equivalent class and supported portable declarations.
+Bind columns to the model once per pass and validate directly against the parsed fields. Run the [reuse checks](#reuse-checks) through both field accessors. Verify strict checking, aliases, supplied headers, and capability checks on equivalent class and supported portable declarations.
 
 **V2 acceptance.** Match the oracle on stage, row count, exact finding count, ordered details, and requested summaries. Cover duplicate, missing, forbidden or extra header names and short and long records at the first, middle and last positions. Assert original zero-based row numbers across chunk splits, caps of 0, 1, 100 and greater than the total, and bounded diagnostics for hostile names. A bad schema header ends validation at metadata. Unsupported plans fail before source acquisition.
 
@@ -132,7 +154,7 @@ Reuse the Arrow text scalar grammar and build final owned Python rows directly f
 
 ### 4. Valid-row stream and pandas interoperability
 
-Add the forward-only binary wrapper over the same scanner. Keep header and accepted record bytes in source order. Expose the complete source report and skipped-row count once the stream reaches EOF.
+Add the forward-only binary wrapper over the same scanner. Keep header and accepted record bytes in source order. Verify the [shared acceptance decisions](#reuse-checks) even after the sample fills. Expose the complete source report and skipped-row count once the stream reaches EOF.
 
 **V7 acceptance.** Match an independent accepted-record oracle for all-valid, all-rejected, sparse and dense inputs, including multiple findings on one rejected row. Check byte equality, short reads, `readinto`, zero-length reads, EOF, and early close. Exercise a malformed header and a late document error. Full and chunked reads through the declared pandas C-engine versions match the reference DataFrames exactly in values, dtypes, index and row and column order.
 
