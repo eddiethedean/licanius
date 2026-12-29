@@ -32,7 +32,7 @@ def read_orders(conn, orders):
     stmt = select(orders.c.order_id, orders.c.quantity, orders.c.price_cents)
     reader = lc.sql.read(stmt.order_by(orders.c.order_id), connection=conn, batch_size=2)
     options = lc.ValidationOptions(max_errors=1, summarize=True)
-    with reader.open_valid_result(Order, options=options) as result:
+    with reader.open_valid(Order, options=options) as result:
         assert result.report is None
         ids = [row["order_id"] for row in result.mappings()]
         report = result.report
@@ -43,16 +43,20 @@ def read_orders(conn, orders):
     return report
 ```
 
+## Reader API
+
+Use `lc.sql.read(source, *, connection, batch_size=DEFAULT, max_rows=None)` with a Core statement. Return an `lc.sql.Reader[lc.sql.Settings]`. Export `read`, `Reader`, `Settings` and `Model` from `licanius.sql`. Follow the [shared reader API](../READERS.md#shared-reader-api-for-021-through-024). Successful normalization returns a list of dictionaries with the requested names. Query metadata is checked during execution. There is no separate `check_schema` method. Pin the default fetch size and supported drivers before implementation.
+
 ## 23A — Bind and validate one result
 
-- Accept a synchronous Core SELECT and caller-owned connection. Support a model class, compiled schema or loaded portable contract. Follow the [common reader interface](../READERS.md#common-interface) for support checks, workspace estimates, validation and atomic normalization. For `open_valid_result`, use [filtered read preflight](../READERS.md#filtered-read-preflight) with `operation="filter"`. Reject all dataset rules and reserve known scratch before executing SQL.
+- Accept a synchronous Core SELECT and caller-owned connection. Support a model class, compiled schema or loaded portable contract. Follow the [common reader interface](../READERS.md#common-interface) for support checks, workspace estimates, validation and atomic normalization. For `open_valid`, use [filtered read preflight](../READERS.md#filtered-read-preflight) with `operation="filter"`. Reject all dataset rules and reserve known scratch before executing SQL.
 - Execute once per pass. Request [server-side streaming](https://docs.sqlalchemy.org/en/20/core/connections.html#using-server-side-cursors-a-k-a-stream-results) where supported. Bound the adapter fetch size even if the driver buffers the result. Inspect result keys before yielding rows. Bind SQLAlchemy string labels such as `quoted_name` once as plain strings for internal lookup, preserving spelling and case. Check aliases, duplicate and missing names and the extra-field policy by position before projecting any mappings. Test quoted and dotted names and verify the caller still receives original SQLAlchemy keys and values. For invalid metadata return the metadata report from `validate` and raise `SchemaMismatchError` with that report on filtered open. Test empty results with both valid and invalid keys.
 - Supply positional access to driver values through the [shared Rust validation state](csv-reader.md#shared-streaming-validation). Keep strict defaults. Document the exact supported driver types. With `coerce=True`, test the converted value and forward the original row. Only `normalize` produces typed output and any invalid finding discards that output.
 - A row index is the zero-based position in the original result after the caller's filters and limits. Document that callers need a unique ordering for reproducibility across executions. Never rerun a query to obtain the report.
 
 ## 23B — Consume accepted rows
 
-`open_valid_result(model, *, coerce=False, options=None)` returns a forward-only context manager. Provide the following subset of the [SQLAlchemy Result interface](https://docs.sqlalchemy.org/en/20/core/connections.html#sqlalchemy.engine.Result). All views share one cursor, one position and one report.
+`reader.open_valid(model, *, coerce=False, options=None)` returns a forward-only context manager. Provide the following subset of the [SQLAlchemy Result interface](https://docs.sqlalchemy.org/en/20/core/connections.html#sqlalchemy.engine.Result). All views share one cursor and one position. Read the report and skipped count from the original context result after draining any view.
 
 | Consumer | Required behavior |
 |---|---|

@@ -75,8 +75,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
 | ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
 | ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
+| ADR-064 | planning direction | Use the same reader operations across CSV, Parquet, SQL and Spark. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-064 — 2026-12-29 — Consistent reader operations for 0.21–0.24
+
+The four planned Python readers had different names for the same filtered operation. Use [one interface](READERS.md#shared-reader-api-for-021-through-024) with source-specific `read` factories and a common `open_valid` context manager. Keep the native consumer protocols and make report completion explicit. Extend ADR-063 preflight to Spark. A distributed snapshot completes validation before the consumer runs.
+
+Expose Parquet through `lc.parquet.read` while retaining the Arrow provider and installation extra. These proposals replace earlier unpublished spellings. Existing released APIs and report operations stay unchanged. The package maintainer will review the installed examples and shared acceptance cases at each phase. Implementation and release approval remain pending.
 
 ### ADR-063 — 2026-12-29 — Filtered reads and exact projection
 
