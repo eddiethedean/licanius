@@ -74,8 +74,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
 | ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
 | ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
+| ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-063 — 2026-12-29 — Filtered reads and exact projection
+
+Removing a rejected row can change the result of an adjacent comparison. A filtered pass also needs extra buffers. Use [filtered read preflight](READERS.md#filtered-read-preflight) to reject all dataset rules and plan those buffers before acquiring CSV, Parquet or SQL input. Keep the existing validation report format.
+
+Parquet names can describe both literal and nested fields. Require an exact physical selection after footer binding. Reject ambiguity before decoding pages. The package maintainer will review the shared preflight cases and [P1 and P3 regressions](phases/parquet-reader.md#22c--footer-and-batch-input) in their scheduled phases. Implementation and qualification remain pending.
 
 ### ADR-062 — 2026-12-29 — Parquet file reading in 0.22
 

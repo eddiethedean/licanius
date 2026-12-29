@@ -50,13 +50,17 @@ Keep `read_parquet`, `ParquetReader` and `ParquetSettings` in the existing Arrow
 | Proposed operation | Behavior |
 |---|---|
 | `lc.arrow.read_parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | Return an Arrow reader for a path or seekable binary file. Reopen paths for fresh passes. Leave caller-owned files open. |
-| `check_support`, `estimate_workspace` | Follow the [common interface](../READERS.md#common-interface) without opening the file. |
-| `reader.check_schema(model, *, coerce=False, options=None)` | Read the footer and return a metadata report without decoding data pages. |
+| `check_support`, `estimate_workspace` | Use [`operation="filter"`](../READERS.md#filtered-read-preflight) to plan accepted batches, including the mask, without opening the file. |
+| `reader.check_schema(model, *, coerce=False, options=None)` | Check schema and projection from the footer without decoding data pages. See P1 for ambiguous inputs. |
 | `reader.validate(model, ...)` | Return one standard report across all selected batches. |
 | `reader.normalize(model, ...)` | Return the report and a typed PyArrow table on success. Discard provisional output and return `None` for the table on invalid input. |
 | `reader.open_valid_batches(model, *, coerce=False, options=None)` | Open a forward-only stream of accepted rows with its projected Arrow schema, final report and skipped count. |
 
 **P1 — Schema and pruning.** Check the full footer schema against the model before column projection, even on empty files. Respect aliases, exclusions and extra-column policy. A schema mismatch ends validation at metadata and raises `SchemaMismatchError` with that report on filtered open. Check exact physical types using the supported PyArrow mapping. Keep the default Arrow mapping without forcing dictionary reads or timestamp casts. Decode only bound columns. Instrument decoding to verify pruning and distinguish footer read-ahead from page decoding.
+
+**Exact projection.** After successful schema matching, resolve bound fields to physical leaf positions using the footer tree and literal names. Verify that the decoder can select exactly those positions before requesting any data pages. Apply this check to `check_schema`, `validate`, `normalize` and filtered open. If the decoder cannot distinguish the selection, raise `UnsupportedInputError` before decoding. Do not read a wider set and discard unwanted columns afterward.
+
+**P1 regression.** Write a literal top-level `a.b` containing 11 and a struct `a` whose child `b` contains 33. Bind only the literal alias `a.b` with `extra="ignore"`. A flattened name can select both leaves. Require only the literal leaf to be decoded and returned, or verify the explicit rejection with zero decoded pages. Repeat with reversed field order and with the struct selected instead. Include an unambiguous dotted name as a positive control.
 
 **P2 — Positions and parity.** Select row groups by zero-based index. Reject repeated or out-of-range indices before scanning and visit the selection in file order. Use one zero-based row index across selected rows, including rejected rows. Expose the selected groups on the reader so reports can be traced to the selection. Honor Arrow batch, workspace, conversion and output limits. Compare against independent expectations and `lc.arrow.read` on equivalent decoded values for every supported layout. Include empty groups, uneven batches, selections and boundaries inside a group.
 
@@ -67,9 +71,11 @@ Reuse [CSV's streaming validation state](csv-reader.md#shared-streaming-validati
 - Preserve original projected column names, physical types, values, multiplicity and order. Explicit conversion affects admission only. Allow compaction to allocate new Arrow buffers. Account for those allocations separately and keep yielded batches usable after closing the reader.
 - Expose `batches.schema` before iteration so empty and fully rejected selections still produce a correctly typed empty table. Skip empty output batches and continue through a rejected tail. Bound read-ahead under slow consumption.
 - Publish the immutable `ValidationReport` with operation `validate` and `rows_skipped` only after clean exhaustion. Count a rejected row once, retain all issue counts and requested summaries and apply one diagnostic cap across workers, batches and groups. Preserve completed results after close.
-- Reject unsupported filtered plans before reading, including rules that can invalidate a row after emission. Keep supported whole-input rules available on `validate`. On early close, cancellation, limit failure or producer failure leave both final properties `None`. Chain corrupt footer, page and decompression errors as `ProducerError`. Previously delivered batches remain with the consumer.
+- Reject all dataset rules during [filtered read preflight](../READERS.md#filtered-read-preflight), before opening the file. Preserve supported dataset checks on `validate` and `normalize`. On early close, cancellation, limit failure or producer failure leave both final properties `None`. Chain corrupt footer, page and decompression errors as `ProducerError`. Previously delivered batches remain with the consumer.
 
-**P3 — Lifecycle and reuse.** Replay the four orders at caps 0, 1, 3 and 100 with varied batch sizes, row groups and worker counts. Compare original positions, paths, codes, truncation and summaries with an independent oracle and standalone validation. Test all-valid, empty, all-rejected, multiple findings per row, an invalid last row, early exit and late corruption. Verify exactly-once cleanup, safe retained batches, reopening and no further reads on cancellation. Hand the same fixture to [SQLAlchemy](sql-reader.md) and [Spark](spark-reader.md).
+**P3 — Lifecycle and reuse.** Run the shared preflight checks with a file-open counter. For a monotonic model on `[3, 1, 2]` across row groups, verify ordinary validation reports only row 1 and filtered open fails before footer access. Repeat with a row-only model and verify the filter estimate includes the mask at cap zero.
+
+Replay the four orders at caps 0, 1, 3 and 100 with varied batch sizes, row groups and worker counts. Compare original positions, paths, codes, truncation and summaries with an independent oracle and standalone validation. Test all-valid, empty, all-rejected, multiple findings per row, an invalid last row, early exit and late corruption. Verify exactly-once cleanup, safe retained batches, reopening and no further reads on cancellation. Hand the same fixture to [SQLAlchemy](sql-reader.md) and [Spark](spark-reader.md).
 
 ## 22E — Installed evidence
 
