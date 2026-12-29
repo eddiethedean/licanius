@@ -197,6 +197,8 @@ The [0.18 implementation](phases/0.18.md#findings-and-rules) uses an entry index
 
 Check [dense offset ordering](phases/0.18.md#dense-union-compatibility) per ID in physical array order for selected unions. Preserve the 0.17 tag and bounds checks on ignored unions. Apply the [logical visit limit](phases/0.18.md#logical-visit-limit) across the entire strict scan. Selecting a new layout enables a finite default. Exhaustion raises a limit error and discards all findings, even at detail cap zero.
 
+The [0.19 proposal](phases/0.19.md#declarations-and-exchange) binds storage to a specific field or item. A dictionary of lists differs from a list of dictionary values. Resolve each layer before applying the occurrence’s null policy and rules. Storage adds no path segments. Repeated references and clipped runs preserve [logical visit charges](phases/0.19.md#work-and-limits), counts and row-major order. The [transport checks](phases/0.19.md#transport-observations) remain open.
+
 ## 0.1 semantics
 
 - Exact Arrow names, order, width/signedness and physical type; duplicates, extra/missing fields or unexpected storage reject. Schema nullability governs values; required fields must contain no null. Arrow nullable metadata flags are ignored for structural compatibility; check actual null slots against the declared rule. A flat record struct root must contain no null rows and must have no Arrow extension name marker. Encoded and extension children reject. Extension checks use the name marker and leave binary metadata payloads uninterpreted. No requested conversion schema, implicit producer conversions or fallback after a failed export.
