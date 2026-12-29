@@ -95,8 +95,9 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          from scripts.release_artifacts import commit_sha
           from scripts.verify_npm_release import verify_public_release
-          verify_public_release(os.environ["NPM_VERSION"])
+          verify_public_release(os.environ["NPM_VERSION"], commit_sha())
           PY
       - uses: actions/setup-node@v4
         if: env.NPM_VERSION == env.SITE_VERSION

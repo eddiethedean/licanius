@@ -69,7 +69,7 @@ def already_public(manifest):
     return True
 
 
-def verify_public_release(version):
+def verify_public_release(version, checkout_commit):
     """Verify the public tarball after npm approval, even if CI artifacts have expired."""
     tag = f"v{version}"
     ref = json.loads(subprocess.check_output(["gh", "api", f"repos/{{owner}}/{{repo}}/git/ref/tags/{tag}"]))["object"]
@@ -78,6 +78,8 @@ def verify_public_release(version):
     annotation = json.loads(subprocess.check_output([
         "gh", "api", f"repos/{{owner}}/{{repo}}/git/tags/{ref['sha']}",
     ]))
+    if annotation["object"]["sha"] != checkout_commit:
+        raise ValueError("Checked-out commit differs from the annotated release tag")
     _, digest = approval(annotation["message"])
     raw = subprocess.check_output([
         "gh", "release", "download", tag, "--pattern", "npm-manifest.json", "--output", "-",
