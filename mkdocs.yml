@@ -157,6 +157,14 @@ nav:
           - Phase 0.26 Unordered groups and aggregates: docs/phases/unordered-groups.md
           - Phase 0.27 Referential integrity: docs/phases/referential-integrity.md
           - Phase 0.28 Collection constraints: docs/phases/collection-constraints.md
+          - Phase 0.29 Identifiers and network types: docs/phases/identifiers-network.md
+          - Phase 0.30 Portable collections and unions: docs/phases/portable-collections.md
+          - Phase 0.31 Financial and business types: docs/phases/business-types.md
+          - Phase 0.32 Temporal and range types: docs/phases/temporal-ranges.md
+          - Phase 0.33 Geospatial types: docs/phases/geospatial-types.md
+          - Phase 0.34 Scientific and machine learning types: docs/phases/scientific-types.md
+          - Phase 0.35 Extended adapter types: docs/phases/extended-adapter-types.md
+          - Phase 0.36 Reusable constrained types: docs/phases/constrained-types.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
           - Phase 0.14 portable contracts and columns: docs/phases/0.14.md
           - Portable contract version 1: docs/phases/portable-contract-v1.md

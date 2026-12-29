@@ -74,6 +74,15 @@ class Employee(ValidationModel):
     tags: list[str]          # standard list of UTF-8
 ```
 
+## Planned type families
+
+Apply these requirements to the [0.29–0.36 plans](../ROADMAP.md#type-phases-from-029-through-036). New declarations remain proposals until their phase passes [U1–U9](../ROADMAP.md#universal-gates-u1u9-every-phase) and [N1–N4](phases/node-parity.md#required-checks-for-each-phase).
+
+- **Meaning.** Define the logical domain, equality, null handling, canonical parameters and permitted comparisons. Reuse [existing aliases and constraints](#basic-constraints-and-reusable-types) when a domain adds only restrictions. Keep source-specific spellings and physical layouts in the matching [adapter family](READERS.md#adapter-specific-field-types). Publish explicit support for keys, predicates, summaries and collection rules.
+- **Readers.** For each declaration record strict representations, opt-in conversions, normalization output and unsupported cases on records, JSON, columns, Arrow and the [four later readers](READERS.md#shared-reader-api-for-021-through-024). Preserve original values during validation and filtering. Test successful and late-failing atomic output. Never infer a representation from a sample. Verify unsupported plan rejection before acquisition and metadata outcomes at binding.
+- **Exchange.** Define host values in both languages and preserve exact parameters and versions across independent builders, inspection and two-way artifact exchange. Require stable input and output types. Freeze wire compatibility before implementation. Keep previously exported artifacts unchanged. Reject unknown parameters and any lossy export. For external calendars, units or code tables, identify the revision, distribution rights and offline binding method. Do not depend on mutable process defaults.
+- **Evidence.** Use an independent oracle, positive and negative fixtures, nested paths, exact counts and capped order at zero, one and above the total. Check aliases, nullable parents and repeated positions across batches. Enforce checked size and depth limits, charge parser and conversion scratch, and test exact fit, budget failures and cleanup. Measure installed examples and the [phase workload](../ROADMAP.md#planning-and-evidence-for-remaining-phases) separately on each supported runtime.
+
 ## Basic constraints and reusable types
 
 Version 0.5.0 adds the string, binary and membership rules below. Later names are proposals. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
@@ -183,7 +192,7 @@ TypedDict keys must describe the keys actually present in the preserved source d
 
 ### Future nested-model extensions
 
-Host-language mappings and discriminated unions require dedicated decisions and gates. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
+[Phase 0.30](phases/portable-collections.md) covers host-language mappings and discriminated unions. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
 
 <a name="planned-arrow-collections-and-encodings-018019"></a>
 

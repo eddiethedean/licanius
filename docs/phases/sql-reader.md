@@ -84,7 +84,7 @@ Keep dialect namespaces inside the SQL model family. Allow generic SQL declarati
 
 On PostgreSQL with the test fixture's `citext` extension, compare `CITEXT` and `TEXT` with the same mixed-case value. Verify original spelling through mappings, no adapter fetch on a metadata mismatch and zero statements for a PostgreSQL model on SQLite. Test the portable string control on both databases. A plain Node cursor lacks the SQLAlchemy projection. Verify that exporting these requirements fails explicitly and compare the portable model on the cursor.
 
-Use the same admission tests for additional dialects. Candidates include [MySQL unsigned integers](https://docs.sqlalchemy.org/en/20/dialects/mysql.html#sqlalchemy.dialects.mysql.INTEGER) and [SQL Server UNIQUEIDENTIFIER](https://docs.sqlalchemy.org/en/20/dialects/mssql.html#sqlalchemy.dialects.mssql.UNIQUEIDENTIFIER). Require a real server fixture, precise driver mapping and a negative control before scheduling either. Keep 0.23 qualification on PostgreSQL and SQLite.
+Use the same admission tests for additional dialects. [Phase 0.35](extended-adapter-types.md#35a--sql-dialects) includes [MySQL unsigned integers](https://docs.sqlalchemy.org/en/20/dialects/mysql.html#sqlalchemy.dialects.mysql.INTEGER) and [SQL Server UNIQUEIDENTIFIER](https://docs.sqlalchemy.org/en/20/dialects/mssql.html#sqlalchemy.dialects.mssql.UNIQUEIDENTIFIER). Require a real server fixture, precise driver mapping and a negative control before shipping either. Keep 0.23 qualification on PostgreSQL and SQLite.
 
 ## 23A — Bind and validate one result
 

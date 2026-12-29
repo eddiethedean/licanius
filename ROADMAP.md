@@ -30,6 +30,14 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 | [0.26 · 26A–C](#0260--unordered-groups-and-aggregates) | Check interleaved groups, dependencies and exact aggregate bounds. | Compare group attribution, integer and decimal results against an independent oracle. |
 | [0.27 · 27A–C](#0270--referential-integrity) | Check foreign keys, disjoint sets and row counts against named references. | Bind matching snapshots in each runtime and compare source coordinates. |
 | [0.28 · 28A–C](#0280--collection-constraints) | Check list contents, ordering and overlap within a row. | Compare logical item paths and accepted rows across supported list representations. |
+| [0.29 · 29A–C](#0290--identifiers-and-network-types) | Validate native identifiers, addresses and networks. | Compare typed values and explicit text or binary conversions. |
+| [0.30 · 30A–C](#0300--portable-collections-and-unions) | Describe categorical, structured and alternative values across readers. | Exchange key order, tuple positions and discriminator mappings. |
+| [0.31 · 31A–C](#0310--financial-and-business-types) | Validate money, ratios, business identifiers and standard codes. | Match scaled values and pinned reference data in both runtimes. |
+| [0.32 · 32A–C](#0320--temporal-and-range-types) | Check calendar periods, time zones, business days and typed intervals. | Exchange exact endpoints, inclusion flags and calendar revisions. |
+| [0.33 · 33A–C](#0330--geospatial-types) | Check coordinates, bounding boxes and structured geometry. | Verify coordinate order, reference systems and nested positions. |
+| [0.34 · 34A–C](#0340--scientific-and-machine-learning-types) | Validate numerical shapes, embeddings, probability distributions and units. | Compare logical shapes, sparse indices and explicit tolerances. |
+| [0.35 · 35A–C](#0350--extended-adapter-types) | Require source-specific encodings and SQL dialect declarations. | Check shared logical values and reject missing source evidence. |
+| [0.36 · 36A–C](#0360--reusable-constrained-types) | Define a named type once and specialize it across models. | Compare reusable and expanded declarations, diagnostics and generated types. |
 
 **Dependencies.** The Arrow work builds from scalar layouts to collections, encodings and extensions in 0.17–0.20. Variant depends on the 0.20 extension checks. CSV establishes the streaming validation shared by the Parquet reader in 0.22 and SQL in 0.23. Spark in 0.24 reuses the same contract and test cases with distributed execution. [Arrow qualification](#full-arrow-type-coverage-before-10) can start after 0.22 independently. A 1.0 release requires a separate decision.
 
@@ -98,7 +106,7 @@ Extend the 15E route inventory for `Null`, `Float16`, `FixedSizeBinary`, `Binary
 
 > **User story** As a developer validating Arrow collections, I want rules to follow list ranges, map entries and the active union member so I can locate every failing logical item even when items share physical storage.
 
-Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Host-language maps and discriminated unions remain [separate proposals](#future-nested-model-phases).
+Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exchange rules](docs/phases/0.18.md#declarations-and-exchange). Build on strict nested Arrow validation with the leaf types verified through 0.17. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`. Portable host mappings and discriminated unions follow in [0.30](#0300--portable-collections-and-unions).
 
 - Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Check [explicit map uniqueness](docs/phases/0.18.md#map-uniqueness-and-limits) with separately budgeted state. Reject unsupported domains at compilation. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#arrow-collections-and-planned-encodings-018019).
 - Traverse `ListView` and `LargeListView` child ranges directly. Visit shared children once per logical occurrence under a [call-wide visit limit](docs/phases/0.18.md#logical-visit-limit). Check offsets and sizes and the applicable null-slot invariants before traversal. Keep child buffers borrowed. [Direct ListView validation](https://github.com/eddiethedean/licanius/issues/82)
@@ -226,6 +234,74 @@ Use the [shared constraint contract](docs/phases/dataset-fundamentals.md#shared-
 - **28B — relationships.** Add `DisjointItems` across sibling lists and `ItemCountWhere` for bounded counts of matching items.
 - **28C — installed evidence.** Verify logical paths, per-row workspace reuse and filtering on readers that support the declared lists. [Collection plan](docs/phases/collection-constraints.md)
 
+## Type phases from 0.29 through 0.36
+
+The [type contract](docs/CONTRACT.md#planned-type-families) applies across these eight phases. Use built-in declarations and existing constrained aliases for common values. Add source requirements only when the representation matters. In 0.36 expose reusable named definitions to application authors after exercising the same composition rules in the earlier phases.
+
+## 0.29.0 — identifiers and network types
+
+> **User story** As an event producer, I want the same identifier to survive a CSV import and a typed database round trip.
+
+- **29A — Identifiers.** Add native `UUID` and `ULID` while retaining the existing `Uuid()` string check.
+- **29B — Network values.** Add `IPv4`, `IPv6`, `IPAddress`, `IPNetwork`, `MACAddress`, `Hostname` and `DomainName`.
+- **29C — Installed evidence.** Compare canonical values, syntax failures and key equality under explicit conversion. [Phase plan](docs/phases/identifiers-network.md)
+
+## 0.30.0 — portable collections and unions
+
+> **User story** As an API developer, I want to model tagged messages and dynamic fields once across records and JSON.
+
+- **30A — Categories and containers.** Add `Literal`, `Enum`, `Map`, `Tuple` and `Set` with deterministic logical paths.
+- **30B — Alternative and JSON values.** Add `Union`, `DiscriminatedUnion`, `JsonValue` and `JsonObject` with bounded traversal.
+- **30C — Installed evidence.** Verify Python and TypeScript narrowing, unsupported representations and nested diagnostics. [Phase plan](docs/phases/portable-collections.md)
+
+## 0.31.0 — financial and business types
+
+> **User story** As an importer, I want to reject malformed business identifiers and preserve currency and decimal scale.
+
+- **31A — Amounts.** Add `Money`, `Percentage` and `Ratio` with explicit units, scale and exact comparisons.
+- **31B — Codes and identifiers.** Add `CurrencyCode`, `CountryCode`, `LanguageCode`, `IBAN`, `ISBN`, `GTIN` and `E164PhoneNumber`.
+- **31C — Installed evidence.** Check reference revisions, lexical forms and independent check-digit fixtures offline. [Phase plan](docs/phases/business-types.md)
+
+## 0.32.0 — temporal and range types
+
+> **User story** As a reporting analyst, I want to validate reporting periods and business dates against an explicit calendar.
+
+- **32A — Calendars.** Add `Year`, `YearMonth`, `Quarter`, `ISOWeek`, `TimeZone`, `UTCOffset` and `BusinessDate`.
+- **32B — Ranges.** Add `Interval[T]`, `DateRange` and `TimestampRange`. Preserve the existing scalar `Range` constraint.
+- **32C — Installed evidence.** Check calendar boundaries, open endpoints and equivalent instants across zones. [Phase plan](docs/phases/temporal-ranges.md)
+
+## 0.33.0 — geospatial types
+
+> **User story** As a mapping developer, I want to catch reversed or out-of-bounds coordinates before publishing locations.
+
+- **33A — Coordinates.** Add `Latitude`, `Longitude`, `Coordinate`, `Point` and `BoundingBox`.
+- **33B — Geometry.** Add `Geometry`, `GeoJSON` and `Geohash` with explicit scope and traversal limits.
+- **33C — Installed evidence.** Test antimeridian crossings, geometry paths and invalid coordinate sequences. [Phase plan](docs/phases/geospatial-types.md)
+
+## 0.34.0 — scientific and machine learning types
+
+> **User story** As a model pipeline owner, I want to catch malformed embeddings and invalid probability outputs at ingestion.
+
+- **34A — Shapes.** Add `Vector`, `Embedding`, `Matrix`, `Tensor` and `SparseVector` with explicit element and shape rules.
+- **34B — Domains.** Add `Probability`, `ProbabilityDistribution` and `Quantity` with explicit tolerance and unit policies.
+- **34C — Installed evidence.** Compare dense, sparse and supported Arrow tensor representations against independent numerical controls. [Phase plan](docs/phases/scientific-types.md)
+
+## 0.35.0 — extended adapter types
+
+> **User story** As an integration maintainer, I want to verify the source declaration as well as the decoded value.
+
+- **35A — SQL dialects.** Extend PostgreSQL, MySQL and SQL Server types under their own SQL namespaces.
+- **35B — Files and Spark.** Check CSV token formats, Parquet storage and Spark decimal, nested and timestamp declarations.
+- **35C — Installed evidence.** Require real server and producer fixtures, wrong-dialect checks and portable controls. [Phase plan](docs/phases/extended-adapter-types.md)
+
+## 0.36.0 — reusable constrained types
+
+> **User story** As a library author, I want to publish one business definition that consumers can refine without changing other models.
+
+- **36A — Definitions.** Add immutable named types over existing declarations and compatible constraints.
+- **36B — Composition.** Support refinements, nested reuse, inspection and lossless portable exchange.
+- **36C — Installed evidence.** Match explicit declarations in both bindings without per-value callback dispatch. [Phase plan](docs/phases/constrained-types.md)
+
 ## Planning and evidence for remaining phases
 
 - Start each approved phase with one runnable public workflow and independent expected results. Include a successful and a failing case. For phases with explicit output, verify the output and a late failure. Use the workflow in the documentation and installed-artifact smoke tests.
@@ -249,6 +325,14 @@ Use the [shared constraint contract](docs/phases/dataset-fundamentals.md#shared-
 | 0.26 | Reconcile interleaved invoices and check one currency per customer. | Reusable keys and grouped totals with independently calculated expected results. | 1M transactions with varied skew and group counts, compared with an ordered control on sorted data. |
 | 0.27 | Validate orders against customer and blocked-ID snapshots. | Missing, repeated and conflicting keys for list membership tests. | 1M probes against varied reference sizes. Measure snapshot construction and reuse separately. |
 | 0.28 | Check repeated items and overlapping tags before forwarding orders. | Portable lists, repeated logical views and capped item paths for regression tests. | 1M orders with fixed total item visits and varied maximum list lengths. Measure validation and filtered output separately. |
+| 0.29 | Validate native identifiers, addresses and networks. | UUID bytes, IP families and lexical boundary cases for SQL. | 1M identifiers and addresses. Separate strict native checks from text parsing and normalization. |
+| 0.30 | Describe categorical, structured and alternative values across readers. | Tagged events, maps and heterogeneous tuples for domain models. | 1M messages with variable fan-out. Compare explicit models and tagged dispatch at fixed logical visits. |
+| 0.31 | Validate money, ratios, business identifiers and standard codes. | Exact amounts, reference revisions and leading-zero identifiers. | 1M invoice lines. Measure prepared membership, exact amount checks and identifier parsing separately. |
+| 0.32 | Check calendar periods, time zones, business days and typed intervals. | Typed range bounds, open endpoints and calendar fixtures for SQL. | 1M periods and intervals across leap years and zone transitions. Isolate calendar setup. |
+| 0.33 | Check coordinates, bounding boxes and structured geometry. | Ordered pairs and nested coordinate arrays for numeric shape checks. | 1M points and a fixed total of 1M vertices with varied nesting. Track logical visits. |
+| 0.34 | Validate numerical shapes, embeddings, probability distributions and units. | Shape declarations, indexing and numerical tolerances for adapter and custom type checks. | Fixed total scalar visits across variable shapes and sparsity. Time norm and distribution checks separately. |
+| 0.35 | Require source-specific encodings and SQL dialect declarations. | Source-specific definitions and unsupported mappings for constrained-type composition. | 1M equivalent values per reader. Isolate metadata binding, token checks and decoding from logical validation. |
+| 0.36 | Define a named type once and specialize it across models. | Named and fully expanded schemas for future compatibility and regression checks. | Compare cold compilation, contract loading and repeated 1M-row scans with equivalent explicit constraints. |
 
 ## Universal gates U1–U9 (every phase)
 
@@ -319,15 +403,9 @@ These features have scoped acceptance criteria. Assign release versions when the
 
 ## Future nested-model phases
 
-These candidates extend the 0.7 type foundation. Each requires a separately scoped phase, version assignment, and a decision on 1.0 compatibility.
+[Phase 0.30](docs/phases/portable-collections.md) now covers literal annotations, host mappings, fixed heterogeneous tuples and discriminated unions. [Phase 0.36](docs/phases/constrained-types.md) adds application-defined constrained types.
 
-- Evaluate string `Literal` annotations first among new scalar aliases. Compile `Literal["pending", "paid"]` to `Utf8` with the existing exact `OneOf` membership rule. Verify that Python, Arrow and raw JSON agree on accepted values and diagnostics for the equivalent explicit schema.
-- Evaluate host mappings for dynamic-key records, such as an exact Python `dict[str, T]` and a JSON object. Define key traversal, duplicate-key behavior, and parity with the explicit Arrow `Map` representation planned in 0.18.
-- Consider fixed-arity heterogeneous tuples when a concrete positional schema needs them. Map `tuple[int, str, bool]` to an exact Python tuple, a fixed-arity JSON array, and an Arrow `Struct` with stable position-based child names such as `_0`, `_1`, and `_2`. Verify arity and index-based diagnostics across input modes. The planned 0.7 list length rule covers homogeneous fixed-length collections. The Arrow coverage gate separately requires the explicit `FixedSizeList` layout.
-- Evaluate host discriminated unions with a required literal discriminator and one compiled variant dispatch. Verify missing and unknown discriminators, variant-specific diagnostics, and OpenAPI mappings where supported. Phase 0.18 covers both explicit Arrow union layouts.
-- Retain recursive model declarations with checked cycle/depth limits and statically parameterized generic models as candidates.
-
-Define source and physical representations, error paths and counts, managed workspace bounds, strict and opt-in coercion semantics, and applicable OpenAPI and raw JSON coverage before accepting each feature. Require independent-oracle checks and matched benchmarks. See the [future nested contract](docs/CONTRACT.md#future-nested-model-extensions).
+Recursive model declarations with checked cycle and depth limits and statically parameterized generic models remain unscheduled. Apply the [future nested contract](docs/CONTRACT.md#future-nested-model-extensions) before assigning either a release.
 
 ## Explicitly deferred / research queue
 

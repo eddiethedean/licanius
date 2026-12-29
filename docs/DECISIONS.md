@@ -78,8 +78,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-064 | planning direction | Use the same reader operations across CSV, Parquet, SQL and Spark. |
 | ADR-065 | planning direction | Check source representations through opt-in field types in the four reader phases. |
 | ADR-066 | planning direction | Schedule exact dataset, group, reference and collection checks in 0.25–0.28. |
+| ADR-067 | planning direction | Schedule seven type families in 0.29–0.35 and reusable constrained types in 0.36. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-067 — 2026-12-29 — Logical types and reusable declarations
+
+Schedule [0.29–0.35](../ROADMAP.md#type-phases-from-029-through-036) for identifiers, portable collections, business values, calendar and range values, geospatial data, scientific data and adapter representations. Move the corresponding nested proposals to 0.30 and the additional dialects to 0.35. Preserve the established `Uuid()` text constraint and `Range(lo, hi)` scalar bounds. Use `UUID` for native identifiers and `Interval[T]` for endpoint pairs.
+
+Reuse the existing declarative compiler and constrained aliases throughout. In [0.36](phases/constrained-types.md) expose named, immutable definitions with refinement and cross-binding inspection. This lets the earlier type families exercise the composition rules before the public API is frozen. Require parity with fully expanded declarations and keep arbitrary callbacks outside the scanning path. Scheduling leaves implementation and release gates pending.
 
 ### ADR-066 — 2026-12-29 — Constraint phases after the readers
 

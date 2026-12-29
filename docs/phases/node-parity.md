@@ -60,6 +60,8 @@ For [adapter-specific field types](../READERS.md#adapter-specific-field-types), 
 
 Apply the [shared constraint contract](dataset-fundamentals.md#shared-constraint-contract) in 0.25–0.28. Author each rule independently in Python and JavaScript with TypeScript checks. Exchange composite keys, exact bounds, named reference requirements and list rules both ways. Build runtime reference snapshots separately. Compare full and capped results on records and Arrow IPC, including exact large integers, decimal coefficients and findings without a source row.
 
+For [0.29–0.36](../../ROADMAP.md#type-phases-from-029-through-036), apply the [type contract](../CONTRACT.md#planned-type-families) to each portable type. Cover immutable JS builders, TypeScript inference, lossless host representations, independent reference fixtures and bidirectional exchange. Verify that [named constraints](constrained-types.md) expand to the same checks without a runtime dependency on the authoring package. Record host-only source requirements under N1.
+
 Freeze exact host representations and signatures in the relevant phase plan before implementation. An Arrow-only layout does not imply a new JavaScript record representation. Preserve precision, scale, units and timezone labels. Do not round through JavaScript Number or Date when they cannot represent a value exactly. Model unsupported host combinations explicitly. No new conversion grammar, implicit conversion or default-on normalization is authorized here.
 
 ## Field order

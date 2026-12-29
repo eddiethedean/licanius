@@ -151,6 +151,7 @@ Compare the Apple Silicon hashes in both manifests with `handoff.json` inside th
 - In [0.21](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. Verify the [Node CSV gates](phases/csv-reader.md#nodejs-acceptance) in the same release using the existing npm distribution.
 - In [0.22](phases/parquet-reader.md), verify `licanius.parquet.read` with the standalone Arrow adapter plus PyArrow and `lc.parquet.read` with the Arrow extra on the supported PyArrow matrix. Record accepted-batch parity on Node and retain the independent Variant checks.
 - In [0.23](phases/sql-reader.md), verify standalone `licanius.sql` and the `sql` extra. In [0.24](phases/spark-reader.md), verify standalone `licanius.spark` and the `spark` extra. Test the base install without either integration. Record the installed Node cursor and portable contract checks alongside the Python results.
+- For [0.29–0.36](../ROADMAP.md#type-phases-from-029-through-036), verify type imports, examples, exact reference versions, artifact compatibility and standalone adapter boundaries against the installed distributions. Exercise named constrained types on both runtimes without a shared application module.
 
 ### Merge and tag 0.14.0
 

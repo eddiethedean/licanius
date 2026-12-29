@@ -11,7 +11,7 @@ search:
 
 Use the [adapter model families](../READERS.md#models-types-and-rules) to add constraints that rely on information specific to a source. Base models retain portable semantics. The 0.13 reader release exposes existing capabilities and family checks.
 
-The [0.21–0.24 field types](../READERS.md#adapter-specific-field-types) have their own scheduled gates. This proposal covers further extensions. Follow the [SQL dialect admission checks](sql-reader.md#sql-dialects) when proposing new database types.
+The [0.21–0.24 field types](../READERS.md#adapter-specific-field-types) and [0.35 extensions](extended-adapter-types.md) have their own scheduled gates. This proposal covers further extensions. Follow the [SQL dialect admission checks](sql-reader.md#sql-dialects) when proposing new database types.
 
 ## Candidate rules
 
