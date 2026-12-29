@@ -15,7 +15,7 @@ on:
         required: false
         type: string
       publish:
-        description: Publish distributions and create the GitHub Release after any npm approval
+        description: Publish distributions and create the GitHub Release without waiting for npm approval
         type: boolean
         default: false
       verify_npm_oidc:
@@ -245,7 +245,7 @@ jobs:
        (needs.npm.result == 'skipped' &&
         (needs.release.outputs.npm_run == '' || needs.release.outputs.npm_public == 'true')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: write
@@ -253,7 +253,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Verify public npm bytes when applicable and publish the approved release assets
+      - name: Publish the approved release assets and verify GitHub checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

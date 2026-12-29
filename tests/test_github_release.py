@@ -3,7 +3,6 @@
 import json
 from hashlib import sha256
 from pathlib import Path
-from urllib.error import HTTPError
 
 import pytest
 
@@ -65,11 +64,11 @@ def registry(monkeypatch):
             pytest.fail(f"Unexpected gh operation: {args}")
 
     monkeypatch.setattr(release, "gh", fake_gh)
-    monkeypatch.setattr(release, "already_public", lambda node: True)
+    monkeypatch.setattr("scripts.verify_npm_release.urlopen", lambda *a, **kw: pytest.fail("unexpected npm lookup"))
     return state
 
 
-def test_publish_exact_assets_then_verify_idempotently(registry):
+def test_publish_before_npm_approval_then_verify_idempotently(registry):
     registry["entries"].append({"tag_name": "apple-silicon-handoff", "draft": True})
     release.release(publish=True)
     assert registry["published"] == [{
@@ -77,6 +76,7 @@ def test_publish_exact_assets_then_verify_idempotently(registry):
         "npm-manifest.json": NODE, "public-files.sha256": ALL_DIGESTS,
     }]
     assert "npmjs.com/package/licanius/v/0.15.0" in registry["created"][0]
+    assert "until a maintainer approves" in registry["created"][0]
     registry["refs"].append(TAG_OBJECT)
     release.release(publish=True)
     assert len(registry["created"]) == 1
@@ -86,7 +86,6 @@ def test_python_only_never_waits_for_node(monkeypatch, registry):
     registry["message"] = "Python and Rust only"
     monkeypatch.setenv("NODE_RUN", "")
     monkeypatch.setenv("NODE_MANIFEST_SHA", "")
-    monkeypatch.setattr(release, "already_public", lambda _: pytest.fail("unexpected npm lookup"))
     release.release(publish=True)
     assert registry["published"] == [{"manifest.json": PYTHON, "digests.sha256": PY_DIGESTS}]
     assert "npm" not in registry["created"][0]
@@ -96,16 +95,6 @@ def test_missing_node_outputs_cannot_skip_npm_approval(monkeypatch, registry):
     monkeypatch.setenv("NODE_RUN", "")
     monkeypatch.setenv("NODE_MANIFEST_SHA", "")
     with pytest.raises(ValueError, match="npm approval differs"):
-        release.release(publish=True)
-    assert not registry["created"]
-
-
-def test_wrong_public_tarball_stops_immediately(monkeypatch, registry):
-    def mismatch(_):
-        raise ValueError("Public npm tarball differs")
-
-    monkeypatch.setattr(release, "already_public", mismatch)
-    with pytest.raises(ValueError, match="tarball differs"):
         release.release(publish=True)
     assert not registry["created"]
 
@@ -134,29 +123,5 @@ def test_tag_replaced_before_creation(registry):
 def test_never_overwrite_a_draft_prerelease_or_incomplete_release(registry, existing):
     registry["entries"].append({"tag_name": TAG, "draft": False, "prerelease": False, **existing})
     with pytest.raises(ValueError, match="Review|Missing or different"):
-        release.release(publish=True)
-    assert not registry["created"]
-
-
-def test_wait_for_approval_and_registry_propagation(monkeypatch, registry):
-    responses = iter([False, HTTPError("tarball", 404, "pending", None, None), True])
-
-    def public(_):
-        value = next(responses)
-        if isinstance(value, Exception):
-            raise value
-        return value
-
-    monkeypatch.setattr(release, "already_public", public)
-    monkeypatch.setattr(release.time, "sleep", lambda _: None)
-    release.release(publish=True)
-    assert len(registry["created"]) == 1
-
-
-def test_timeout_never_announces_an_unpublished_tarball(monkeypatch, registry):
-    times = iter([0, 1201])
-    monkeypatch.setattr(release.time, "monotonic", lambda: next(times))
-    monkeypatch.setattr(release, "already_public", lambda _: False)
-    with pytest.raises(TimeoutError, match="rerun only"):
         release.release(publish=True)
     assert not registry["created"]

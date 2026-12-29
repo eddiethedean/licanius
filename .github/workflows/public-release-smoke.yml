@@ -88,6 +88,17 @@ jobs:
           "$columns_python" -I -m pip check
           "$columns_python" -I scripts/check_adapter_only_install.py columns
           "$columns_python" -m pytest -q 'tests/test_readme.py::test_adapter_readme_example[columns]'
+      - name: Verify the public npm tarball against the annotated tag
+        if: env.NPM_VERSION == env.SITE_VERSION
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os
+          from scripts.release_artifacts import commit_sha
+          from scripts.verify_npm_release import verify_public_release
+          verify_public_release(os.environ["NPM_VERSION"], commit_sha())
+          PY
       - uses: actions/setup-node@v4
         if: env.NPM_VERSION == env.SITE_VERSION
         with:
