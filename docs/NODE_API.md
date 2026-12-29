@@ -60,7 +60,8 @@ Normalization produces a fresh record, array of records (including JSON), mappin
 | `lc.date64()`, `lc.time32(unit)`, `lc.time64(unit)`, `lc.duration(unit)` | BigInt ticks. Date64 uses whole days in milliseconds. |
 | `lc.yearMonthInterval()`, `lc.dayTimeInterval()`, `lc.monthDayNanoInterval()` | BigInt tuples for months, days and milliseconds, or months, days and nanoseconds respectively. |
 | `largeString`, `largeBinary` | Same logical inputs as `string` and `binary`. |
-| `.dictionary('int8')`, `.runEnd('int16')` on eligible primitives | Logical scalar values. Encoded storage requires a flat schema and is unsupported on JSON. |
+| `.dictionary('int8')`, `.runEnd('int16')` on eligible primitives | Logical scalar values on records for existing flat plans. Encoded storage is unsupported on JSON. |
+| Composed storage (0.19 development) | Apply a marker to a field or item, or use `.encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` in outermost-first order. Use strict IPC validation for runs. Arrow JS tables support dictionaries with representable values. See [transport limits](phases/0.19.md#transport-observations). |
 
 Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width. Text conversion requires a scale between zero and precision. Host timestamps require whole microseconds. Records and columns accept timezone `null` or `'UTC'`. Other zones return `record_timestamp_timezone` before acquisition. Use IPC for other zones or nanosecond precision. JSON checks nullability even for types without a matching non-null token.
 

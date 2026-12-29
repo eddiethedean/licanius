@@ -97,10 +97,12 @@ def test_empty_batch_offsets(annotation, arrow_type, width, omit_offsets):
 
 
 def test_unsupported_variable_storage_is_explicit():
-    with pytest.raises(SchemaError):
-        model(Annotated[str, Dictionary(Int16)])
-    with pytest.raises(SchemaError):
-        model(Annotated[LargeBinary, RunEndEncoded(Int32)])
+    for annotation, plain in [
+        (Annotated[str, Dictionary(Int16)], pa.array(["x"])),
+        (Annotated[LargeBinary, RunEndEncoded(Int32)], pa.array([b"x"], pa.large_binary())),
+    ]:
+        report = lc.arrow.read(batch(plain)).validate(model(annotation))
+        assert report.stage == "metadata" and report.errors[0].code == "physical_type"
     for actual in [pa.array(["x"], type=pa.string_view()), pa.array([b"x"], type=pa.binary_view())]:
         schema = model(str if actual.type == pa.string_view() else bytes)
         assert not lc.arrow.read(None).check_schema(schema, batch(actual).schema).valid

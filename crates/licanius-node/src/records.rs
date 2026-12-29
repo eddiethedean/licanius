@@ -334,7 +334,10 @@ fn walk<'env>(
     location: Location,
     base: usize,
 ) -> napi::Result<()> {
-    if let Node::Nullable { nullable, inner } = node {
+    if let Node::Nullable {
+        nullable, inner, ..
+    } = node
+    {
         if value.get_type()? == ValueType::Null {
             if *nullable {
                 scan.null(location);

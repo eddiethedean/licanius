@@ -95,7 +95,7 @@ class Bool(_SimpleType["Eq[bool] | Ne[bool] | OneOf[bool] | _StorageRule | Nulla
     __slots__ = ()
 
 
-class Utf8(_SimpleType["_TextRule"]):
+class Utf8(_SimpleType["_TextRule | _StorageRule"]):
     """UTF-8 text with 32-bit Arrow offsets. The ``str`` annotation uses this type."""
     __slots__ = ()
 
@@ -104,7 +104,7 @@ String = Utf8
 """Alias of :class:`Utf8` for text declarations."""
 
 
-class Binary(_SimpleType["_BinaryRule"]):
+class Binary(_SimpleType["_BinaryRule | _StorageRule"]):
     """Binary values with 32-bit Arrow offsets. The ``bytes`` annotation uses this type."""
     __slots__ = ()
 
@@ -434,6 +434,19 @@ class RunEndEncoded:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class EncodingChain:
+    """Two or more Arrow storage layers, outermost first."""
+
+    layers: tuple[Dictionary | RunEndEncoded, ...]
+    _family = "arrow"
+
+    def __init__(self, *layers: Dictionary | RunEndEncoded) -> None:
+        if not 2 <= len(layers) <= 32 or any(type(x) not in (Dictionary, RunEndEncoded) for x in layers):
+            raise SchemaError("expected 2 to 32 dictionary or run-end layers")
+        object.__setattr__(self, "layers", layers)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class _Length:
     value: int
 
@@ -536,7 +549,7 @@ _OrderedRule: TypeAlias = _ComparisonRule[_OrderedT] | OneOf[_OrderedT]
 _DivisibleRule: TypeAlias = _OrderedRule[_OrderedT] | MultipleOf[_OrderedT]
 _LengthRule: TypeAlias = MinLength | MaxLength | ExactLength
 _ByteLengthRule: TypeAlias = MinByteLength | MaxByteLength | ExactByteLength
-_StorageRule: TypeAlias = Dictionary | RunEndEncoded
+_StorageRule: TypeAlias = Dictionary | RunEndEncoded | EncodingChain
 _TextRule: TypeAlias = (
     _LengthRule | _ByteLengthRule | StartsWith | EndsWith | Contains
     | NotBlank | Pattern | Email | Url | Uuid | OneOf[str] | Nullable

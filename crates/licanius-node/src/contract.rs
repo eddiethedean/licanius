@@ -72,6 +72,7 @@ pub enum NameBinding {
 
 struct Builder<'a, 'b> {
     budget: &'a mut Budget<'b>,
+    decoded_bytes: usize,
     fields: Vec<FieldSpec>,
     storage: Vec<ArrowStorage>,
     scalar: Vec<Option<ScalarRuleDeclaration>>,
@@ -136,6 +137,30 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     let root = object(&envelope["root"])?;
     let active = required(root, "fields")?;
     let nested = array(active)?.iter().any(|field| {
+        if field["rules"].as_array().is_some_and(|rules| {
+            rules.iter().any(|r| match r["kind"].as_str() {
+                Some("encoding_chain") => true,
+                Some("dictionary" | "run_end") => !matches!(
+                    field["type"]["kind"].as_str(),
+                    Some(
+                        "int8"
+                            | "uint8"
+                            | "int16"
+                            | "uint16"
+                            | "int32"
+                            | "uint32"
+                            | "int64"
+                            | "uint64"
+                            | "bool"
+                            | "float32"
+                            | "float64"
+                    )
+                ),
+                _ => false,
+            })
+        }) {
+            return true;
+        }
         matches!(
             field["type"]["kind"].as_str(),
             Some(
@@ -152,6 +177,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         )
     });
     let mut builder = Builder {
+        decoded_bytes: budget.workspace,
         budget: &mut budget,
         fields: Vec::new(),
         storage: Vec::new(),
@@ -260,7 +286,7 @@ fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result
     if rules.iter().any(|rule| {
         matches!(
             rule.get("kind").and_then(Value::as_str),
-            Some("dictionary" | "run_end")
+            Some("dictionary" | "run_end" | "encoding_chain")
         )
     }) {
         return Ok(true);
@@ -638,6 +664,91 @@ impl Builder<'_, '_> {
         retained: bool,
     ) -> Result<Arc<Node>> {
         let kind = tag(entry)?;
+        let mut layers = Vec::new();
+        let mut filtered;
+        let mut rules = rules;
+        if self.nested
+            && let Some(pos) = rules.iter().position(|r| {
+                matches!(
+                    r["kind"].as_str(),
+                    Some("dictionary" | "run_end" | "encoding_chain")
+                )
+            })
+        {
+            let marker = object(&rules[pos])?;
+            let chain = if tag(marker)? == "encoding_chain" {
+                keys(marker, &["kind", "layers"], &[])?;
+                let chain = array(&marker["layers"])?;
+                if !(2..=32).contains(&chain.len()) {
+                    return Err(schema("invalid encoding chain length"));
+                }
+                chain
+            } else {
+                &rules[pos..=pos]
+            };
+            self.budget.node(depth, chain.len())?;
+            for layer in chain {
+                use licanius_engine::schema::Storage;
+                let layer = object(layer)?;
+                let dict = match tag(layer)? {
+                    "dictionary" => true,
+                    "run_end" => false,
+                    _ => return Err(schema("invalid encoding layer")),
+                };
+                let key = if dict { "index_type" } else { "run_end_type" };
+                keys(layer, &["kind", key], &[])?;
+                let width = object(&layer[key])?;
+                keys(width, &["kind", "name"], &[])?;
+                if tag(width)? != "physical_type" {
+                    return Err(schema("expected physical type"));
+                }
+                let width = declaration::primitive(text(&width["name"])?)?.into();
+                let storage = if dict {
+                    Storage::Dictionary(width)
+                } else {
+                    Storage::RunEnd(width)
+                };
+                storage
+                    .validate(licanius_engine::ScalarType::Int32)
+                    .map_err(schema)?;
+                if retained
+                    && matches!(storage, Storage::Dictionary(_))
+                    && matches!(layers.last(), Some(Storage::Dictionary(_)))
+                {
+                    self.reject("adjacent_ipc_dictionaries", path);
+                }
+                layers.push(storage);
+                if retained && !dict {
+                    Self::reject_host(&mut self.table_unsupported, "arrow_js_layout", path);
+                }
+            }
+            if retained {
+                Self::reject_host(&mut self.record_unsupported, "arrow_only_scalar", path);
+                Self::reject_host(&mut self.json_unsupported, "encoded_json_field", path);
+                Self::reject_host(&mut self.output_unsupported, "arrow_scalar_output", path);
+                Self::reject_host(&mut self.text_unsupported, "arrow_text_plan", path);
+            }
+            if pos == 0 {
+                rules = &rules[1..];
+            } else if pos + 1 == rules.len() {
+                rules = &rules[..pos];
+            } else {
+                // The decoded document bounds a temporary rule copy. Avoid
+                // compounding earlier field reservations for each copy.
+                self.budget.charge(self.decoded_bytes)?;
+                filtered = rules.to_vec();
+                filtered.remove(pos);
+                rules = &filtered;
+            }
+            if rules.iter().any(|r| {
+                matches!(
+                    r["kind"].as_str(),
+                    Some("dictionary" | "run_end" | "encoding_chain")
+                )
+            }) {
+                return Err(schema("multiple storage markers"));
+            }
+        }
         if retained
             && matches!(
                 kind,
@@ -772,6 +883,7 @@ impl Builder<'_, '_> {
                         minimum: bounds.min.map(|n| n as usize),
                         maximum: bounds.max.map(|n| n as usize),
                         item: Arc::new(Node::Nullable {
+                            storage: Default::default(),
                             nullable: false,
                             inner,
                         }),
@@ -931,7 +1043,11 @@ impl Builder<'_, '_> {
                 Arc::new(Node::Scalar { index })
             }
         };
-        Ok(Arc::new(Node::Nullable { nullable, inner }))
+        Ok(Arc::new(Node::Nullable {
+            nullable,
+            inner,
+            storage: layers.into_boxed_slice(),
+        }))
     }
 }
 

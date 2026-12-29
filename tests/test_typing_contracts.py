@@ -56,13 +56,13 @@ def test_storage_constraints_check_width_and_field_domain():
     class Good(arrow.Model):
         indices = lc.Int64().where(arrow.Dictionary(lc.UInt8))
         runs = lc.Bool().where(arrow.RunEndEncoded(lc.Int16))
+        text = lc.String().where(arrow.Dictionary(lc.Int8))
+        data = lc.Binary().where(arrow.RunEndEncoded(lc.Int16))
 
-    assert Good.compile().fields == ("indices", "runs")
+    assert Good.compile().fields == ("indices", "runs", "text", "data")
     for declaration, message in (
         (lc.Int64().where(arrow.Dictionary(lc.Float32)), "requires one of"),
         (lc.Int64().where(arrow.RunEndEncoded(lc.UInt16)), "requires one of"),
-        (lc.String().where(arrow.Dictionary(lc.Int8)), "requires flat Arrow storage"),
-        (lc.Binary().where(arrow.RunEndEncoded(lc.Int16)), "requires flat Arrow storage"),
     ):
         class Invalid(arrow.Model):
             x = declaration

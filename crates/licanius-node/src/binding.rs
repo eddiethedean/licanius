@@ -376,7 +376,16 @@ fn matches(expected: &Field, actual: &Field, node: Option<&Node>, names: &[Strin
             ends.name() == "run_ends"
                 && values.name() == "values"
                 && matches(expected_ends, ends, None, names)
-                && matches(expected_values, values, None, names)
+                && matches(expected_values, values, node, names)
+        }
+        (DataType::Dictionary(k, v), DataType::Dictionary(other, actual), _) => {
+            k == other
+                && matches(
+                    &Field::new("", v.as_ref().clone(), true),
+                    &Field::new("", actual.as_ref().clone(), true),
+                    node,
+                    names,
+                )
         }
         (expected, actual, _) => expected == actual,
     }

@@ -217,7 +217,10 @@ impl Parser<'_, '_, '_> {
 
     fn node(&mut self, node: &Node, location: Location, base: usize) -> Result<()> {
         let depth = location.depth + 1;
-        if let Node::Nullable { nullable, inner } = node {
+        if let Node::Nullable {
+            nullable, inner, ..
+        } = node
+        {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
                 if *nullable {

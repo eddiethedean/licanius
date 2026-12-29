@@ -249,7 +249,10 @@ class Encoder:
             kind = {"kind": scalar.__name__.lower()}
             if scalar is not primitive:
                 kind["annotation"] = cast(type, primitive).__name__
-        return kind, [self.value(rule, scalar) for rule in rules]
+        return kind, [
+            {"kind": "encoding_chain", "layers": [self.value(layer) for layer in rule.layers]}
+            if isinstance(rule, t.EncodingChain) else self.value(rule, scalar) for rule in rules
+        ]
 
     def struct(self, binding: StructBinding, *, root: bool = False) -> dict[str, Any]:
         active = []
@@ -315,6 +318,11 @@ class Decoder:
         """Decode a field rule, rejecting literals and predicate declarations."""
         tagged = _mapping(value)
         tag = tagged["kind"]
+        if tag == "encoding_chain":
+            layers = _list(_keys(tagged, "kind", "layers")["layers"])
+            if not 2 <= len(layers) <= 32 or any(_mapping(x)["kind"] not in ("dictionary", "run_end") for x in layers):
+                raise SchemaError("invalid encoding chain")
+            return t.EncodingChain(*(self.rule(x) for x in layers))
         if tag == "one_of":
             return t.OneOf(*(self.value(item) for item in _list(_keys(tagged, "kind", "values")["values"])))
         if tag not in _RULES:

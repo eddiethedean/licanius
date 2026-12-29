@@ -105,7 +105,12 @@ impl Field {
                 return Err("invalid dataset record root");
             };
             let (node, nullable) = match fields[column].node.as_ref() {
-                Node::Nullable { inner, nullable } => (inner.as_ref(), *nullable),
+                Node::Nullable { storage, .. } if !storage.is_empty() => {
+                    return Err("dataset operands require unencoded fields");
+                }
+                Node::Nullable {
+                    inner, nullable, ..
+                } => (inner.as_ref(), *nullable),
                 node => (node, false),
             };
             let Node::Scalar { index } = node else {

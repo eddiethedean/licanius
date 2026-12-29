@@ -1053,7 +1053,9 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
   for (const encoded of [lc.int32().dictionary('int8'), lc.int32().runEnd('int16')]) {
     assert.equal(lc.object({ x: encoded }).validateRecord({ x: 1 }).valid, true);
     for (const x of [lc.list(encoded), lc.object({ value: encoded })]) {
-      assert.throws(() => lc.object({ x }).compile(), { code: 'invalid_contract' });
+      const nested = lc.object({ x }).compile();
+      assert.equal(nested.checkSupport('ipc').supported, true);
+      assert.equal(nested.checkSupport('records').supported, false);
     }
   }
 }
@@ -1357,4 +1359,44 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const input = file('.arrow');
   assert.equal(model.checkSchemaIpc(input).valid, true);
   assert.equal(model.validateIpc(input).stage, 'data');
+}
+
+// Phase 19 checks use the same contract bytes for authored and loaded plans.
+{
+  const layers = [['run_end', 'int16'], ['dictionary', 'int8']];
+  const items = lc.list(lc.int32().gt(0));
+  const qty = items.encodingChain(layers);
+  layers[0][1] = 'int32';
+  const repeated = loadContract(readFileSync(join(process.argv[2], 'phase19-empty.json')));
+  const empty = readFileSync(join(process.argv[2], 'phase19-empty.arrow'));
+  const large = repeated.validateIpc(empty, { maxErrors: 3, maxLogicalVisits: 0, summarize: true });
+  assert.equal(large.errorCount, 2000000000n);
+  assert.deepEqual(large.errors.map(e => e.row), [0n, 1n, 2n]);
+  assert.equal(large.failureSummary[0].count, large.errorCount);
+  assert.throws(() => items.encodingChain([['dictionary', 'int8']]));
+  assert.throws(() => lc.object({ qty }).dictionary('int8').compile());
+  const adjacent = lc.string().encodingChain([['dictionary', 'int8'], ['dictionary', 'int8']]);
+  assert.equal(lc.object({ adjacent }).checkSupport('ipc').supported, false);
+  for (const [name, fields, rows, failures] of [
+    ['Text', { sku: lc.string().dictionary('int8').minLength(2) }, 10n, [0n, 2n, 3n, 4n, 6n, 8n]],
+    ['Order', { qty }, 3n, [1n, 2n]],
+  ]) {
+    const file = ext => readFileSync(join(process.argv[2], 'phase19-' + name.toLowerCase() + ext));
+    const contract = file('.json');
+    const input = file('.arrow');
+    for (const model of [lc.object(fields).compile({ family: 'arrow', name }), loadContract(contract)]) {
+      assert.deepEqual(Buffer.from(model.exportContract()), contract);
+      assert.equal(model.checkSchemaIpc(input).valid, true);
+      for (const cap of [0, 1, 100]) {
+        const result = model.validateIpc(input, { maxErrors: cap, summarize: true });
+        assert.equal(result.rowsExamined, rows);
+        assert.equal(result.errorCount, BigInt(failures.length));
+        assert.deepEqual(result.errors.map(e => e.row), failures.slice(0, cap));
+        const options = { maxErrors: cap, summarize: true, memoryBudgetBytes: result.managedBytes };
+        assert.equal(model.validateIpc(input, options).errorCount, result.errorCount);
+        assert.throws(() => model.validateIpc(input, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
+          { code: 'memory_budget' });
+      }
+    }
+  }
 }

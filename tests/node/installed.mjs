@@ -197,6 +197,13 @@ assert.equal(capped.errorCount, 8n);
 assert.deepEqual(capped.errors, []);
 assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
 
+{
+  const sku = lc.object({ sku: lc.string().dictionary('int8').minLength(2) });
+  const table = arrow.tableFromIPC(fixture('phase19-text.arrow'));
+  const report = sku.validateTable(table);
+  assert.equal(report.rowsExamined, 10n);
+  assert.deepEqual(report.errors.map(e => e.row), [0n, 2n, 3n, 4n, 6n, 8n]);
+}
 const textPlan = lc.object({ name: lc.string() });
 for (const type of ['dictionary', 'view']) {
   const input = fixture('mismatch-' + type + '.arrow');

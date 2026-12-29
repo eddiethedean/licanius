@@ -212,7 +212,40 @@ impl<'a> SchemaView<'a> {
 
     pub(super) fn nested_matches(&self, expected: &Field) -> Result<bool, CoreError> {
         let schema = self.schema;
-        if self.dictionary()?.is_some() || has_extension_marker(schema)? {
+        if has_extension_marker(schema)? {
+            return Ok(false);
+        }
+        if let Some(dict) = self.dictionary()? {
+            let DataType::Dictionary(key, value) = expected.data_type() else {
+                return Ok(false);
+            };
+            let expected_key = match key.as_ref() {
+                DataType::Int8 => "c",
+                DataType::UInt8 => "C",
+                DataType::Int16 => "s",
+                DataType::UInt16 => "S",
+                DataType::Int32 => "i",
+                DataType::UInt32 => "I",
+                DataType::Int64 => "l",
+                DataType::UInt64 => "L",
+                _ => return Ok(false),
+            };
+            return Ok(self.format == expected_key
+                && Self::new(dict)?
+                    .nested_matches(&expected.clone().with_data_type(value.as_ref().clone()))?);
+        }
+        if let DataType::RunEndEncoded(end, value) = expected.data_type() {
+            if self.format != "+r" {
+                return Ok(false);
+            }
+            let e = Self::new(self.child(0)?)?;
+            let v = Self::new(self.child(1)?)?;
+            return Ok(e.name()? == "run_ends"
+                && v.name()? == "values"
+                && e.nested_matches(end)?
+                && v.nested_matches(value)?);
+        }
+        if matches!(expected.data_type(), DataType::Dictionary(..)) {
             return Ok(false);
         }
         if let Some(format) = expected.metadata().get(FORMAT_METADATA) {

@@ -186,6 +186,7 @@ impl HostSchema {
             .map(|(index, field)| Field {
                 name_id: index as u32,
                 node: Arc::new(Node::Nullable {
+                    storage: Default::default(),
                     nullable: field.nullable,
                     inner: Arc::new(Node::Scalar { index }),
                 }),

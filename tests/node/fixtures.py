@@ -21,6 +21,39 @@ import pyarrow as pa
 ARCHIVE_SHA256 = "81f986056717a12538c2bf3b45f5db3af46c92577ae2c6b6f9c039e7e4cf8463"
 
 
+def phase19(target: Path) -> None:
+    class Text(lc.arrow.Model):
+        sku: Annotated[lc.Utf8, lc.arrow.Dictionary(lc.Int8), lc.MinLength(2)]
+
+    class Order(lc.arrow.Model):
+        qty: Annotated[list[Annotated[lc.Int32, lc.Gt(0)]], lc.arrow.EncodingChain(
+            lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionary(lc.Int8))]
+
+    class Empty(lc.arrow.Model):
+        items: Annotated[list[lc.Int32], lc.arrow.RunEndEncoded(lc.Int32), lc.MinLength(1)]
+
+    def write(name, model, field, arrays):
+        (target / f"phase19-{name}.json").write_bytes(lc.export_contract(model.compile()))
+        batches = [pa.record_batch({field: a}) for a in arrays]
+        options = pa.ipc.IpcWriteOptions(emit_dictionary_deltas=True)
+        with pa.ipc.new_stream(str(target / f"phase19-{name}.arrow"), batches[0].schema, options=options) as stream:
+            for batch in batches:
+                stream.write_batch(batch)
+
+    def dictionary(keys, values):
+        return pa.DictionaryArray.from_arrays(pa.array(keys, pa.int8()), values)
+
+    first = dictionary([1, 0, None, 2, 1], pa.array(["ok", "é", None, ""]))
+    write("text", Text, "sku", [first, first.slice(0, 0), dictionary([1, 0, 1], pa.array(["x", "ok"])),
+                                dictionary([2, 1], pa.array(["x", "ok", ""]))])
+    lists = dictionary([0, 1], pa.array([[2, 3], [2, 0]], pa.list_(pa.int32())))
+    write("order", Order, "qty", [pa.RunEndEncodedArray.from_arrays(pa.array([1, 3], pa.int16()), lists)])
+    empty = pa.array([[]], pa.list_(pa.int32()))
+    write("empty", Empty, "items", [
+        pa.RunEndEncodedArray.from_arrays(pa.array([2_000_000_000], pa.int32()), empty)
+    ])
+
+
 def phase16(target: Path) -> None:
     class ArrowFields(lc.arrow.Model):
         text: lc.arrow.LargeUtf8
@@ -653,5 +686,6 @@ if __name__ == "__main__":
     phase16(args.out)
     phase17(args.out)
     phase18(args.out)
+    phase19(args.out)
     loader_cases(args.out)
     guide_examples(args.out)

@@ -106,6 +106,27 @@ fn next_frame<'a>(bytes: &'a Buffer, offset: &mut usize) -> Result<Option<Frame<
     }))
 }
 
+#[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+fn uses_dictionary(field: &Field, id: i64) -> bool {
+    fn nested(ty: &DataType, id: i64) -> bool {
+        use DataType::*;
+        match ty {
+            Struct(fields) => fields.iter().any(|f| uses_dictionary(f, id)),
+            Union(fields, _) => fields.iter().any(|(_, f)| uses_dictionary(f, id)),
+            Map(f, _)
+            | List(f)
+            | LargeList(f)
+            | ListView(f)
+            | LargeListView(f)
+            | FixedSizeList(f, _)
+            | RunEndEncoded(_, f) => uses_dictionary(f, id),
+            Dictionary(_, v) => nested(v, id),
+            _ => false,
+        }
+    }
+    field.dict_id() == Some(id) || nested(field.data_type(), id)
+}
+
 impl Stream {
     pub fn open(bytes: &[u8], options: Options, scan_reservation: usize) -> Result<Self> {
         if bytes.len() > options.max_ipc_bytes {
@@ -240,14 +261,12 @@ impl Stream {
             } else {
                 self.fields.fields().as_ref()
             };
-            // Only flat dictionary columns are executable. A dictionary
-            // referenced solely by skipped columns needs no materialization.
-            #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+            // Nested fields may reference a dictionary below the projected root.
             let skip_dictionary = dictionary.is_some_and(|dictionary| {
                 projection.is_some_and(|indices| {
                     !indices
                         .iter()
-                        .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
+                        .any(|&i| uses_dictionary(self.fields.field(i), dictionary.id()))
                 })
             });
             let has_views = batch
@@ -330,6 +349,12 @@ impl Stream {
                     return Err(limit("maxIpcBytes", self.options.max_ipc_bytes));
                 }
                 peak = checked_sum(peak, next)?;
+                let live = checked_sum(
+                    required,
+                    checked_sum(checked_sum(retained, next)?, alignment)?,
+                )?;
+                reserve(live, self.options.memory_budget)?;
+                self.peak_managed_bytes = self.peak_managed_bytes.max(live);
                 reader::read_dictionary(
                     &frame.body,
                     dictionary,
@@ -340,6 +365,12 @@ impl Stream {
                 .map_err(|_| input("invalid IPC dictionary data"))?;
                 self.dictionary_bytes.insert(dictionary.id(), next);
             } else {
+                if retained != 0 {
+                    let live = checked_sum(required, checked_sum(retained, alignment)?)?;
+                    reserve(live, self.options.memory_budget)?;
+                    self.peak_managed_bytes = self.peak_managed_bytes.max(live);
+                    self.batch_managed_bytes = live;
+                }
                 let mut builder;
                 let batch = if has_views {
                     builder = flatbuffers::FlatBufferBuilder::new();
@@ -1105,14 +1136,14 @@ impl<'a> BatchLayout<'a, '_> {
             RunEndEncoded(ends, values) => {
                 // Run ends are storage metadata. Only the values contribute
                 // a logical leaf when binding the projected batch.
-                if skipped && self.dictionary_fields.is_some() {
+                if self.dictionary_fields.is_some() {
                     if node.null_count() != 0 {
                         return Err(input(
                             "IPC run-end parent must have zero physical null count",
                         ));
                     }
                     let runs = self.check_skipped_run_ends(ends.data_type(), len)?;
-                    self.field(values, Some(runs), true)?;
+                    self.field(values, Some(runs), skipped)?;
                 } else {
                     self.field(ends, None, true)?;
                     self.field(values, None, skipped)?;
@@ -1168,7 +1199,7 @@ impl<'a> BatchLayout<'a, '_> {
                     .primitive_width()
                     .ok_or_else(|| input("invalid IPC scalar layout"))?;
                 let values = self.buffer(len * width, width)?;
-                if skipped && let Some(fields) = self.dictionary_fields {
+                if let Some(fields) = self.dictionary_fields {
                     #[expect(deprecated, reason = "IPC dictionaries are matched by id")]
                     let id = field.dict_id();
                     // A dictionary can be absent while every key is null.

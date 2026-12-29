@@ -212,7 +212,13 @@ export namespace lc {
   type Infer<S extends Schema<unknown>> = S[typeof output] |
     (S extends Nullable ? null : never);
 
+  type RunWidth = 'int16' | 'int32' | 'int64';
+  type IndexWidth = RunWidth | 'int8' | 'uint8' | 'uint16' | 'uint32' | 'uint64';
+  type Layer = readonly ['dictionary', IndexWidth] | readonly ['run_end', RunWidth];
   interface Field<T,A = T> extends Schema<T,A> {
+    dictionary(width: IndexWidth): this;
+    runEnd(width: RunWidth): this;
+    encodingChain(layers: readonly [Layer, Layer, ...Layer[]]): this;
     nullable(): this & Nullable;
     alias<K extends string>(name: K, options?: AliasOptions): this & Aliased<K>;
     exclude(ifPresent?: 'ignore' | 'forbid' | null): this & Excluded;
@@ -231,10 +237,7 @@ export namespace lc {
     ne(value: T): this;
   }
 
-  interface Numeric<T extends number | bigint> extends OrderedNumeric<T> {
-    dictionary(width: string): this;
-    runEnd(width: string): this;
-  }
+  interface Numeric<T extends number | bigint> extends OrderedNumeric<T> {}
   interface OrderedNumeric<T extends number | bigint> extends Comparable<T> {
     gt(value: T): this;
     ge(value: T): this;
@@ -358,10 +361,7 @@ export namespace lc {
   function stringView(): Text;
   function float32(): Numeric<number>;
   function float64(): Numeric<number>;
-  interface BooleanField extends Comparable<boolean> {
-    dictionary(width: string): this;
-    runEnd(width: string): this;
-  }
+  interface BooleanField extends Comparable<boolean> {}
   function boolean(): BooleanField;
   function string(): Text & UniqueKey;
   function largeString(): Text & UniqueKey;

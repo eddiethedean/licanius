@@ -16,7 +16,7 @@ from ._collections import (
 )
 from ._types import (
     BinaryView, FixedSizeBinary, Float16, Null, Utf8View,
-    Decimal32, Decimal64, Decimal128, Decimal256, Dictionary, LargeBinary, LargeUtf8, RunEndEncoded,
+    Decimal32, Decimal64, Decimal128, Decimal256, Dictionary, EncodingChain, LargeBinary, LargeUtf8, RunEndEncoded,
 )
 
 
@@ -59,6 +59,6 @@ def read(
 __all__ = [
     "LargeList", "FixedSizeList", "ListView", "LargeListView", "Map", "MapOptions", "DenseUnion", "SparseUnion", "Variant",
     "BinaryView", "FixedSizeBinary", "Float16", "Null", "Utf8View",
-    "ArrowTable", "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Dictionary",
+    "ArrowTable", "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Dictionary", "EncodingChain",
     "LargeBinary", "LargeUtf8", "Model", "Reader", "RunEndEncoded", "Settings", "read",
 ]

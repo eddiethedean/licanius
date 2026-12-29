@@ -777,7 +777,10 @@ impl NestedRows<'_> {
         workspace: &mut Workspace<POINTS>,
         build_output: bool,
     ) -> PyResult<(bool, Option<Py<PyAny>>)> {
-        if let Node::Nullable { nullable, inner } = node {
+        if let Node::Nullable {
+            nullable, inner, ..
+        } = node
+        {
             if value.is_none() {
                 if *nullable {
                     return Ok((true, None));

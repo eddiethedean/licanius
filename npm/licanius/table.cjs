@@ -105,7 +105,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     let readable = known.has(type.typeId);
     if (type.typeId === Type.Dictionary) {
       if (type.indices?.typeId !== Type.Int || type.dictionary?.typeId === Type.Dictionary) throw malformed();
-      inspectField(new arrow.Field('', type.dictionary, true), depth + 1);
+      readable = inspectField(new arrow.Field('', type.dictionary, true), depth + 1);
     }
     if (type.typeId === Type.Timestamp && type.timezone != null) {
       if (typeof type.timezone !== 'string' || !type.timezone.isWellFormed()) throw malformed();
@@ -211,9 +211,13 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (kind === Type.Dictionary) {
       if (!(data.dictionary instanceof arrow.Vector) || data.children.length
         || !(data.values instanceof type.indices.ArrayType) || data.values.length < length) throw malformed();
+      if (write) charge(align8(length * type.indices.ArrayType.BYTES_PER_ELEMENT));
       for (const chunk of data.dictionary.data) {
-        inspectData(chunk, type.dictionary, chunk.length, false, depth + 1);
+        // The writer may emit a replacement or a delta for each chunk.
+        if (write) charge(256);
+        inspectData(chunk, type.dictionary, chunk.length, write, depth + 1);
       }
+      if (write) checkKeys(data);
       return;
     }
     if (data.children.length !== children.length) throw malformed();
@@ -407,7 +411,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
 
   function copyData(data) {
     return prepare(new WriterData(data.type, data.offset, data.length, data._nullCount, data,
-      data.children.map(copyData)));
+      data.children.map(copyData), data.dictionary));
   }
   function write(schema, includeData, ceiling) {
     let output;

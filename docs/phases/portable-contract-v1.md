@@ -73,7 +73,10 @@ bytes and parser scratch.
 | `component` | `name`, `rule` |
 | `dictionary` | `index_type` |
 | `run_end` | `run_end_type` |
+| `encoding_chain` (0.19 development) | `layers`, an outermost-first array of two or more single `dictionary` or `run_end` rules |
 | `not_blank`, `email`, `url`, `uuid` | None |
+
+In the [0.19 development bindings](0.19.md#declarations-and-exchange), attach one storage rule per Arrow field or item. Layers retain their tagged integer widths. Nested chains and multiple markers at the same location are invalid. Earlier consumers may reject these declarations.
 
 Row and item predicates use `row` and `item` tags. Both have `rule_id`,
 `expression` and `on_null`. An item predicate also carries `scope`.
