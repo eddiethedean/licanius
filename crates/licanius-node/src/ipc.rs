@@ -300,12 +300,27 @@ impl Stream {
             } else {
                 0
             };
+            let retained = self
+                .dictionary_bytes
+                .values()
+                .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
+            let base = checked_sum(scan_reservation, self.metadata_bytes)?;
+            let mut decoder = DecoderBody {
+                dictionary: dictionary.is_some(),
+                budget: self.options.memory_budget,
+                reserved: checked_sum(
+                    checked_sum(base, retained)?,
+                    checked_sum(frame.metadata_bytes, view_bytes)?,
+                )?,
+                copy: None,
+            };
             let (alignment, descriptors) = check_batch(
                 batch,
                 &frame.body,
                 layout,
                 has_views.then_some(&mut rewrite),
                 Some(&self.dictionary_fields),
+                Some(&mut decoder),
                 |index| {
                     if dictionary.is_some() {
                         skip_dictionary
@@ -316,14 +331,12 @@ impl Stream {
             )?;
             let temp = checked_sum(frame.metadata_bytes, descriptors)?;
             let temp = checked_sum(temp, view_bytes)?;
+            let temp = checked_sum(temp, decoder.copy.as_ref().map_or(0, Vec::len))?;
+            let body = decoder.copy.map(Buffer::from_vec).unwrap_or(frame.body);
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
             self.peak_managed_bytes = self.peak_managed_bytes.max(required);
             self.batch_managed_bytes = required;
-            let retained = self
-                .dictionary_bytes
-                .values()
-                .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
             let mut peak = checked_sum(retained, checked_sum(temp, alignment)?)?;
             if let Some(dictionary) = dictionary {
                 // check_batch has rejected a negative length.
@@ -351,9 +364,9 @@ impl Stream {
                     .copied()
                     .unwrap_or(0);
                 let next = if dictionary.isDelta() {
-                    checked_sum(old, frame.body.len())?
+                    checked_sum(old, body.len())?
                 } else {
-                    frame.body.len()
+                    body.len()
                 };
                 let dictionaries = checked_sum(retained - old, next)?;
                 if dictionaries > self.options.max_ipc_bytes {
@@ -367,7 +380,7 @@ impl Stream {
                 reserve(live, self.options.memory_budget)?;
                 self.peak_managed_bytes = self.peak_managed_bytes.max(live);
                 reader::read_dictionary(
-                    &frame.body,
+                    &body,
                     dictionary,
                     &self.decode_schema,
                     &mut self.dictionaries,
@@ -391,7 +404,7 @@ impl Stream {
                     batch
                 };
                 let decoded = reader::read_record_batch(
-                    &frame.body,
+                    &body,
                     batch,
                     Arc::clone(&self.decode_schema),
                     &self.dictionaries,
@@ -419,9 +432,15 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_batch(batch, &frame.body, self.fields.fields(), None, None, |_| {
-                    false
-                })?;
+                check_batch(
+                    batch,
+                    &frame.body,
+                    self.fields.fields(),
+                    None,
+                    None,
+                    None,
+                    |_| false,
+                )?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
@@ -436,6 +455,7 @@ impl Stream {
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
                     &frame.body,
                     std::slice::from_ref(&field.field),
+                    None,
                     None,
                     None,
                     |_| false,
@@ -865,10 +885,41 @@ enum MapSlot<'a> {
     Key(usize, &'a dyn Fn(usize) -> Option<usize>),
 }
 
+// Arrow validates whole UTF-8 buffers and native dictionary views, even
+// at null positions. Only give its decoder a private, budgeted body copy
+// when a masked payload needs clearing. Keep the IPC snapshot intact.
+struct DecoderBody {
+    dictionary: bool,
+    budget: usize,
+    reserved: usize,
+    copy: Option<Vec<u8>>,
+}
+
+impl DecoderBody {
+    fn clear(&mut self, body: &Buffer, start: usize, len: usize) -> Result<()> {
+        if body[start..start + len].iter().all(|&b| b == 0) {
+            return Ok(());
+        }
+        if self.copy.is_none() {
+            reserve(checked_sum(self.reserved, body.len())?, self.budget)?;
+            let mut copy = Vec::new();
+            copy.try_reserve_exact(body.len())
+                .map_err(|_| fail("memory_budget", "could not reserve IPC decoder body"))?;
+            copy.extend_from_slice(body);
+            self.copy = Some(copy);
+        }
+        if let Some(copy) = &mut self.copy {
+            copy[start..start + len].fill(0);
+        }
+        Ok(())
+    }
+}
+
 struct BatchLayout<'a, 'b> {
     // Present when the scan checks values as well as buffer ranges.
     dictionary_fields: Option<&'b HashMap<i64, DictionaryField>>,
     rewrite: Option<&'b mut ViewLayout>,
+    decoder: Option<&'b mut DecoderBody>,
     nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
     buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
     variadic: flatbuffers::VectorIter<'a, i64>,
@@ -1043,24 +1094,37 @@ impl<'a> BatchLayout<'a, '_> {
                 };
                 let offsets = self.buffer(offsets * width, width)?;
                 let values = self.buffer(0, 1)?;
-                if skipped {
+                let text = matches!(kind, Utf8 | LargeUtf8);
+                if skipped || (text && self.decoder.is_some() && !validity.is_empty()) {
                     check_offsets(offsets, width, len, values.len())?;
-                    if self.dictionary_fields.is_some() && matches!(kind, Utf8 | LargeUtf8) {
+                    if text && let Some(decoder) = &mut self.decoder {
                         if !validity.is_empty()
                             && (validity.len() < len.div_ceil(8)
                                 || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
                                     != node.null_count() as usize)
                         {
-                            return Err(input("invalid ignored IPC text bitmap"));
+                            return Err(input("invalid IPC text bitmap"));
                         }
                         for row in 0..len {
-                            if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
-                                continue;
+                            let null =
+                                !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0;
+                            // Check present text here for projected fields. For selected
+                            // fields Arrow checks present text after we clear null spans.
+                            if null != skipped {
+                                let start = ipc_offset(&offsets[row * width..(row + 1) * width])?;
+                                let end =
+                                    ipc_offset(&offsets[(row + 1) * width..(row + 2) * width])?;
+                                if null {
+                                    decoder.clear(
+                                        self.body,
+                                        self.end - values.len() + start,
+                                        end - start,
+                                    )?;
+                                } else {
+                                    std::str::from_utf8(&values[start..end])
+                                        .map_err(|_| input("invalid ignored IPC UTF-8"))?;
+                                }
                             }
-                            let start = ipc_offset(&offsets[row * width..(row + 1) * width])?;
-                            let end = ipc_offset(&offsets[(row + 1) * width..(row + 2) * width])?;
-                            std::str::from_utf8(&values[start..end])
-                                .map_err(|_| input("invalid ignored IPC UTF-8"))?;
                         }
                     }
                 }
@@ -1073,6 +1137,7 @@ impl<'a> BatchLayout<'a, '_> {
                     .filter(|n| *n < self.buffers.len())
                     .ok_or_else(|| input("invalid IPC variadic buffer count"))?;
                 let slots = self.buffer(len * 16, 1)?;
+                let slot_start = self.end - slots.len();
                 if self.rewrite.is_none() {
                     for _ in 0..count {
                         self.buffer(0, 1)?;
@@ -1099,6 +1164,12 @@ impl<'a> BatchLayout<'a, '_> {
                 for row in 0..len {
                     if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
                         nulls += 1;
+                        if !skipped
+                            && let Some(decoder) = &mut self.decoder
+                            && decoder.dictionary
+                        {
+                            decoder.clear(self.body, slot_start + row * 16, 16)?;
+                        }
                         continue;
                     }
                     let bytes = present_bytes(&slots[row * 16..row * 16 + 16], &data)
@@ -1405,6 +1476,7 @@ fn check_batch(
     layout: &[Arc<Field>],
     rewrite: Option<&mut ViewLayout>,
     dictionary_fields: Option<&HashMap<i64, DictionaryField>>,
+    decoder: Option<&mut DecoderBody>,
     skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
@@ -1416,6 +1488,7 @@ fn check_batch(
     let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
     let mut check = BatchLayout {
         dictionary_fields,
+        decoder,
         rewrite,
         nodes: batch
             .nodes()
@@ -1433,6 +1506,9 @@ fn check_batch(
     // Descriptor counts are bounded by FlatBuffers' 32-bit vector lengths
     // on the supported 64-bit targets.
     let descriptors = checked_sum(check.nodes.len() * 512, check.buffers.len() * 64)?;
+    if let Some(decoder) = &mut check.decoder {
+        decoder.reserved = checked_sum(decoder.reserved, descriptors)?;
+    }
     for (index, field) in layout.iter().enumerate() {
         check.field(field, Some(rows), skipped(index))?;
     }

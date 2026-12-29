@@ -1369,6 +1369,27 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   layers[0][1] = 'int32';
   const repeated = loadContract(readFileSync(join(process.argv[2], 'phase19-empty.json')));
   const read = name => readFileSync(join(process.argv[2], 'phase19-' + name + '.arrow'));
+  for (const [name, field] of [
+    ['text', lc.string()], ['large', lc.largeString()], ['view', lc.stringView()], ['binary', lc.binaryView()],
+  ]) {
+    for (const [storage, encode] of [
+      ['dict', item => item.dictionary('int8')],
+      ['runs', item => item.runEnd('int16')],
+    ]) {
+      const bytes = read('masked-' + name + '-' + storage);
+      const before = Buffer.from(bytes);
+      const model = lc.object({ x: encode(field.nullable()) });
+      const result = model.validateIpc(bytes);
+      assert.equal(result.valid, true);
+      assert.deepEqual(lc.object({ x: encode(field) }).validateIpc(bytes).errors.map(e => [e.row, e.code]),
+        [[0n, 'null_not_allowed']]);
+      assert.equal(model.validateIpc(bytes, { memoryBudgetBytes: result.managedBytes }).valid, true);
+      assert.throws(() => model.validateIpc(bytes, { memoryBudgetBytes: result.managedBytes - 1 }),
+        { code: 'memory_budget' });
+      assert.deepEqual(bytes, before);
+      assert.throws(() => model.validateIpc(read('live-' + name + '-' + storage)), { code: 'invalid_ipc' });
+    }
+  }
   for (const [name, wrap, segment] of [
     ['list', item => lc.list(item), 0],
     ['struct', a => lc.object({ a }), 'a'],

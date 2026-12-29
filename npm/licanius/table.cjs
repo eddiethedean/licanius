@@ -167,7 +167,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     return previous - start;
   }
 
-  function inspectData(data, type, length, write, depth = 1) {
+  function inspectData(data, type, length, write, depth = 1, dictionaryValue = false) {
     if (depth > 32 || !(data instanceof arrow.Data) || !sameType(data.type, type)
       || !boundedInteger(length) || data.length !== length || !boundedInteger(data.offset)
       || !boundedInteger(data.offset + length)) throw malformed();
@@ -187,7 +187,8 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!Number.isSafeInteger(data._nullCount) || data._nullCount < -1
       || data._nullCount > length) throw malformed();
     const bitmapBytes = Math.ceil((data.offset + length) / 8);
-    const checkedNulls = kind === Type.FixedSizeBinary || (kind === Type.Float && type.precision === Precision.HALF);
+    const checkedNulls = (dictionaryValue && kind !== Type.Null && kind !== Type.Union && kind !== Type.Dictionary)
+      || kind === Type.FixedSizeBinary || (kind === Type.Float && type.precision === Precision.HALF);
     if (kind !== Type.Null && kind !== Type.Union
       && (data._nullCount > 0 || ((checkedNulls || data._nullCount === -1) && data.nullBitmap?.length))
       && (!types.isUint8Array(data.nullBitmap) || data.nullBitmap.byteLength < bitmapBytes)) throw malformed();
@@ -215,7 +216,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       for (const chunk of data.dictionary.data) {
         // The writer may emit a replacement or a delta for each chunk.
         if (write) charge(256);
-        inspectData(chunk, type.dictionary, chunk.length, write, depth + 1);
+        inspectData(chunk, type.dictionary, chunk.length, write, depth + 1, true);
       }
       if (write) checkKeys(data);
       return;
@@ -227,7 +228,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       const child = data.children[0];
       inspectOffsets(data, kind === Type.LargeList ? BigInt64Array : Int32Array, child.length, write);
       // The writer can slice the child again. Charge its whole original view.
-      inspectData(child, children[0].type, child.length, write, depth + 1);
+      inspectData(child, children[0].type, child.length, write, depth + 1, dictionaryValue);
       if (kind === Type.Map) checkEntries(child);
       return;
     }
@@ -245,7 +246,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
         let expected = length;
         if (kind === Type.FixedSizeList) expected *= type.listSize;
         else if (kind === Type.Union && !sparse) expected = child.length;
-        inspectData(child, children[i].type, expected, write, depth + 1);
+        inspectData(child, children[i].type, expected, write, depth + 1, dictionaryValue);
       }
       return;
     }
@@ -293,6 +294,8 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       const chunks = batch.numRows === 0 && child instanceof arrow.Vector ? child.data : [child];
       for (const data of chunks) {
         inspectData(data, field.type, batch.numRows, supported[index]);
+        // Empty batches never reach the writer but can carry live dictionary values.
+        if (batch.numRows === 0 && supported[index]) checkDiscarded(data);
       }
     }
   }

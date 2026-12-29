@@ -213,6 +213,18 @@ assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
   const batch = (dictionary, keys) => new arrow.RecordBatch({
     sku: arrow.makeData({ type, length: keys.length, data: Int8Array.from(keys), dictionary }),
   });
+  const stale = new arrow.Vector([arrow.makeData({
+    type: type.dictionary, length: 1, nullCount: 0, nullBitmap: Uint8Array.of(0),
+    valueOffsets: Int32Array.of(0, 2), data: Uint8Array.of(111, 107),
+  })]);
+  assert.throws(() => sku.validateTable(new arrow.Table([batch(stale, [0])])), { code: 'invalid_table' });
+  const badText = new arrow.Vector([arrow.makeData({
+    type: type.dictionary, length: 1, valueOffsets: Int32Array.of(0, 1), data: Uint8Array.of(255),
+  })]);
+  const good = batch(new arrow.Vector([shared]), [0]);
+  assert.throws(() => sku.validateTable(new arrow.Table([good, batch(badText, [])])), { code: 'invalid_table' });
+  assert.equal(sku.validateTable(new arrow.Table([good, batch(new arrow.Vector([shared]), [])])).rowsExamined, 1n);
+
   const replacement = value => batch(new arrow.Vector([shared, chunk(value)]), [1]);
   const combined = new arrow.Table([replacement('good'), replacement('x')]);
   assert.deepEqual(combined.getChild('sku').toArray(), ['good', 'x']);

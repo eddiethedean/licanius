@@ -44,6 +44,24 @@ def phase19(target: Path) -> None:
         with pa.ipc.new_stream(str(target / f"phase19-{name}.arrow"), batch.schema) as stream:
             stream.write_batch(batch)
 
+    for name, kind, prefix, payload, size in [
+        ("text", pa.string(), [pa.array([0, 1, 3], pa.int32()).buffers()[1]], b"xok", 1),
+        ("large", pa.large_string(), [pa.array([0, 1, 3], pa.int64()).buffers()[1]], b"xok", 1),
+        ("binary", pa.binary_view(), [], bytes(16) + bytes([2, 0, 0, 0]) + b"ok" + bytes(10), 16),
+        ("view", pa.string_view(), [], bytes(16) + bytes([2, 0, 0, 0]) + b"ok" + bytes(10), 16),
+    ]:
+        for state, bits in [("masked", 2), ("live", 3)]:
+            data = bytearray(payload)
+            values = pa.Array.from_buffers(kind, 2, [pa.py_buffer(bytes([bits])), *prefix, pa.py_buffer(data)])
+            runs = pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], pa.int16()), values)
+            encoded = dictionary([0, 1], values)
+            # Construct through PyArrow first, then inject identical bytes in both fixtures.
+            data[:size] = bytes([255]) * size
+            if state == "masked":
+                values.validate(full=True)
+            case(f"{state}-{name}-dict", {"x": encoded})
+            case(f"{state}-{name}-runs", {"x": runs})
+
     numbers = pa.array([1, 2], pa.int32())
     # Producer nullability is advisory. Test actual null slots in each
     # container behind both dictionary and run-end storage.
