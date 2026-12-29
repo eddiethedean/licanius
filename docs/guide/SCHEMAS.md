@@ -198,7 +198,7 @@ assert issue.code == "lower_bound"
 
 ## Arrow storage
 
-Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Derive the model from `lc.arrow.Model` and add `lc.arrow.Dictionary(index_type)` or `lc.arrow.RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to flat integer, float, and Boolean fields. Temporal, calendar interval, and decimal fields require unencoded Arrow storage. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
+Use `lc.arrow.Model` and attach one storage marker inside `Annotated` to the field or item that carries the encoding. `lc.arrow.Dictionary(lc.UInt16)` fixes the index width and signedness. `lc.arrow.RunEndEncoded(lc.Int32)` fixes the run-end width. Combine adjacent layers with `lc.arrow.EncodingChain` in outermost-first order. Text, binary, temporal, interval and decimal fields retain their declared logical parameters. New compositions require strict Arrow validation or schema checks. Each layer and each use of a shared definition counts toward the expanded 4,096-entry limit. [Encoded Arrow examples](ARROW.md#encoded-columns)
 
 ## Constraints
 

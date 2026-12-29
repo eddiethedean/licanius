@@ -26,19 +26,20 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | `bool`, `Bool` | Bit-packed Boolean | Exact built-in `bool` | `true` or `false` |
 | `str`, `Utf8`, `lc.arrow.LargeUtf8` | Flat UTF-8 with matching 32- or 64-bit offsets | Exact built-in `str` with Unicode scalar values | JSON string |
 | `bytes`, `Binary`, `lc.arrow.LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Null if nullable. Otherwise no matching token |
-| Dates, times, timestamps, and durations | Unencoded. Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Null if nullable. Otherwise no matching token |
-| YearMonth, DayTime, and MonthDayNano intervals | Unencoded. Match the interval kind. | Exact Licanius interval value with matching components | Null if nullable. Otherwise no matching token |
-| `lc.Decimal` and `lc.arrow.Decimal32`–`Decimal256` | Unencoded. Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Null if nullable. Otherwise no matching token |
+| Dates, times, timestamps, and durations | Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Null if nullable. Otherwise no matching token |
+| YearMonth, DayTime, and MonthDayNano intervals | Match the interval kind. | Exact Licanius interval value with matching components | Null if nullable. Otherwise no matching token |
+| `lc.Decimal` and `lc.arrow.Decimal32`–`Decimal256` | Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Null if nullable. Otherwise no matching token |
 | Dictionary and run-end storage of integers, Float32, Float64 and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
-| Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
+| Fixed-shape nested records and homogeneous lists | `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
 | Schema with nonempty `dataset_rules` | Strict Arrow `validate`, plus `normalize` for supported output layouts. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
 | `lc.arrow.Null` | Null layout. Every reachable slot follows the field's null policy. | Unsupported schema | Unsupported schema |
 | `lc.arrow.Float16` | Finite binary16 | Unsupported schema | Unsupported schema |
 | `Annotated[bytes, lc.arrow.FixedSizeBinary(n)]` | Exact byte width, including zero | Unsupported schema | Unsupported schema |
 | `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Matching binary or UTF-8 view | Unsupported schema | Unsupported schema |
 | [LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion, DenseUnion](ARROW.md#collections-and-unions) | Strict validation and schema checks only | Unsupported schema | Unsupported schema |
-| Encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
+| [Dictionary or run-end storage on text, binary, exact types, containers or items, and chains](ARROW.md#composed-storage) | Strict validation and schema checks with matching layers and widths | Unsupported schema | Unsupported schema |
+| Extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
 The [five scalar and byte layouts](ARROW.md#text-and-binary-columns) support strict validation, including inside structs and standard lists. They cannot be normalized as output fields. For typed output from a UTF-8 view, declare a supported target and [select the source explicitly](ARROW.md#explicit-arrow-text-conversion).
 

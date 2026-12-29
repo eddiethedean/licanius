@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.19.0](docs/releases/0.19.0.md) — Composable Arrow encodings
+
+- Validate dictionary text, encoded collections and encoded items in Python and Node IPC. Arrow JS tables accept compatible dictionaries.
+- Declare adjacent storage layers with `EncodingChain` or `encodingChain`. Upgrade v1 contract readers before sending new declarations.
+- Count repeated logical items toward the default visit limit. Check unused dictionary storage and ignored map keys. [Upgrade from 0.18](docs/guide/MIGRATIONS.md#upgrade-to-019)
+
 ## [0.18.0](docs/releases/0.18.0.md) — Arrow collections and unions
 
 - Validate LargeList, FixedSizeList, both ListView widths, Map and both union modes in Python and Node IPC. Arrow JS tables support the five non-view layouts.

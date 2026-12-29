@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
 | 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
 | 0.15.0 to 0.16.0 | [Update diagnostic handling and reader options](#upgrade-to-016). |
@@ -23,6 +24,14 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.19
+
+1. [Upgrade Python packages together](../releases/0.19.0.md#python). Upgrade contract consumers before sending dictionary text, encoded children or `encoding_chain`. Existing v1 declarations retain their meaning. A 0.18 reader can reject the new declarations even though the format version stays at 1.
+2. Inspect the producer schema. Plain fields still require plain storage. Match widths and layer order at each field or item. Use [strict Arrow validation](ARROW.md#composed-storage) for new compositions. Check the [transport matrix](../releases/0.19.0.md#layout-support) before sharing a contract.
+3. Check ignored columns and unused dictionary entries. Invalid present UTF-8, out-of-range keys and map keys resolving to null can abort a scan even with zero retained errors. Expect `UnsupportedInputError` in Python or `invalid_ipc` or `invalid_table` in Node. Unused values spend no logical visits and produce no rule findings.
+4. Count repeated items when setting [logical visit limits](RESOURCES.md#logical-visits). A run covering 10 million two-item lists costs 20 million visits, exceeding the default of 16,777,216. Set `max_logical_visits` or `maxLogicalVisits` explicitly if you intend to allow that workload.
+5. Check large shared schemas against the 4,096-entry expanded limit. Each layer counts at every use in a composed schema. Storage adds no diagnostic path segments. Allow for [additional IPC workspace](RESOURCES.md#ipc-dictionary-workspace) when testing production batches.
 
 ## Upgrade to 0.18
 

@@ -28,7 +28,7 @@ Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or v
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types and the relative order of declared columns must match. Names are case-sensitive and follow the model's alias policy. Missing and duplicate columns are rejected. Extra columns are rejected by default, and `extra="ignore"` permits extra top-level columns. Arrow validation and metadata checks support compatible capsule producers without PyArrow. PyArrow is required to return normalized tables. The declared field controls value nullability.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. In 0.18, flat integer, Float32, Float64 and Boolean columns support explicit dictionary or run-end storage. See [encoded columns](#encoded-columns) for the 0.19 development changes. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with unencoded leaves. GPU or device-only exports and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Declare [dictionary or run-end storage](#composed-storage) on the field or item that carries it. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with matching child layouts. GPU or device-only exports and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time. A C Array export transfers both its schema and array owners, including when the schema is rejected before validation. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
@@ -220,7 +220,7 @@ For supported flat targets, row predicates compare successfully converted mapped
 
 ## Native partitions
 
-For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `lc.arrow.read(source).validate` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.execution.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.execution.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+New storage compositions use the serial nested scan, including dictionary text. For existing flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `lc.arrow.read(source).validate` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.execution.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.execution.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import licanius as lc
@@ -332,7 +332,7 @@ report = lc.arrow.read(table).validate(schema)
 assert [(issue.row, issue.code) for issue in report.errors] == [(1, "max_byte_length")]
 ```
 
-Licanius checks offsets and present UTF-8 before applying field rules. A malformed offset or invalid UTF-8 in a present Arrow string raises `UnsupportedInputError`. For views, the reader checks each present descriptor and its referenced bytes. Invalid spans abort the scan even at `max_errors=0`. The 0.18 release requires plain text and binary storage. Flat text and binary can share a batch with encoded fixed-width fields. [Text constraints](SCHEMAS.md#text-binary-and-membership)
+Licanius checks offsets and present UTF-8 before applying field rules. A malformed offset or invalid UTF-8 in a present Arrow string raises `UnsupportedInputError`. For views, the reader checks each present descriptor and its referenced bytes. Invalid spans abort the scan even at `max_errors=0`. Plain text and binary declarations require plain storage. For dictionary text use `Annotated[str, lc.arrow.Dictionary(lc.Int8)]` when the keys are Int8. [Text constraints](SCHEMAS.md#text-binary-and-membership)
 
 ## Encoded columns
 
@@ -363,22 +363,24 @@ assert report.error_count == 2 and report.truncated
 assert [(issue.row, issue.code) for issue in report.errors] == [(2, "upper_bound")]
 ```
 
-The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches return a metadata-stage report. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The 0.18 release uses fixed-width scalar children. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
+The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches return a metadata-stage report. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
 
-### Composed storage in the 0.19 development build
+### Composed storage
 
 For strict Arrow validation, declare the encoding on the value that owns the storage. For example, `Annotated[list[lc.Int32], lc.arrow.Dictionary(lc.Int8)]` uses one key per list. With `list[Annotated[lc.Int32, lc.arrow.Dictionary(lc.Int8)]]`, each item has a key. Paths use logical field names and item positions in both cases.
 
-Use `lc.arrow.EncodingChain(lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionary(lc.Int8))` for runs of dictionary values. The outer layer comes first. Keep the original layout when exchanging data. Plain and encoded arrays require separate declarations. New compositions require the Arrow validation route. See the [Python and Node workflow](../phases/0.19.md#first-workflow) and [transport limits](../phases/0.19.md#transport-observations).
+Use `lc.arrow.EncodingChain(lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionary(lc.Int8))` for runs of dictionary values. The outer layer comes first. Keep the original layout when exchanging data. Plain and encoded arrays require separate declarations. New compositions require the Arrow validation route. A null key or a referenced null follows the declared null policy. An unused value cannot produce a rule failure, but malformed storage can abort the scan.
+
+Try the [dictionary of lists example](../../README.md#validate-a-dictionary-of-lists) or the [Node IPC equivalent](NODE.md#encoded-lists). The two lists each contain two quantities. Three order rows spend six [logical visits](RESOURCES.md#logical-visits). For adjacent encodings, check the [transport limits](../releases/0.19.0.md#layout-support) before choosing a producer.
 
 ## Validate a Polars DataFrame
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-Use the [matching Python packages](../releases/0.18.0.md#python).
+Use the [matching Python packages](../releases/0.19.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.18.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.19.0" "polars==1.39.3"
 ~~~
 
 ~~~python

@@ -9,6 +9,8 @@ search:
 
 **Published · [0.17.0](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0)** — Python and Node.js validate five additional Arrow layouts and support explicit conversion from text views. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
+**[0.19.0 release guide](docs/releases/0.19.0.md)** — Validate dictionary text and encoded collections. [Publication status](docs/releases/0.19.0.md#publication)
+
 **[0.18.0 release guide](docs/releases/0.18.0.md)** — Validate overlapping list ranges, maps and unions on both bindings. [Publication status](docs/releases/0.18.0.md#publication)
 
 ## Release sequence
@@ -29,7 +31,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Track [0.18 release qualification](docs/phases/0.18.md#18b--installed-evidence) against the [release record](docs/releases/0.18.0.md). Review the proposed [0.19 plan](docs/phases/0.19.md) and resolve the [nested encoding transport gaps](docs/phases/0.19.md#transport-observations) before implementing those combinations.
+Track [0.19 qualification](docs/phases/0.19.md#19b--installed-evidence) against the [release record](docs/releases/0.19.0.md). The [transport gaps](docs/phases/0.19.md#transport-observations) remain open.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 

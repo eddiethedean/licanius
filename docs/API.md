@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.18.0. For JavaScript and TypeScript, see the [Node.js 0.18.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.19.0. For JavaScript and TypeScript, see the [Node.js 0.19.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.18.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.18.0 release notes](releases/0.18.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-018) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.19.0 release notes](releases/0.19.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-019) for changes.
 
 ## Models and descriptors
 
@@ -41,17 +41,18 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Binary and UTF-8 views with inline or referenced data |
 | `lc.arrow.LargeUtf8`, `lc.arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
 | `lc.arrow.Decimal32`–`lc.arrow.Decimal256` | Decimal with an explicit Arrow storage width |
-| `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
+| `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end storage on a field or item |
+| `lc.arrow.EncodingChain(*layers)` | Combine two or more storage markers on one value, outermost first |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
 Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | None` to accept an Arrow Null column. The five [layouts added in 0.17](guide/ARROW.md#text-and-binary-columns) support strict schema checks and validation, including under structs and standard lists. Records, columns, JSON and normalized output schemas do not support these five types.
 
-Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Use one storage marker per field or item in `Annotated` on `lc.arrow.Model`. Use `EncodingChain` for adjacent layers. Keep the root a plain struct. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Existing flat encodings of integers, Float32, Float64 and Boolean retain logical record support. New compositions support strict Arrow validation and schema checks only. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Arrow collections
 
-Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.18.0 interface and adapter packages.
+Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.19.0 interface and adapter packages.
 
 | Annotation | Required physical layout |
 |---|---|
@@ -61,7 +62,7 @@ Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks
 | `lc.arrow.Map[K, V]` | Ordered entries with non-null keys. Use `Annotated` with `lc.arrow.MapOptions(keys_sorted=True, unique_keys=True)` to require the sorted flag and check uniqueness. Both flags default to false. |
 | `lc.arrow.DenseUnion[A, B]`, `lc.arrow.SparseUnion[A, B]` | Ordered, named variants such as `A = Annotated[lc.Int32, lc.arrow.Variant(7, "qty")]`. Put nullability on the union. |
 
-`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. The ellipsis in the reader signature means omission. An omitted limit remains a sentinel in `Settings` until the schema selects the default. Use `isinstance(settings.max_logical_visits, int)` to check for an explicit limit. [Logical visits](guide/RESOURCES.md#logical-visits) default to 16,777,216 for these layouts. See [visit accounting and migration](guide/MIGRATIONS.md#upgrade-to-018) and the [overlapping ranges example](guide/ARROW.md#collections-and-unions).
+`max_logical_visits` is a keyword on `lc.arrow.read` and `lc.arrow.Settings`. The ellipsis in the reader signature means omission. An omitted limit remains a sentinel in `Settings` until the schema selects the default. Use `isinstance(settings.max_logical_visits, int)` to check for an explicit limit. [Logical visits](guide/RESOURCES.md#logical-visits) default to 16,777,216 for these layouts and for new encoded schemas containing a list, map or union. See [visit accounting and migration](guide/MIGRATIONS.md#upgrade-to-019) and the [overlapping ranges example](guide/ARROW.md#collections-and-unions).
 
 ### Model inheritance
 
@@ -95,7 +96,7 @@ Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal const
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-Arrow `validate` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON accepts null for nullable temporal, interval and decimal fields. Non-null JSON tokens produce `type_mismatch`. See the [ledger example](guide/ARROW.md#validate-timestamps-and-decimals) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
+Arrow `validate` and `check_schema` support these leaves with matching declared storage in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON accepts null for nullable temporal, interval and decimal fields. Non-null JSON tokens produce `type_mismatch`. See the [ledger example](guide/ARROW.md#validate-timestamps-and-decimals) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -159,7 +160,7 @@ report = lc.records.read([{
 assert report.valid
 ```
 
-In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `normalize` returns fresh rows after successful validation. Nested Arrow supports structs and standard 32-bit-offset lists with unencoded leaves. For other list layouts, maps and unions, use the explicit [Arrow collection declarations](#arrow-collections). JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. Recursive declarations, optional TypedDict keys, container subclasses, and nested Arrow encodings are unsupported.
+In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `normalize` returns fresh rows after successful validation. Nested Arrow supports structs and standard 32-bit-offset lists with plain or explicitly encoded leaves. For other list layouts, maps and unions, use the explicit [Arrow collection declarations](#arrow-collections). JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. For composed storage the 4,096-entry limit counts every use of a shared definition and each encoding layer. Recursive declarations, optional TypedDict keys and container subclasses are unsupported.
 
 Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of names and zero-based indices. Map entries add the entry index and `key` or `value`. Unions add the active variant name. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
 
@@ -632,4 +633,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.18.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.19.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

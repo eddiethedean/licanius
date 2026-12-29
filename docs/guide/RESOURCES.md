@@ -70,9 +70,13 @@ For `unique_keys=True` in Python or `uniqueKeys: true` in Node, the largest map 
 
 Python validation returns `estimate="unknown"` and `required_bytes=None` from `estimate_workspace` for this option. Inspect `report.workspace.managed_bytes` on representative inputs. ListView and LargeListView alone have a known nested traversal estimate. BinaryView and Utf8View require input-dependent buffer handles.
 
+## IPC dictionary workspace
+
+For Node IPC, allow for retained dictionaries and overlapping storage during replacements or deltas. The decoder may need a private message body copy for masked text or dictionary view payloads. That copy counts toward `memoryBudgetBytes` and the decoder peak estimate. The transport snapshot and Arrow JS serialization are separate. [Node limits](../NODE_API.md#options-and-limits)
+
 ## Logical visits
 
-Strict Arrow validation defaults to **16,777,216 visits** when the selected schema includes LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion or DenseUnion. Ordinary lists alone have no default visit ceiling. Set `max_logical_visits` on `lc.arrow.read` or `maxLogicalVisits` on Node validation calls to an integer from 0 through 9,007,199,254,740,991. An explicit limit also covers ordinary lists. Omit the option to use the default. Explicit `None` and `null` are invalid.
+Strict Arrow validation defaults to **16,777,216 visits** when the selected schema includes LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion or DenseUnion. The same default applies to new encoding compositions with a list, map or union, including a run of standard lists and lists of dictionary items. Plain standard lists alone retain no default ceiling. Encoding layers spend no visits. For example, a two-item list repeated by a run of ten rows spends twenty visits. Set `max_logical_visits` on `lc.arrow.read` or `maxLogicalVisits` on Node validation calls to an integer from 0 through 9,007,199,254,740,991. An explicit limit also covers ordinary lists. Omit the option to use the default. Explicit `None` and `null` are invalid.
 
 Count one visit per list position, map entry (key and value together) or active union selection. Count null items and repeated references each time. Null containers have no child visits. Nested visits add up across all fields, batches and workers. Schema checks and ignored columns spend no visits. Two overlapping two-item lists cost four visits even if they use three physical slots. With a limit of three the scan raises `LimitExceededError` in Python or `limit_exceeded` in Node and returns no report, even at detail cap zero.
 

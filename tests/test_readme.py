@@ -39,6 +39,7 @@ def test_readme_python_examples(capsys):
             False,
         ),  # Reports
         ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
+        ("2 1 ('qty', 1)", True),  # Dictionary of lists
         ("[9007199254740993]", True),  # UTF-8 view to UInt64
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):

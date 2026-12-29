@@ -1,6 +1,6 @@
 # Compatibility and support
 
-Python and Node.js 0.18.0 both export and load version 1 contracts. Existing v1 artifacts keep their format. The five scalar and byte layouts added in 0.17 require at least a 0.17 reader. The seven collection and union tags require 0.18 or later. Reader capabilities differ by layout, so check support in the receiving runtime. Use BigInt for 64-bit JavaScript record values and retain raw JSON tokens for large integers. [Contract exchange](CONTRACTS.md) · [Upgrade notes](MIGRATIONS.md#upgrade-to-018)
+Python and Node.js 0.19.0 both export and load version 1 contracts. Existing v1 artifacts keep their format. The five scalar and byte layouts added in 0.17 require at least a 0.17 reader. The seven collection and union tags require 0.18 or later. New storage placements and `encoding_chain` require 0.19 or later. Reader capabilities differ by layout, so check support in the receiving runtime. Use BigInt for 64-bit JavaScript record values and retain raw JSON tokens for large integers. [Contract exchange](CONTRACTS.md) · [Upgrade notes](MIGRATIONS.md#upgrade-to-019)
 
 | Area | Interface and evidence |
 |---|---|
@@ -15,7 +15,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Check [0.18.0 publication and verification status](../releases/0.18.0.md#publication) before installing.
+Check [0.19.0 publication and verification status](../releases/0.19.0.md#publication) before installing. [0.18.0 publication record](../releases/0.18.0.md#publication)
 
 See the [0.17.0 publication record](../releases/0.17.0.md#publication) and [0.16.0 publication record](../releases/0.16.0.md#publication) for verified Python wheels, Rust crates and the Node tarball. For earlier versions, see the [0.15.0 publication record](../releases/0.15.0.md#publication), the [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
