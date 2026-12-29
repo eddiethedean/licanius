@@ -150,6 +150,7 @@ nav:
           - Phase 0.17 Arrow scalar and byte layouts: docs/phases/0.17.md
           - Phase 0.18 Arrow collections and unions: docs/phases/0.18.md
           - Phase 0.21 CSV reader: docs/phases/csv-reader.md
+          - Phase 0.22 Parquet reader: docs/phases/parquet-reader.md
           - Phase 0.23 SQLAlchemy reader: docs/phases/sql-reader.md
           - Phase 0.24 Spark DataFrames: docs/phases/spark-reader.md
           - Phase 0.15 Node.js validation: docs/phases/0.15.md
@@ -168,7 +169,6 @@ nav:
               - JSON Lines reader: docs/phases/ndjson-reader.md
               - Tuples reader: docs/phases/tuples-reader.md
               - Objects reader: docs/phases/objects-reader.md
-              - Parquet reader: docs/phases/parquet-reader.md
               - DataFrame sources: docs/phases/dataframe-sources.md
               - Adapter extensions: docs/phases/adapter-extensions.md
           - Phase 0.12 architecture redesign: docs/ADAPTERS.md

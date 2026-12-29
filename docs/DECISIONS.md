@@ -73,8 +73,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
 | ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
 | ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
+| ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-062 — 2026-12-29 — Parquet file reading in 0.22
+
+The original 0.22 scope checked the Arrow Variant extension. A file consumer also needs footer validation, column pruning and a stream of accepted Arrow batches with a report over the full selection.
+
+Schedule the [Parquet reader](phases/parquet-reader.md) in 0.22 using the [shared streaming state](phases/csv-reader.md#shared-streaming-validation). Keep the reader in the Arrow adapter and preserve the 22A–B Variant gates independently of file producer support. This expands the release scope in ADR-059 while retaining the SQL and Spark schedule in ADR-061.
+
+The package maintainer will review P1–P5 under 22C–E and the separate Variant evidence before release. Implementation and qualification remain pending.
 
 ### ADR-061 — 2026-12-29 — Share streaming validation across readers
 

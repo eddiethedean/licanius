@@ -5,48 +5,78 @@ search:
   boost: 0.25
 ---
 
-# Future phase — Parquet reader
+# Phase 0.22 — Parquet reader
 
-**Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). Version, implementation and release approval are pending. Validation of the Arrow [Parquet Variant extension](../../ROADMAP.md#0220--parquet-variant) is scheduled separately for 0.22.
+**Planned for [0.22.0](../../ROADMAP.md#0220--parquet-reader).** Proposed API. Implementation, qualification and release approval are pending.
 
-**Goal.** Validate a Parquet file from its footer and decoded batches without the caller managing `pyarrow.parquet`. Check column names and types from metadata before any data page is read. Decode only the columns the model reads.
+Read one Parquet file, check its footer against a Licanius model and pass accepted rows directly to PyArrow consumers. The final report covers every selected row. The same release retains the [Parquet Variant checks](#variant-qualification) for Arrow arrays.
 
-**0.13 baseline.** `lc.arrow.read` validates PyArrow tables, batches and C streams with ownership preserved. Callers can pass `pq.ParquetFile(path).iter_batches()` today, but get no footer-only schema check and no column pruning tied to the model.
+## First workflow
+
+Write the [four CSV orders](csv-reader.md#reuse-checks) as signed 64-bit integer columns in two row groups. The second order violates two rules, and the last violates one. An error sample of one must still exclude both orders.
 
 ```python
-import licanius as lc
+from typing import Annotated
 
-with lc.arrow.read_parquet("orders.parquet") as orders:
-    schema_report = orders.check_schema(Order)     # Footer only
-    report = orders.validate(Order)                # Reads model columns only
+import licanius as lc
+import pyarrow as pa
+
+
+class Order(lc.ValidationModel):
+    order_id: int
+    quantity: Annotated[int, lc.Ge(1)]
+    price_cents: Annotated[int, lc.Ge(0)]
+
+
+reader = lc.arrow.read_parquet("orders.parquet", batch_size=2)
+options = lc.ValidationOptions(max_errors=1, summarize=True)
+with reader.open_valid_batches(Order, options=options) as batches:
+    assert batches.report is None
+    accepted = pa.Table.from_batches(batches, schema=batches.schema)
+    report = batches.report
+    assert batches.rows_skipped == 2
+
+assert accepted.column("order_id").to_pylist() == [1, 3]
+assert (report.status, report.rows_examined, report.error_count) == ("invalid", 4, 3)
+assert report.truncated and report.errors[0].row == 1
 ```
 
-## API
+The example materializes a small table. For a bounded pipeline, iterate over `batches` and send each `RecordBatch` to a downstream consumer such as `pyarrow.parquet.ParquetWriter.write_batch`. The caller controls publication of any file written before the input finishes.
 
-Apply [14E](0.14.md#installed-acceptance-matrix) to `licanius.arrow`. Verify `read_parquet()` through both `import licanius.arrow as reader` and the facade with the required dependencies installed.
+## 22C — Footer and batch input
 
-| Call | Behavior |
+Keep `read_parquet`, `ParquetReader` and `ParquetSettings` in the existing Arrow adapter. Use [PyArrow ParquetFile](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.ParquetFile.html) for footer access and batch decoding. Support a model class, a compiled schema and a loaded portable contract.
+
+| Proposed operation | Behavior |
 |---|---|
-| `lc.arrow.read_parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | `source` is a path or a seekable binary file. Returns a `ParquetReader[ParquetSettings]`, a subclass of `lc.arrow.Reader`. A path is reusable and reopenable. A caller-owned file is reusable only if seekable, and is never closed by the reader. |
-| `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface) through the Arrow route. `normalize` returns a PyArrow table. |
-| `reader.check_schema(model)` | Reads only the footer. No `schema` argument is needed, unlike `lc.arrow.Reader.check_schema`. |
-| `licanius_api.arrow` and `licanius.arrow` | Proposed public exports are `read_parquet`, `ParquetReader` and `ParquetSettings`. Pure Python over `pyarrow.parquet`. Requires PyArrow. No new native code or distribution. |
+| `lc.arrow.read_parquet(source, *, batch_size=65_536, row_groups=None, max_batches=None, workers=1, text_sources=None, formats=None)` | Return an Arrow reader for a path or seekable binary file. Reopen paths for fresh passes. Leave caller-owned files open. |
+| `check_support`, `estimate_workspace` | Follow the [common interface](../READERS.md#common-interface) without opening the file. |
+| `reader.check_schema(model, *, coerce=False, options=None)` | Read the footer and return a metadata report without decoding data pages. |
+| `reader.validate(model, ...)` | Return one standard report across all selected batches. |
+| `reader.normalize(model, ...)` | Return the report and a typed PyArrow table on success. Discard provisional output and return `None` for the table on invalid input. |
+| `reader.open_valid_batches(model, *, coerce=False, options=None)` | Open a forward-only stream of accepted rows with its projected Arrow schema, final report and skipped count. |
 
-## Rules
+**P1 — Schema and pruning.** Check the full footer schema against the model before column projection, even on empty files. Respect aliases, exclusions and extra-column policy. A schema mismatch ends validation at metadata and raises `SchemaMismatchError` with that report on filtered open. Check exact physical types using the supported PyArrow mapping. Keep the default Arrow mapping without forcing dictionary reads or timestamp casts. Decode only bound columns. Instrument decoding to verify pruning and distinguish footer read-ahead from page decoding.
 
-- The Arrow schema is the one `pyarrow.parquet` produces from the footer with the reader's fixed options. Declared physical types must match it exactly, as for any Arrow source. Do not set `read_dictionary` or coerce timestamps. Record the logical-to-Arrow mapping for the supported PyArrow range in the support matrix.
-- Run the name and type check on the footer schema first. Any schema finding ends the operation without reading a data page. Columns the model ignores still appear in the footer, so `extra="forbid"` sees them.
-- Then read only the bound columns. Never decode an ignored or excluded column.
-- `row` is the zero-based row in the file, counted across the selected row groups in file order. With `row_groups`, rows are counted within the selection and the report records the selection.
-- A corrupt footer, page or decompression failure raises `ProducerError` with the PyArrow error chained. No report or output.
-- `max_batches`, workers, text conversion and output limits follow `lc.arrow.Settings`.
+**P2 — Positions and parity.** Select row groups by zero-based index. Reject repeated or out-of-range indices before scanning and visit the selection in file order. Use one zero-based row index across selected rows, including rejected rows. Expose the selected groups on the reader so reports can be traced to the selection. Honor Arrow batch, workspace, conversion and output limits. Compare against independent expectations and `lc.arrow.read` on equivalent decoded values for every supported layout. Include empty groups, uneven batches, selections and boundaries inside a group.
 
-## Testing and gates
+## 22D — Accepted batches and reporting
 
-- **Parity.** For every Arrow conformance fixture that Parquet can store, write a file and compare with `lc.arrow.read` on the table read back. Require identical reports and output.
-- **Pruning.** Count decoded columns and pages with an instrumented file and require none for ignored columns or after a footer schema finding.
-- **Rows.** Multiple row groups, empty row groups, `row_groups` selections and batch sizes that split row groups.
-- **Ownership.** Paths and caller-owned files, early exit, reopening and cleanup on corrupt pages.
-- **Performance.** Wide files where the model reads few columns, against `pq.read_table` plus `lc.arrow.read`.
+Reuse [CSV's streaming validation state](csv-reader.md#shared-streaming-validation) with Arrow column access. Keep validation columnar. Evaluate each logical row once and use its acceptance decision to filter the projected batch. A per-batch mask is bounded by `batch_size` and charged to managed workspace. Never infer acceptance from sampled errors, retain a file-wide mask, construct Python row dictionaries or rescan to produce the report.
 
-Gates: P1 schema and pruning, P2 parity and rows, P3 ownership and errors, P4 PyArrow version matrix, P5 performance, plus [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).
+- Preserve original projected column names, physical types, values, multiplicity and order. Explicit conversion affects admission only. Allow compaction to allocate new Arrow buffers. Account for those allocations separately and keep yielded batches usable after closing the reader.
+- Expose `batches.schema` before iteration so empty and fully rejected selections still produce a correctly typed empty table. Skip empty output batches and continue through a rejected tail. Bound read-ahead under slow consumption.
+- Publish the immutable `ValidationReport` with operation `validate` and `rows_skipped` only after clean exhaustion. Count a rejected row once, retain all issue counts and requested summaries and apply one diagnostic cap across workers, batches and groups. Preserve completed results after close.
+- Reject unsupported filtered plans before reading, including rules that can invalidate a row after emission. Keep supported whole-input rules available on `validate`. On early close, cancellation, limit failure or producer failure leave both final properties `None`. Chain corrupt footer, page and decompression errors as `ProducerError`. Previously delivered batches remain with the consumer.
+
+**P3 — Lifecycle and reuse.** Replay the four orders at caps 0, 1, 3 and 100 with varied batch sizes, row groups and worker counts. Compare original positions, paths, codes, truncation and summaries with an independent oracle and standalone validation. Test all-valid, empty, all-rejected, multiple findings per row, an invalid last row, early exit and late corruption. Verify exactly-once cleanup, safe retained batches, reopening and no further reads on cancellation. Hand the same fixture to [SQLAlchemy](sql-reader.md) and [Spark](spark-reader.md).
+
+## 22E — Installed evidence
+
+**P4 — Bindings.** Verify standalone `licanius.arrow` and `licanius[arrow]` under [14E](0.14.md#installed-acceptance-matrix). Pin supported PyArrow versions and record the Parquet-to-Arrow type matrix. Exercise full and incremental consumers. On Node, supply equivalent decoded Arrow batches through IPC and verify accepted rows, exact reports, cancellation and ownership with the same portable contract. Test the file-to-batch boundary with a pinned optional Parquet producer. Document producer-specific mappings and keep PyArrow file handles specific to Python. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).
+
+**P5 — Measurements.** Use a wide 1M-row file with few bound columns, sparse and dense failures and multiple row groups. Measure footer checks, validation, atomic normalization and accepted batches separately. Time accepted output from file open to drained consumer and final counts. Record first accepted batch latency, decoded columns, bytes, producer buffers, managed scratch, compaction, retained output and peak RSS. Compare to projected `iter_batches` plus equivalent validation and filtering. Include whole-table `pq.read_table` plus Arrow validation as a separate baseline. Verify fixed scratch at 100K, 1M and 5M rows with fixed settings. Establish thresholds before tuning.
+
+## Variant qualification
+
+Retain [22A and 22B](../../ROADMAP.md#parquet-variant) for the canonical Arrow extension and its three storage forms. Verify the file route for each form a supported producer preserves. Record unsupported mappings explicitly. Reading ordinary files must work without Variant columns. File round trips cannot replace independent Arrow fixtures for extension correctness.
