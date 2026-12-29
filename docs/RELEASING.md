@@ -345,7 +345,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-After npm approval (when applicable) and once the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching release tag. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. A fresh environment installs `licanius.columns` directly from PyPI, checks that the facade and sibling adapters are absent, and runs the standalone checker and README example. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+For the current release, wait for npm approval (when applicable), publication of the release artifacts, and deployment of both the tagged and stable docs for that version. Then run **Verify public installation and docs** on the matching release tag. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. A fresh environment installs `licanius.columns` directly from PyPI, checks that the facade and sibling adapters are absent, and runs the standalone checker and README example. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
@@ -353,9 +353,19 @@ gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
 
 The input selects the documentation release. The workflow resolves each package version from its own manifest. For tags that include **Verify the public npm tarball against the annotated tag**, the checkout and npm manifest must match the tagged commit. Before running the Node examples, the workflow checks the manifest digest against the tag and verifies the public registry metadata and tarball SHA-256. Verify the native binary hashes separately under [the npm gates](#first-npm-release-in-015).
 
-**Historical releases** from `v0.15.0` through `v0.18.0` run older workflows without that verification step. For example, use `--ref v0.15.0 -f version=0.15.0` for the original installation and docs checks. Download `npm-manifest.json` from the matching GitHub Release and compare its SHA-256 with `Verified npm manifest SHA-256` in the annotated tag. Check the manifest commit against the tagged commit. Compare `npm view licanius@0.15.0 dist.integrity` with `integrity` and the SHA-256 of the archive from `npm pack licanius@0.15.0 --ignore-scripts` with `sha256`. Substitute the release version in both commands and verify the native binaries separately.
+### Verify a historical release
 
-Run the full smoke workflow after the stable alias serves the matching release. If the versioned or stable docs are still building, rerun this verification after deployment.
+Once the stable alias points to a newer release, rerunning an older smoke workflow can fail because it looks for the older version’s headings and links on the current stable site. From a checkout of the historical tag, check its versioned documentation without `--verify-stable`.
+
+```bash
+python scripts/check_published_docs.py --verify-navigation
+```
+
+The workflows for `v0.15.0` through `v0.18.0` also lack the automated npm tarball check. Verify these artifacts manually, substituting the release version for `0.15.0` in both commands.
+
+1. Download `npm-manifest.json` from the matching GitHub Release. Compare its SHA-256 with `Verified npm manifest SHA-256` in the annotated tag and its commit with the tagged commit.
+2. Compare `npm view licanius@0.15.0 dist.integrity` with the manifest’s `integrity` field.
+3. Run `npm pack licanius@0.15.0 --ignore-scripts` and compare the archive’s SHA-256 with the manifest’s `sha256` field. Verify each native binary against its digest in the manifest.
 
 ## Python wheel targets
 
