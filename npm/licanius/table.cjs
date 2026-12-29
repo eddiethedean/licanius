@@ -426,9 +426,25 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     return data;
   }
 
-  function copyData(data) {
-    return prepare(new WriterData(data.type, data.offset, data.length, data._nullCount, data,
-      data.children.map(copyData), data.dictionary));
+  function copyBatch(root) {
+    // The writer recognizes deltas by first-chunk identity alone. Give each
+    // batch private descriptors so a shared prefix cannot hide a replacement.
+    // Keep vectors shared within the batch for fields using the same ID.
+    const dictionaries = new Map();
+    function copyData(data) {
+      const source = data.dictionary;
+      let dictionary;
+      if (source) {
+        dictionary = dictionaries.get(source);
+        if (!dictionary) {
+          dictionary = new arrow.Vector(source.data.map(copyData));
+          dictionaries.set(source, dictionary);
+        }
+      }
+      return prepare(new WriterData(data.type, data.offset, data.length, data._nullCount, data,
+        data.children.map(copyData), dictionary));
+    }
+    return copyData(root);
   }
   function write(schema, includeData, ceiling) {
     let output;
@@ -439,7 +455,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
         for (const batch of table.batches) {
           if (batch.numRows === 0) continue;
           const selected = projection ? batch.selectAt(projection) : batch;
-          writer.write(new arrow.RecordBatch(schema, copyData(selected.data), selected.metadata));
+          writer.write(new arrow.RecordBatch(schema, copyBatch(selected.data), selected.metadata));
         }
       }
       output = writer.finish().toUint8Array(true);

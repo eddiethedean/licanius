@@ -41,6 +41,7 @@ class Budget:
         self.metadata = 0
         self.fields = 0
         self.nodes = 0
+        self.storage_layers = 0
 
     def check(self, name: str, value: int) -> None:
         ceiling = getattr(self.limits, name)

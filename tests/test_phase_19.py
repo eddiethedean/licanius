@@ -268,3 +268,34 @@ def test_struct_validity_and_child_boundaries_split_runs():
                 (3, ("row",), "null_not_allowed"),
             ]
         )
+
+
+def test_shared_encoded_model_counts_each_layer_at_every_use():
+    import json
+
+    # Each repeated child costs 32 nodes including its incoming field edge.
+    child = type("Child", (arrow.Model,), {"__annotations__": {
+        **{f"x{i}": Annotated[lc.Utf8, D] for i in range(8)},
+        "runs": Annotated[lc.Utf8, arrow.EncodingChain(R, D)],
+        "plain": lc.Int32,
+    }})
+
+    def model(count, extra):
+        fields = {f"t{i}": child for i in range(count)}
+        fields.update({f"v{i}": lc.Int32 for i in range(14)})
+        fields["last"] = extra
+        return type("Root", (arrow.Model,), {"__annotations__": fields})
+
+    # 1 + 127 * 32 + 14 * 2 + 3 = 4096. One more layer exceeds the limit.
+    data = lc.export_contract(model(127, Annotated[lc.Utf8, D]).compile())
+    assert lc.export_contract(lc.load_contract(data)) == data
+    with pytest.raises(lc.SchemaError, match="4096-node"):
+        model(127, Annotated[lc.Utf8, arrow.EncodingChain(R, D)]).compile()
+    with pytest.raises(lc.SchemaError, match="4096-node"):
+        model(135, lc.Int32).compile()
+
+    external = json.loads(data)
+    fields = external["root"]["fields"]
+    fields[-1]["rules"] = fields[0]["type"]["fields"][8]["rules"]
+    with pytest.raises(lc.SchemaError, match="4096-node"):
+        lc.load_contract(json.dumps(external).encode())

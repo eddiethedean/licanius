@@ -1369,6 +1369,22 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   layers[0][1] = 'int32';
   const repeated = loadContract(readFileSync(join(process.argv[2], 'phase19-empty.json')));
   const read = name => readFileSync(join(process.argv[2], 'phase19-' + name + '.arrow'));
+  for (const [name, wrap, segment] of [
+    ['list', item => lc.list(item), 0],
+    ['struct', a => lc.object({ a }), 'a'],
+  ]) {
+    for (const [storage, encode] of [
+      ['dict', field => field.dictionary('int8')],
+      ['runs', field => field.runEnd('int16')],
+    ]) {
+      const bytes = read('null-' + name + '-' + storage);
+      const validate = item => lc.object({ x: encode(wrap(item)) }).validateIpc(bytes);
+      assert.equal(validate(lc.int32().nullable()).valid, true);
+      const required = validate(lc.int32());
+      assert.deepEqual(required.errors.map(e => [e.row, e.path, e.code]),
+        [[0n, ['x', segment], 'null_not_allowed']]);
+    }
+  }
   const lists = lc.list(lc.int32()).runEnd('int32').minLength(1);
   for (const [name, model, path] of [
     ['empty', repeated, ['items']],

@@ -755,20 +755,30 @@ fn decode_field(
     Ok(field.with_metadata(metadata))
 }
 
-// Even projected-out fields consume descriptors in arrow-rs. Rewrite their
-// nested views too, preserving required child declarations (map keys, run ends).
-fn decoder_field(field: &Field, executable: bool) -> Field {
-    let skipped = |child: &Field| Arc::new(decoder_field(child, false));
-    let data_type = match field.data_type() {
-        DataType::BinaryView | DataType::Utf8View => DataType::FixedSizeBinary(16),
-        DataType::List(item) => DataType::List(Arc::new(decoder_field(item, executable))),
-        DataType::LargeList(item) => DataType::LargeList(Arc::new(decoder_field(item, executable))),
-        DataType::FixedSizeList(item, size) => {
-            DataType::FixedSizeList(Arc::new(decoder_field(item, executable)), *size)
+// Source nullability belongs to schema matching. Allow actual null slots
+// through to the logical rules, except for map entries, keys and run ends.
+fn decoder_field(field: &Field, rewrite_views: bool) -> Field {
+    field
+        .clone()
+        .with_data_type(decoder_type(field.data_type(), rewrite_views))
+        .with_nullable(true)
+}
+
+fn decoder_type(kind: &DataType, rewrite_views: bool) -> DataType {
+    match kind {
+        DataType::BinaryView | DataType::Utf8View if rewrite_views => DataType::FixedSizeBinary(16),
+        DataType::List(item) => DataType::List(Arc::new(decoder_field(item, rewrite_views))),
+        DataType::LargeList(item) => {
+            DataType::LargeList(Arc::new(decoder_field(item, rewrite_views)))
         }
-        DataType::ListView(item) => DataType::ListView(Arc::new(decoder_field(item, executable))),
+        DataType::FixedSizeList(item, size) => {
+            DataType::FixedSizeList(Arc::new(decoder_field(item, rewrite_views)), *size)
+        }
+        DataType::ListView(item) => {
+            DataType::ListView(Arc::new(decoder_field(item, rewrite_views)))
+        }
         DataType::LargeListView(item) => {
-            DataType::LargeListView(Arc::new(decoder_field(item, executable)))
+            DataType::LargeListView(Arc::new(decoder_field(item, rewrite_views)))
         }
         DataType::Map(entries, sorted) => {
             // decode_field established the pair shape. Only the entries and
@@ -776,8 +786,8 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
             let DataType::Struct(pair) = entries.data_type() else {
                 unreachable!("checked IPC map entries")
             };
-            let key = decoder_field(&pair[0], executable).with_nullable(false);
-            let value = decoder_field(&pair[1], executable);
+            let key = decoder_field(&pair[0], rewrite_views).with_nullable(false);
+            let value = decoder_field(&pair[1], rewrite_views);
             let entries = entries
                 .as_ref()
                 .clone()
@@ -785,31 +795,30 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
             DataType::Map(Arc::new(entries), *sorted)
         }
         DataType::RunEndEncoded(ends, values) => {
-            DataType::RunEndEncoded(ends.clone(), skipped(values))
+            DataType::RunEndEncoded(ends.clone(), Arc::new(decoder_field(values, rewrite_views)))
         }
         DataType::Union(children, mode) => DataType::Union(
             // Retain the unique IDs already checked by decode_field.
             children
                 .iter()
-                .map(|(id, child)| (id, Arc::new(decoder_field(child, executable))))
+                .map(|(id, child)| (id, Arc::new(decoder_field(child, rewrite_views))))
                 .collect(),
             *mode,
         ),
         DataType::Struct(children) => DataType::Struct(
             children
                 .iter()
-                .map(|child| decoder_field(child, executable))
+                .map(|child| decoder_field(child, rewrite_views))
                 .collect::<Vec<_>>()
                 .into(),
         ),
-        _ => field.data_type().clone(),
-    };
-    // Keep the source declaration for matching. Physical nulls must reach the
-    // validator even if the producer declared a non-nullable field.
-    field
-        .clone()
-        .with_data_type(data_type)
-        .with_nullable(executable || field.is_nullable())
+        // Dictionary payloads are decoded from their own, unfiltered
+        // messages, so preserve their native view layouts at every depth.
+        DataType::Dictionary(keys, values) => {
+            DataType::Dictionary(keys.clone(), Box::new(decoder_type(values, false)))
+        }
+        _ => kind.clone(),
+    }
 }
 
 // Walk the complete wire layout, including columns the Arrow reader will

@@ -460,17 +460,23 @@ class _NestedCompiler:
     def __init__(self, model_fields: _WireFields):
         self.model_fields = model_fields
         self.nodes = 0
+        self.expanded_nodes = 0
+        self.encoded = False
         self.active: set[int] = set()
-        self.memo: dict[int, StructNode] = {}
+        self.memo: dict[int, tuple[StructNode, int]] = {}
         self.leaf_fields: list[FieldDeclaration] = []
         self.leaf_storage: list[None] = []
         self.leaf_rules: list[_ScalarRules | None] = []
         self.leaf_exact: list[ExactDeclaration | None] = []
         self.remaining = BUDGET
 
-    def _charge_node(self, depth: int, count: int = 1) -> None:
-        self.nodes += count
-        if self.nodes > self.MAX_NODES:
+    def _charge_node(self, depth: int, count: int = 1, *, shared: bool = False) -> None:
+        # Legacy plain models can share a definition. Composed storage must
+        # fit the expanded descriptor budget at every physical use site.
+        if not shared:
+            self.nodes += count
+        self.expanded_nodes += count
+        if self.nodes > self.MAX_NODES or (self.encoded and self.expanded_nodes > self.MAX_NODES):
             raise SchemaError(f"nested schema exceeds the {self.MAX_NODES}-node limit")
         if depth > self.MAX_DEPTH:
             raise SchemaError(f"nested schema exceeds the {self.MAX_DEPTH}-level depth limit")
@@ -497,7 +503,10 @@ class _NestedCompiler:
         if identity in self.active:
             raise SchemaError("recursive nested schema declarations are not supported")
         if identity in self.memo:
-            return self.memo[identity]
+            cached, size = self.memo[identity]
+            self._charge_node(depth, size, shared=True)
+            return cached
+        start = self.expanded_nodes
         self._charge_node(depth)
         is_typed_dict = _is_typed_dict(model)
         fields = (
@@ -525,7 +534,7 @@ class _NestedCompiler:
         if not output:
             raise SchemaError("nested models must declare at least one supported field")
         result: StructNode = ("struct", tuple(output))
-        self.memo[identity] = result
+        self.memo[identity] = result, self.expanded_nodes - start
         # The root descriptor carries nullable=False because the public row
         # API itself requires a record. Nested uses wrap this node at the use site.
         return result
@@ -573,6 +582,7 @@ class _NestedCompiler:
                 raise SchemaError("expected one Arrow storage declaration")
             marker = storage[0]
             layers = marker.layers if isinstance(marker, EncodingChain) else (marker,)
+            self.encoded = True
             self._charge_node(parent_depth, count=len(layers))
             encoded = tuple(_arrow_storage("nested", [layer]) for layer in layers)
             inner = self.annotation_node(primitive, nullable, [m for m in metadata if m is not marker], parent_depth)

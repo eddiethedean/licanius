@@ -16,7 +16,7 @@ from typing import Annotated, Any, TypedDict, cast, get_origin
 from . import _collections as layouts
 from . import _dataset as ds, _exact as ex, _predicates as pred, _types as t
 from ._canonical import JsonFormat
-from ._compiled import NodeBinding, StructBinding, _Binder
+from ._compiled import NodeBinding, StructBinding, _Binder, _strip
 from ._compiler import _PYTHON_TYPE_ALIASES, _bound_items, _validate_key
 from ._contract_limits import Budget, ContractLimits, JsonParser
 from ._errors import SchemaError
@@ -290,7 +290,16 @@ def _preflight_struct(root: StructBinding, budget: Budget, depth: int = 1) -> No
         _preflight_node(field.node, budget, depth)
 
 
+def _count_layers(metadata: list[object], budget: Budget) -> None:
+    for rule in metadata:
+        if isinstance(rule, t.EncodingChain):
+            budget.storage_layers += len(rule.layers)
+        elif isinstance(rule, (t.Dictionary, t.RunEndEncoded)):
+            budget.storage_layers += 1
+
+
 def _preflight_node(node: NodeBinding, budget: Budget, depth: int) -> None:
+    _count_layers(_strip(node.annotation)[2], budget)
     if node.synthetic and node.struct is not None:
         # Entry pairs and union arms have logical edges, but no v1 field declarations.
         budget.node(depth + 1, 1 + len(node.struct.fields))
@@ -394,6 +403,7 @@ class Decoder:
                 if half != (tag == "float16"):
                     raise SchemaError("incompatible Float16 literal")
         metadata = [self.rule(rule) for rule in _list(rules)]
+        _count_layers(metadata, self.budget)
         if _flag(nullable):
             metadata.append(Nullable())
         def child(raw: object, levels: int = 1) -> Any:
@@ -556,11 +566,15 @@ class Decoder:
         schema = _compile_resolved(
             model, predicates, dataset_rules, _Binder(self.resolver), model_name=name,
         )
-        _check_portable(schema)
+        _check_portable(schema, self.budget)
         return schema
 
 
-def _check_portable(schema: CompiledSchema) -> None:
+def _check_portable(schema: CompiledSchema, budget: Budget) -> None:
+    # Flat v1 scalar plans store their marker on the existing field.
+    # Nested plans count every layer without adding logical path depth.
+    if budget.storage_layers and schema._wire(schema._preferred_mode).description.nested_tree is not None:
+        budget.node(1, budget.storage_layers)
     if schema._excluded_error is not None:
         raise _bounded(SchemaError(f"unsupported excluded field: {schema._excluded_error}"))
 
@@ -588,9 +602,9 @@ def export_contract(schema: CompiledSchema, *, limits: ContractLimits = _DEFAULT
     budget = Budget(limits)
     if type(schema) is not CompiledSchema:
         raise SchemaError("export_contract requires a CompiledSchema")
-    _check_portable(schema)
     try:
         _preflight_struct(schema._binding, budget)
+        _check_portable(schema, budget)
         codec = Encoder(budget)
         value = {
             "format": "licanius", "version": 1, "family": schema._family or "base",

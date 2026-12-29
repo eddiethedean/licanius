@@ -45,6 +45,17 @@ def phase19(target: Path) -> None:
             stream.write_batch(batch)
 
     numbers = pa.array([1, 2], pa.int32())
+    # Producer nullability is advisory. Test actual null slots in each
+    # container behind both dictionary and run-end storage.
+    slots = pa.array([None, 1], pa.int32())
+    for name, container in [
+        ("list", pa.ListArray.from_arrays([0, 1, 2], slots, type=pa.list_(pa.field("item", pa.int32(), False)))),
+        ("struct", pa.StructArray.from_arrays([slots], fields=[pa.field("a", pa.int32(), False)])),
+    ]:
+        container.validate(full=True)
+        case("null-" + name + "-dict", {"x": dictionary([0, 1], container)})
+        case("null-" + name + "-runs", {"x": pa.RunEndEncodedArray.from_arrays(
+            pa.array([1, 2], pa.int16()), container)})
     pair = pa.StructArray.from_arrays([numbers, numbers], names=["a", "b"])
     case("view", {"x": dictionary([0, 1], pair), "y": pa.array(["a", "0123456789abcdef"], pa.string_view())})
     for label, keys in [

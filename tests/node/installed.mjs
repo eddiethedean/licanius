@@ -207,6 +207,39 @@ assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
     assert.throws(() => scan(name), { code: 'invalid_ipc' });
   }
   const sku = lc.object({ sku: lc.string().dictionary('int8').minLength(2) });
+  const type = new arrow.Dictionary(new arrow.Utf8(), new arrow.Int8(), 0);
+  const chunk = value => arrow.vectorFromArray([value], type.dictionary).data[0];
+  const shared = chunk('first');
+  const batch = (dictionary, keys) => new arrow.RecordBatch({
+    sku: arrow.makeData({ type, length: keys.length, data: Int8Array.from(keys), dictionary }),
+  });
+  const replacement = value => batch(new arrow.Vector([shared, chunk(value)]), [1]);
+  const combined = new arrow.Table([replacement('good'), replacement('x')]);
+  assert.deepEqual(combined.getChild('sku').toArray(), ['good', 'x']);
+  assert.deepEqual(sku.validateTable(combined).errors.map(e => [e.row, e.code]), [[1n, 'min_length']]);
+  assert.equal(sku.validateTable(combined, { maxErrors: 0 }).errorCount, 1n);
+
+  const sliced = arrow.vectorFromArray(['prefix', null, 'ok', 'tail'], type.dictionary).slice(1, 3);
+  const source = new arrow.Table([batch(sliced, [0, 1])]);
+  const original = sliced.data[0];
+  assert.equal(original._nullCount, -1);
+  assert.deepEqual(sku.validateTable(source).errors.map(e => [e.row, e.code]), [[0n, 'null_not_allowed']]);
+  assert.equal(original._nullCount, -1);
+  assert.equal(sliced.data[0], original);
+
+  // The writer requires fields with a shared ID to use the same vector.
+  const vector = arrow.vectorFromArray(['x', 'good'], type.dictionary);
+  const field = key => arrow.makeData({ type, length: 1, data: Int8Array.of(key), dictionary: vector });
+  const sharedTable = new arrow.Table([new arrow.RecordBatch({ a: field(0), b: field(1) })]);
+  const differentRules = lc.object({
+    a: lc.string().dictionary('int8').minLength(2),
+    b: lc.string().dictionary('int8').maxLength(2),
+  });
+  assert.deepEqual(differentRules.validateTable(sharedTable).errors.map(e => [e.path, e.code]),
+    [[['a'], 'min_length'], [['b'], 'max_length']]);
+
+  const nullable = lc.object({ x: lc.list(lc.int32().nullable()).dictionary('int8') });
+  assert.equal(nullable.validateTable(arrow.tableFromIPC(fixture('phase19-null-list-dict.arrow'))).valid, true);
   const table = arrow.tableFromIPC(fixture('phase19-text.arrow'));
   const report = sku.validateTable(table);
   assert.equal(report.rowsExamined, 10n);
