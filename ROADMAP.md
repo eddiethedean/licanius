@@ -130,6 +130,8 @@ Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opa
 
 Use [one reader interface](docs/READERS.md#shared-reader-api-for-021-through-024) across the four phases. Construct a reader with `lc.csv.read`, `lc.parquet.read`, `lc.sql.read` or `lc.spark.read`. Use `reader.validate(model)` for diagnostics or `with reader.open_valid(model) as result` for accepted data and the same full report. Both operations take keyword-only `coerce=False` and `options=None`. Keep `result.report` and `result.rows_skipped` on the context result. Streaming readers finalize on exhaustion. Spark validates a stable snapshot before exposing the DataFrame.
 
+Keep portable models usable across sources. Add [adapter-specific field types](docs/READERS.md#adapter-specific-field-types) for checks that need original tokens or source metadata. Test each with equal logical values in different representations.
+
 Run [filtered read preflight](docs/READERS.md#filtered-read-preflight) with `operation="filter"` on every reader. Reject dataset rules before acquisition. Verify the [same four orders](docs/phases/csv-reader.md#reuse-checks) across all phases, including caps of zero and one and the case where two rejected rows produce three findings.
 
 ## 0.21.0 — native CSV ingestion
@@ -137,6 +139,8 @@ Run [filtered read preflight](docs/READERS.md#filtered-read-preflight) with `ope
 > **User story** As a pipeline maintainer, I want to validate a CSV as it arrives in Python or Node.js and choose between a report, typed rows and a stream of accepted records.
 
 Ship `lc.csv.read()` through standalone `licanius.csv` and the `licanius[csv]` extra. Include CSV in the existing npm package. Keep automatic inference and general DataFrame readers out of scope. Build on the reader lifecycle and shared text conversion rules, and verify parity for portable models supported by CSV. Ship file streaming, atomic normalization and accepted-record output in both bindings. Apply [V1–V7 to the npm package](docs/phases/csv-reader.md#nodejs-acceptance) with Node streams and the shared Rust scanner. Keep the Python file-like and pandas checks. [CSV implementation milestones and acceptance gates](docs/phases/csv-reader.md#implementation-milestones) · [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+
+Check [quoted and unquoted strings](docs/phases/csv-reader.md#adapter-specific-types) while the scanner still has the original field spelling.
 
 Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reader.md#shared-streaming-validation) can serve other readers. Under V2 and V7, feed the same Rust validation state from the CSV scanner and a test source of batched rows. Both must identify the same accepted rows and count every finding, even when the caller retains no error details. Hand these cases to the [0.22 Parquet reader](#0220--parquet-reader) and [0.23 SQLAlchemy reader](#0230--sqlalchemy-reader).
 
@@ -149,6 +153,8 @@ The revised 0.21 slot retains the V6 performance targets approved on December 21
 > **User story** As a lakehouse engineer, I want to check a Parquet file against my model, consume accepted rows as Arrow batches and see every failure count across the row groups I selected.
 
 Use [`lc.parquet.read()`](docs/phases/parquet-reader.md#first-workflow) for footer checks, validation, atomic normalization and accepted batches. Reuse the streaming state established in 0.21. Keep the canonical [`arrow.parquet.variant` extension](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant) on its own 22A–B checks so ordinary files need no Variant data.
+
+Add an optional [Parquet decimal declaration](docs/phases/parquet-reader.md#adapter-specific-types) to verify the storage type in the footer before reading values.
 
 - **22C — footer and batch input.** Check names and physical types before decoding data pages. Prove the decoder selects exactly the bound leaves or reject ambiguous projections before decoding. Read only selected row groups. Preserve logical row positions across batches. [P1–P2](docs/phases/parquet-reader.md#22c--footer-and-batch-input)
 - **22D — accepted batches.** Stream original accepted values through `open_valid(model)` and expose the complete report and skipped count after exhaustion. Test cancellation and late errors. [P3](docs/phases/parquet-reader.md#22d--accepted-batches-and-reporting)
@@ -164,6 +170,8 @@ Use [`lc.parquet.read()`](docs/phases/parquet-reader.md#first-workflow) for foot
 
 > **User story** As a pipeline maintainer, I want to consume valid rows through familiar SQLAlchemy result methods and see why other rows in my query were rejected.
 
+Check [declared VARCHAR and NUMERIC parameters](docs/phases/sql-reader.md#adapter-specific-types) on selected expressions. Start [dialect-specific types](docs/phases/sql-reader.md#sql-dialects) with PostgreSQL CITEXT and test rejection on SQLite.
+
 - **23A — one ordered result.** Add optional `licanius.sql`. Execute a Core statement once per pass and reuse [CSV's streaming validation](docs/phases/csv-reader.md#shared-streaming-validation) across bounded fetches. Keep the caller's connection and transaction under caller control.
 - **23B — accepted rows.** Use `open_valid(model)` for original rows, mappings and partitions. Publish the full report and skipped count after exhaustion. Check late failures and early close.
 - **23C — installed evidence.** Replay ordered results with a Node cursor, compare both bindings against the shared oracle and measure driver buffering separately. Retain the fixture for Spark. [SQL reader plan](docs/phases/sql-reader.md)
@@ -171,6 +179,8 @@ Use [`lc.parquet.read()`](docs/phases/parquet-reader.md#first-workflow) for foot
 ## 0.24.0 — Spark DataFrames
 
 > **User story** As a Spark developer, I want to validate a batch with the same Licanius model, pass accepted rows to downstream Spark operations and get a report for the complete batch.
+
+Check [Spark integer and Boolean field types](docs/phases/spark-reader.md#adapter-specific-types) with explicit schema nullability independent of row-level null handling.
 
 - **24A — native expressions.** Compile supported rules to PySpark columns. Verify null handling, diagnostic precedence and explicit rejection of unsupported plans before scanning.
 - **24B — DataFrame and report.** Expose `result.frame`, the full report and the skipped count together on entry to `open_valid`. Require a deterministic total order for row details. Keep source rows distributed.
@@ -253,7 +263,7 @@ Track unnumbered proposals in [GitHub enhancement issues](https://github.com/edd
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.records.read_tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.records.read_objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
 - **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow.read` producers, read immutable frames more than once and document their exported Arrow types.
-- **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
+- **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints beyond the [scheduled reader types](docs/READERS.md#adapter-specific-field-types).
 
 ## Planned validation follow-ups
 

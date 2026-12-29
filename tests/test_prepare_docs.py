@@ -77,6 +77,33 @@ def test_planned_reader_examples_share_the_filtered_api(source):
     assert [(group.field, group.count) for group in capped.failure_summary] == [("quantity", 2), ("price_cents", 1)]
 
 
+@pytest.mark.parametrize(
+    ("source", "declarations"),
+    [
+        ("csv", {"QuotedString", "UnquotedString"}),
+        ("parquet", {"Decimal"}),
+        ("sql", {"VarChar", "Numeric", "postgresql.CIText"}),
+        ("spark", {"LongType", "BooleanType"}),
+    ],
+)
+def test_planned_field_examples_use_their_own_model_family(source, declarations):
+    """Cross-check proposed types without importing unreleased adapters."""
+    path = ROOT / "docs/phases" / f"{source}-reader.md"
+    section = path.read_text(encoding="utf-8").split("## Adapter-specific types\n", 1)[1].split("\n## ", 1)[0]
+    code, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+    tree = ast.parse(code, filename=str(path))
+    prefix = f"lc.{source}."
+    models = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    assert models
+    for model in models:
+        assert [ast.unparse(base) for base in model.bases] == [prefix + "Model"]
+    calls = {ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    assert {prefix + name for name in declarations} <= calls
+    shared = (ROOT / "docs/READERS.md").read_text(encoding="utf-8")
+    row, = (line for line in shared.splitlines() if f"(phases/{source}-reader.md#adapter-specific-types)" in line)
+    assert all(f"`{name}`" in row for name in declarations)
+
+
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     destination = tmp_path / "docs-source"
     original_readme = (ROOT / "README.md").read_bytes()

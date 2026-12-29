@@ -69,7 +69,7 @@ Use the same preparation for inspection and execution. `check_support()` returns
 | `summarize=True` | Exact on every supported operation without an embedded decoder | Unsupported in 0.13 | Exact on all three operations |
 | Ordered dataset rules | Unsupported in 0.13 | Unsupported in 0.13 | Strict `validate` and `normalize` |
 
-Use the same operation names for inspection. A non-Arrow schema query to `check_support` or `estimate_workspace` yields an unsupported reason. A bad operation name raises `InvalidOptionError`. A supported request can still fail on the actual source. Missing optional packages raise `ImportError` before acquisition. Reject incompatible adapter protocol versions before invoking a source hook.
+Use the same operation names for inspection. In 0.13 a non-Arrow schema query to `check_support` or `estimate_workspace` yields an unsupported reason. The [planned Parquet reader](phases/parquet-reader.md#22c--footer-and-batch-input) adds a footer check in 0.22. A bad operation name raises `InvalidOptionError`. A supported request can still fail on the actual source. Missing optional packages raise `ImportError` before acquisition. Reject incompatible adapter protocol versions before invoking a source hook.
 
 **Rules and conversions.** Every strict base-model route enforces row and item predicates. Arrow strict routes also enforce ordered dataset rules. Records and JSON return an unsupported result for them in 0.13, and a [follow-up phase](phases/record-dataset-rules.md) adds them. Where ordered rules run, the following applies. Run the same rules on canonical values in records and JSON conversion and normalization, including embedded fields. Use the [released operand domains](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/guide/DATASETS.md). A missing, ambiguous, ill-typed or unsuccessfully converted operand is unavailable. Break adjacency at that row, suppress a dependent predicate or group sum, and disable that key tuple for the rest of the pass when any component is unavailable. Discard its open group, preserve earlier findings and continue independent rules. Preserve the released behavior for decreasing keys, nullable values and representable values that fail ordinary constraints. End each pass independently, including a single record.
 
@@ -79,7 +79,7 @@ Keep the [0.12.2 conversion grammar](https://github.com/eddiethedean/licanius/bl
 
 ### Shared reader API for 0.21 through 0.24
 
-**Planned Python interface.** Choose the source once. Each source module exports `read`, `Reader`, `Settings` and `Model`, following the [columns reader](phases/columns-reader.md#api). All four factories return a reader without starting a scan. Pass a model class, a compiled schema or the result of `load_contract` to the same methods on each reader. Source settings belong to `read`. Validation options belong to the operation.
+**Planned Python interface.** Choose the source once. Each source module exports `read`, `Reader`, `Settings`, `Model` and its [field types](#adapter-specific-field-types), following the [columns reader](phases/columns-reader.md#api). All four factories return a reader without starting a scan. Pass a model class, a compiled schema or the result of `load_contract` to the same methods on each reader. Source settings belong to `read`. Validation options belong to the operation.
 
 | Phase and factory | Consumer inside `with reader.open_valid(Order, ...) as result` | When `result.report` and `result.rows_skipped` become available |
 |---|---|---|
@@ -102,6 +102,22 @@ with reader.open_valid(model, coerce=coerce, options=options) as result:
 - **Validation and output.** `validate` returns the report alone. Filtering preserves accepted source values, even when explicit conversion determines admission. `normalize` returns `(report, output)` atomically, with a list of dictionaries for CSV and SQL and a PyArrow table for Parquet. Invalid or unsupported normalization returns `(report, None)`. Spark 0.24 accepts the same signatures but reports normalization and coercion as unsupported.
 - **Metadata and errors.** Only Parquet adds a separate footer-only `check_schema(model, *, coerce=False, options=None)` among these four readers. Other readers report that operation as unsupported during inspection. For a readable schema mismatch, validation returns the invalid metadata report and filtered entry raises `SchemaMismatchError` carrying that report. During filtering, a row failure contributes to the report and excludes that row. Input, resource and execution failures propagate as exceptions.
 - **Conformance.** For each installed adapter, check signatures, keyword defaults, inferred consumer types and the [four-order fixture](phases/csv-reader.md#reuse-checks). Use the same logical model, cap and summary setting. Compare accepted IDs, skipped rows, issue coordinates, summary groups and truncation against the oracle and an independent validation pass on equivalent input. Compare resources separately. Verify completion, early exit, failed entry and cleanup without closing caller-owned resources.
+
+### Adapter-specific field types
+
+**Planned for 0.21–0.24.** Use `lc.ValidationModel` for a contract shared across sources. Choose the source's `Model` when two identical logical values should be distinguished by their representation. Both forms use the same reader methods, options and reports.
+
+| Model | Added field types | Evidence required |
+|---|---|---|
+| [`lc.csv.Model`](phases/csv-reader.md#adapter-specific-types) | `QuotedString`, `UnquotedString` | Original field quoting in the scanner |
+| [`lc.parquet.Model`](phases/parquet-reader.md#adapter-specific-types) | `Decimal` with `physical_type` | Exact leaf in the file footer |
+| [`lc.sql.Model`](phases/sql-reader.md#adapter-specific-types) | `VarChar`, `Numeric`, `postgresql.CIText` | SQLAlchemy projection and, for dialect types, the connection dialect |
+| [`lc.spark.Model`](phases/spark-reader.md#adapter-specific-types) | `ByteType`, `ShortType`, `IntegerType`, `LongType`, `BooleanType` with `schema_nullable` | Resolved Spark field type and nullability |
+
+- **Declaration.** Export each type from its adapter namespace through standalone and facade imports. Follow the [model family rules](#models-types-and-rules). Preserve shared value constraints, aliases and nullability. Keep specialized parameters through chaining, inheritance and compilation. Reject wrong families and malformed parameters with `SchemaError`. A model using only shared fields requires only their capabilities.
+- **Evidence.** Inspect the required capabilities without touching input. Reject an unsupported route before acquisition using the [operation support rules](#operation-support). When a supported source lacks reliable evidence at binding, raise `UnsupportedInputError`. Never infer a declaration from observed values or silently drop it during conversion.
+- **Findings.** When a bound field fails a source type check, report `physical_type` once for that field at the metadata stage with zero rows examined. Preserve the usual missing, extra and duplicate name findings. Return the report from validation and schema checks, pair it with `None` for supported normalization and raise `SchemaMismatchError` with it on filtered entry. CSV spelling is a per-cell check. A wrong spelling rejects that row and contributes to the usual report even at cap zero.
+- **Exchange and tests.** Preserve existing portable artifacts. Before each phase freezes its API, specify family tags, parameters and version compatibility under [N1](phases/node-parity.md#n1--scope-and-declarations). Require lossless two-way exchange for CSV and Parquet types. Reject export of SQLAlchemy and Spark schema requirements until a lossless mapping is specified. Never export a weaker base type. Test typing, support and workspace inspection, compiled plans, supported round trips, explicit rejections and positive and negative pairs with identical logical values.
 
 ### Filtered read preflight
 
@@ -1422,7 +1438,7 @@ Every conforming reader accepts a plain `lc.ValidationModel` for strict validati
 | `lc.json.Model` | Base declarations and the JSON adapter family. |
 | `lc.records.Model` | Base declarations and the records adapter family. |
 
-Expose the existing adapter capabilities through the new declarations. [Additional adapter rules](phases/adapter-extensions.md) can use these same family checks in a future phase.
+Expose the existing adapter capabilities through the new declarations. Apply these family checks to the [planned reader field types](#adapter-specific-field-types) and [additional proposals](phases/adapter-extensions.md).
 
 Each reader namespace exports its reader classes, settings, model subclass and relevant declarations. Keep package import order irrelevant. Use an immutable family identifier on declarations, checked recursively at compile time even when a specialized type subclasses a base type. Allow one adapter family plus base declarations in a model hierarchy. Reject cross-family inheritance and misplaced constraints. Nested models use the enclosing declaration family. A field with `lc.json.JsonFormat()` can contain a child from the enclosing family or the JSON family. Neutral models and TypedDicts carry both choices through to the first adapter-specific child on each path. Declare the format on the model field if its child requires a JSON family boundary. A reader settings override cannot clear a required boundary. Declare a list decoder on the containing field so it receives the encoded array. Check actual required capabilities when preparing an adapter model that uses only base fields.
 

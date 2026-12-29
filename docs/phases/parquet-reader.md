@@ -64,6 +64,21 @@ Follow the [shared reader API](../READERS.md#shared-reader-api-for-021-through-0
 
 **P2 — Positions and parity.** Select row groups by zero-based index. Reject repeated or out-of-range indices before scanning and visit the selection in file order. Use one zero-based row index across selected rows, including rejected rows. Expose the selected groups on the reader so reports can be traced to the selection. Honor Arrow batch, workspace, conversion and output limits. Compare against independent expectations and `lc.arrow.read` on equivalent decoded values for every supported layout. Include empty groups, uneven batches, selections and boundaries inside a group.
 
+## Adapter-specific types
+
+Use `lc.parquet.Decimal(precision=p, scale=s, physical_type=...)` to require a particular [Parquet DECIMAL storage type](https://parquet.apache.org/docs/file-format/types/logicaltypes/#decimal). Use `lc.Decimal` when only the decoded decimal matters. Follow the [shared type rules](../READERS.md#adapter-specific-field-types).
+
+```python
+import licanius as lc
+
+class Payment(lc.parquet.Model):
+    amount = lc.parquet.Decimal(precision=9, scale=2, physical_type="INT32")
+```
+
+**22C / P1.** Begin with flat DECIMAL leaves and the exact tags `INT32`, `INT64` and `FIXED_LEN_BYTE_ARRAY`. Accept precision 1–9, 1–18 and 1–38 respectively, with scale from zero through precision. Reject invalid combinations at compilation. Bind by exact leaf position. Check the footer annotation, precision, scale and physical tag before decoding. For fixed storage verify sufficient width. Preserve normal Arrow schema checks, decimal constraints and output. A decoded Arrow array alone cannot prove the file representation.
+
+**P1–P4.** Write the same `123.45` as Decimal(9, 2) twice by toggling [PyArrow integer storage](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.write_table.html). Verify the two tags independently. Both files pass the portable model. Only the INT32 file passes `Payment`. Repeat on empty files, wrong scales and precision boundaries. Require the same metadata decision for footer checks, validation, normalization and filtered entry with zero pages decoded on mismatch. Exercise the Node producer with the original footer and reject a bare IPC stream for this declaration.
+
 ## 22D — Accepted batches and reporting
 
 Reuse [CSV's streaming validation state](csv-reader.md#shared-streaming-validation) with Arrow column access. Keep validation columnar. Evaluate each logical row once and use its acceptance decision to filter the projected batch. A per-batch mask is bounded by `batch_size` and charged to managed workspace. Never infer acceptance from sampled errors, retain a file-wide mask, construct Python row dictionaries or rescan to produce the report.

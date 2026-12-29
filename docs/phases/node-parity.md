@@ -56,6 +56,8 @@ Carry these checks forward with every [later phase](../../ROADMAP.md#release-seq
 
 For the [0.21–0.24 reader API](../READERS.md#shared-reader-api-for-021-through-024), compare the same four orders, accepted IDs, skipped counts, diagnostic positions and completion boundaries on each applicable stream. Use `operation: "filter"` in Node support and workspace checks for filtered routes. Keep the existing report operation `validate`. Use the Node records comparison for Spark and verify distributed execution separately in Python.
 
+For [adapter-specific field types](../READERS.md#adapter-specific-field-types), test independent builders and exchanged plans for CSV quoting and Parquet decimal storage. Require a footer-aware producer for the Parquet check. Reject execution from decoded batches alone. Exercise explicit export rejection for SQLAlchemy and Spark schema declarations and retain the portable value controls on both bindings.
+
 Freeze exact host representations and signatures in the relevant phase plan before implementation. An Arrow-only layout does not imply a new JavaScript record representation. Preserve precision, scale, units and timezone labels. Do not round through JavaScript Number or Date when they cannot represent a value exactly. Model unsupported host combinations explicitly. No new conversion grammar, implicit conversion or default-on normalization is authorized here.
 
 ## Field order

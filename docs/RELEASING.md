@@ -105,7 +105,7 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 
 - For 0.15, verify the six Python distributions and three Rust crates together at 0.15.0. Test upgrades from 0.14.0. Run the Python side of 15D with the published 0.14 standalone Arrow adapter and facade against the original 14B archive. Keep the candidate export separate. The npm package follows its own naming and distribution gates.
 - For 0.17–0.20 and 0.22, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
-- For 0.21 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
+- For 0.21 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory and [adapter-specific types](READERS.md#adapter-specific-field-types) from the standalone module and the facade. Check installed type annotations and rejection of unsupported declarations.
 
 ### Local Apple Silicon build for 0.15
 

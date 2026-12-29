@@ -51,6 +51,22 @@ Use `lc.spark.read(source, *, order_by=None)` for a finite DataFrame. Return an 
 - Keep `normalize` callable with the shared signature. In 0.24 it returns `(unsupported_report, None)` with operation `normalize` before execution. There is no separate `check_schema` method. Report-only `validate` and filtered entry share metadata checks.
 - Estimate Licanius-managed driver workspace under the shared budget. Report unknown bounds explicitly. Track checkpoint storage, executor memory and Spark-owned driver buffers separately.
 
+## Adapter-specific types
+
+Require an exact [Spark StructField](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.types.StructField.html) declaration when the input schema itself is part of the contract. Follow the [shared type rules](../READERS.md#adapter-specific-field-types).
+
+```python
+import licanius as lc
+
+class Event(lc.spark.Model):
+    event_id = lc.spark.LongType(schema_nullable=False)
+    active = lc.spark.BooleanType(schema_nullable=True)
+```
+
+**24A.** Add `lc.spark.ByteType`, `ShortType`, `IntegerType`, `LongType` and `BooleanType` for the existing `Int8`, `Int16`, `Int32`, `Int64` and `Bool` domains respectively. Require the keyword-only Boolean `schema_nullable` to match the resolved field's `nullable` flag. Check both type and flag before any checkpoint or data action. The flag describes what the schema allows. Only `.nullable()` permits an actual null in a row. Retain strict mode and the flat 24A support boundary.
+
+**24B–C.** Use two frames with the same non-null values and opposite schema flags for `event_id`. Both pass a portable integer declaration. Only the non-nullable schema passes `Event`. Check an empty frame and a width mismatch with no action or checkpoint. With matching metadata, a null `active` yields `null_not_allowed` and excludes one row. Repeat with `.nullable()` and accept that row. Verify the original schema on `result.frame` and use the portable model for Node records comparisons.
+
 ## 24A — Compile native Spark expressions
 
 - Accept the same model class, compiled schema and portable artifact as SQL. Resolve aliases and bind columns once. Check duplicate, missing and extra names, ambiguous Spark resolution and incompatible physical types at metadata time. Resolve literal dotted or quoted aliases without interpreting them as nested paths. Use the standard metadata outcome and filtered-open exception from [23A](sql-reader.md#23a--bind-and-validate-one-result).

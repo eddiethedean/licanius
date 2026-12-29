@@ -120,6 +120,22 @@ Expect accepted positions 0 and 2 (IDs 1 and 3), four examined rows, two skipped
 
 Strict validation accepts only text-compatible targets: `str` and string constraints. Any other declared type gives `type_mismatch` without `coerce=True`. With `coerce=True`, apply the [0.9 conversion grammar](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/phases/0.9.md) shared with Arrow text, including exact integer, float and Boolean tokens. Use `invalid_token`, `out_of_range` and `precision_loss` exactly as Arrow text does. Temporal and decimal text follow enhancement [#92](https://github.com/eddiethedean/licanius/issues/92). Embedded JSON through `formats` applies to string cells.
 
+## Adapter-specific types
+
+Use `lc.csv.QuotedString()` and `lc.csv.UnquotedString()` when the spelling of a field matters. Both specialize `lc.String`. Keep `str` for either form. The [shared type rules](../READERS.md#adapter-specific-field-types) apply.
+
+```python
+import licanius as lc
+
+class Shipment(lc.csv.Model):
+    code = lc.csv.QuotedString().where(lc.MinLength(1))
+    zone = lc.csv.UnquotedString()
+```
+
+For `code,zone`, accept `"A",B`. Reject `A,"B"` with two field findings and one skipped row. A portable pair of strings accepts both rows. Preserve each field's quote flag across chunk boundaries. A decoded string alone cannot establish how it was written.
+
+**V1–V3 and V7.** Handle document errors, missing cells and explicit nulls first. Nullable nulls bypass the spelling check. For a present non-null cell, a wrong quote flag gives `type_mismatch` before string constraints, even with `coerce=True`. Check decoded text for length and normalize to plain strings. Filtering preserves every accepted byte. Test both bindings with escaped quotes, multiline fields, quoted empty text versus an unquoted null token, and every split of the pair above. At cap zero still reject the second row and count both findings. Use hand-authored quote flags as the oracle.
+
 ## Resources
 
 Reserve the bounded input window, quote-decoding space, field offsets, and diagnostic scratch before the first read or pull. Include the read chunk and record-boundary lookahead in the file window. Account for one row of conversion staging during normalization and a bounded forwarding buffer during filtering. For each route, report managed scratch separately from source bytes, normalized output or consumer-held bytes, pandas memory, and process RSS. The filter's managed reservation must stay fixed as file size grows with the schema, options and chunk limits held fixed.

@@ -76,8 +76,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
 | ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
 | ADR-064 | planning direction | Use the same reader operations across CSV, Parquet, SQL and Spark. |
+| ADR-065 | planning direction | Check source representations through opt-in field types in the four reader phases. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-065 — 2026-12-29 — Source representation checks
+
+Identical values can differ in quoting, Parquet storage, SQL expression declarations or Spark schema nullability. Put [representation checks](READERS.md#adapter-specific-field-types) on the matching adapter model. Preserve the shared reader contract and portable value rules. Check SQL dialect requirements before execution and qualify each dialect independently. Start with [PostgreSQL CITEXT](phases/sql-reader.md#sql-dialects). Keep other dialects as candidates until their mappings and server fixtures are available.
+
+Each phase must prove that it has the source evidence, report mismatches at the appropriate stage and reject unsupported routes or exports explicitly. Implementation and release approval remain pending.
 
 ### ADR-064 — 2026-12-29 — Consistent reader operations for 0.21–0.24
 
