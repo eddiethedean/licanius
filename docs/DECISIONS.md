@@ -72,8 +72,33 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-058 | proposed integrations | Prioritize Standard Schema, worker threads and streams, then framework and database examples. |
 | ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
 | ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
+| ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
+| ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
+| ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-063 — 2026-12-29 — Filtered reads and exact projection
+
+Removing a rejected row can change the result of an adjacent comparison. A filtered pass also needs extra buffers. Use [filtered read preflight](READERS.md#filtered-read-preflight) to reject all dataset rules and plan those buffers before acquiring CSV, Parquet or SQL input. Keep the existing validation report format.
+
+Parquet names can describe both literal and nested fields. Require an exact physical selection after footer binding. Reject ambiguity before decoding pages. The package maintainer will review the shared preflight cases and [P1 and P3 regressions](phases/parquet-reader.md#22c--footer-and-batch-input) in their scheduled phases. Implementation and qualification remain pending.
+
+### ADR-062 — 2026-12-29 — Parquet file reading in 0.22
+
+The original 0.22 scope checked the Arrow Variant extension. A file consumer also needs footer validation, column pruning and a stream of accepted Arrow batches with a report over the full selection.
+
+Schedule the [Parquet reader](phases/parquet-reader.md) in 0.22 using the [shared streaming state](phases/csv-reader.md#shared-streaming-validation). Keep the reader in the Arrow adapter and preserve the 22A–B Variant gates independently of file producer support. This expands the release scope in ADR-059 while retaining the SQL and Spark schedule in ADR-061.
+
+The package maintainer will review P1–P5 under 22C–E and the separate Variant evidence before release. Implementation and qualification remain pending.
+
+### ADR-061 — 2026-12-29 — Share streaming validation across readers
+
+CSV consumers need original bytes and SQLAlchemy consumers need original rows. Both need an exact report over the entire input. Filtering from retained errors would admit invalid rows once the sample fills. Separate per-batch reports would also require reconstructing global positions and diagnostic order.
+
+Use one internal Rust validation state per pass. Each adapter provides field access and emits the original record only after the engine accepts it. Keep parsing, driver access and consumer interfaces in the adapters. Preserve atomic normalization as a separate operation.
+
+The package maintainer will review the [CSV reuse checks](phases/csv-reader.md#shared-streaming-validation) under V2 and V7. Schedule [SQLAlchemy](phases/sql-reader.md) for 0.23 and [Spark](phases/spark-reader.md) for 0.24 after Variant. Spark shares the contract and acceptance fixtures, with native distributed expressions in place of a driver-side row loop. Arrow qualification can still start after 0.22. Implementation and release evidence are pending.
 
 ### ADR-060 — 2026-12-24 — Ordered declarations and portable equivalence
 

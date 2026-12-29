@@ -77,6 +77,33 @@ Keep the [0.12.2 conversion grammar](https://github.com/eddiethedean/licanius/bl
 
 **Arrow.** `coerce=True` requires a nonempty `text_sources` on the reader. A call without `coerce` uses the strict declared types and ignores the mapping, so a reader configured for conversion still serves strict `validate` and `normalize`. An empty mapping, unknown field, incompatible source descriptor or `coerce=True` without a mapping raises `InvalidOptionError` before acquisition. Retain the released flat, unencoded text matrix and row predicates. Nested text conversion, mapped unsupported targets and text conversion with dataset rules are unsupported. Strict execution still supports ordered rules and native nested projection. Strict normalization preserves the declared representation, including supported dictionary and run-end layouts. Reject YearMonthInterval and DayTimeInterval output and any layout the installed PyArrow binding cannot faithfully export before acquisition. Never silently decode, combine chunks or cast to make a table. Arrow validation and metadata checking do not require PyArrow for compatible protocol inputs.
 
+### Filtered read preflight
+
+**Planned from 0.21.** Use `operation="filter"` on the two inspection methods to plan an accepted-row stream. Pass the same model, settings, conversion flag and validation options as the corresponding open call.
+
+```python
+reader = lc.csv.read("orders.csv")
+options = lc.ValidationOptions(max_errors=0, summarize=True)
+support = reader.check_support(Order, operation="filter", coerce=True, options=options)
+estimate = reader.estimate_workspace(Order, operation="filter", coerce=True, options=options)
+```
+
+Inspection and open use one preparation path. Inspection never opens a file, reads a footer, pulls input or executes SQL. It can determine eligibility and known workspace costs before acquisition. Source metadata checks still run at open.
+
+| Filtered operation | Additional checks and managed scratch |
+|---|---|
+| [CSV](phases/csv-reader.md#shared-streaming-validation) `open_valid_csv` | Require `header=True`. Include the bounded forwarding buffer. |
+| [Parquet](phases/parquet-reader.md#22d--accepted-batches-and-reporting) `open_valid_batches` | Include the batch mask and selection scratch. Verify exact column selection once the footer is available. |
+| [SQL](phases/sql-reader.md#23a--bind-and-validate-one-result) `open_valid_result` | Include bounded adapter staging across fetches. Account for driver buffering separately. |
+
+**Row eligibility.** Permit only rules whose outcome depends on the current row. Reject every nonempty `dataset_rules` tuple, including adjacent comparisons and group rules, even with `max_errors=0`. For example, [monotonic validation](guide/DATASETS.md#nulls-and-invalid-values) of `[3, 1, 2]` flags only the middle row. Dropping it leaves `[3, 2]`, which still fails. Preserve supported dataset checks on whole-input operations. Never drop a rule or change its meaning to enable filtering.
+
+**Outcomes.** For a well-formed but unsupported filter request, `check_support` returns `supported=False`, `estimate_workspace` returns the same `UnsupportedReason` as `support.reason`, and open raises `UnsupportedOperationError` before acquisition. Its report has status `unsupported`, zero examined rows, no error count and that same reason. Use feature `filter_dataset_rules` for dataset rules on the three readers above. A reader without a filtered operation reports `filter_unavailable`.
+
+**Budget.** Include validation scratch and all simultaneously live filter buffers. Reserve known requirements before acquisition. Opening with insufficient workspace raises `MemoryBudgetError`. For input-dependent bounds follow the [unknown estimate contract](#operation-support) and check additional reservations before use. Account for producer memory and caller-held output separately.
+
+**Acceptance.** Instrument each source. Verify no access on either inspection, unsupported open or a known one-byte shortfall. Exercise exact fit, unknown bounds, cap zero, supported row predicates and each dataset rule family on compiled and reloaded schemas. Compare the final report with standalone validation on identical input, allowing for different workspace usage. Apply the equivalent checks to the corresponding Node streams.
+
 ### Unified validation reports
 
 **Agreed direction.** Use one immutable `ValidationReport` and one immutable `ValidationIssue` across readers. `validate()` and `check_schema()` return the report directly. `normalize()` pairs it with output only on success, otherwise `None`. A readable Arrow schema that violates the model produces an invalid report. `check_support()` and `estimate_workspace()` keep their own results because neither checks supplied data.
@@ -119,6 +146,8 @@ def failed_schema_check(report: lc.ValidationReport) -> bool:
 **Comparisons.** Use `report.stage == "metadata"` for a string comparison or `report.stage is lc.ValidationStage.METADATA` for an exact member check. Stage describes the whole operation and scope describes one finding. The [distinct values](#equality-across-report-enums) also work with Python value patterns.
 
 **Operation arguments.** For `check_support()` and `estimate_workspace()`, accept `ValidationOperation | Literal["validate", "normalize", "check_schema"]` as the type of `operation=`. Keep `"validate"` as the default. Callers can pass `operation="normalize"`, `operation=lc.ValidationOperation.NORMALIZE` or `operation=report.operation`. Check for the expected enum or an exact string before resolving the member once during preparation. Reject other enums and unknown spellings as invalid options before access to the source. A recognized operation still needs a capability check. Use `lc.ValidationOperation(text)` for a dynamically supplied string.
+
+**Planned inspection extension.** From 0.21, widen the inspection argument type with `Literal["filter"]` for [filtered reads](#filtered-read-preflight). Keep this selector outside the generated report enum and outcome matrix. Filtered reads use `ValidationOperation.VALIDATE` for completed reports, metadata errors and unsupported reasons. Carry the filter selection through preparation so a cached validation plan cannot bypass its checks or buffer reservations.
 
 **Other strings.** Keep input-only choices as `Literal`, including `names=` (`"python"`, `"alias"`), `extra=` and explicit `if_present=` (`"forbid"`, `"ignore"`). Keep adapter identifiers, unsupported feature codes, backend names, workspace categories, interval components and type labels as strings in 0.13. These can vary by implementation or describe a specialized part of a finding. Keep boolean flags such as `valid` and `reusable` unchanged.
 

@@ -54,6 +54,8 @@ Show how to validate a request before running business logic. Use [Fastify’s v
 
 ## PostgreSQL
 
+The 0.19 review concerns an early example. The [0.23 SQL phase](sql-reader.md#23c--installed-evidence-and-handoff) requires a cursor workflow that also forwards accepted records and reports rejected rows, independently of the earlier review.
+
 Use [node-postgres cursors](https://node-postgres.com/apis/cursor) to validate a large ordered query result without collecting every row. Build on the async record path. Ship an example first, with the driver installed only by the example.
 
 - Specify an explicit query order and fetch size. Document [driver type parsing](https://node-postgres.com/features/types) for `int8`, decimal, timestamp, null and binary values. Show strict rejection of mismatched host values and explicitly selected lossless mappings. Never silently narrow an integer or decimal to Number.

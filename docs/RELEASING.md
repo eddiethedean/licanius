@@ -149,6 +149,8 @@ Compare the Apple Silicon hashes in both manifests with `handoff.json` inside th
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
 - In [0.21](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. Verify the [Node CSV gates](phases/csv-reader.md#nodejs-acceptance) in the same release using the existing npm distribution.
+- In [0.22](phases/parquet-reader.md), verify `read_parquet` through the standalone Arrow adapter and facade extra on the supported PyArrow matrix. Record accepted-batch parity on Node and retain the independent Variant checks.
+- In [0.23](phases/sql-reader.md), verify standalone `licanius.sql` and the `sql` extra. In [0.24](phases/spark-reader.md), verify standalone `licanius.spark` and the `spark` extra. Test the base install without either integration. Record the installed Node cursor and portable contract checks alongside the Python results.
 
 ### Merge and tag 0.14.0
 

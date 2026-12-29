@@ -11,7 +11,7 @@ search:
 
 **Goal.** Use one Rust scanner for Python and Node.js. Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
 
-**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together in the Python adapter and the existing npm package. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) to the [Node.js operations](#nodejs-acceptance). The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference or dependency on [Parquet Variant](../../ROADMAP.md#0220--parquet-variant).
+**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together in the Python adapter and the existing npm package. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) to the [Node.js operations](#nodejs-acceptance). The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference or dependency on [Parquet Variant](../../ROADMAP.md#0220--parquet-reader).
 
 **0.13 baseline.** Python callers can pass a `csv.DictReader` to `lc.records.read(...)` and set `coerce=True` on validation or normalization. For pandas, callers can load the whole CSV and derive a row mask from complete Licanius findings in bounded batches. The [research ledger](../RESEARCH.md) records earlier native CSV experiments.
 
@@ -60,6 +60,28 @@ with orders.open_valid_csv(Order, coerce=True) as source:
 - Implement bounded `read(size)` and `readinto(buffer)` for binary consumers. Accept full and `chunksize=` reads through the supported pandas C engine with matching CSV options. Read size may split records or UTF-8 sequences in the outgoing bytes. A positive read returns an empty result only after exhaustion. A zero-length read leaves the scan unchanged. An unbounded `read()` may materialize the remaining filtered bytes in caller output.
 - After the scan reaches EOF, expose `report` for the entire source with operation `validate`, and `rows_skipped` as the number of rejected source records. One rejected record may contribute several findings. Report row indices continue to refer to the original CSV. Before EOF or after early close, both properties are `None`. A completed report remains available after close.
 - Check the header before emitting bytes. An unusable schema header raises `SchemaMismatchError` with its metadata report. Malformed CSV, encoding errors, input limits, and I/O failures raise during the scan. On a late failure, the consumer may already have received earlier accepted bytes. `max_rows` counts examined records, including rejected records. Early close releases the pass without reading the remainder.
+
+## Shared streaming validation
+
+CSV is the first consumer of the internal Rust logic that the [Parquet](parquet-reader.md) and [SQLAlchemy](sql-reader.md) readers will reuse. Keep this boundary inside Licanius under [ADR-061](../DECISIONS.md#adr-061--2026-12-29--share-streaming-validation-across-readers). The CSV release requires no database or SQLAlchemy dependency.
+
+1. **Prepare once per pass.** Use [filtered read preflight](../READERS.md#filtered-read-preflight) with `operation="filter"` for support and workspace inspection. On open, reject all dataset rules and reserve known scratch before opening a path or pulling a chunk. The adapter supplies source metadata and field access. CSV owns quoting, null tokens, record boundaries and original bytes. Parquet supplies decoded Arrow columns and a bounded batch mask. SQL supplies result keys and driver values. Each adapter keeps its native representation.
+2. **Decide once per row.** For eligible models, run the same validation rules for report-only and filtered reads. Record every finding against the original logical row index. Decide acceptance from the complete row before emitting it, independently of the diagnostic cap. Count each rejected row once.
+3. **Accumulate across chunks.** Keep one checked row counter, skipped count, exact issue total, ordered bounded sample and optional summary for the pass. Reuse the engine's diagnostic and summary machinery. Retain no input-sized mask or collection of batch reports. The adapter owns bounded pending output and pauses input when the consumer stops reading.
+4. **Finish once.** Publish the standard validation report and skipped count only on clean exhaustion after pending output drains. Abort on failure or early close, release reservations and discard unfinished totals. A late error cannot recall records already delivered.
+
+### Reuse checks
+
+Under V2, drive the same state with CSV and a test source that supplies typed rows in batches without invoking the CSV parser. Under V7, check accepted positions against the same independent expectations. Use a required integer `order_id` for ordering and required integers with `quantity >= 1` and `price_cents >= 0`. Enable explicit conversion for CSV and use strict integers for the test source.
+
+| Source index | order_id | quantity | price_cents | Expected findings |
+|---|---|---|---|---|
+| 0 | 1 | 2 | 100 | None |
+| 1 | 2 | 0 | -1 | Two `lower_bound` findings in field order |
+| 2 | 3 | 1 | 0 | None |
+| 3 | 4 | 0 | 25 | One `lower_bound` on quantity |
+
+Expect accepted positions 0 and 2, four examined rows, two skipped rows and three issues. With summaries enabled, expect one finding for `price_cents` and two for `quantity`. Repeat with one-row, uneven and single batches, varied byte splits and detail caps of 0, 1 and 3. Compare status, stage, counts, truncation, ordered details and requested summaries against each source's standalone validation. Measure source-specific workspace separately. Exercise these same cases on the Python and Node CSV streams.
 
 ## Parsing rules
 
@@ -120,7 +142,7 @@ Build the independent oracle first. Use Python's `csv` parser with documented se
 
 ### 2. Header binding and validation reports
 
-Bind columns to the model once per pass and validate directly against the parsed fields. Wire the reader into shared settings, preparation, and report construction. Verify strict checking, aliases, supplied headers, and capability checks on equivalent class and supported portable declarations.
+Bind columns to the model once per pass and validate directly against the parsed fields. Run the [reuse checks](#reuse-checks) through both field accessors. Verify strict checking, aliases, supplied headers, and capability checks on equivalent class and supported portable declarations.
 
 **V2 acceptance.** Match the oracle on stage, row count, exact finding count, ordered details, and requested summaries. Cover duplicate, missing, forbidden or extra header names and short and long records at the first, middle and last positions. Assert original zero-based row numbers across chunk splits, caps of 0, 1, 100 and greater than the total, and bounded diagnostics for hostile names. A bad schema header ends validation at metadata. Unsupported plans fail before source acquisition.
 
@@ -132,7 +154,7 @@ Reuse the Arrow text scalar grammar and build final owned Python rows directly f
 
 ### 4. Valid-row stream and pandas interoperability
 
-Add the forward-only binary wrapper over the same scanner. Keep header and accepted record bytes in source order. Expose the complete source report and skipped-row count once the stream reaches EOF.
+Add the forward-only binary wrapper over the same scanner. Keep header and accepted record bytes in source order. Verify the [shared acceptance decisions](#reuse-checks) even after the sample fills. Expose the complete source report and skipped-row count once the stream reaches EOF.
 
 **V7 acceptance.** Match an independent accepted-record oracle for all-valid, all-rejected, sparse and dense inputs, including multiple findings on one rejected row. Check byte equality, short reads, `readinto`, zero-length reads, EOF, and early close. Exercise a malformed header and a late document error. Full and chunked reads through the declared pandas C-engine versions match the reference DataFrames exactly in values, dtypes, index and row and column order.
 
@@ -140,7 +162,7 @@ Add the forward-only binary wrapper over the same scanner. Keep header and accep
 
 Exercise the normal validation, normalization and filter entry points with instrumented sources. Record the file window, conversion staging and filter buffer within managed workspace, and account for retained rows and bytes independently.
 
-**V4 acceptance.** Show exact-fit and one-byte-short workspace reservations before reading, and fixed managed scratch at 100K, 1M and 5M rows at fixed settings. Use an explicit row ceiling and an early rejected record to check normalization scratch at scale after output has been discarded. Verify exactly-once release on EOF, error and early close, path reopening, and one-pass iterator exhaustion. Confirm an incomplete or failed filter pass leaves its final report unavailable. Record producer buffers, retained output, and process RSS separately.
+**V4 acceptance.** Apply the [shared preflight checks](../READERS.md#filtered-read-preflight). Verify that a supplied header sequence permits validation but fails filtered preflight, and that the filter estimate includes forwarding space. Show exact-fit and one-byte-short workspace reservations before reading, and fixed managed scratch at 100K, 1M and 5M rows at fixed settings. Use an explicit row ceiling and an early rejected record to check normalization scratch at scale after output has been discarded. Verify exactly-once release on EOF, error and early close, path reopening, and one-pass iterator exhaustion. Confirm an incomplete or failed filter pass leaves its final report unavailable. Record producer buffers, retained output, and process RSS separately.
 
 ### 6. Installed adapter and documentation
 

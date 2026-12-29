@@ -23,9 +23,11 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 | [0.19 · 19A–C](#0190--composable-dictionary-and-run-end-encoding) | Validate nested dictionary and run-end encodings without expanding them. | Compose encoding builders and compare with an expanded oracle. |
 | [0.20 · 20A–B](#0200--canonical-arrow-extensions) | Validate seven canonical extensions, including tensors. | Exchange extension parameters and verify exact storage checks. |
 | [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Ship the shared scanner with backpressure, cancellation and typed output. |
-| [0.22 · 22A–B](#0220--parquet-variant) | Check unshredded, shredded and mixed Parquet Variant arrays in Arrow. | Exchange all three declarations and rerun the full matrix. |
+| [0.22 · 22A–E](#0220--parquet-reader) | Check a Parquet footer, stream accepted Arrow batches and get one report. Validate all three Variant forms. | Compare accepted rows and reports on decoded batches and qualify Variant independently on both bindings. |
+| [0.23 · 23A–C](#0230--sqlalchemy-reader) | Consume accepted SQLAlchemy rows and get one report over the entire query result. | Replay the CSV acceptance cases on ordered Python and Node cursor results. |
+| [0.24 · 24A–C](#0240--spark-dataframes) | Validate a batch DataFrame in Spark and use accepted rows in a Spark pipeline. | Compare distributed findings and membership with both installed bindings on the same portable contract. |
 
-**Dependencies.** The Arrow work builds from scalar layouts to collections, encodings and extensions in 0.17–0.20. Variant depends on the 0.20 extension checks. CSV uses the reader and conversion work independently. [Final qualification](#full-arrow-type-coverage-before-10) follows 0.22 and requires a separate decision on 1.0.
+**Dependencies.** The Arrow work builds from scalar layouts to collections, encodings and extensions in 0.17–0.20. Variant depends on the 0.20 extension checks. CSV establishes the streaming validation shared by the Parquet reader in 0.22 and SQL in 0.23. Spark in 0.24 reuses the same contract and test cases with distributed execution. [Arrow qualification](#full-arrow-type-coverage-before-10) can start after 0.22 independently. A 1.0 release requires a separate decision.
 
 ## Next work
 
@@ -118,7 +120,7 @@ Build on verified strict validation for the underlying value layouts. Extend dic
 
 > **User story** As an Arrow consumer, I want to catch a malformed extension declaration or a tensor whose dimensions disagree with its values before downstream processing.
 
-Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.22](#0220--parquet-variant).
+Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.22](#0220--parquet-reader).
 
 - **Node.js acceptance.** Declare and round-trip all seven extension identities and their storage parameters. Check missing metadata and invalid shapes independently of embedded JSON decoding.
 - **20A — extension correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies for these seven types with independent positive and negative fixtures. Validate JSON syntax with bounded parser budgets, UUID storage, Bool8 nonzero truth semantics, Opaque external type identity and storage, UTC timestamps and minute offsets. Check tensor shapes and element counts with checked arithmetic, including overflow.
@@ -130,17 +132,43 @@ Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opa
 
 Ship `lc.csv.read()` through standalone `licanius.csv` and the `licanius[csv]` extra. Include CSV in the existing npm package. Keep automatic inference and general DataFrame readers out of scope. Build on the reader lifecycle and shared text conversion rules, and verify parity for portable models supported by CSV. Ship file streaming, atomic normalization and accepted-record output in both bindings. Apply [V1–V7 to the npm package](docs/phases/csv-reader.md#nodejs-acceptance) with Node streams and the shared Rust scanner. Keep the Python file-like and pandas checks. [CSV implementation milestones and acceptance gates](docs/phases/csv-reader.md#implementation-milestones) · [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
+Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reader.md#shared-streaming-validation) can serve other readers. Use [`operation="filter"`](docs/READERS.md#filtered-read-preflight) to check support and workspace before acquisition. All filtered reads reject dataset rules. Under V2 and V7, feed the same Rust validation state from the CSV scanner and a test source of batched rows. Both must identify the same accepted rows and count every finding, even when the caller retains no error details. Hand these cases to the [0.22 Parquet reader](#0220--parquet-reader) and [0.23 SQLAlchemy reader](#0230--sqlalchemy-reader).
+
 The revised 0.21 slot retains the V6 performance targets approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
 
-## 0.22.0 — Parquet Variant
+<a id="0220--parquet-variant"></a>
 
-> **User story** As a lakehouse engineer, I want to check an Arrow Variant array that combines binary and typed values so I can locate malformed or conflicting representations.
+## 0.22.0 — Parquet reader
 
-Extend the 0.20 checks to the canonical [`arrow.parquet.variant` extension](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant). The input is an Arrow array. Reading Parquet files remains a [separate proposal](docs/phases/parquet-reader.md). CSV is independent of Variant.
+> **User story** As a lakehouse engineer, I want to check a Parquet file against my model, consume accepted rows as Arrow batches and see every failure count across the row groups I selected.
+
+Use [`lc.arrow.read_parquet()`](docs/phases/parquet-reader.md#first-workflow) for footer checks, validation, atomic normalization and accepted batches. Reuse the streaming state established in 0.21. Keep the canonical [`arrow.parquet.variant` extension](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant) on its own 22A–B checks so ordinary files need no Variant data.
+
+- **22C — footer and batch input.** Check names and physical types before decoding data pages. Prove the decoder selects exactly the bound leaves or reject ambiguous projections before decoding. Read only selected row groups. Preserve logical row positions across batches. [P1–P2](docs/phases/parquet-reader.md#22c--footer-and-batch-input)
+- **22D — accepted batches.** Stream original accepted values through `open_valid_batches(model)` and expose the complete report and skipped count after exhaustion. Test cancellation and late errors. [P3](docs/phases/parquet-reader.md#22d--accepted-batches-and-reporting)
+- **22E — installed evidence.** Verify PyArrow consumers and Node batch parity, then measure pruning, memory and end-to-end throughput. [P4–P5](docs/phases/parquet-reader.md#22e--installed-evidence)
+
+### Parquet Variant
 
 - **Node.js acceptance.** Build and exchange all three Variant forms and check paths and exact counts on the installed npm package. Rerun the cumulative matrix, including records, columns, JSON and CSV, before final qualification.
 - **22A — Variant correctness.** Cover unshredded, shredded and mixed storage in one release. Validate extension metadata, recursive storage schema, permitted encodings for Variant metadata, encoded metadata and value bytes, and agreement between binary and typed values. Resolve fields by name. Distinguish Arrow null, a present Variant null and an absent shredded field. Compare independent fixtures for primitive mappings, nested arrays and objects, malformed offsets and payloads, and conflicting representations. Verify deterministic logical paths, exact counts, depth and budget boundaries, and distinct outcomes for extension conformance errors and user rule failures.
 - **22B — Variant release evidence.** Verify preservation of metadata and public ingestion for each form on both installed bindings. Compare equivalent logical data across forms and payload sizes. Account separately for decoding scratch, producer and transport memory and any explicit output allocation. Rerun the seven 0.20 extension families alongside Variant and hand the full matrix to final qualification.
+
+## 0.23.0 — SQLAlchemy reader
+
+> **User story** As a pipeline maintainer, I want to consume valid rows through familiar SQLAlchemy result methods and see why other rows in my query were rejected.
+
+- **23A — one ordered result.** Add optional `licanius.sql`. Execute a Core statement once per pass and reuse [CSV's streaming validation](docs/phases/csv-reader.md#shared-streaming-validation) across bounded fetches. Keep the caller's connection and transaction under caller control.
+- **23B — accepted rows.** Use `open_valid_result(model)` for original rows, mappings and partitions. Publish the full report and skipped count after exhaustion. Check late failures and early close.
+- **23C — installed evidence.** Replay ordered results with a Node cursor, compare both bindings against the shared oracle and measure driver buffering separately. Retain the fixture for Spark. [SQL reader plan](docs/phases/sql-reader.md)
+
+## 0.24.0 — Spark DataFrames
+
+> **User story** As a Spark developer, I want to validate a batch with the same Licanius model, pass accepted rows to downstream Spark operations and get a report for the complete batch.
+
+- **24A — native expressions.** Compile supported rules to PySpark columns. Verify null handling, diagnostic precedence and explicit rejection of unsupported plans before scanning.
+- **24B — DataFrame and report.** Derive accepted rows and exact counts from the same stable input. Require a deterministic total order for row details. Keep source rows distributed.
+- **24C — installed evidence.** Compare real Spark runs across partition layouts and retries against independent expectations and Python and Node contract results. Measure summary and ordered execution separately. [Spark reader plan](docs/phases/spark-reader.md)
 
 ## Planning and evidence for remaining phases
 
@@ -158,7 +186,9 @@ Extend the 0.20 checks to the canonical [`arrow.parquet.variant` extension](http
 | 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
 | 0.20 | Check canonical extension metadata and values, including variable-shape tensors. | Valid and malformed extension metadata, shapes and encoded storage for 0.22 and qualification. | Variable-shape tensors to report, varying element counts at fixed row count. |
 | 0.21 | Stream a CSV file to a report, normalized rows or accepted bytes in Python and Node.js. | Independent CSV corpus, matching reports, typed output, accepted bytes and Python pandas integration. | 1M rows from before file open through each result. For accepted bytes require drained EOF, final report and skipped count. Include a slow Node consumer and a separate Python DataFrame measurement. |
-| 0.22 | Validate mixed Parquet Variant arrays through Python and Node. | Equivalent unshredded, shredded and mixed fixtures with independent paths and counts for qualification. | Mixed Variant storage to report on each binding, with single-form controls. |
+| 0.22 | Drain accepted Parquet batches and validate three Variant forms. | CSV orders split across row groups for SQL and Spark. Independent Variant paths and counts for Arrow qualification. | 1M rows from a wide file to drained output and report. Measure mixed Variant storage separately against single-form controls. |
+| 0.23 | Drain a SQLAlchemy result and a Node cursor with rejected rows across fetch boundaries. | Ordered CSV cases, typed values, accepted positions and exact reports for Spark. | 1M ordered rows from query execution through exhaustion. Record first accepted row latency and driver buffering. |
+| 0.24 | Validate a Spark batch and consume the accepted DataFrame. | Repartitioned results and ordered findings checked against the 0.23 corpus and both bindings. | 1M rows through a complete report and accepted output action. Measure ordering and snapshot costs separately. |
 
 ## Universal gates U1–U9 (every phase)
 
@@ -216,7 +246,6 @@ Track unnumbered proposals in [GitHub enhancement issues](https://github.com/edd
 - **[JSON Lines reader](docs/phases/ndjson-reader.md).** Add `lc.json.read_lines()` to the JSON wheel for newline-delimited objects from bytes or one-pass chunks. A malformed line is a row finding, and scratch is bounded by one line.
 - **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.records.read_tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
 - **[Objects reader](docs/phases/objects-reader.md).** Add `lc.records.read_objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
-- **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.arrow.read_parquet()` to the Arrow package as a thin `lc.arrow.Reader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
 - **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow.read` producers, read immutable frames more than once and document their exported Arrow types.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
 
@@ -242,7 +271,7 @@ Define source and physical representations, error paths and counts, managed work
 
 ## Explicitly deferred / research queue
 
-Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet](docs/phases/parquet-reader.md) once that ships, and Avro when a native decoder or a supported Arrow route exists. Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
+Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader after [Parquet in 0.22](docs/phases/parquet-reader.md) ships, and Avro when a native decoder or a supported Arrow route exists. Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution beyond the [0.24 Spark batch reader](#0240--spark-dataframes), implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
 
 ## Earlier phase plans
 
