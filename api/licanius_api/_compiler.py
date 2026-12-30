@@ -17,7 +17,7 @@ from ._types import (
     Binary,
     Bool,
     Component,
-    Dictionary,
+    Dictionary, EncodingChain,
     Eq,
     ExactByteLength,
     ExactLength,
@@ -119,7 +119,7 @@ def _bound_items(
             raise SchemaError("FixedSizeList must annotate a list")
         elif type(item) is layouts.MapOptions and get_origin(annotation) is not layouts.Map:
             raise SchemaError("MapOptions must annotate an Arrow map")
-        elif type(item) not in (FixedSizeBinary, Component, *layouts.PARAMETERS) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) not in (FixedSizeBinary, Component, *layouts.PARAMETERS) and not is_marker(item) and type(item) is not EncodingChain and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -375,6 +375,14 @@ def compile_model(
     return description
 
 
+def composed_storage(primitive: object, metadata: list[object]) -> bool:
+    return any(type(m) is EncodingChain for m in metadata) or (
+        any(_is_arrow_storage(m) for m in metadata)
+        and primitive not in (int, float, bool, Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64,
+                              Float32, Float64, Bool)
+    )
+
+
 def describe_model(
     model: type, model_fields: _WireFields, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
@@ -387,7 +395,7 @@ def describe_model(
     for _, annotation in resolved.values():
         primitive, _nullable, _metadata = _bound_items(annotation)
         origin = get_origin(primitive)
-        if origin in (list, *layouts.LAYOUTS) or (
+        if composed_storage(primitive, _metadata) or origin in (list, *layouts.LAYOUTS) or (
             isinstance(primitive, type)
             and (issubclass(primitive, base) or _is_typed_dict(primitive))
         ):
@@ -452,17 +460,23 @@ class _NestedCompiler:
     def __init__(self, model_fields: _WireFields):
         self.model_fields = model_fields
         self.nodes = 0
+        self.expanded_nodes = 0
+        self.encoded = False
         self.active: set[int] = set()
-        self.memo: dict[int, StructNode] = {}
+        self.memo: dict[int, tuple[StructNode, int]] = {}
         self.leaf_fields: list[FieldDeclaration] = []
         self.leaf_storage: list[None] = []
         self.leaf_rules: list[_ScalarRules | None] = []
         self.leaf_exact: list[ExactDeclaration | None] = []
         self.remaining = BUDGET
 
-    def _charge_node(self, depth: int, count: int = 1) -> None:
-        self.nodes += count
-        if self.nodes > self.MAX_NODES:
+    def _charge_node(self, depth: int, count: int = 1, *, shared: bool = False) -> None:
+        # Legacy plain models can share a definition. Composed storage must
+        # fit the expanded descriptor budget at every physical use site.
+        if not shared:
+            self.nodes += count
+        self.expanded_nodes += count
+        if self.nodes > self.MAX_NODES or (self.encoded and self.expanded_nodes > self.MAX_NODES):
             raise SchemaError(f"nested schema exceeds the {self.MAX_NODES}-node limit")
         if depth > self.MAX_DEPTH:
             raise SchemaError(f"nested schema exceeds the {self.MAX_DEPTH}-level depth limit")
@@ -489,7 +503,10 @@ class _NestedCompiler:
         if identity in self.active:
             raise SchemaError("recursive nested schema declarations are not supported")
         if identity in self.memo:
-            return self.memo[identity]
+            cached, size = self.memo[identity]
+            self._charge_node(depth, size, shared=True)
+            return cached
+        start = self.expanded_nodes
         self._charge_node(depth)
         is_typed_dict = _is_typed_dict(model)
         fields = (
@@ -517,7 +534,7 @@ class _NestedCompiler:
         if not output:
             raise SchemaError("nested models must declare at least one supported field")
         result: StructNode = ("struct", tuple(output))
-        self.memo[identity] = result
+        self.memo[identity] = result, self.expanded_nodes - start
         # The root descriptor carries nullable=False because the public row
         # API itself requires a record. Nested uses wrap this node at the use site.
         return result
@@ -526,8 +543,6 @@ class _NestedCompiler:
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
     ) -> NullableNode:
         self._charge_node(parent_depth)
-        if any(_is_arrow_storage(item) for item in metadata):
-            raise SchemaError("nested Arrow scalar storage must be unencoded")
         for python_type, descriptor in _PYTHON_TYPE_ALIASES:
             if primitive is python_type:
                 primitive = descriptor
@@ -561,6 +576,17 @@ class _NestedCompiler:
     ) -> NullableNode:
         origin = get_origin(primitive)
         args = get_args(primitive)
+        storage = [m for m in metadata if _is_arrow_storage(m) or isinstance(m, EncodingChain)]
+        if storage:
+            if len(storage) != 1:
+                raise SchemaError("expected one Arrow storage declaration")
+            marker = storage[0]
+            layers = marker.layers if isinstance(marker, EncodingChain) else (marker,)
+            self.encoded = True
+            self._charge_node(parent_depth, count=len(layers))
+            encoded = tuple(_arrow_storage("nested", [layer]) for layer in layers)
+            inner = self.annotation_node(primitive, nullable, [m for m in metadata if m is not marker], parent_depth)
+            return ("nullable", nullable, inner[2], encoded)
         if any(isinstance(m, layouts.Variant) for m in metadata):
             raise SchemaError("Variant requires an immediate union child")
         if origin in layouts.UNIONS:

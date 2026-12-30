@@ -56,7 +56,7 @@ def test_arrow_storage_matches_supported_widths_and_scalar_domains(width, storag
         width is not lc.Bool if storage is arrow.Dictionary
         else width in (lc.Int16, lc.Int32, lc.Int64)
     )
-    if width_valid and base in (lc.Int64, lc.Bool):
+    if width_valid:
         assert Encoded.compile().fields == ("value",)
     else:
         with pytest.raises(lc.SchemaError):

@@ -70,15 +70,35 @@ impl DescriptorParser {
             .to_str()
             .map_err(|_| schema_error("invalid nested schema tag"))?;
         if tag == "nullable" {
-            if !allow_nullable || tuple.len() != 3 {
+            if !allow_nullable || !matches!(tuple.len(), 3 | 4) {
                 return Err(schema_error("invalid nested nullable wrapper"));
             }
             let nullable = tuple
                 .get_item(1)?
                 .extract::<bool>()
                 .map_err(|_| schema_error("invalid nested nullability flag"))?;
-            let inner = self.parse(&tuple.get_item(2)?, depth, descriptor_depth + 1, false)?;
-            return Ok(Arc::new(Node::Nullable { nullable, inner }));
+            let storage = if tuple.len() == 4 {
+                let raw = tuple.get_item(3)?;
+                let layers = raw.cast_exact::<PyTuple>()?;
+                if !(1..=32).contains(&layers.len()) {
+                    return Err(schema_error("invalid layer count"));
+                }
+                self.charge(layers.len())?;
+                crate::declarations::decode_storage(Some(raw.extract()?))?
+            } else {
+                Vec::new()
+            };
+            let inner = self.parse(
+                &tuple.get_item(2)?,
+                depth,
+                descriptor_depth + 1 + storage.len(),
+                false,
+            )?;
+            return Ok(Arc::new(Node::Nullable {
+                nullable,
+                inner,
+                storage: storage.into_boxed_slice(),
+            }));
         }
         let identity = value.as_ptr().addr();
         if let Some(node) = self.definitions.get(&identity) {

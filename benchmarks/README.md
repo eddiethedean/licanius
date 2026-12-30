@@ -6,6 +6,33 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Phase 0.19 encoded Arrow validation
+
+Run [the paired workload](run_phase_19.py) from a directory containing an installed npm package and a Python environment with the matching wheels and PyArrow. Set `repo` to the source checkout. Use separate installations for the baseline and development builds.
+
+```bash
+for round in 1 2 3; do
+  for layout in dictionary runs plain listview; do
+    python "$repo/benchmarks/run_phase_19.py" "$layout" >> "controls-$round.jsonl"
+  done
+done
+```
+
+Run the new layouts on the development build alone.
+
+```bash
+for round in 1 2 3; do
+  for rows in 100000 1000000 5000000; do
+    python "$repo/benchmarks/run_phase_19.py" orders --rows "$rows" >> "orders-$round.jsonl"
+  done
+  for cardinality in 16 100000; do
+    python "$repo/benchmarks/run_phase_19.py" "$cardinality" >> "text-$round.jsonl"
+  done
+done
+```
+
+Each invocation checks the full retained prefix, count, stage, status and truncation for both bindings. Compare identical contract and IPC hashes. Exclude the first two calls per process and retain the five timed calls. The [local samples](../docs/benchmark-results/phase-0.19-local.json) include two warmups in each seven-element array. For the separate RSS probe, an external psutil process sampled each child approximately every millisecond from a ready signal after input and plan preparation through process exit after 100 repeated validations. Short peaks may be missed. See [the remaining qualification work](../docs/phases/0.19.md#implementation-status).
+
 ## Phase 0.15 Python records and JSON
 
 Run [the reader comparison](run_phase_15_readers.py) from the repository root. These commands use the public 0.14.0 baseline and build the measured 0.15.0 revision locally. Use CPython 3.11.15 and Rust 1.96.0 to match the [recorded run](../docs/BENCHMARKS.md#python-0150-records-and-json). Run on an idle machine with the `benchmark_run` directory created above.

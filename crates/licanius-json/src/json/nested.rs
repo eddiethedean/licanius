@@ -529,7 +529,10 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         location: Location,
     ) -> Result<Option<O::Value>, JsonError<O::Error>> {
         self.reader.checkpoint()?;
-        if let Node::Nullable { nullable, inner } = node {
+        if let Node::Nullable {
+            nullable, inner, ..
+        } = node
+        {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
                 if *nullable {

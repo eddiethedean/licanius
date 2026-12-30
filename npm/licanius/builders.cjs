@@ -198,6 +198,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   // Expand shared descriptors by value. Charge fields and rule payloads
   // before serializing the complete tree, including every repeated use.
   function encode(root, name, extra, limits, family, predicates, datasetRules) {
+    if (root.rules.length) invalid('Root structs cannot carry storage rules');
     let fields = 0, positions = 0;
     let remaining = limits.maxArtifactBytes;
     function charge(size) {
@@ -302,7 +303,18 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       schema.validateRecords = (input, options) => schema.compile().validateRecords(input, options);
       schema.validateJson = (input, options) => schema.compile().validateJson(input, options);
     }
-    if (scalar && !string && !binary && !state.exact && kind !== 'float16') {
+    {
+      schema.encodingChain = input => {
+        const layers = sequence(input, 32, pair => {
+          const [kind, name] = sequence(pair, 2, text);
+          if (!name || !['run_end', 'dictionary'].includes(kind)) invalid('Invalid encoding layer');
+          return { kind, [kind === 'dictionary' ? 'index_type' : 'run_end_type']: {kind: 'physical_type', name} };
+        });
+        if (layers.length < 2) invalid('Expected at least two storage layers');
+        const marker = {kind: 'encoding_chain', layers};
+        return build({...state, arrow: true, rules: [marker, ...rules],
+          ruleBytes: ruleBytes + Buffer.byteLength(JSON.stringify(marker))});
+      };
       for (const [method, encoding, property] of [
         ['dictionary', 'dictionary', 'index_type'], ['runEnd', 'run_end', 'run_end_type'],
       ]) {

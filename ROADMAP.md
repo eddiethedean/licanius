@@ -9,6 +9,8 @@ search:
 
 **Published · [0.17.0](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0)** — Python and Node.js validate five additional Arrow layouts and support explicit conversion from text views. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
+**[0.19.0 release guide](docs/releases/0.19.0.md)** — Validate dictionary text and encoded collections. [Publication status](docs/releases/0.19.0.md#publication)
+
 **[0.18.0 release guide](docs/releases/0.18.0.md)** — Validate overlapping list ranges, maps and unions on both bindings. [Publication status](docs/releases/0.18.0.md#publication)
 
 ## Release sequence
@@ -31,7 +33,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Track [0.18 release qualification](docs/phases/0.18.md#18b--installed-evidence) against the [release record](docs/releases/0.18.0.md). The next proposed phase covers [composable dictionary and run-end encoding](#0190--composable-dictionary-and-run-end-encoding).
+Track [0.19 qualification](docs/phases/0.19.md#19b--installed-evidence) against the [release record](docs/releases/0.19.0.md). The maintainer deferred adjacent dictionaries on Node to [0.20](#0200--canonical-arrow-extensions). Other [transport checks](docs/phases/0.19.md#transport-observations) remain open.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -107,14 +109,14 @@ Follow the [0.18 phase plan](docs/phases/0.18.md) and its [declarations and exch
 
 > **User story** As a data engineer handling dictionary- and run-end-encoded Arrow data, I want to validate each logical occurrence directly from the encoded buffers so I can get exact counts and paths while keeping the data compressed.
 
-Build on verified strict validation for the underlying value layouts. Extend dictionary and run-end validation from the released scalar subset to the available built-in value types and nesting combinations permitted by each covered Arrow transport. Phases 0.20 and 0.22 cover permitted combinations involving their respective extension types. Decoded output is outside 0.19.
+Start with the [shared quantity lists](docs/phases/0.19.md#first-workflow) and [proposed declarations](docs/phases/0.19.md#declarations-and-exchange). Extend dictionary and run-end validation from the released scalar subset to the available built-in value types and nesting combinations permitted by each covered Arrow transport. Phases 0.20 and 0.22 cover permitted combinations involving their respective extension types. Decoded output is outside 0.19.
 
 - Apply underlying rules at each logical occurrence. Preserve global counts and paths through null indices, referenced nulls, null runs, clipped slices, and shared nested values. Use checked counters, bounded scratch, and borrowed buffers without expanding the input.
 - **Node.js acceptance.** Compose encodings with supported child builders and retain exact index and run-end widths through export. Exercise predicates, summaries and group closure across eligible IPC batches.
-- **19A — correctness.** Compare small fixtures with an independently expanded oracle. Cover front and tail slices, nested encodings, unused dictionary entries, repeated keys, dictionary changes across batches, and runs spanning many logical rows. Verify bounded failures for invalid metadata, count overflow, and late structural errors.
+- **[19A — correctness](docs/phases/0.19.md#19a--strict-validation).** Compare small fixtures with an independently expanded oracle. Cover front and tail slices, nested encodings, unused dictionary entries, repeated keys, dictionary changes across batches, and runs spanning many logical rows. Prove [runs with zero logical visits](docs/phases/0.19.md#runs-with-zero-logical-visits) take bounded work as run length grows. Verify bounded failures for invalid metadata, count overflow, and late structural errors.
 - **Encoding example.** A dictionary with values `[2, 0]` and indices `[0, 1, 1]` and runs ending at `[1, 3]` with values `[2, 0]` both represent `[2, 0, 0]`. With `Gt(0)` each must report rows 1 and 2 in that order. At cap zero both still count two failures.
-- **19B — release evidence.** Exercise each permitted composition class through a public installed route on each binding. Record C Data and IPC restrictions separately. Stress large logical-to-physical ratios and measure managed scratch, physical input size, and logical throughput independently.
-- **19C — dictionary text.** Verify strict validation of declared UTF-8 dictionaries against a flat-text oracle. Cover unreachable entries, invalid indexes, null keys and values, and dictionary replacement across batches. Benchmark low and high cardinalities with exact ordered findings, borrowed buffers and checked cache capacity where a cache is used. [Dictionary-encoded text](https://github.com/eddiethedean/licanius/issues/77)
+- **[19B — release evidence](docs/phases/0.19.md#19b--installed-evidence).** Exercise each permitted composition class through a public installed route on each binding. Record C Data and IPC restrictions separately. Stress large logical-to-physical ratios and measure managed scratch, physical input size, and logical throughput independently.
+- **[19C — dictionary text](docs/phases/0.19.md#19c--dictionary-text).** Verify strict validation of declared UTF-8 dictionaries against a flat-text oracle. Cover unreachable entries, invalid indexes, null keys and values, and dictionary replacement across batches. Benchmark low and high cardinalities with exact ordered findings, borrowed buffers and checked cache capacity where a cache is used. [Dictionary-encoded text](https://github.com/eddiethedean/licanius/issues/77)
 
 ## 0.20.0 — canonical Arrow extensions
 
@@ -123,6 +125,7 @@ Build on verified strict validation for the underlying value layouts. Extend dic
 Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.22](#0220--parquet-reader).
 
 - **Node.js acceptance.** Declare and round-trip all seven extension identities and their storage parameters. Check missing metadata and invalid shapes independently of embedded JSON decoding.
+- **Adjacent dictionaries on Node.** Provide a lossless public route for the [0.19 deferral](docs/phases/0.19.md#transport-observations). Preserve both key widths, nulls, references and the original field structure. Replay the Python C Data fixtures and compare ordered findings.
 - **20A — extension correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies for these seven types with independent positive and negative fixtures. Validate JSON syntax with bounded parser budgets, UUID storage, Bool8 nonzero truth semantics, Opaque external type identity and storage, UTC timestamps and minute offsets. Check tensor shapes and element counts with checked arithmetic, including overflow.
 - **20B — extension release evidence.** Verify metadata survives each designated ingestion route on both installed bindings. Benchmark variable-shape tensors with valid and inconsistent shapes and record JSON parser controls. Measure parser and tensor scratch separately from producer buffers and any explicit output allocation. Retain these cases for the complete extension regression suite in 0.22.
 
@@ -183,7 +186,7 @@ Use [`lc.arrow.read_parquet()`](docs/phases/parquet-reader.md#first-workflow) fo
 | 0.16 | Author and exchange one order model, then validate and normalize equivalent records, columns, JSON and Arrow. | Frozen 0.15 fixtures, matched reports and typed offset-based outputs for 0.17. | Separate report-only scans, [normalization with explicit limits](docs/phases/0.16.md#benchmark-limits) and default-limit failures. Use 0.15 controls for existing routes. |
 | 0.17 | Validate all five layouts and explicitly convert text views. | [Six-row order fixture](docs/phases/0.17.md#first-workflow), offset controls, scalar boundaries and malformed references. | [1M text views](docs/phases/0.17.md#measurements-and-handoff) from original input to report with 1,000 length failures. |
 | 0.18 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | [1M overlapping ListView rows](docs/phases/0.18.md#measurements-and-handoff) with 2M logical visits. Record physical slots and bytes separately. |
-| 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
+| 0.19 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | [1M orders in 1,000 runs](docs/phases/0.19.md#measurements-and-handoff) with 2M item visits and 100,000 findings. |
 | 0.20 | Check canonical extension metadata and values, including variable-shape tensors. | Valid and malformed extension metadata, shapes and encoded storage for 0.22 and qualification. | Variable-shape tensors to report, varying element counts at fixed row count. |
 | 0.21 | Stream a CSV file to a report, normalized rows or accepted bytes in Python and Node.js. | Independent CSV corpus, matching reports, typed output, accepted bytes and Python pandas integration. | 1M rows from before file open through each result. For accepted bytes require drained EOF, final report and skipped count. Include a slow Node consumer and a separate Python DataFrame measurement. |
 | 0.22 | Drain accepted Parquet batches and validate three Variant forms. | CSV orders split across row groups for SQL and Spark. Independent Variant paths and counts for Arrow qualification. | 1M rows from a wide file to drained output and report. Measure mixed Variant storage separately against single-form controls. |

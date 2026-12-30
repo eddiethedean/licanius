@@ -485,20 +485,28 @@ def _settings_key(settings: object) -> object:
 
 
 @lru_cache(maxsize=64)
-def _arrow_only_path(root: StructBinding) -> tuple[str, ...] | None:
+def _arrow_only_path(root: StructBinding, nested: bool = False) -> tuple[str, ...] | None:
     from ._compiler import _bound_items
+    from ._compiler import composed_storage, _is_arrow_storage
     from ._types import BinaryView, FixedSizeBinary, Float16, Null
 
+    nested = nested or any(f.node.item or f.node.struct for f in root.active)
     for field in root.active:
         node = field.node
         while True:
+            primitive, _, markers = _bound_items(node.annotation, typed_dict_required=True if root.typed_dict else None)
+            if composed_storage(primitive, markers) or (
+                nested
+                and any(_is_arrow_storage(m) for m in markers)
+            ):
+                return (field.name,)
             if node.layout is not None:
                 return (field.name,)
             if node.item is None:
                 break
             node = node.item
         if node.struct is not None:
-            child = _arrow_only_path(node.struct)
+            child = _arrow_only_path(node.struct, True)
             if child:
                 return (field.name, *child)
         else:

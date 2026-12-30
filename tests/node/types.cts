@@ -96,8 +96,12 @@ views.estimateWorkspace('ipc', { operation: 'normalize', textSources: { f: 'Utf8
 views.checkSupport('ipc', { operation: 'validate', names: 'alias' });
 // @ts-expect-error not a text source
 views.checkSupport('ipc', { textSources: { f: 'BinaryView' } });
-// @ts-expect-error Float16 is unencoded
 lc.float16().dictionary('int8');
+lc.string().encodingChain([['run_end', 'int32'], ['dictionary', 'int8']]);
+// @ts-expect-error run ends are signed
+lc.list(lc.int32()).runEnd('uint32');
+// @ts-expect-error a single marker does not form a chain
+lc.string().encodingChain([['dictionary', 'int8']]);
 // @ts-expect-error Null fields have no value rules
 lc.nullType().eq(null);
 // @ts-expect-error nullable fields remain required

@@ -43,6 +43,8 @@ struct DictionaryField {
     field: Arc<Field>,
     // Skipped dictionaries need a length for index checks without materialization.
     len: Option<usize>,
+    // Map keys must resolve through dictionaries even under projection.
+    key_values: Option<ArrayRef>,
 }
 
 struct Frame<'a> {
@@ -104,6 +106,35 @@ fn next_frame<'a>(bytes: &'a Buffer, offset: &mut usize) -> Result<Option<Frame<
         body,
         metadata_bytes: metadata,
     }))
+}
+
+#[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+fn uses_dictionary(field: &Field, id: i64, keys_only: bool) -> bool {
+    fn nested(ty: &DataType, id: i64, keys_only: bool) -> bool {
+        use DataType::*;
+        match ty {
+            Struct(fields) => fields.iter().any(|f| uses_dictionary(f, id, keys_only)),
+            Union(fields, _) => fields
+                .iter()
+                .any(|(_, f)| uses_dictionary(f, id, keys_only)),
+            Map(entries, _) if keys_only => {
+                let Struct(pair) = entries.data_type() else {
+                    return false;
+                };
+                uses_dictionary(&pair[0], id, false) || uses_dictionary(&pair[1], id, true)
+            }
+            Map(f, _)
+            | List(f)
+            | LargeList(f)
+            | ListView(f)
+            | LargeListView(f)
+            | FixedSizeList(f, _)
+            | RunEndEncoded(_, f) => uses_dictionary(f, id, keys_only),
+            Dictionary(_, v) => nested(v, id, keys_only),
+            _ => false,
+        }
+    }
+    (!keys_only && field.dict_id() == Some(id)) || nested(field.data_type(), id, keys_only)
 }
 
 impl Stream {
@@ -240,14 +271,13 @@ impl Stream {
             } else {
                 self.fields.fields().as_ref()
             };
-            // Only flat dictionary columns are executable. A dictionary
-            // referenced solely by skipped columns needs no materialization.
-            #[expect(deprecated, reason = "match IPC dictionary ids before projection")]
+            // Retain dependencies of selected columns and of discarded map
+            // keys. Their logical nullability depends on dictionary values.
             let skip_dictionary = dictionary.is_some_and(|dictionary| {
                 projection.is_some_and(|indices| {
-                    !indices
-                        .iter()
-                        .any(|&i| self.fields.field(i).dict_id() == Some(dictionary.id()))
+                    !self.fields.fields().iter().enumerate().any(|(i, field)| {
+                        uses_dictionary(field, dictionary.id(), indices.binary_search(&i).is_err())
+                    })
                 })
             });
             let has_views = batch
@@ -270,12 +300,27 @@ impl Stream {
             } else {
                 0
             };
+            let retained = self
+                .dictionary_bytes
+                .values()
+                .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
+            let base = checked_sum(scan_reservation, self.metadata_bytes)?;
+            let mut decoder = DecoderBody {
+                dictionary: dictionary.is_some(),
+                budget: self.options.memory_budget,
+                reserved: checked_sum(
+                    checked_sum(base, retained)?,
+                    checked_sum(frame.metadata_bytes, view_bytes)?,
+                )?,
+                copy: None,
+            };
             let (alignment, descriptors) = check_batch(
                 batch,
                 &frame.body,
                 layout,
                 has_views.then_some(&mut rewrite),
                 Some(&self.dictionary_fields),
+                Some(&mut decoder),
                 |index| {
                     if dictionary.is_some() {
                         skip_dictionary
@@ -286,14 +331,12 @@ impl Stream {
             )?;
             let temp = checked_sum(frame.metadata_bytes, descriptors)?;
             let temp = checked_sum(temp, view_bytes)?;
+            let temp = checked_sum(temp, decoder.copy.as_ref().map_or(0, Vec::len))?;
+            let body = decoder.copy.map(Buffer::from_vec).unwrap_or(frame.body);
             let required = checked_sum(checked_sum(scan_reservation, self.metadata_bytes)?, temp)?;
             reserve(required, self.options.memory_budget)?;
             self.peak_managed_bytes = self.peak_managed_bytes.max(required);
             self.batch_managed_bytes = required;
-            let retained = self
-                .dictionary_bytes
-                .values()
-                .try_fold(0usize, |sum, &bytes| checked_sum(sum, bytes))?;
             let mut peak = checked_sum(retained, checked_sum(temp, alignment)?)?;
             if let Some(dictionary) = dictionary {
                 // check_batch has rejected a negative length.
@@ -321,25 +364,38 @@ impl Stream {
                     .copied()
                     .unwrap_or(0);
                 let next = if dictionary.isDelta() {
-                    checked_sum(old, frame.body.len())?
+                    checked_sum(old, body.len())?
                 } else {
-                    frame.body.len()
+                    body.len()
                 };
                 let dictionaries = checked_sum(retained - old, next)?;
                 if dictionaries > self.options.max_ipc_bytes {
                     return Err(limit("maxIpcBytes", self.options.max_ipc_bytes));
                 }
                 peak = checked_sum(peak, next)?;
+                let live = checked_sum(
+                    required,
+                    checked_sum(checked_sum(retained, next)?, alignment)?,
+                )?;
+                reserve(live, self.options.memory_budget)?;
+                self.peak_managed_bytes = self.peak_managed_bytes.max(live);
                 reader::read_dictionary(
-                    &frame.body,
+                    &body,
                     dictionary,
                     &self.decode_schema,
                     &mut self.dictionaries,
                     &MetadataVersion::V5,
                 )
                 .map_err(|_| input("invalid IPC dictionary data"))?;
+                state.key_values = self.dictionaries.get(&dictionary.id()).cloned();
                 self.dictionary_bytes.insert(dictionary.id(), next);
             } else {
+                if retained != 0 {
+                    let live = checked_sum(required, checked_sum(retained, alignment)?)?;
+                    reserve(live, self.options.memory_budget)?;
+                    self.peak_managed_bytes = self.peak_managed_bytes.max(live);
+                    self.batch_managed_bytes = live;
+                }
                 let mut builder;
                 let batch = if has_views {
                     builder = flatbuffers::FlatBufferBuilder::new();
@@ -348,7 +404,7 @@ impl Stream {
                     batch
                 };
                 let decoded = reader::read_record_batch(
-                    &frame.body,
+                    &body,
                     batch,
                     Arc::clone(&self.decode_schema),
                     &self.dictionaries,
@@ -376,9 +432,15 @@ impl Stream {
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
             if let Some(batch) = frame.message.header_as_record_batch() {
-                check_batch(batch, &frame.body, self.fields.fields(), None, None, |_| {
-                    false
-                })?;
+                check_batch(
+                    batch,
+                    &frame.body,
+                    self.fields.fields(),
+                    None,
+                    None,
+                    None,
+                    |_| false,
+                )?;
                 batches += 1;
                 if batches > self.options.max_batches {
                     return Err(limit("maxBatches", self.options.max_batches));
@@ -393,6 +455,7 @@ impl Stream {
                         .ok_or_else(|| input("missing dictionary batch metadata"))?,
                     &frame.body,
                     std::slice::from_ref(&field.field),
+                    None,
                     None,
                     None,
                     |_| false,
@@ -686,6 +749,7 @@ fn decode_field(
         let value = DictionaryField {
             field: Arc::new(Field::new("", data_type.clone(), true)),
             len: None,
+            key_values: None,
         };
         if let Some(previous) = dictionary_fields.insert(dictionary.id(), value)
             && previous.field.data_type() != &data_type
@@ -711,20 +775,30 @@ fn decode_field(
     Ok(field.with_metadata(metadata))
 }
 
-// Even projected-out fields consume descriptors in arrow-rs. Rewrite their
-// nested views too, preserving required child declarations (map keys, run ends).
-fn decoder_field(field: &Field, executable: bool) -> Field {
-    let skipped = |child: &Field| Arc::new(decoder_field(child, false));
-    let data_type = match field.data_type() {
-        DataType::BinaryView | DataType::Utf8View => DataType::FixedSizeBinary(16),
-        DataType::List(item) => DataType::List(Arc::new(decoder_field(item, executable))),
-        DataType::LargeList(item) => DataType::LargeList(Arc::new(decoder_field(item, executable))),
-        DataType::FixedSizeList(item, size) => {
-            DataType::FixedSizeList(Arc::new(decoder_field(item, executable)), *size)
+// Source nullability belongs to schema matching. Allow actual null slots
+// through to the logical rules, except for map entries, keys and run ends.
+fn decoder_field(field: &Field, rewrite_views: bool) -> Field {
+    field
+        .clone()
+        .with_data_type(decoder_type(field.data_type(), rewrite_views))
+        .with_nullable(true)
+}
+
+fn decoder_type(kind: &DataType, rewrite_views: bool) -> DataType {
+    match kind {
+        DataType::BinaryView | DataType::Utf8View if rewrite_views => DataType::FixedSizeBinary(16),
+        DataType::List(item) => DataType::List(Arc::new(decoder_field(item, rewrite_views))),
+        DataType::LargeList(item) => {
+            DataType::LargeList(Arc::new(decoder_field(item, rewrite_views)))
         }
-        DataType::ListView(item) => DataType::ListView(Arc::new(decoder_field(item, executable))),
+        DataType::FixedSizeList(item, size) => {
+            DataType::FixedSizeList(Arc::new(decoder_field(item, rewrite_views)), *size)
+        }
+        DataType::ListView(item) => {
+            DataType::ListView(Arc::new(decoder_field(item, rewrite_views)))
+        }
         DataType::LargeListView(item) => {
-            DataType::LargeListView(Arc::new(decoder_field(item, executable)))
+            DataType::LargeListView(Arc::new(decoder_field(item, rewrite_views)))
         }
         DataType::Map(entries, sorted) => {
             // decode_field established the pair shape. Only the entries and
@@ -732,8 +806,8 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
             let DataType::Struct(pair) = entries.data_type() else {
                 unreachable!("checked IPC map entries")
             };
-            let key = decoder_field(&pair[0], executable).with_nullable(false);
-            let value = decoder_field(&pair[1], executable);
+            let key = decoder_field(&pair[0], rewrite_views).with_nullable(false);
+            let value = decoder_field(&pair[1], rewrite_views);
             let entries = entries
                 .as_ref()
                 .clone()
@@ -741,31 +815,30 @@ fn decoder_field(field: &Field, executable: bool) -> Field {
             DataType::Map(Arc::new(entries), *sorted)
         }
         DataType::RunEndEncoded(ends, values) => {
-            DataType::RunEndEncoded(ends.clone(), skipped(values))
+            DataType::RunEndEncoded(ends.clone(), Arc::new(decoder_field(values, rewrite_views)))
         }
         DataType::Union(children, mode) => DataType::Union(
             // Retain the unique IDs already checked by decode_field.
             children
                 .iter()
-                .map(|(id, child)| (id, Arc::new(decoder_field(child, executable))))
+                .map(|(id, child)| (id, Arc::new(decoder_field(child, rewrite_views))))
                 .collect(),
             *mode,
         ),
         DataType::Struct(children) => DataType::Struct(
             children
                 .iter()
-                .map(|child| decoder_field(child, executable))
+                .map(|child| decoder_field(child, rewrite_views))
                 .collect::<Vec<_>>()
                 .into(),
         ),
-        _ => field.data_type().clone(),
-    };
-    // Keep the source declaration for matching. Physical nulls must reach the
-    // validator even if the producer declared a non-nullable field.
-    field
-        .clone()
-        .with_data_type(data_type)
-        .with_nullable(executable || field.is_nullable())
+        // Dictionary payloads are decoded from their own, unfiltered
+        // messages, so preserve their native view layouts at every depth.
+        DataType::Dictionary(keys, values) => {
+            DataType::Dictionary(keys.clone(), Box::new(decoder_type(values, false)))
+        }
+        _ => kind.clone(),
+    }
 }
 
 // Walk the complete wire layout, including columns the Arrow reader will
@@ -812,10 +885,41 @@ enum MapSlot<'a> {
     Key(usize, &'a dyn Fn(usize) -> Option<usize>),
 }
 
+// Arrow validates whole UTF-8 buffers and native dictionary views, even
+// at null positions. Only give its decoder a private, budgeted body copy
+// when a masked payload needs clearing. Keep the IPC snapshot intact.
+struct DecoderBody {
+    dictionary: bool,
+    budget: usize,
+    reserved: usize,
+    copy: Option<Vec<u8>>,
+}
+
+impl DecoderBody {
+    fn clear(&mut self, body: &Buffer, start: usize, len: usize) -> Result<()> {
+        if body[start..start + len].iter().all(|&b| b == 0) {
+            return Ok(());
+        }
+        if self.copy.is_none() {
+            reserve(checked_sum(self.reserved, body.len())?, self.budget)?;
+            let mut copy = Vec::new();
+            copy.try_reserve_exact(body.len())
+                .map_err(|_| fail("memory_budget", "could not reserve IPC decoder body"))?;
+            copy.extend_from_slice(body);
+            self.copy = Some(copy);
+        }
+        if let Some(copy) = &mut self.copy {
+            copy[start..start + len].fill(0);
+        }
+        Ok(())
+    }
+}
+
 struct BatchLayout<'a, 'b> {
     // Present when the scan checks values as well as buffer ranges.
     dictionary_fields: Option<&'b HashMap<i64, DictionaryField>>,
     rewrite: Option<&'b mut ViewLayout>,
+    decoder: Option<&'b mut DecoderBody>,
     nodes: flatbuffers::VectorIter<'a, ipc::FieldNode>,
     buffers: flatbuffers::VectorIter<'a, ipc::Buffer>,
     variadic: flatbuffers::VectorIter<'a, i64>,
@@ -869,7 +973,7 @@ impl<'a> BatchLayout<'a, '_> {
         Ok(node)
     }
 
-    fn check_skipped_run_ends(&mut self, kind: &DataType, logical_len: usize) -> Result<usize> {
+    fn check_run_ends(&mut self, kind: &DataType, logical_len: usize) -> Result<(&'a [u8], usize)> {
         let node = self.field_node(None)?;
         let len = node.length() as usize;
         let width = match kind {
@@ -901,7 +1005,7 @@ impl<'a> BatchLayout<'a, '_> {
         if previous < logical_len {
             return Err(input("IPC run ends do not cover the logical span"));
         }
-        Ok(len)
+        Ok((&bytes[..len * width], width))
     }
 
     fn field(&mut self, field: &Field, expected: Option<usize>, skipped: bool) -> Result<usize> {
@@ -990,8 +1094,39 @@ impl<'a> BatchLayout<'a, '_> {
                 };
                 let offsets = self.buffer(offsets * width, width)?;
                 let values = self.buffer(0, 1)?;
-                if skipped {
+                let text = matches!(kind, Utf8 | LargeUtf8);
+                if skipped || (text && self.decoder.is_some() && !validity.is_empty()) {
                     check_offsets(offsets, width, len, values.len())?;
+                    if text && let Some(decoder) = &mut self.decoder {
+                        if !validity.is_empty()
+                            && (validity.len() < len.div_ceil(8)
+                                || len - UnalignedBitChunk::new(validity, 0, len).count_ones()
+                                    != node.null_count() as usize)
+                        {
+                            return Err(input("invalid IPC text bitmap"));
+                        }
+                        for row in 0..len {
+                            let null =
+                                !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0;
+                            // Check present text here for projected fields. For selected
+                            // fields Arrow checks present text after we clear null spans.
+                            if null != skipped {
+                                let start = ipc_offset(&offsets[row * width..(row + 1) * width])?;
+                                let end =
+                                    ipc_offset(&offsets[(row + 1) * width..(row + 2) * width])?;
+                                if null {
+                                    decoder.clear(
+                                        self.body,
+                                        self.end - values.len() + start,
+                                        end - start,
+                                    )?;
+                                } else {
+                                    std::str::from_utf8(&values[start..end])
+                                        .map_err(|_| input("invalid ignored IPC UTF-8"))?;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             BinaryView | Utf8View => {
@@ -1002,6 +1137,7 @@ impl<'a> BatchLayout<'a, '_> {
                     .filter(|n| *n < self.buffers.len())
                     .ok_or_else(|| input("invalid IPC variadic buffer count"))?;
                 let slots = self.buffer(len * 16, 1)?;
+                let slot_start = self.end - slots.len();
                 if self.rewrite.is_none() {
                     for _ in 0..count {
                         self.buffer(0, 1)?;
@@ -1028,6 +1164,12 @@ impl<'a> BatchLayout<'a, '_> {
                 for row in 0..len {
                     if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
                         nulls += 1;
+                        if !skipped
+                            && let Some(decoder) = &mut self.decoder
+                            && decoder.dictionary
+                        {
+                            decoder.clear(self.body, slot_start + row * 16, 16)?;
+                        }
                         continue;
                     }
                     let bytes = present_bytes(&slots[row * 16..row * 16 + 16], &data)
@@ -1105,14 +1247,38 @@ impl<'a> BatchLayout<'a, '_> {
             RunEndEncoded(ends, values) => {
                 // Run ends are storage metadata. Only the values contribute
                 // a logical leaf when binding the projected batch.
-                if skipped && self.dictionary_fields.is_some() {
+                if self.dictionary_fields.is_some() {
                     if node.null_count() != 0 {
                         return Err(input(
                             "IPC run-end parent must have zero physical null count",
                         ));
                     }
-                    let runs = self.check_skipped_run_ends(ends.data_type(), len)?;
-                    self.field(values, Some(runs), true)?;
+                    let (bytes, width) = self.check_run_ends(ends.data_type(), len)?;
+                    let runs = bytes.len() / width;
+                    if let MapSlot::Key(count, parent) = slot {
+                        let select = |row| {
+                            let row = parent(row)?;
+                            if row >= len {
+                                return None;
+                            }
+                            // Ends are checked, strictly increasing and cover len.
+                            let (mut lo, mut hi) = (0, runs);
+                            while lo < hi {
+                                let mid = lo + (hi - lo) / 2;
+                                let end =
+                                    ipc_offset(&bytes[mid * width..(mid + 1) * width]).ok()?;
+                                if end <= row {
+                                    lo = mid + 1;
+                                } else {
+                                    hi = mid;
+                                }
+                            }
+                            Some(lo)
+                        };
+                        self.field_at(values, Some(runs), skipped, MapSlot::Key(count, &select))?;
+                    } else {
+                        self.field(values, Some(runs), skipped)?;
+                    }
                 } else {
                     self.field(ends, None, true)?;
                     self.field(values, None, skipped)?;
@@ -1168,7 +1334,7 @@ impl<'a> BatchLayout<'a, '_> {
                     .primitive_width()
                     .ok_or_else(|| input("invalid IPC scalar layout"))?;
                 let values = self.buffer(len * width, width)?;
-                if skipped && let Some(fields) = self.dictionary_fields {
+                if let Some(fields) = self.dictionary_fields {
                     #[expect(deprecated, reason = "IPC dictionaries are matched by id")]
                     let id = field.dict_id();
                     // A dictionary can be absent while every key is null.
@@ -1179,6 +1345,25 @@ impl<'a> BatchLayout<'a, '_> {
                     let nulls = check_keys(&values[..len * width], keys, validity, limit)?;
                     if nulls != node.null_count() as usize {
                         return Err(input("invalid IPC null bitmap or count"));
+                    }
+                    if let MapSlot::Key(count, select) = slot {
+                        for row in (0..count).filter_map(select) {
+                            let dictionary = id
+                                .and_then(|id| fields.get(&id))
+                                .and_then(|d| d.key_values.as_deref())
+                                .ok_or_else(|| input("missing IPC map key dictionary"))?;
+                            if row >= len {
+                                return Err(input("invalid IPC map key index"));
+                            }
+                            // check_keys excluded negative and out-of-range keys.
+                            let mut key = [0; 8];
+                            key[..width].copy_from_slice(&values[row * width..(row + 1) * width]);
+                            let index = usize::try_from(u64::from_le_bytes(key))
+                                .map_err(|_| input("invalid IPC map key index"))?;
+                            if licanius_core::nested_arrow::map_key_is_null(dictionary, index) {
+                                return Err(input("null IPC dictionary map key"));
+                            }
+                        }
                     }
                 }
             }
@@ -1204,9 +1389,28 @@ impl<'a> BatchLayout<'a, '_> {
             )
             && let Some(layout) = &mut self.rewrite
         {
-            layout.leaf += 1;
+            // Dictionary values live in another message, but binding walks
+            // their entire decoded tree before the next record column.
+            layout.leaf += leaf_count(kind);
         }
         Ok(len)
+    }
+}
+
+fn leaf_count(kind: &DataType) -> usize {
+    use DataType::*;
+    match kind {
+        Struct(fields) => fields.iter().map(|f| leaf_count(f.data_type())).sum(),
+        Union(fields, _) => fields.iter().map(|(_, f)| leaf_count(f.data_type())).sum(),
+        Map(f, _)
+        | List(f)
+        | LargeList(f)
+        | ListView(f)
+        | LargeListView(f)
+        | FixedSizeList(f, _)
+        | RunEndEncoded(_, f) => leaf_count(f.data_type()),
+        Dictionary(_, values) => leaf_count(values),
+        _ => 1,
     }
 }
 
@@ -1229,12 +1433,24 @@ fn check_keys(bytes: &[u8], kind: &DataType, validity: &[u8], limit: usize) -> R
     macro_rules! scan {
         ($ty:ty) => {{
             let (keys, _) = bytes.as_chunks::<{ size_of::<$ty>() }>();
-            if !validity.is_empty() && validity.len() < keys.len().div_ceil(8) {
+            // Without a validity bitmap every key is live. Reduce independent
+            // bounds checks together, preserving signed and width checks.
+            if validity.is_empty() {
+                let valid = keys.iter().fold(true, |valid, key| {
+                    valid & usize::try_from(<$ty>::from_le_bytes(*key)).is_ok_and(|k| k < limit)
+                });
+                return if valid {
+                    Ok(0)
+                } else {
+                    Err(input("IPC dictionary key is outside its dictionary"))
+                };
+            }
+            if validity.len() < keys.len().div_ceil(8) {
                 return Err(input("truncated IPC dictionary bitmap"));
             }
             let mut nulls = 0;
             for (row, key) in keys.iter().enumerate() {
-                if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
+                if validity[row / 8] & (1 << (row % 8)) == 0 {
                     nulls += 1;
                 } else if !usize::try_from(<$ty>::from_le_bytes(*key)).is_ok_and(|key| key < limit)
                 {
@@ -1272,6 +1488,7 @@ fn check_batch(
     layout: &[Arc<Field>],
     rewrite: Option<&mut ViewLayout>,
     dictionary_fields: Option<&HashMap<i64, DictionaryField>>,
+    decoder: Option<&mut DecoderBody>,
     skipped: impl Fn(usize) -> bool,
 ) -> Result<(usize, usize)> {
     if batch.compression().is_some() {
@@ -1283,6 +1500,7 @@ fn check_batch(
     let rows = usize::try_from(batch.length()).map_err(|_| input("negative IPC row count"))?;
     let mut check = BatchLayout {
         dictionary_fields,
+        decoder,
         rewrite,
         nodes: batch
             .nodes()
@@ -1300,6 +1518,9 @@ fn check_batch(
     // Descriptor counts are bounded by FlatBuffers' 32-bit vector lengths
     // on the supported 64-bit targets.
     let descriptors = checked_sum(check.nodes.len() * 512, check.buffers.len() * 64)?;
+    if let Some(decoder) = &mut check.decoder {
+        decoder.reserved = checked_sum(decoder.reserved, descriptors)?;
+    }
     for (index, field) in layout.iter().enumerate() {
         check.field(field, Some(rows), skipped(index))?;
     }
@@ -1307,4 +1528,40 @@ fn check_batch(
         return Err(input("IPC record descriptors do not match the schema"));
     }
     Ok((check.alignment_bytes, descriptors))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dictionary_bounds_with_and_without_null_keys() {
+        macro_rules! cases {
+            ($kind:ident, $ty:ty) => {{
+                let kind = DataType::$kind;
+                let mut keys = Vec::new();
+                for i in 0..65 {
+                    keys.extend_from_slice(&((i % 2) as $ty).to_le_bytes());
+                }
+                assert_eq!(check_keys(&keys, &kind, &[], 2).unwrap(), 0);
+                for invalid in [(2 as $ty), (-1_i64 as $ty)] {
+                    let last = keys.len() - size_of::<$ty>();
+                    keys[last..].copy_from_slice(&invalid.to_le_bytes());
+                    assert!(check_keys(&keys, &kind, &[], 2).is_err());
+                    assert!(check_keys(&keys, &kind, &[255; 9], 2).is_err());
+                    let mut validity = [255; 9];
+                    validity[8] = 0;
+                    assert_eq!(check_keys(&keys, &kind, &validity, 2).unwrap(), 1);
+                }
+            }};
+        }
+        cases!(Int8, i8);
+        cases!(Int16, i16);
+        cases!(Int32, i32);
+        cases!(Int64, i64);
+        cases!(UInt8, u8);
+        cases!(UInt16, u16);
+        cases!(UInt32, u32);
+        cases!(UInt64, u64);
+    }
 }

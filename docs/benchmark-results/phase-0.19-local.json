@@ -1,0 +1,1225 @@
+{
+  "scope": "Local diagnostic only. Development builds retain 0.18.0 metadata.",
+  "base_commit": "61ba930648618c25cb9b9b3825655e7ad68c177d",
+  "host": "macOS 26.7.3 arm64, CPython 3.11.14, PyArrow 23.0.1, Node 26.7.0, Cargo 1.96.0 release profile",
+  "load": [
+    "15:11  2 users, load averages: 2.42 2.60 2.61",
+    "15:11  2 users, load averages: 3.31 2.84 2.70"
+  ],
+  "sha256": {
+    "baseline": {
+      "licanius-0.18.0-py3-none-any.whl": "453d812757956f16ff0c22a6f03b21d184d8eed92d95ed580e57df36f55aeba3",
+      "licanius-0.18.0.tgz": "00d422a329a37532418b5045984432fd376a8b83bc845e4003fc150a042d7809",
+      "licanius_api-0.18.0-py3-none-any.whl": "3bb38a7b3583f6994fa02333fc991eb743f27b531988e92fac1a9aee2626c8b0",
+      "licanius_arrow-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "cb049a1efa1f4d5839b182f4cc34d36f9079b60fc03bc2e6e9073ef6c6be0655",
+      "licanius_columns-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "aff9ad74394f3ae4e3bc60f0c6e3be8a66e2414b2e725f6af0bab4a205c5b5ad",
+      "licanius_json-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "d3ed47e32dd6295aa2670b2780be93e3fdf8967fccbe8211a3aae51ae9d150cd",
+      "licanius_records-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "8dd2991ef6a6214c9a48c790d0486ff7ac5ada6cda8f68afff2f0ca55dfaa9ea"
+    },
+    "working_tree": {
+      "licanius-0.18.0-py3-none-any.whl": "6655e5feef69ec8bfe52b460980a5b31bcc03ae24acc6d1d6826fe7b75584862",
+      "licanius_api-0.18.0-py3-none-any.whl": "99d4c4451f8f61c5fc14edf5e48af2b34f5da0af07328c0544129b52d3f7a740",
+      "licanius_columns-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "145416a7460c66e4fb8b2e2f57b3b275d6c0e622922c4d5ebc09294c19b25d87",
+      "licanius_json-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "b53ca4204fa08adbc5e4b4feb9445b4bba4799c1b52c8ba6beb68472029df321",
+      "licanius_records-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "2ca675edead0a4aba35195e5b1c7048dbe3a80e370352cb1476367b48ad49f24",
+      "licanius_arrow-0.18.0-cp311-abi3-macosx_11_0_arm64.whl": "fdd10735f9c175000e60049f00b752a267f9dca79add1e09d6fa630e5b979f01",
+      "licanius-0.18.0.tgz": "2e284d8cad98d36a11ea0edbb5e33d06a1a38c0da8c296d3681870a3c5cf08cc"
+    }
+  },
+  "orders_rss_bytes": [
+    {
+      "host": "python",
+      "rows": 100000,
+      "baseline": 103743488,
+      "peak": 105873408,
+      "delta": 2129920,
+      "samples": 21
+    },
+    {
+      "host": "python",
+      "rows": 1000000,
+      "baseline": 104005632,
+      "peak": 106217472,
+      "delta": 2211840,
+      "samples": 25
+    },
+    {
+      "host": "python",
+      "rows": 5000000,
+      "baseline": 104513536,
+      "peak": 106954752,
+      "delta": 2441216,
+      "samples": 41
+    },
+    {
+      "host": "node-ipc",
+      "rows": 100000,
+      "baseline": 49414144,
+      "peak": 52281344,
+      "delta": 2867200,
+      "samples": 10
+    },
+    {
+      "host": "node-ipc",
+      "rows": 1000000,
+      "baseline": 49446912,
+      "peak": 52379648,
+      "delta": 2932736,
+      "samples": 13
+    },
+    {
+      "host": "node-ipc",
+      "rows": 5000000,
+      "baseline": 49512448,
+      "peak": 52379648,
+      "delta": 2867200,
+      "samples": 30
+    }
+  ],
+  "runs": [
+    {
+      "package": "baseline",
+      "layout": "dictionary",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000008,
+      "ipc_bytes": 4000472,
+      "ipc_sha256": "8586ed23697eaf6eb752808f18b9678a77e3231d5ea9f9cd5cdee06f234a47a3",
+      "contract_sha256": "30c466bf7e18670e5da792f0d535114e352186e1c80d1cdfc021e88c79b10f71",
+      "host": "python",
+      "managed_bytes": 56976,
+      "copied_ipc_bytes": 0,
+      "median_ns": 646000,
+      "p90_ns": 782833,
+      "samples_ns_with_two_warmups": [
+        [
+          91729709,
+          817500,
+          789291,
+          782833,
+          776917,
+          776625,
+          735166
+        ],
+        [
+          4153416,
+          525416,
+          545291,
+          528167,
+          532083,
+          532917,
+          533000
+        ],
+        [
+          3827625,
+          637917,
+          644625,
+          659542,
+          641125,
+          646000,
+          653166
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "dictionary",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000008,
+      "ipc_bytes": 4000472,
+      "ipc_sha256": "8586ed23697eaf6eb752808f18b9678a77e3231d5ea9f9cd5cdee06f234a47a3",
+      "contract_sha256": "30c466bf7e18670e5da792f0d535114e352186e1c80d1cdfc021e88c79b10f71",
+      "host": "node-ipc",
+      "managed_bytes": 265732,
+      "copied_ipc_bytes": 4000472,
+      "median_ns": 935375,
+      "p90_ns": 1118000,
+      "samples_ns_with_two_warmups": [
+        [
+          2174416,
+          1202417,
+          1020541,
+          1006166,
+          998250,
+          1005916,
+          1326791
+        ],
+        [
+          1406875,
+          956917,
+          925250,
+          927959,
+          915792,
+          926625,
+          1103292
+        ],
+        [
+          1241292,
+          902417,
+          928209,
+          909041,
+          915458,
+          935375,
+          1118000
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "runs",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 16,
+      "ipc_bytes": 480,
+      "ipc_sha256": "2653c0c1abeab4bf9ef01bf666f1b5c3601362f3c6e135a6653fb19f19cff8a3",
+      "contract_sha256": "de896d2a8655a466bcd74525fd5c7c3878ce409311e3bf05de9c4bbb312fc76a",
+      "host": "python",
+      "managed_bytes": 56336,
+      "copied_ipc_bytes": 0,
+      "median_ns": 33709,
+      "p90_ns": 36333,
+      "samples_ns_with_two_warmups": [
+        [
+          3185500,
+          55791,
+          36333,
+          34084,
+          31541,
+          33375,
+          34416
+        ],
+        [
+          3030875,
+          52875,
+          37500,
+          35833,
+          36250,
+          33709,
+          33459
+        ],
+        [
+          3047042,
+          52584,
+          36167,
+          31833,
+          33208,
+          32958,
+          33708
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "runs",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 16,
+      "ipc_bytes": 480,
+      "ipc_sha256": "2653c0c1abeab4bf9ef01bf666f1b5c3601362f3c6e135a6653fb19f19cff8a3",
+      "contract_sha256": "de896d2a8655a466bcd74525fd5c7c3878ce409311e3bf05de9c4bbb312fc76a",
+      "host": "node-ipc",
+      "managed_bytes": 266556,
+      "copied_ipc_bytes": 480,
+      "median_ns": 125125,
+      "p90_ns": 315333,
+      "samples_ns_with_two_warmups": [
+        [
+          314333,
+          133000,
+          137792,
+          123458,
+          110333,
+          125125,
+          315333
+        ],
+        [
+          304291,
+          131875,
+          127125,
+          115375,
+          110958,
+          122292,
+          311542
+        ],
+        [
+          309167,
+          136625,
+          139500,
+          113709,
+          123125,
+          129791,
+          315417
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "plain",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 11125004,
+      "ipc_bytes": 11000296,
+      "ipc_sha256": "66aba117a7a08e854e97e736801e5e04bc5030a5dca94f95bac73420f5c7329b",
+      "contract_sha256": "7fa879e95a9eeee206ff4ed01337406ad9bb309c98cb1eaf0e0b8ead7f18f021",
+      "host": "python",
+      "managed_bytes": 56336,
+      "copied_ipc_bytes": 0,
+      "median_ns": 12357250,
+      "p90_ns": 13520500,
+      "samples_ns_with_two_warmups": [
+        [
+          16748875,
+          12449083,
+          12380875,
+          12295750,
+          12280875,
+          12318584,
+          12269042
+        ],
+        [
+          16550541,
+          12485292,
+          12287125,
+          12579833,
+          12357250,
+          12289250,
+          12441042
+        ],
+        [
+          16754459,
+          13237875,
+          13463375,
+          13337833,
+          13520500,
+          13530958,
+          12109625
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "plain",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 11125004,
+      "ipc_bytes": 11000296,
+      "ipc_sha256": "66aba117a7a08e854e97e736801e5e04bc5030a5dca94f95bac73420f5c7329b",
+      "contract_sha256": "7fa879e95a9eeee206ff4ed01337406ad9bb309c98cb1eaf0e0b8ead7f18f021",
+      "host": "node-ipc",
+      "managed_bytes": 264964,
+      "copied_ipc_bytes": 11000296,
+      "median_ns": 14413041,
+      "p90_ns": 14624875,
+      "samples_ns_with_two_warmups": [
+        [
+          14832500,
+          14315250,
+          14416166,
+          14456500,
+          14370042,
+          14541709,
+          14578917
+        ],
+        [
+          15578042,
+          14233500,
+          14466083,
+          14202583,
+          13984583,
+          13995833,
+          14255667
+        ],
+        [
+          14507541,
+          14379208,
+          14856042,
+          14408417,
+          14351750,
+          14413041,
+          14624875
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "listview",
+      "rows": 1000000,
+      "errors": 1000000,
+      "producer_bytes": 8000400,
+      "ipc_bytes": 8004824,
+      "ipc_sha256": "0ba6caded566ff664cf417004032efe898f72ef317f73d5652ce3ee7d0b489e2",
+      "contract_sha256": "ca62eb12be95d4c204bb438a815f4b5fc2b568cfd2abdb7c531d5d17cb4929b5",
+      "host": "python",
+      "managed_bytes": 82936,
+      "copied_ipc_bytes": 0,
+      "median_ns": 36615667,
+      "p90_ns": 37155875,
+      "samples_ns_with_two_warmups": [
+        [
+          40623750,
+          37098583,
+          37155875,
+          36187292,
+          35978458,
+          35771750,
+          36164958
+        ],
+        [
+          40448917,
+          36375875,
+          36615667,
+          36682458,
+          36161917,
+          37087875,
+          37219125
+        ],
+        [
+          40332334,
+          36610500,
+          36642958,
+          36783459,
+          36426500,
+          35976625,
+          36768583
+        ]
+      ]
+    },
+    {
+      "package": "baseline",
+      "layout": "listview",
+      "rows": 1000000,
+      "errors": 1000000,
+      "producer_bytes": 8000400,
+      "ipc_bytes": 8004824,
+      "ipc_sha256": "0ba6caded566ff664cf417004032efe898f72ef317f73d5652ce3ee7d0b489e2",
+      "contract_sha256": "ca62eb12be95d4c204bb438a815f4b5fc2b568cfd2abdb7c531d5d17cb4929b5",
+      "host": "node-ipc",
+      "managed_bytes": 292316,
+      "copied_ipc_bytes": 8004824,
+      "median_ns": 38548583,
+      "p90_ns": 39142459,
+      "samples_ns_with_two_warmups": [
+        [
+          39019333,
+          38464041,
+          38423542,
+          37836333,
+          38513583,
+          38404459,
+          38319750
+        ],
+        [
+          38832334,
+          38504292,
+          38564500,
+          38271375,
+          38895583,
+          38912792,
+          38548583
+        ],
+        [
+          39432500,
+          39014208,
+          38199791,
+          39097084,
+          39142459,
+          39165500,
+          39062875
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "dictionary",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000008,
+      "ipc_bytes": 4000472,
+      "ipc_sha256": "8586ed23697eaf6eb752808f18b9678a77e3231d5ea9f9cd5cdee06f234a47a3",
+      "contract_sha256": "30c466bf7e18670e5da792f0d535114e352186e1c80d1cdfc021e88c79b10f71",
+      "host": "python",
+      "managed_bytes": 56976,
+      "copied_ipc_bytes": 0,
+      "median_ns": 529208,
+      "p90_ns": 539625,
+      "samples_ns_with_two_warmups": [
+        [
+          5235542,
+          529875,
+          512042,
+          531000,
+          505291,
+          535959,
+          515333
+        ],
+        [
+          4061125,
+          525125,
+          538583,
+          539000,
+          527917,
+          533542,
+          539625
+        ],
+        [
+          3806875,
+          524458,
+          526750,
+          529208,
+          526750,
+          526833,
+          544166
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "dictionary",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000008,
+      "ipc_bytes": 4000472,
+      "ipc_sha256": "8586ed23697eaf6eb752808f18b9678a77e3231d5ea9f9cd5cdee06f234a47a3",
+      "contract_sha256": "30c466bf7e18670e5da792f0d535114e352186e1c80d1cdfc021e88c79b10f71",
+      "host": "node-ipc",
+      "managed_bytes": 265732,
+      "copied_ipc_bytes": 4000472,
+      "median_ns": 945875,
+      "p90_ns": 1191208,
+      "samples_ns_with_two_warmups": [
+        [
+          3922375,
+          1020291,
+          926375,
+          932125,
+          926375,
+          945875,
+          1119792
+        ],
+        [
+          1477666,
+          1056625,
+          1067584,
+          1039042,
+          1031208,
+          1041500,
+          1247167
+        ],
+        [
+          1459417,
+          924500,
+          935666,
+          917375,
+          918958,
+          913625,
+          1191208
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "runs",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 16,
+      "ipc_bytes": 480,
+      "ipc_sha256": "2653c0c1abeab4bf9ef01bf666f1b5c3601362f3c6e135a6653fb19f19cff8a3",
+      "contract_sha256": "de896d2a8655a466bcd74525fd5c7c3878ce409311e3bf05de9c4bbb312fc76a",
+      "host": "python",
+      "managed_bytes": 56336,
+      "copied_ipc_bytes": 0,
+      "median_ns": 33375,
+      "p90_ns": 36792,
+      "samples_ns_with_two_warmups": [
+        [
+          3281417,
+          65875,
+          39875,
+          33416,
+          30750,
+          29875,
+          31084
+        ],
+        [
+          3052000,
+          55375,
+          36792,
+          35125,
+          29750,
+          33792,
+          34500
+        ],
+        [
+          2965708,
+          51708,
+          35417,
+          31542,
+          29208,
+          32125,
+          33375
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "runs",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 16,
+      "ipc_bytes": 480,
+      "ipc_sha256": "2653c0c1abeab4bf9ef01bf666f1b5c3601362f3c6e135a6653fb19f19cff8a3",
+      "contract_sha256": "de896d2a8655a466bcd74525fd5c7c3878ce409311e3bf05de9c4bbb312fc76a",
+      "host": "node-ipc",
+      "managed_bytes": 266556,
+      "copied_ipc_bytes": 480,
+      "median_ns": 124583,
+      "p90_ns": 302500,
+      "samples_ns_with_two_warmups": [
+        [
+          597583,
+          134667,
+          125917,
+          125417,
+          106834,
+          113083,
+          306834
+        ],
+        [
+          307209,
+          137708,
+          136042,
+          112209,
+          120000,
+          124583,
+          281500
+        ],
+        [
+          325750,
+          130333,
+          138250,
+          119584,
+          108875,
+          122708,
+          302500
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "plain",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 11125004,
+      "ipc_bytes": 11000296,
+      "ipc_sha256": "66aba117a7a08e854e97e736801e5e04bc5030a5dca94f95bac73420f5c7329b",
+      "contract_sha256": "7fa879e95a9eeee206ff4ed01337406ad9bb309c98cb1eaf0e0b8ead7f18f021",
+      "host": "python",
+      "managed_bytes": 56336,
+      "copied_ipc_bytes": 0,
+      "median_ns": 14126541,
+      "p90_ns": 14655167,
+      "samples_ns_with_two_warmups": [
+        [
+          19491667,
+          16411000,
+          16373291,
+          14392083,
+          14267459,
+          14304375,
+          14287542
+        ],
+        [
+          18133709,
+          14554792,
+          14655167,
+          14290458,
+          13534458,
+          14126541,
+          13923500
+        ],
+        [
+          16379625,
+          12099334,
+          12231666,
+          12278416,
+          12307000,
+          12408875,
+          12339083
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "plain",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 11125004,
+      "ipc_bytes": 11000296,
+      "ipc_sha256": "66aba117a7a08e854e97e736801e5e04bc5030a5dca94f95bac73420f5c7329b",
+      "contract_sha256": "7fa879e95a9eeee206ff4ed01337406ad9bb309c98cb1eaf0e0b8ead7f18f021",
+      "host": "node-ipc",
+      "managed_bytes": 264964,
+      "copied_ipc_bytes": 11000296,
+      "median_ns": 13687375,
+      "p90_ns": 14052000,
+      "samples_ns_with_two_warmups": [
+        [
+          15698166,
+          13544042,
+          13488084,
+          13057000,
+          13478625,
+          13303458,
+          13527417
+        ],
+        [
+          14530583,
+          13901291,
+          13868625,
+          14050291,
+          14023083,
+          13985583,
+          14464042
+        ],
+        [
+          14610625,
+          13572625,
+          13808625,
+          13595334,
+          13687375,
+          13648584,
+          14052000
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "listview",
+      "rows": 1000000,
+      "errors": 1000000,
+      "producer_bytes": 8000400,
+      "ipc_bytes": 8004824,
+      "ipc_sha256": "0ba6caded566ff664cf417004032efe898f72ef317f73d5652ce3ee7d0b489e2",
+      "contract_sha256": "ca62eb12be95d4c204bb438a815f4b5fc2b568cfd2abdb7c531d5d17cb4929b5",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 38517417,
+      "p90_ns": 39708125,
+      "samples_ns_with_two_warmups": [
+        [
+          42420209,
+          38338292,
+          38402208,
+          38225625,
+          38487334,
+          38501000,
+          38617458
+        ],
+        [
+          41717083,
+          38309709,
+          38517417,
+          38149750,
+          42305375,
+          39708125,
+          38637583
+        ],
+        [
+          42376458,
+          38676917,
+          38767834,
+          37984458,
+          38500583,
+          38940958,
+          38846542
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "listview",
+      "rows": 1000000,
+      "errors": 1000000,
+      "producer_bytes": 8000400,
+      "ipc_bytes": 8004824,
+      "ipc_sha256": "0ba6caded566ff664cf417004032efe898f72ef317f73d5652ce3ee7d0b489e2",
+      "contract_sha256": "ca62eb12be95d4c204bb438a815f4b5fc2b568cfd2abdb7c531d5d17cb4929b5",
+      "host": "node-ipc",
+      "managed_bytes": 292324,
+      "copied_ipc_bytes": 8004824,
+      "median_ns": 41415083,
+      "p90_ns": 41685459,
+      "samples_ns_with_two_warmups": [
+        [
+          41697375,
+          41069667,
+          40915042,
+          40478875,
+          41575458,
+          41481708,
+          40603334
+        ],
+        [
+          41793625,
+          41365292,
+          41391292,
+          40998834,
+          41437792,
+          41440166,
+          41415083
+        ],
+        [
+          41676666,
+          40928125,
+          41416750,
+          41371167,
+          41685459,
+          42030750,
+          41371208
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 100000,
+      "errors": 10000,
+      "producer_bytes": 1604,
+      "ipc_bytes": 2168,
+      "ipc_sha256": "bcf81695329c0817d70ac5a456d3400c451e4987653359a5400ea7cfb71fd563",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 68042,
+      "p90_ns": 75875,
+      "samples_ns_with_two_warmups": [
+        [
+          3820208,
+          90416,
+          68208,
+          62708,
+          59583,
+          59250,
+          60541
+        ],
+        [
+          3010666,
+          83833,
+          75875,
+          70500,
+          59542,
+          59333,
+          65875
+        ],
+        [
+          3317666,
+          99500,
+          75917,
+          72666,
+          69041,
+          68042,
+          68750
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 100000,
+      "errors": 10000,
+      "producer_bytes": 1604,
+      "ipc_bytes": 2168,
+      "ipc_sha256": "bcf81695329c0817d70ac5a456d3400c451e4987653359a5400ea7cfb71fd563",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "node-ipc",
+      "managed_bytes": 293884,
+      "copied_ipc_bytes": 2168,
+      "median_ns": 137208,
+      "p90_ns": 320375,
+      "samples_ns_with_two_warmups": [
+        [
+          319750,
+          145291,
+          158667,
+          134541,
+          127625,
+          132208,
+          311459
+        ],
+        [
+          325417,
+          145000,
+          154333,
+          135792,
+          125833,
+          144500,
+          321500
+        ],
+        [
+          334625,
+          148416,
+          148750,
+          137208,
+          136416,
+          132583,
+          320375
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 1000000,
+      "errors": 100000,
+      "producer_bytes": 16004,
+      "ipc_bytes": 16568,
+      "ipc_sha256": "efc024804b7cf297838a350068bef557ccb26f0c510318ff72284304fa773ceb",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 113458,
+      "p90_ns": 121500,
+      "samples_ns_with_two_warmups": [
+        [
+          2857625,
+          126791,
+          110584,
+          105959,
+          117208,
+          116000,
+          111667
+        ],
+        [
+          2812042,
+          129375,
+          123166,
+          113458,
+          111375,
+          113291,
+          114125
+        ],
+        [
+          2831750,
+          124208,
+          121500,
+          116459,
+          104042,
+          112292,
+          115083
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 1000000,
+      "errors": 100000,
+      "producer_bytes": 16004,
+      "ipc_bytes": 16568,
+      "ipc_sha256": "efc024804b7cf297838a350068bef557ccb26f0c510318ff72284304fa773ceb",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "node-ipc",
+      "managed_bytes": 293884,
+      "copied_ipc_bytes": 16568,
+      "median_ns": 189541,
+      "p90_ns": 476750,
+      "samples_ns_with_two_warmups": [
+        [
+          366708,
+          223792,
+          209959,
+          189541,
+          186083,
+          220167,
+          489500
+        ],
+        [
+          370708,
+          194500,
+          200917,
+          176500,
+          182667,
+          186916,
+          476750
+        ],
+        [
+          372833,
+          194208,
+          187375,
+          170875,
+          180542,
+          190792,
+          410958
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 5000000,
+      "errors": 500000,
+      "producer_bytes": 80004,
+      "ipc_bytes": 80568,
+      "ipc_sha256": "352a670f28ee8527ab188280141b25ca24f4903cacfd21626aa07aa41cefade1",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 353834,
+      "p90_ns": 360666,
+      "samples_ns_with_two_warmups": [
+        [
+          2992917,
+          377917,
+          352042,
+          347416,
+          353959,
+          359250,
+          351042
+        ],
+        [
+          3011583,
+          361834,
+          362333,
+          359416,
+          348875,
+          353834,
+          359041
+        ],
+        [
+          3130791,
+          371834,
+          360666,
+          356750,
+          350750,
+          353709,
+          352375
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "orders",
+      "rows": 5000000,
+      "errors": 500000,
+      "producer_bytes": 80004,
+      "ipc_bytes": 80568,
+      "ipc_sha256": "352a670f28ee8527ab188280141b25ca24f4903cacfd21626aa07aa41cefade1",
+      "contract_sha256": "ea45bb1a6ead76517295cee3c4dc52480b6ae24000947a63ca6ac487d6333623",
+      "host": "node-ipc",
+      "managed_bytes": 293884,
+      "copied_ipc_bytes": 80568,
+      "median_ns": 457417,
+      "p90_ns": 633166,
+      "samples_ns_with_two_warmups": [
+        [
+          609959,
+          465083,
+          457417,
+          437250,
+          440333,
+          451500,
+          666750
+        ],
+        [
+          640583,
+          472334,
+          473125,
+          460875,
+          461875,
+          462458,
+          623000
+        ],
+        [
+          618833,
+          443666,
+          449834,
+          432834,
+          442000,
+          445916,
+          633166
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "16",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000180,
+      "ipc_bytes": 4000664,
+      "ipc_sha256": "91d67a0ab285aaa4205f46a824ec6e2af8d4c257a6ef2bda6b5ba6662310710a",
+      "contract_sha256": "82ece04a6adac471886d20b535e888ebad392cc0992701a2748eeb0d285f617b",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 42352250,
+      "p90_ns": 43592000,
+      "samples_ns_with_two_warmups": [
+        [
+          46297584,
+          42574041,
+          42669250,
+          43082584,
+          42277459,
+          42169208,
+          42762041
+        ],
+        [
+          47524667,
+          42648000,
+          42352250,
+          43843875,
+          43592000,
+          43201666,
+          42362959
+        ],
+        [
+          49483000,
+          42324917,
+          41687167,
+          42055208,
+          41330750,
+          41322500,
+          42114292
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "16",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 4000180,
+      "ipc_bytes": 4000664,
+      "ipc_sha256": "91d67a0ab285aaa4205f46a824ec6e2af8d4c257a6ef2bda6b5ba6662310710a",
+      "contract_sha256": "82ece04a6adac471886d20b535e888ebad392cc0992701a2748eeb0d285f617b",
+      "host": "node-ipc",
+      "managed_bytes": 291700,
+      "copied_ipc_bytes": 4000664,
+      "median_ns": 34276417,
+      "p90_ns": 34596917,
+      "samples_ns_with_two_warmups": [
+        [
+          34585208,
+          34731917,
+          34276417,
+          34378708,
+          34365125,
+          34285166,
+          34635084
+        ],
+        [
+          34276375,
+          34229875,
+          34285541,
+          34186166,
+          33881792,
+          34253875,
+          34448167
+        ],
+        [
+          35083708,
+          33968250,
+          33965708,
+          34131708,
+          34081459,
+          34100542,
+          34596917
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "100000",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 5100004,
+      "ipc_bytes": 5100488,
+      "ipc_sha256": "96d64ea8e6082473940b09e4c23369087b845eda041863c7c680ca3cdea48d83",
+      "contract_sha256": "82ece04a6adac471886d20b535e888ebad392cc0992701a2748eeb0d285f617b",
+      "host": "python",
+      "managed_bytes": 82944,
+      "copied_ipc_bytes": 0,
+      "median_ns": 42670208,
+      "p90_ns": 43939042,
+      "samples_ns_with_two_warmups": [
+        [
+          48772125,
+          47476167,
+          43939042,
+          43675542,
+          43652666,
+          42638000,
+          42910958
+        ],
+        [
+          48128917,
+          43077042,
+          41916791,
+          42004375,
+          41945708,
+          42170292,
+          44661542
+        ],
+        [
+          47158375,
+          44365291,
+          43190166,
+          42557333,
+          42244792,
+          43030583,
+          42670208
+        ]
+      ]
+    },
+    {
+      "package": "working_tree",
+      "layout": "100000",
+      "rows": 1000000,
+      "errors": 500000,
+      "producer_bytes": 5100004,
+      "ipc_bytes": 5100488,
+      "ipc_sha256": "96d64ea8e6082473940b09e4c23369087b845eda041863c7c680ca3cdea48d83",
+      "contract_sha256": "82ece04a6adac471886d20b535e888ebad392cc0992701a2748eeb0d285f617b",
+      "host": "node-ipc",
+      "managed_bytes": 1338524,
+      "copied_ipc_bytes": 5100488,
+      "median_ns": 34374041,
+      "p90_ns": 35166417,
+      "samples_ns_with_two_warmups": [
+        [
+          35346750,
+          34303250,
+          34298459,
+          34345084,
+          34000209,
+          34114542,
+          34373083
+        ],
+        [
+          36403209,
+          36070500,
+          35509334,
+          34961083,
+          34773958,
+          34374041,
+          35166417
+        ],
+        [
+          35753750,
+          34514917,
+          34506334,
+          34386291,
+          34344750,
+          34283917,
+          34567750
+        ]
+      ]
+    }
+  ]
+}

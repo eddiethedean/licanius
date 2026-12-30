@@ -73,6 +73,36 @@ def batch(values, name="value", *, arrow_nullable=True):
     return pa.RecordBatch.from_arrays([values], schema=pa.schema([pa.field(name, values.type, arrow_nullable)]))
 
 
+@pytest.mark.parametrize("key_type,physical", INTEGERS)
+@pytest.mark.parametrize("cap", [0, 1, 100, 5000])
+def test_dense_dictionary_tail_counts_and_order(key_type, physical, cap):
+    schema = model(Annotated[UInt8, Dictionary(key_type), Range(1, 3)]).compile()
+    keys = [0, 1, 2] * 3001
+    values = dictionary(keys, [2, None, 3], physical).slice(2, 8999)
+    rows = [i for i, key in enumerate(keys[2:9001]) if key == 1]
+    report = lc.arrow.read(batch(values)).validate(
+        schema, options=lc.ValidationOptions(max_errors=cap, summarize=True)
+    )
+    assert report.error_count == len(rows)
+    assert report.truncated == (len(rows) > cap)
+    assert [e.row for e in report.errors] == rows[:cap]
+    assert report.failure_summary == (FailureCount(0, "value", "null_not_allowed", len(rows)),)
+
+
+def test_dictionary_tail_can_displace_later_rows_from_an_earlier_column():
+    class TwoColumns(ValidationModel):
+        first: Annotated[UInt8, Gt(0)]
+        second: Annotated[UInt8, Dictionary(Int16), Gt(0)]
+
+    source = pa.record_batch({
+        "first": pa.array([1] * 700 + [0] * 4300, pa.uint8()),
+        "second": dictionary([0, 1] * 2500, [0, 1]),
+    })
+    report = lc.arrow.read(source).validate(TwoColumns, options=lc.ValidationOptions(max_errors=200))
+    assert report.error_count == 6800
+    assert [(e.row, e.field) for e in report.errors] == [(2 * i, "second") for i in range(200)]
+
+
 @pytest.mark.parametrize("value_type,arrow_type", SCALARS)
 def test_all_scalar_values_in_both_encodings(value_type, arrow_type):
     first, second = (True, False) if value_type is Bool else (1, 3)

@@ -118,7 +118,7 @@ report = reader.validate(schema)
 assert [(issue.row, issue.code) for issue in report.errors] == [(1, "not_monotonic")]
 ```
 
-Use `validate` for schemas containing Null, Float16, fixed-size binary, binary or UTF-8 views, or [0.18 collections and unions](ARROW.md#collections-and-unions). Even with correctly ordered values, `normalize` returns an unsupported report and no table for these layouts. For a binary or UTF-8 view scan, set a workspace budget or keep the default and check `report.workspace.managed_bytes` after validation. [Workspace options](RESOURCES.md#workspace-options)
+Use `validate` for schemas containing Null, Float16, fixed-size binary, binary or UTF-8 views, [0.18 collections and unions](ARROW.md#collections-and-unions) or [0.19 storage compositions](ARROW.md#composed-storage). Even with correctly ordered values, `normalize` returns an unsupported report and no table for these layouts. For a binary or UTF-8 view scan, set a workspace budget or keep the default and check `report.workspace.managed_bytes` after validation. [Workspace options](RESOURCES.md#workspace-options)
 
 ## When groups close
 

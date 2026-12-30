@@ -1053,7 +1053,9 @@ console.log('Verified installed CommonJS IPC, records and JSON with the optional
   for (const encoded of [lc.int32().dictionary('int8'), lc.int32().runEnd('int16')]) {
     assert.equal(lc.object({ x: encoded }).validateRecord({ x: 1 }).valid, true);
     for (const x of [lc.list(encoded), lc.object({ value: encoded })]) {
-      assert.throws(() => lc.object({ x }).compile(), { code: 'invalid_contract' });
+      const nested = lc.object({ x }).compile();
+      assert.equal(nested.checkSupport('ipc').supported, true);
+      assert.equal(nested.checkSupport('records').supported, false);
     }
   }
 }
@@ -1357,4 +1359,113 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const input = file('.arrow');
   assert.equal(model.checkSchemaIpc(input).valid, true);
   assert.equal(model.validateIpc(input).stage, 'data');
+}
+
+// Phase 19 checks use the same contract bytes for authored and loaded plans.
+{
+  const layers = [['run_end', 'int16'], ['dictionary', 'int8']];
+  const items = lc.list(lc.int32().gt(0));
+  const qty = items.encodingChain(layers);
+  layers[0][1] = 'int32';
+  const repeated = loadContract(readFileSync(join(process.argv[2], 'phase19-empty.json')));
+  const read = name => readFileSync(join(process.argv[2], 'phase19-' + name + '.arrow'));
+  for (const [name, field] of [
+    ['text', lc.string()], ['large', lc.largeString()], ['view', lc.stringView()], ['binary', lc.binaryView()],
+  ]) {
+    for (const [storage, encode] of [
+      ['dict', item => item.dictionary('int8')],
+      ['runs', item => item.runEnd('int16')],
+    ]) {
+      const bytes = read('masked-' + name + '-' + storage);
+      const before = Buffer.from(bytes);
+      const model = lc.object({ x: encode(field.nullable()) });
+      const result = model.validateIpc(bytes);
+      assert.equal(result.valid, true);
+      assert.deepEqual(lc.object({ x: encode(field) }).validateIpc(bytes).errors.map(e => [e.row, e.code]),
+        [[0n, 'null_not_allowed']]);
+      assert.equal(model.validateIpc(bytes, { memoryBudgetBytes: result.managedBytes }).valid, true);
+      assert.throws(() => model.validateIpc(bytes, { memoryBudgetBytes: result.managedBytes - 1 }),
+        { code: 'memory_budget' });
+      assert.deepEqual(bytes, before);
+      assert.throws(() => model.validateIpc(read('live-' + name + '-' + storage)), { code: 'invalid_ipc' });
+    }
+  }
+  for (const [name, wrap, segment] of [
+    ['list', item => lc.list(item), 0],
+    ['struct', a => lc.object({ a }), 'a'],
+  ]) {
+    for (const [storage, encode] of [
+      ['dict', field => field.dictionary('int8')],
+      ['runs', field => field.runEnd('int16')],
+    ]) {
+      const bytes = read('null-' + name + '-' + storage);
+      const validate = item => lc.object({ x: encode(wrap(item)) }).validateIpc(bytes);
+      assert.equal(validate(lc.int32().nullable()).valid, true);
+      const required = validate(lc.int32());
+      assert.deepEqual(required.errors.map(e => [e.row, e.path, e.code]),
+        [[0n, ['x', segment], 'null_not_allowed']]);
+    }
+  }
+  const lists = lc.list(lc.int32()).runEnd('int32').minLength(1);
+  for (const [name, model, path] of [
+    ['empty', repeated, ['items']],
+    ['wrapped', lc.object({ row: lc.object({ items: lists }) }), ['row', 'items']],
+    ['sibling', lc.object({ items: lists, other: lc.nullType().nullable() }), ['items']],
+  ]) {
+    const large = model.validateIpc(read(name), { maxErrors: 3, maxLogicalVisits: 0, summarize: true });
+    assert.equal(large.errorCount, 2000000000n);
+    assert.deepEqual(large.errors.map(e => [e.row, e.path]), [0n, 1n, 2n].map(row => [row, path]));
+    assert.equal(large.failureSummary[0].count, large.errorCount);
+  }
+  const pair = lc.object({ a: lc.int32(), b: lc.int32() });
+  const view = lc.object({ x: pair.dictionary('int8'), y: lc.stringView().minLength(10) });
+  const result = view.validateIpc(read('view'));
+  assert.deepEqual(result.errors.map(e => [e.row, e.path, e.code]), [[0n, ['y'], 'min_length']]);
+  const keep = lc.object({ y: lc.int32() }).compile({ extra: 'ignore' });
+  const options = { maxErrors: 0, maxLogicalVisits: 0 };
+  for (const label of ['map-dict', 'map-runs', 'bad-text', 'bad-large']) {
+    assert.throws(() => keep.validateIpc(read(label), options), { code: 'invalid_ipc' }, label);
+  }
+  const valid = read('map-unused');
+  const budget = keep.validateIpc(valid, options).managedBytes;
+  assert.throws(() => keep.validateIpc(valid, { ...options, memoryBudgetBytes: budget - 1 }),
+    { code: 'memory_budget' });
+  assert.equal(keep.validateIpc(valid, { ...options, memoryBudgetBytes: budget }).valid, true);
+  assert.throws(() => items.encodingChain([['dictionary', 'int8']]));
+  assert.throws(() => lc.object({ qty }).dictionary('int8').compile());
+  const adjacent = lc.string().encodingChain([['dictionary', 'int8'], ['dictionary', 'int8']]);
+  const adjacentPlan = lc.object({ adjacent });
+  for (const route of ['ipc', 'table']) {
+    const support = adjacentPlan.checkSupport(route);
+    assert.equal(support.supported, false);
+    assert.equal(support.reason.feature, 'adjacent_ipc_dictionaries');
+  }
+  for (const method of ['checkSchemaIpc', 'validateIpc', 'validateTable']) {
+    const report = adjacentPlan[method](new Uint8Array());
+    assert.equal(report.status, 'unsupported');
+    assert.equal(report.unsupported.feature, 'adjacent_ipc_dictionaries');
+    assert.deepEqual(report.unsupported.path, ['adjacent']);
+  }
+  for (const [name, fields, rows, failures] of [
+    ['Text', { sku: lc.string().dictionary('int8').minLength(2) }, 10n, [0n, 2n, 3n, 4n, 6n, 8n]],
+    ['Order', { qty }, 3n, [1n, 2n]],
+  ]) {
+    const file = ext => readFileSync(join(process.argv[2], 'phase19-' + name.toLowerCase() + ext));
+    const contract = file('.json');
+    const input = file('.arrow');
+    for (const model of [lc.object(fields).compile({ family: 'arrow', name }), loadContract(contract)]) {
+      assert.deepEqual(Buffer.from(model.exportContract()), contract);
+      assert.equal(model.checkSchemaIpc(input).valid, true);
+      for (const cap of [0, 1, 100]) {
+        const result = model.validateIpc(input, { maxErrors: cap, summarize: true });
+        assert.equal(result.rowsExamined, rows);
+        assert.equal(result.errorCount, BigInt(failures.length));
+        assert.deepEqual(result.errors.map(e => e.row), failures.slice(0, cap));
+        const options = { maxErrors: cap, summarize: true, memoryBudgetBytes: result.managedBytes };
+        assert.equal(model.validateIpc(input, options).errorCount, result.errorCount);
+        assert.throws(() => model.validateIpc(input, { ...options, memoryBudgetBytes: result.managedBytes - 1 }),
+          { code: 'memory_budget' });
+      }
+    }
+  }
 }

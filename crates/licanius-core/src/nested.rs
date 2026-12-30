@@ -124,25 +124,49 @@ struct ArrowDefinitions<'a> {
 
 impl ArrowDefinitions<'_> {
     fn field(&mut self, name: &str, node: &Arc<Node>) -> Result<Arc<ArrowField>, CoreError> {
-        let (inner, nullable) = match node.as_ref() {
-            Node::Nullable { nullable, inner } => (inner, *nullable),
-            _ => (node, false),
+        use crate::PrimitiveType;
+        use licanius_engine::schema::Storage;
+        let (inner, nullable, layers) = match node.as_ref() {
+            Node::Nullable {
+                nullable,
+                inner,
+                storage,
+            } => (inner, *nullable, storage.as_ref()),
+            _ => (node, false, &[][..]),
         };
-        if let Node::Scalar { index } = inner.as_ref() {
-            if self.compiled.field(*index).is_none() {
-                return Err(CoreError::InvalidOption(
-                    "nested scalar references an unknown compiled field",
-                ));
-            }
-            return Ok(Arc::new(
-                self.compiled.arrow_import_field(*index, name, nullable),
-            ));
+        let mut field = if let Node::Scalar { index } = inner.as_ref() {
+            self.compiled.field(*index).ok_or(CoreError::InvalidOption(
+                "nested scalar references an unknown compiled field",
+            ))?;
+            self.compiled.arrow_import_field(*index, name, nullable)
+        } else {
+            ArrowField::new(name, self.data_type(inner)?, nullable)
+        };
+        for layer in layers.iter().rev() {
+            layer
+                .validate(licanius_engine::ScalarType::Int32)
+                .map_err(CoreError::InvalidOption)?;
+            field = match *layer {
+                Storage::Dictionary(key) => {
+                    let ty = ArrowDataType::Dictionary(
+                        Box::new(PrimitiveType::from(key).arrow_type()),
+                        Box::new(field.data_type().clone()),
+                    );
+                    field.with_data_type(ty)
+                }
+                Storage::RunEnd(width) => ArrowField::new(
+                    name,
+                    ArrowDataType::RunEndEncoded(
+                        ArrowField::new("run_ends", PrimitiveType::from(width).arrow_type(), false)
+                            .into(),
+                        field.with_name("values").with_nullable(true).into(),
+                    ),
+                    nullable,
+                ),
+                Storage::Flat => return Err(CoreError::InvalidOption("invalid encoding layer")),
+            };
         }
-        Ok(Arc::new(ArrowField::new(
-            name,
-            self.data_type(inner)?,
-            nullable,
-        )))
+        Ok(Arc::new(field))
     }
 
     fn data_type(&mut self, node: &Arc<Node>) -> Result<ArrowDataType, CoreError> {

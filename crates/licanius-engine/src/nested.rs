@@ -74,6 +74,7 @@ pub enum Node {
         index: usize,
     },
     Nullable {
+        storage: Box<[crate::schema::Storage]>,
         nullable: bool,
         inner: Arc<Node>,
     },
@@ -108,7 +109,7 @@ pub struct UnionLayout {
 impl Node {
     pub fn has_collections(&self) -> bool {
         match self {
-            Node::Nullable { inner, .. } => inner.has_collections(),
+            Node::Nullable { inner, storage, .. } => !storage.is_empty() || inner.has_collections(),
             Node::Struct { union, fields, .. } => {
                 union.is_some() || fields.iter().any(|f| f.node.has_collections())
             }
@@ -137,7 +138,7 @@ impl LogicalSchema {
             ));
         };
         let root_fields = fields.len();
-        let (max_container_depth, max_active_slots) =
+        let (max_container_depth, max_active_slots, _) =
             definition_bounds(&root, &mut HashMap::new(), 1)?;
         Ok(Self {
             root,
@@ -193,7 +194,9 @@ impl LogicalSchema {
                             .sum::<usize>()
                 }
                 Node::List { item, .. } => node_bytes(item, seen),
-                Node::Nullable { inner, .. } => node_bytes(inner, seen),
+                Node::Nullable { inner, storage, .. } => {
+                    size_of_val(storage.as_ref()) + node_bytes(inner, seen)
+                }
                 Node::Scalar { .. } => 0,
             };
             // Each Arc allocation includes two reference counts.
@@ -251,14 +254,15 @@ pub fn check_depth(depth: usize) -> Result<(), EngineError> {
 
 fn definition_bounds(
     node: &Arc<Node>,
-    memo: &mut HashMap<usize, (usize, usize)>,
+    memo: &mut HashMap<usize, (usize, usize, usize)>,
     descriptor_depth: usize,
-) -> Result<(usize, usize), EngineError> {
+) -> Result<(usize, usize, usize), EngineError> {
     if descriptor_depth > MAX_DESCRIPTOR_DEPTH {
         return Err(EngineError::InvalidOption(
             "nested descriptor exceeds the physical depth limit",
         ));
     }
+    // Shared definitions may occur below different numbers of storage layers.
     let address = Arc::as_ptr(node).addr();
     if let Some(&bounds) = memo.get(&address) {
         return Ok(bounds);
@@ -266,9 +270,11 @@ fn definition_bounds(
     let child_depth = descriptor_depth + 1;
     let bounds = match node.as_ref() {
         Node::Struct { fields, .. } => {
-            let (mut depth, mut slots) = (0, 0);
+            let (mut depth, mut slots, mut physical) = (0, 0, 0);
             for field in fields {
-                let (child_level, child_slots) = definition_bounds(&field.node, memo, child_depth)?;
+                let (child_level, child_slots, child_physical) =
+                    definition_bounds(&field.node, memo, child_depth)?;
+                physical = physical.max(child_physical);
                 depth = depth.max(child_level);
                 slots = slots.max(child_slots);
             }
@@ -280,16 +286,26 @@ fn definition_bounds(
                     .ok_or(EngineError::InvalidOption(
                         "nested active field slot count overflow",
                     ))?,
+                physical + 1,
             )
         }
         Node::List { item, .. } => {
-            let (depth, slots) = definition_bounds(item, memo, child_depth)?;
-            (depth + 1, slots)
+            let (depth, slots, physical) = definition_bounds(item, memo, child_depth)?;
+            (depth + 1, slots, physical + 1)
         }
-        Node::Nullable { inner, .. } => definition_bounds(inner, memo, child_depth)?,
-        Node::Scalar { .. } => (0, 0),
+        Node::Nullable { inner, storage, .. } => {
+            let (depth, slots, physical) =
+                definition_bounds(inner, memo, child_depth + storage.len())?;
+            (depth, slots, physical + 1 + storage.len())
+        }
+        Node::Scalar { .. } => (0, 0, 1),
     };
     check_depth(bounds.0)?;
+    if descriptor_depth == 1 && bounds.2 > MAX_DESCRIPTOR_DEPTH {
+        return Err(EngineError::InvalidOption(
+            "nested descriptor exceeds the physical depth limit",
+        ));
+    }
     memo.insert(address, bounds);
     Ok(bounds)
 }
@@ -305,6 +321,7 @@ mod tests {
             minimum: None,
             maximum: None,
             item: Arc::new(Node::Nullable {
+                storage: Default::default(),
                 nullable: false,
                 inner: Arc::new(Node::Scalar { index: 0 }),
             }),

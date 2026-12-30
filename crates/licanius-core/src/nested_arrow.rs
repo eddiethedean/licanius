@@ -1,6 +1,8 @@
 //! Serial nested Arrow validation over imported, borrowed batches.
 use std::mem::size_of;
 
+pub use crate::collections::key_null as map_key_is_null;
+
 use arrow_array::{Array, BooleanArray, RecordBatch, StructArray};
 
 use crate::exact::{Component, ExactArrowView, Finding};
@@ -39,6 +41,7 @@ pub struct Workspace {
     active_scratch: usize,
     visit_limit: usize,
     remaining: usize,
+    weight: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -199,6 +202,7 @@ impl Workspace {
             active_scratch: 0,
             visit_limit: usize::MAX,
             remaining: usize::MAX,
+            weight: 1,
         })
     }
 
@@ -264,7 +268,10 @@ impl Workspace {
     fn debit(&mut self, n: usize) -> Result<(), ScanError> {
         self.remaining = self
             .remaining
-            .checked_sub(n)
+            .checked_sub(
+                n.checked_mul(self.weight)
+                    .ok_or(ScanError::Visits(self.visit_limit))?,
+            )
             .ok_or(ScanError::Visits(self.visit_limit))?;
         Ok(())
     }
@@ -277,9 +284,9 @@ impl Workspace {
         path: &[Segment; PATH_CAPACITY],
         path_len: usize,
     ) -> Result<(), ScanError> {
-        self.error_count = checked_count_add(self.error_count, 1).ok_or(ScanError::Count(
-            "nested Arrow validation error count overflow",
-        ))?;
+        self.error_count = checked_count_add(self.error_count, self.weight as u64).ok_or(
+            ScanError::Count("nested Arrow validation error count overflow"),
+        )?;
         if self.issues.len() < self.max_errors {
             self.issues.push(Issue {
                 row,
@@ -294,7 +301,11 @@ impl Workspace {
         }
         if let Some(counts) = &mut self.counts {
             counts
-                .add(field_index.map(|index| index as usize), finding.code, 1)
+                .add(
+                    field_index.map(|index| index as usize),
+                    finding.code,
+                    self.weight as u64,
+                )
                 .map_err(ScanError::Core)?;
         }
         Ok(())
@@ -352,6 +363,42 @@ struct BatchScan<'a> {
     path: [Segment; PATH_CAPACITY],
 }
 
+// A plain struct carries only parent validity. Its children can still
+// describe long constant intervals without any per-row storage.
+fn repeatable(array: &dyn Array) -> bool {
+    use arrow_schema::DataType;
+    match array.data_type() {
+        DataType::RunEndEncoded(..) | DataType::Null => true,
+        DataType::Struct(_) => {
+            array.null_count() == array.len()
+                || (array.null_count() == 0
+                    && array
+                        .as_any()
+                        .downcast_ref::<StructArray>()
+                        .is_some_and(|s| s.columns().iter().all(|c| repeatable(c.as_ref()))))
+        }
+        _ => false,
+    }
+}
+
+fn span_end(array: &dyn Array, index: usize) -> Result<usize, ScanError> {
+    if let Some(s) = array.as_any().downcast_ref::<StructArray>() {
+        let mut end = s.len();
+        if s.null_count() == 0 {
+            for child in s.columns() {
+                end = end.min(span_end(child.as_ref(), index)?);
+            }
+        }
+        return Ok(end);
+    }
+    if matches!(array.data_type(), arrow_schema::DataType::Null) {
+        return Ok(array.len());
+    }
+    crate::collections::run(array, index)
+        .map(|(_, _, end)| end)
+        .ok_or(ScanError::Storage("invalid run"))
+}
+
 impl BatchScan<'_> {
     fn scan<const EXACT: bool>(
         &mut self,
@@ -366,7 +413,24 @@ impl BatchScan<'_> {
                 "imported Arrow batch does not match its checked nested schema",
             ));
         }
-        for index in 0..batch.num_rows() {
+        let mut index = 0;
+        let weighted = batch.columns().iter().all(|a| repeatable(a.as_ref()));
+        while index < batch.num_rows() {
+            // Evaluate one representative of the intersection of all current
+            // runs. Replay retained details in row order only up to the cap.
+            let mut span = 1;
+            if weighted {
+                span = batch.num_rows() - index;
+                for a in batch.columns() {
+                    let end = span_end(a.as_ref(), index)?;
+                    span = span.min(end - index);
+                }
+                if span == 0 {
+                    return Err(ScanError::Storage("empty run"));
+                }
+            }
+            self.workspace.weight = span;
+            let first = self.workspace.issues.len();
             self.row = self.workspace.rows_examined;
             if let Some(plan) = self.schema.predicates() {
                 self.predicates(plan.row(), batch.columns(), index, None, 0)?;
@@ -376,9 +440,30 @@ impl BatchScan<'_> {
                 self.path[0] = Segment::Field(field.name_id);
                 self.scan_node::<EXACT>(&field.node, batch.column(field_index).as_ref(), index, 1)?;
             }
+            self.workspace.weight = 1;
+            let per_row = self.workspace.issues.len() - first;
+            if span > 1 && per_row > 0 {
+                for delta in 1..span {
+                    if self.workspace.issues.len() == self.workspace.max_errors {
+                        break;
+                    }
+                    for j in first..first + per_row {
+                        if self.workspace.issues.len() == self.workspace.max_errors {
+                            break;
+                        }
+                        let mut detail = self.workspace.issues[j].clone();
+                        detail.row = self
+                            .row
+                            .checked_add(delta as u64)
+                            .ok_or(ScanError::Count("row overflow"))?;
+                        self.workspace.issues.push(detail);
+                    }
+                }
+            }
+            index += span;
             self.workspace.rows_examined = self
                 .row
-                .checked_add(1)
+                .checked_add(span as u64)
                 .ok_or(ScanError::Count("nested Arrow row count overflow"))?;
         }
         Ok(())
@@ -454,17 +539,31 @@ impl BatchScan<'_> {
                 "nested Arrow child does not cover a reachable parent value",
             ));
         }
-        let (mut node, nullable) = match node {
-            Node::Nullable { inner, nullable } => (inner.as_ref(), *nullable),
-            _ => (node, false),
+        let (mut node, nullable, encoded) = match node {
+            Node::Nullable {
+                inner,
+                nullable,
+                storage,
+            } => (inner.as_ref(), *nullable, !storage.is_empty()),
+            _ => (node, false, false),
         };
-        let (mut array, mut index, mut depth) = (array, index, depth);
+        // Storage was matched during schema validation. Plain list items
+        // already have their physical index, including overlapping views.
+        let (mut array, mut index) = if encoded {
+            crate::collections::resolve(array, index)?
+        } else {
+            (array, index)
+        };
+        let mut depth = depth;
         while let Node::Struct {
             union: Some(layout),
             fields,
             ..
         } = node
         {
+            if array.is_null(index) {
+                break;
+            }
             self.workspace.debit(1)?;
             let u = array
                 .as_any()
@@ -480,7 +579,7 @@ impl BatchScan<'_> {
             self.set_segment(depth, Segment::Field(field.name_id))?;
             depth += 1;
             index = u.value_offset(index);
-            array = u.child(id).as_ref();
+            (array, index) = crate::collections::resolve(u.child(id).as_ref(), index)?;
             if index >= array.len() {
                 return Err(ScanError::Storage("union offset outside child"));
             }
@@ -776,6 +875,7 @@ mod tests {
             fields: vec![Field {
                 name_id: 0,
                 node: Arc::new(Node::Nullable {
+                    storage: Default::default(),
                     nullable: false,
                     inner: Arc::new(Node::Scalar { index: 0 }),
                 }),

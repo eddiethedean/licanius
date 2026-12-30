@@ -429,7 +429,9 @@ impl Expression {
 
 fn unwrap(node: &Node) -> (&Node, bool) {
     match node {
-        Node::Nullable { inner, nullable } => (inner, *nullable),
+        Node::Nullable {
+            inner, nullable, ..
+        } => (inner, *nullable),
         other => (other, false),
     }
 }
@@ -457,6 +459,12 @@ fn resolve<'a>(
         let index = *lookup.get(*segment).ok_or("unknown predicate field path")?;
         let field = &fields[index];
         debug_assert!(nested.is_some_and(|schema| schema.name(field.name_id) == *segment));
+        if let Node::Nullable { storage, inner, .. } = field.node.as_ref()
+            && !storage.is_empty()
+            && !matches!(inner.as_ref(), Node::List { .. })
+        {
+            return Err("predicate operands require unencoded fields");
+        }
         let (inner, nullable) = unwrap(&field.node);
         steps.push(Step {
             index,

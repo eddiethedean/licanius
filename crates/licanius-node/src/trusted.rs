@@ -64,7 +64,10 @@ impl Projection<'_> {
     }
 
     fn node(&mut self, node: &Node, root: Option<&Bindings>) -> Option<Value> {
-        if let Node::Nullable { nullable, inner } = node {
+        if let Node::Nullable {
+            nullable, inner, ..
+        } = node
+        {
             let mut data = self.node(inner, None)?;
             data["nullable"] = json!(nullable);
             return Some(data);

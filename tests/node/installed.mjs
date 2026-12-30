@@ -197,6 +197,88 @@ assert.equal(capped.errorCount, 8n);
 assert.deepEqual(capped.errors, []);
 assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
 
+{
+  const type = new arrow.Dictionary(new arrow.Int32(), new arrow.Int32(), 0);
+  const model = lc.object({ qty: lc.int32().dictionary('int32').gt(0) });
+  // The third entry is either already known or first referenced in the final row.
+  for (const late of [false, true]) {
+    const keys = Int32Array.from({ length: 9001 }, (_, i) => i % (late ? 2 : 3));
+    keys[keys.length - 1] = 2;
+    const dictionary = arrow.vectorFromArray([0, 2, late ? -1 : 3], type.dictionary);
+    const qty = arrow.makeData({ type, length: keys.length, data: keys, dictionary });
+    const input = arrow.tableToIPC(new arrow.Table([new arrow.RecordBatch({ qty })]), 'stream');
+    const rows = Array.from(keys, (key, row) => dictionary.get(key) <= 0 ? BigInt(row) : null)
+      .filter(row => row !== null);
+    for (const maxErrors of [0, 1, 100, 5000]) {
+      const report = model.validateIpc(input, { maxErrors, summarize: true });
+      assert.equal(report.errorCount, BigInt(rows.length));
+      assert.equal(report.truncated, rows.length > maxErrors);
+      assert.deepEqual(report.errors.map(e => e.row), rows.slice(0, maxErrors));
+      assert.deepEqual(report.failureSummary.map(e => [e.code, e.count]), [['lower_bound', BigInt(rows.length)]]);
+    }
+  }
+}
+
+{
+  const keep = lc.object({ y: lc.int32() }).compile({ extra: 'ignore' });
+  const scan = name => keep.validateTable(arrow.tableFromIPC(fixture('phase19-' + name + '.arrow')),
+    { maxErrors: 0, maxLogicalVisits: 0 });
+  assert.throws(() => scan('map-dict'), { code: 'invalid_table' });
+  assert.equal(scan('map-unused').valid, true);
+  for (const name of ['bad-text', 'bad-large']) {
+    assert.throws(() => scan(name), { code: 'invalid_ipc' });
+  }
+  const sku = lc.object({ sku: lc.string().dictionary('int8').minLength(2) });
+  const type = new arrow.Dictionary(new arrow.Utf8(), new arrow.Int8(), 0);
+  const chunk = value => arrow.vectorFromArray([value], type.dictionary).data[0];
+  const shared = chunk('first');
+  const batch = (dictionary, keys) => new arrow.RecordBatch({
+    sku: arrow.makeData({ type, length: keys.length, data: Int8Array.from(keys), dictionary }),
+  });
+  const stale = new arrow.Vector([arrow.makeData({
+    type: type.dictionary, length: 1, nullCount: 0, nullBitmap: Uint8Array.of(0),
+    valueOffsets: Int32Array.of(0, 2), data: Uint8Array.of(111, 107),
+  })]);
+  assert.throws(() => sku.validateTable(new arrow.Table([batch(stale, [0])])), { code: 'invalid_table' });
+  const badText = new arrow.Vector([arrow.makeData({
+    type: type.dictionary, length: 1, valueOffsets: Int32Array.of(0, 1), data: Uint8Array.of(255),
+  })]);
+  const good = batch(new arrow.Vector([shared]), [0]);
+  assert.throws(() => sku.validateTable(new arrow.Table([good, batch(badText, [])])), { code: 'invalid_table' });
+  assert.equal(sku.validateTable(new arrow.Table([good, batch(new arrow.Vector([shared]), [])])).rowsExamined, 1n);
+
+  const replacement = value => batch(new arrow.Vector([shared, chunk(value)]), [1]);
+  const combined = new arrow.Table([replacement('good'), replacement('x')]);
+  assert.deepEqual(combined.getChild('sku').toArray(), ['good', 'x']);
+  assert.deepEqual(sku.validateTable(combined).errors.map(e => [e.row, e.code]), [[1n, 'min_length']]);
+  assert.equal(sku.validateTable(combined, { maxErrors: 0 }).errorCount, 1n);
+
+  const sliced = arrow.vectorFromArray(['prefix', null, 'ok', 'tail'], type.dictionary).slice(1, 3);
+  const source = new arrow.Table([batch(sliced, [0, 1])]);
+  const original = sliced.data[0];
+  assert.equal(original._nullCount, -1);
+  assert.deepEqual(sku.validateTable(source).errors.map(e => [e.row, e.code]), [[0n, 'null_not_allowed']]);
+  assert.equal(original._nullCount, -1);
+  assert.equal(sliced.data[0], original);
+
+  // The writer requires fields with a shared ID to use the same vector.
+  const vector = arrow.vectorFromArray(['x', 'good'], type.dictionary);
+  const field = key => arrow.makeData({ type, length: 1, data: Int8Array.of(key), dictionary: vector });
+  const sharedTable = new arrow.Table([new arrow.RecordBatch({ a: field(0), b: field(1) })]);
+  const differentRules = lc.object({
+    a: lc.string().dictionary('int8').minLength(2),
+    b: lc.string().dictionary('int8').maxLength(2),
+  });
+  assert.deepEqual(differentRules.validateTable(sharedTable).errors.map(e => [e.path, e.code]),
+    [[['a'], 'min_length'], [['b'], 'max_length']]);
+
+  const nullable = lc.object({ x: lc.list(lc.int32().nullable()).dictionary('int8') });
+  assert.equal(nullable.validateTable(arrow.tableFromIPC(fixture('phase19-null-list-dict.arrow'))).valid, true);
+  const table = arrow.tableFromIPC(fixture('phase19-text.arrow'));
+  const report = sku.validateTable(table);
+  assert.equal(report.rowsExamined, 10n);
+  assert.deepEqual(report.errors.map(e => e.row), [0n, 2n, 3n, 4n, 6n, 8n]);
+}
 const textPlan = lc.object({ name: lc.string() });
 for (const type of ['dictionary', 'view']) {
   const input = fixture('mismatch-' + type + '.arrow');

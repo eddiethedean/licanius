@@ -153,8 +153,8 @@ def check_struct_and_storage() -> None:
     lc.Struct(Entry).model = Entry  # error
     arrow.Dictionary(lc.Float32)  # error
     arrow.RunEndEncoded(lc.UInt16)  # error
-    lc.String().where(arrow.Dictionary(lc.Int8))  # error
-    lc.Binary().where(arrow.RunEndEncoded(lc.Int16))  # error
+    lc.String().where(arrow.Dictionary(lc.Bool))  # error
+    lc.Binary().where(arrow.RunEndEncoded(lc.Int8))  # error
 
 
 def check_settings_and_signatures(settings: lc.arrow.Settings) -> None:

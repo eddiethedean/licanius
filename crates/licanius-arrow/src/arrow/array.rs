@@ -56,6 +56,17 @@ fn storage_field(
         return Arc::clone(field);
     }
     let replacement = match field.data_type() {
+        DataType::Dictionary(k, v) => {
+            let child = Arc::new(Field::new("", v.as_ref().clone(), true));
+            let storage = storage_field(&child, &mut HashMap::new());
+            Some(DataType::Dictionary(
+                k.clone(),
+                Box::new(storage.data_type().clone()),
+            ))
+        }
+        DataType::RunEndEncoded(e, v) => {
+            Some(DataType::RunEndEncoded(e.clone(), storage_field(v, memo)))
+        }
         DataType::Utf8View | DataType::BinaryView => Some(DataType::FixedSizeBinary(16)),
         DataType::Utf8 => Some(DataType::Binary),
         DataType::LargeUtf8 => Some(DataType::LargeBinary),
@@ -397,7 +408,7 @@ fn check_record_layout(array: &FFI_ArrowArray, schema: &Schema) -> Check<(bool, 
         if column.len < root.end {
             return Err("Arrow child does not cover the record span");
         }
-        manual |= check_array(&column, field, &mut metadata)?;
+        manual |= check_array(&column, field, &mut metadata, false)?;
     }
     Ok((manual, metadata))
 }
@@ -413,7 +424,28 @@ fn check_record_nulls(root: &ArrayView<'_>) -> Check<()> {
     Ok(())
 }
 
-fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Check<bool> {
+fn check_encoded_value(child: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Check<bool> {
+    let ty = field.data_type();
+    if ty.is_primitive() || matches!(ty, DataType::Boolean) {
+        child.check_value_alignment(ty)?;
+    }
+    check_array(child, field, metadata, true)
+}
+
+fn check_array(
+    array: &ArrayView<'_>,
+    field: &Field,
+    metadata: &mut usize,
+    encoded: bool,
+) -> Check<bool> {
+    if let DataType::Dictionary(key, value) = field.data_type() {
+        let child = check_dictionary_keys(array, key)?;
+        return check_encoded_value(
+            &child,
+            &field.clone().with_data_type(value.as_ref().clone()),
+            metadata,
+        );
+    }
     if let Some(format) = field.metadata().get(FORMAT_METADATA) {
         let layout = ExactLayout::parse(format)?.ok_or("missing compiled exact layout")?;
         array.shape(2, 0, false)?;
@@ -437,7 +469,7 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
                 if child.len < array.end {
                     return Err("Arrow struct child does not cover its parent span");
                 }
-                manual |= check_array(&child, field, metadata)?;
+                manual |= check_array(&child, field, metadata, encoded)?;
             }
             Ok(manual)
         }
@@ -468,7 +500,7 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
                 }
                 _ => unreachable!(),
             };
-            check_array(&values, field, metadata)?;
+            check_array(&values, field, metadata, encoded)?;
             Ok(true)
         }
         DataType::Union(fields, mode) => {
@@ -482,22 +514,18 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
                     return Err("sparse union child too short");
                 }
                 limits[id as usize] = values.len;
-                check_array(&values, child, metadata)?;
+                check_array(&values, child, metadata, encoded)?;
             }
             check_union_slots(array, dense, limits)?;
             Ok(true)
         }
         DataType::List(field) => {
             let (values, missing_offsets) = check_list::<i32>(array)?;
-            Ok(check_array(&values, field, metadata)? || missing_offsets)
-        }
-        DataType::Dictionary(key, value) => {
-            check_dictionary(*array, key, value)?;
-            Ok(false)
+            Ok(check_array(&values, field, metadata, encoded)? || missing_offsets)
         }
         DataType::RunEndEncoded(ends, values) => {
-            check_runs(*array, ends.data_type(), values.data_type())?;
-            Ok(false)
+            let child = check_run_children(*array, ends.data_type())?;
+            check_encoded_value(&child, values, metadata)
         }
         DataType::Null => {
             array.null_shape()?;
@@ -516,14 +544,21 @@ fn check_array(array: &ArrayView<'_>, field: &Field, metadata: &mut usize) -> Ch
         }
         DataType::BinaryView | DataType::Utf8View => {
             let sizes = check_view_layout(array)?;
+            if encoded {
+                check_view_slots(array, sizes, field.data_type() == &DataType::Utf8View)?;
+            }
             // Includes each Buffer, its allocation owner and the field entry.
             *metadata = ViewBuffers::charge(sizes.len())
                 .and_then(|n| n.checked_add(*metadata))
                 .ok_or("view metadata overflow")?;
             Ok(true)
         }
-        DataType::Utf8 | DataType::Binary => check_variable::<i32>(array),
-        DataType::LargeUtf8 | DataType::LargeBinary => check_variable::<i64>(array),
+        DataType::Utf8 | DataType::Binary => {
+            check_variable::<i32>(array, encoded && field.data_type() == &DataType::Utf8)
+        }
+        DataType::LargeUtf8 | DataType::LargeBinary => {
+            check_variable::<i64>(array, encoded && field.data_type() == &DataType::LargeUtf8)
+        }
         ty => {
             let validity = array.primitive(ty)?;
             array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
@@ -611,7 +646,7 @@ where
     Ok(values)
 }
 
-fn check_variable<T>(column: &ArrayView<'_>) -> Check<bool>
+fn check_variable<T>(column: &ArrayView<'_>, text: bool) -> Check<bool>
 where
     T: ArrowNativeType,
     usize: TryFrom<T>,
@@ -648,6 +683,22 @@ where
             return Err("Arrow offsets are decreasing or exceed the data span");
         }
         previous = next;
+    }
+    if text {
+        for (row, pair) in offsets.windows(2).enumerate() {
+            if validity.is_some_and(|bits| !bits.is_valid(row)) {
+                continue;
+            }
+            let start = offset(pair[0])?;
+            let end = offset(pair[1])?;
+            if end > start {
+                // SAFETY: the offsets above bound this present slot within
+                // the checked non-null data span owned by the C producer.
+                let bytes =
+                    unsafe { slice::from_raw_parts(data.cast::<u8>().add(start), end - start) };
+                std::str::from_utf8(bytes).map_err(|_| "invalid encoded Arrow UTF-8")?;
+            }
+        }
     }
     Ok(false)
 }
@@ -732,6 +783,38 @@ fn check_discarded_key(
     row: usize,
 ) -> Check<()> {
     const INVALID: &str = "invalid ignored Arrow map key";
+    if row >= array.len {
+        return Err(INVALID);
+    }
+    if let Some(dictionary) = field.dictionary().map_err(|_| INVALID)? {
+        if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) {
+            return Err(INVALID);
+        }
+        macro_rules! index {
+            ($t:ty) => {{
+                let key = array.fixed_values::<$t>()?[row];
+                // SAFETY: check_dictionary_keys verified the span and range,
+                // and the validity check above excludes unspecified null keys.
+                usize::try_from(unsafe { key.assume_init() }).map_err(|_| INVALID)?
+            }};
+        }
+        let slot = match field.format() {
+            "c" => index!(i8),
+            "C" => index!(u8),
+            "s" => index!(i16),
+            "S" => index!(u16),
+            "i" => index!(i32),
+            "I" => index!(u32),
+            "l" => index!(i64),
+            "L" => index!(u64),
+            _ => return Err(INVALID),
+        };
+        return check_discarded_key(
+            array.borrow_child(array.raw.dictionary)?,
+            super::metadata::SchemaView::new(dictionary).map_err(|_| INVALID)?,
+            slot,
+        );
+    }
     match field.format() {
         "n" => Err(INVALID),
         format if format.starts_with("+us:") || format.starts_with("+ud:") => {
@@ -751,8 +834,28 @@ fn check_discarded_key(
                 slot,
             )
         }
-        // Run-end parents have no validity buffer.
-        "+r" => Ok(()),
+        "+r" => {
+            let ends = array.child(0)?;
+            let logical = array.offset + row;
+            // check_run_children has established sorted, non-null ends.
+            macro_rules! covering_run {
+                ($t:ty) => {
+                    checked_index_buffer::<$t>(&ends, 1, 0)?
+                        .partition_point(|&end| end as usize <= logical)
+                };
+            }
+            let slot = match field.nested_child(0).map_err(|_| INVALID)?.format() {
+                "s" => covering_run!(i16),
+                "i" => covering_run!(i32),
+                "l" => covering_run!(i64),
+                _ => return Err(INVALID),
+            };
+            check_discarded_key(
+                array.child(1)?,
+                field.nested_child(1).map_err(|_| INVALID)?,
+                slot,
+            )
+        }
         _ if array.validity()?.is_some_and(|bits| !bits.is_valid(row)) => Err(INVALID),
         _ => Ok(()),
     }
@@ -763,6 +866,8 @@ fn check_discarded_key(
 fn check_discarded(array: &ArrayView<'_>, field: super::metadata::SchemaView<'_>) -> Check<()> {
     const INVALID: &str = "invalid ignored Arrow field";
     match field.format() {
+        "u" | "z" => return check_variable::<i32>(array, field.format() == "u").map(drop),
+        "U" | "Z" => return check_variable::<i64>(array, field.format() == "U").map(drop),
         "vu" | "vz" => {
             return check_view_slots(array, check_view_layout(array)?, field.format() == "vu");
         }
@@ -982,6 +1087,19 @@ fn collect_views(
     views: &mut ViewBuffers,
 ) -> Check<()> {
     match kind {
+        DataType::Dictionary(_, v) => {
+            return collect_views(
+                &array.borrow_child(array.raw.dictionary)?,
+                v,
+                owner,
+                true,
+                leaf,
+                views,
+            );
+        }
+        DataType::RunEndEncoded(_, v) => {
+            return collect_views(&array.child(1)?, v.data_type(), owner, true, leaf, views);
+        }
         DataType::Struct(fields) => {
             for (i, field) in fields.iter().enumerate() {
                 collect_views(
@@ -1211,13 +1329,6 @@ fn borrow_buffer(
     Ok(unsafe { Buffer::from_custom_allocation(buffer, len, Arc::clone(owner) as _) })
 }
 
-fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
-    let values = check_dictionary_keys(&array, key)?;
-    let value_validity = values.primitive(value)?;
-    values.check_value_alignment(value)?;
-    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))
-}
-
 fn check_dictionary_keys<'a>(array: &ArrayView<'a>, key: &DataType) -> Check<ArrayView<'a>> {
     array.shape(2, 0, true)?;
     let values = array.borrow_child(array.raw.dictionary)?;
@@ -1282,13 +1393,6 @@ where
         }
     }
     Ok(nulls)
-}
-
-fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) -> Check<()> {
-    let values = check_run_children(array, end_type)?;
-    let value_validity = values.primitive(value_type)?;
-    values.check_value_alignment(value_type)?;
-    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))
 }
 
 fn check_run_children<'a>(array: ArrayView<'a>, end_type: &DataType) -> Check<ArrayView<'a>> {

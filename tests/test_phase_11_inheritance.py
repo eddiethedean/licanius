@@ -515,8 +515,7 @@ def test_nested_limits_and_inherited_storage():
     class Nested(Encoded):
         child: Extended
 
-    with pytest.raises(lc.SchemaError, match="unencoded"):
-        Nested.compile()
+    assert Nested.compile().fields == ("kind", "child")
 
     class Override(Encoded):
         kind: Extended

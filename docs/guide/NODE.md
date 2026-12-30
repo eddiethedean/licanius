@@ -2,10 +2,10 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.18.0 release notes](../releases/0.18.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.19.0 release notes](../releases/0.19.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.18.0
+npm install licanius@0.19.0
 ```
 
 ## JavaScript
@@ -169,6 +169,62 @@ report.raiseForErrors();
 console.log(output.getChild('order_id').get(0)); // 9007199254740993n
 ```
 
+## Encoded lists
+
+Three orders share two lists. The second list contains a zero at position 1. Both orders using it fail. This example uses `apache-arrow@21.2.0` to create the stream. If you already have IPC bytes, only `licanius` is required.
+
+```js
+import * as arrow from 'apache-arrow';
+import { lc } from 'licanius';
+
+const lists = new arrow.List(new arrow.Field('item', new arrow.Int32(), true));
+const qty = arrow.makeData({
+  type: new arrow.Dictionary(lists, new arrow.Int8(), 0),
+  dictionary: arrow.vectorFromArray([[2, 3], [4, 0]], lists),
+  data: Int8Array.of(0, 1, 1),
+  length: 3,
+});
+const table = new arrow.Table([new arrow.RecordBatch({ qty })]);
+const bytes = arrow.tableToIPC(table, 'stream');
+const model = lc.object({ qty: lc.list(lc.int32().gt(0)).dictionary('int8') });
+const schema = model.checkSchemaIpc(bytes);
+console.log(schema.status, schema.stage, schema.rowsExamined); // valid metadata 0n
+const report = model.validateIpc(bytes, { maxErrors: 1 });
+console.log(report.status, report.stage, report.rowsExamined); // invalid data 3n
+console.log(report.errorCount, report.errors[0].row, report.errors[0].path.join('.')); // 2n 1n qty.1
+```
+
+The schema matches, but the scan finds two failures in six [logical visits](RESOURCES.md#logical-visits). If each item has its own dictionary key, move `.dictionary('int8')` to the item and keep `.gt(0)`. The same quantities still fail at the same positions.
+
+```js
+import assert from 'node:assert/strict';
+import * as arrow from 'apache-arrow';
+import { lc } from 'licanius';
+
+const item = new arrow.Dictionary(new arrow.Int32(), new arrow.Int8(), 0);
+const child = arrow.makeData({
+  type: item,
+  dictionary: arrow.vectorFromArray([2, 3, 4, 0], new arrow.Int32()),
+  data: Int8Array.of(0, 1, 2, 3, 2, 3),
+  length: 6,
+});
+const qty = arrow.makeData({
+  type: new arrow.List(new arrow.Field('item', item, true)),
+  valueOffsets: Int32Array.of(0, 2, 4, 6),
+  child,
+  length: 3,
+});
+const table = new arrow.Table([new arrow.RecordBatch({ qty })]);
+const model = lc.object({ qty: lc.list(lc.int32().gt(0).dictionary('int8')) });
+const report = model.validateIpc(arrow.tableToIPC(table, 'stream'));
+assert.deepEqual(report.errors.map(e => [e.row, e.path]), [
+  [1n, ['qty', 1]],
+  [2n, ['qty', 1]],
+]);
+```
+
+For runs of dictionary text use `lc.string().encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` with IPC. [Check route support](../NODE_API.md#arrow)
+
 ## Convert Arrow text views
 
 Use an uncompressed IPC stream for `lc.stringView()` and `lc.binaryView()`. Arrow JS 21.2.0 can lose referenced data when writing sliced view columns. You can create a sample stream with PyArrow 23.0.1. Run the next two examples in the same directory.
@@ -206,7 +262,7 @@ The output is an IPC stream of UInt64 values. A failed conversion returns no out
 
 ## Handle the result
 
-Check `status` first. Only `valid` means the batch passed. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
+Accept a batch only when `report.status === 'valid'` and `report.stage === 'data'`. A successful `checkSchemaIpc` report has stage `'metadata'` and covers only the schema. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
 
 A zero detail cap preserves the failure count. Malformed JSON still raises an exception.
 
