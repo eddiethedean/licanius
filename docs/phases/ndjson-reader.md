@@ -72,7 +72,8 @@ Use the existing `licanius.json` distribution and `licanius[json]` extra. Export
 ## Line rules
 
 - Split on LF, treating a preceding CR as part of CRLF. A final nonempty line can omit its terminator. A lone CR never separates records. Apply JSON whitespace rules inside the line. Empty input has zero rows. One final newline adds no row. Two consecutive terminators include a blank line.
-- Count from zero in original line order, including rejected lines. Ignore empty chunks. Bound the payload in bytes excluding LF or CRLF, with bounded lookahead for a split terminator. Retain the [JSON parser limits](../guide/JSON.md#framing-and-resource-limits) for tokens, records, depth and members, including ignored subtrees.
+- Count from zero in original line order, including rejected lines. Ignore empty chunks. Apply `max_line_bytes` to the entire payload, including surrounding whitespace and excluding LF or CRLF. Use bounded lookahead for a split terminator. A line overflow reports `limit_name="max_line_bytes"` before parsing, even when the record would also overflow.
+- Allow `max_line_bytes` above 1,048,576 without raising the [JSON parser limits](../guide/JSON.md#framing-and-resource-limits). For a line that fits, count the JSON value from its first byte through its last, including internal whitespace. Exceeding 1,048,576 bytes in that span reports `limit_name="max_record_bytes"`. Keep the token, depth and member limits active in ignored subtrees.
 - Malformed syntax, trailing content, invalid string escapes, invalid UTF-8 inside a string or a repeated decoded key produce one row-level `invalid_json`. Discard tentative findings, summary contributions and output for that line. Resume at the next line. A valid non-object value gives one `invalid_row`. Distinct keys resolving to one declared field follow the JSON alias rules.
 - Preserve the original proposal’s source errors. A leading UTF-8 BOM, blank or whitespace-only line, or invalid UTF-8 outside a string raises `JsonDocumentError` in Python. Use absolute byte offsets. A producer or I/O failure raises `ProducerError`. Exceeding a line, row or parser limit raises `LimitExceededError`. Match error categories in Node. Fatal failures discard the report and any normalized output.
 - Apply one checked issue count and global detail cap. Preserve JSON field order, typed paths and unexpected-key order within each row. Register the unbound `invalid_json` summary separately from field-local embedded JSON errors under the [summary registry rules](../READERS.md#distinct-bit-positions-for-field-and-unbound-codes). Keep diagnostic text bounded and omit input values.
@@ -113,10 +114,22 @@ Apply [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) and [N1–N4]
 | J1 — framing | Freeze independent expected bytes and outcomes. Apply [error precedence](#error-precedence). Test every split of small fixtures, empty and single-byte chunks, large chunks, split UTF-8, escapes, CRLF, lone CR, blank lines, BOM, empty input and missing final LF. Distinguish recoverable and fatal cases at the first, middle and last lines. |
 | J2 — reports | Replay the four orders and check valid JSON values against equivalent array fixtures and independent expectations. Cover nested data, nulls, aliases, projections, duplicate decoded keys, truncated objects, trailing data, non-objects and late errors after the sample fills. Compare summaries, order and counts at caps 0, 1, 100 and above total. |
 | J3 — normalization | Test strict and explicitly converted values including exact integers, numeric spelling and overflow. Verify output names, ownership, row and byte ceilings and atomic discard on late findings, limits and failed reads. Continue reporting after discarding invalid output. |
-| J4 — limits and lifecycle | Check estimates, exact fit, one byte short and retry. Reserve the line buffer, bounded file window, parser, validation state and pending output before the first pull. Check additional allocations before use. Run the [shared row probe cases](../READERS.md#row-limits-on-byte-streams). Test line and row ceilings, a rejected limit row, reusable bytes, reopened paths, one-pass reuse rejection and exactly-once cleanup. Leave caller-owned files open. |
+| J4 — limits and lifecycle | Check estimates, exact fit, one byte short and retry. Reserve the line buffer, bounded file window, parser, validation state and pending output before the first pull. Check additional allocations before use. Run the [shared row probe cases](../READERS.md#row-limits-on-byte-streams). Run the [line and record boundary cases](#j4-line-and-record-boundaries). Test a rejected limit row, reusable bytes, reopened paths, one-pass reuse rejection and exactly-once cleanup. Leave caller-owned files open. |
 | J5 — distribution | Apply [14E](0.14.md#installed-acceptance-matrix). Test standalone and facade imports, upgrades from 0.21, ESM, CommonJS and strict TypeScript with the packed declarations, including operation without Arrow JS. Retain artifact hashes, runnable examples and JSON array regressions. |
 | J6 — performance | Apply the [J6 targets](#proposed-j6-targets) to the [matched workloads](#measurements) and record raw samples, environments, regression decisions and unsupported comparisons for both bindings. |
 | J7 — accepted lines | Check byte equality, complete counts and skipped rows at cap zero. Include a converted value, multiple failures on one line, all rejected, a long rejected tail, missing final newline, slow reads, pandas, cancellation and a fatal final line. Verify no further pulls or completed report on interrupted passes. |
+
+### J4 line and record boundaries
+
+Let `M = 1_048_576`. Pad the first valid order with spaces immediately before the closing brace to reach each value size. Repeat with LF, CRLF split across chunks and no terminator. Check the reported limit name and value on both bindings.
+
+| JSON value bytes | Leading spaces outside value | `max_line_bytes` | Expected result |
+|---|---|---|---|
+| M | 0 | M | Valid |
+| M | 1 | M | `max_line_bytes` at M |
+| M | 1 | M + 1 | Valid |
+| M + 1 | 0 | M | `max_line_bytes` at M |
+| M + 1 | 0 | M + 1 | `max_record_bytes` at M |
 
 ## Measurements
 
@@ -143,7 +156,11 @@ These are planning thresholds for each binding independently. There is no measur
 
 ### Strict records baseline
 
-Use the [four-order model](#first-workflow) with three signed Int64 fields. Restrict the timed comparison to well-formed, unique-key objects with integer tokens in range. Python can parse the fields as exact `int` values. Node [requires BigInt for Int64 records](../NODE_API.md#schemas-and-compilation), even for small values. For each UTF-8 line, convert the original decimal tokens directly to BigInt. Include splitting, decoding, parsing, conversion and the strict records call in the baseline timer. Send the original file to the NDJSON candidate. Keep coercion disabled on both routes.
+Use the [four-order model](#first-workflow) with three signed Int64 fields. Restrict the timed comparison to well-formed, unique-key objects with integer tokens in range. Include splitting, decoding, parsing, conversion and the strict records call in the baseline timer. Send the original file to the NDJSON candidate. Keep coercion disabled on both routes.
+
+**Python.** Use `msgspec==0.20.0` from `requirements-benchmark.txt`. Call `msgspec.json.decode(line)` on each binary line without a target type, then pass the resulting dictionaries to `lc.records.read`. This preserves integer tokens as Python `int` values and leaves schema validation to Licanius. Record the Python and parser versions before calibration. Recalibrate if the parser or version changes.
+
+**Node.** Use [BigInt for Int64 records](../NODE_API.md#schemas-and-compilation), even for small values. For each UTF-8 line, convert the original decimal tokens directly to BigInt.
 
 ```js
 function parseOrder(line) {
@@ -156,6 +173,8 @@ function parseOrder(line) {
 }
 ```
 
-Pin a runtime exposing the original token to the reviver or use a pinned lossless parser with equivalent checks. Never construct a BigInt from a rounded Number. Before timing, require exact preservation of `9007199254740993`, rejection of fraction and exponent tokens by this fixture parser and three `lower_bound` findings on the four orders at rows 1, 1 and 3. Compare against independent expectations and the strict JSON array route. A Number-only records control yields type mismatches and is ineligible.
+Pin a runtime exposing the original token to the reviver or use a pinned lossless parser with equivalent checks. Never construct a BigInt from a rounded Number. A Number-only records control yields type mismatches and is ineligible.
+
+**Before timing.** Require both baselines to preserve `9007199254740993` exactly and reproduce three `lower_bound` findings on the four orders at rows 1, 1 and 3. Compare against independent expectations and the strict JSON array route. Check `1.0` and `1e0` separately. Python decodes them as floats and strict Int64 validation must report `type_mismatch`. The Node reviver must reject both tokens.
 
 For validation and normalization use batches of up to 4,096 records and materialize the complete typed result on successful normalization. For filtering, retain the original line bytes and validate groups of at most 50 records on both runtimes. Each fixture row can fail at most two bounds, so cap 100 covers every finding in a group. Require no local truncation. Reject each affected row once, forward the remaining original lines to the same sink and continue through EOF. Rebase positions, add exact counts and retain only the first 100 global details across calls. Include all grouping, report aggregation and output work in timing.

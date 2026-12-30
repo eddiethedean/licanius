@@ -625,7 +625,7 @@ This removes most explicit slot pairs when a mask describes several counters. Sm
 
 **Agreed direction.** Assign an internal position to each supported pair of summary owner (field or unbound) and diagnostic code. Reuse that assignment in the ordinary operation masks, scope reachability and change words. Keep the actual top-level field identity in the prepared binding. Use one shared registry with checked forward and reverse mappings. Internal positions have no effect on public code strings, existing diagnostic tags, issue scope or report ordering.
 
-The [0.12.2 diagnostic enum](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-engine/src/diagnostics.rs) has 38 codes. Its [ordinary summary table](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-engine/src/summary.rs) covers the first 32 through `predicate_null`. The ordinary layout takes 37 positions. The table includes the [extension to dataset and schema findings](#one-registry-for-all-summary-counts). Those additional positions stay outside ordinary JSON checkpoint masks.
+The table reflects the [0.19.0 diagnostic catalog](https://github.com/eddiethedean/licanius/blob/v0.19.0/api/catalog/diagnostics.toml). Keep dataset and schema-only positions outside ordinary JSON checkpoint masks. See [planned registry additions](#one-registry-for-all-summary-counts) for Arrow extensions and NDJSON.
 
 | Bits, zero-based | Owner | Internal assignment |
 |---|---|---|
@@ -634,21 +634,27 @@ The [0.12.2 diagnostic enum](https://github.com/eddiethedean/licanius/blob/v0.12
 | 29–31 | Field | `duplicate_field`, `forbidden_name`, `invalid_json` |
 | 32–34 | Field | `dataset_null`, `not_monotonic`, `sequence_step` |
 | 35–36 | Field | `field_order`, `physical_type` |
-| 37–54 | Unassigned | 18 spare positions for future pairs |
+| 37 | Field | `duplicate_key` for repeated map keys |
+| 38–54 | Unassigned | 17 spare positions in 0.19.0 |
 | 55–57 | Unbound | `group_count_bounds`, `group_key_order`, `group_sum_bounds` |
 | 58 | Unbound | `duplicate_field` for repeated source columns without a declaration binding |
 | 59–61 | Unbound | `invalid_row`, `extra_field`, `invalid_key` |
 | 62–63 | Unbound | `predicate_failed`, `predicate_null` for row predicates |
 
-**One word.** Ordinary findings use 32 field and five unbound positions. Check the assignment once for uniqueness, complete coverage of ordinary writers and disjoint owner ranges. Allocate field positions from the low end and unbound positions from the high end. For a single-root scope prepare `reachable = F | U`. All reachable field bits precede all unbound bits, so `popcount(reachable & (bit - 1))` gives the dense local saved-value index for either owner. Test reachability before mutation. Use the owner's own mask and base for the operation-wide counter. An item and row predicate with the same public code have distinct bits and saved values. Only allocate slots for pairs actually reachable in the scope. A payload's own `invalid_json` still belongs to its enclosing accumulator after rollback.
+**One word.** Ordinary findings in 0.19.0 use 33 field and five unbound positions. Check the assignment once for uniqueness, complete coverage of ordinary writers and disjoint owner ranges. Allocate field positions from the low end and unbound positions from the high end. For a single-root scope prepare `reachable = F | U`. All reachable field bits precede all unbound bits, so `popcount(reachable & (bit - 1))` gives the dense local saved-value index for either owner. Test reachability before mutation. Use the owner's own mask and base for the operation-wide counter. An item and row predicate with the same public code have distinct bits and saved values. Only allocate slots for pairs actually reachable in the scope. A payload's own `invalid_json` still belongs to its enclosing accumulator after rollback.
 
 **Limits.** A single change word already costs eight bytes under the disjoint-mask plan. Fixed assignment removes its per-scope collision choice and permits one immutable reachability word. Check alignment and actual metadata before claiming further savings. Multiple top-level fields still require distinct bindings. Use unsigned 64-bit operations through bit 63. Reserve no high bit for a sentinel. Require an explicit registry update for any new pair. If the inventory outgrows one word, extend the internal layout before enabling the new writer. Never truncate a mask, reuse a live bit or cap public diagnostic coverage.
 
 ##### One registry for all summary counts
 
-The inventory below precedes [NDJSON in 0.22](phases/ndjson-reader.md#line-rules). Before enabling that reader, add a separate unbound `invalid_json` assignment for malformed lines. Retain the existing field assignment for embedded payloads and verify both at cap zero.
+**0.19.0 inventory.** The [shared registry](#distinct-bit-positions-for-field-and-unbound-codes) covers ordinary data, ordered dataset rules and schema mismatches. Its 44 public code strings require 47 positions, comprising 38 field and nine unbound assignments. Only `predicate_failed`, `predicate_null` and `duplicate_field` have two owners in this release.
 
-**Agreed direction.** Use the [same registry](#distinct-bit-positions-for-field-and-unbound-codes) for ordinary data, ordered dataset rules and schema mismatches. The 43 public code strings require 46 positions, comprising 37 field and nine unbound assignments. Only `predicate_failed`, `predicate_null` and `duplicate_field` have two owners in this inventory. Keep the field index outside the bit. Two fields can use the same bit while contributing to distinct counters. Keep stage, scope, path, source position and rule ID on the report or issue. They never split a summary group.
+**Planned additions.** Check each proposed position against the catalog before enabling the writer. Verify summary counts at cap zero and with retained details.
+
+- [Arrow extensions in 0.20](phases/0.20.md) propose a field assignment for `invalid_tensor_shape` at bit 38. Reuse field bit 31 for malformed Arrow JSON.
+- [NDJSON in 0.22](phases/ndjson-reader.md#line-rules) proposes a row-scoped, unbound assignment for `invalid_json` at bit 54. Keep bit 31 for field findings. Check that the two owners map to distinct summary counters.
+
+**Grouping.** Keep the field index outside the bit. Two fields can use the same bit while contributing to distinct counters. Keep stage, scope, path, source position and rule ID on the report or issue. They never split a summary group.
 
 **Dataset rules.** Preserve the [0.12.2 ownership rules](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-core/src/dataset.rs). Count operand nulls, monotonicity and sequence failures against the operand field. Count a reversed group key and closed group count or sum failures under `None`, even when the sum has a named operand. Keep rule state across batches. Record each definitive finding once, including closures at the next group and at end of input. Multiple rules with the same owner, field and code add to the same counter. Reuse an exact rule-engine total where available. Never increment a packed copy as well.
 
@@ -674,11 +680,11 @@ uses = [
 ]
 ```
 
-**Registry coverage.** The following groups describe the initial audit of 43 codes, 46 owner/code pairs and 50 allowed uses. Generate the reference table from the catalog during implementation. Scope `schema` requires the `metadata` stage. Every other scope requires the data stage. A field owner requires a bound top-level declaration. For unbound findings retain any permitted containing path separately from the absent field identity.
+**Registry coverage.** The 0.19.0 catalog permits 51 uses across the 47 owner/code pairs. Check these groups against the catalog when adding a writer. Scope `schema` requires the `metadata` stage. Every other scope requires the data stage. A field owner requires a bound top-level declaration. For unbound findings retain any permitted containing path separately from the absent field identity.
 
 | Code or family | Permitted scope → owner |
 |---|---|
-| Ordinary field bits 0–26 except `missing_field`, plus `invalid_json` | field → field |
+| Ordinary field bits 0–26 except `missing_field`, plus `invalid_json` and `duplicate_key` | field → field |
 | `missing_field`, `forbidden_name` | field → field, schema → field |
 | `duplicate_field` | field → field, schema → field, schema → unbound |
 | `extra_field` | row → unbound, schema → unbound |
@@ -710,7 +716,7 @@ def is_bound_failure(code: lc.DiagnosticCode) -> bool:
 
 **Generation.** Generate and check in `class DiagnosticCode(StrEnum)` decorated with `@unique`. Use explicit assignments such as `LOWER_BOUND = "lower_bound"`. Use [class syntax recognized by type checkers](https://typing.python.org/en/latest/spec/enums.html#enum-definition). Define the class in one stable, importable module in the shared Python layer and re-export it from `licanius`. Derive uppercase names from the catalog keys and reject invalid identifiers or collisions. Review changes to both member names and string values as public API changes.
 
-**Identity.** The catalog gives 43 members. For example, `DUPLICATE_FIELD` covers all three permitted uses of `duplicate_field`. Scope and field binding still distinguish them. Keep the 46 owner/code bits and 50 permitted uses private. Preserve ordering by code value. Exception codes and unsupported reasons remain separate.
+**Identity.** Each public code has one enum member. For example, `DUPLICATE_FIELD` covers all three permitted uses of `duplicate_field`. Scope and field binding still distinguish them. Keep owner/code bits and permitted uses private. Preserve ordering by code value. Exception codes and unsupported reasons remain separate.
 
 **Python behavior.** A member compares and hashes like its string value and works in string-keyed dictionaries. `str(code)`, f-strings and ordinary JSON encoding use the value. `isinstance(code, str)` succeeds, while `type(code) is str` fails. Pass `code.value` where an exact string is required, including strict string inputs. `dataclasses.asdict()` can retain enum members. Use `lc.DiagnosticCode(text)` to parse a value from JSON or configuration. Unknown strings raise `ValueError`. Type checkers can reject a misspelled member and a raw string passed to a parameter typed as `DiagnosticCode`. Detection of misspellings in quoted comparisons depends on the checker and its settings.
 
