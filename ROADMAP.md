@@ -7,9 +7,7 @@ search:
 
 # Licanius release roadmap
 
-**Published · [0.17.0](https://github.com/eddiethedean/licanius/releases/tag/v0.17.0)** — Python and Node.js validate five additional Arrow layouts and support explicit conversion from text views. See the [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
-
-**[0.19.0 release guide](docs/releases/0.19.0.md)** — Validate dictionary text and encoded collections. [Publication status](docs/releases/0.19.0.md#publication)
+**Published · [0.19.0](https://github.com/eddiethedean/licanius/releases/tag/v0.19.0)** — Validate dictionary text and encoded collections. See the [verified files](docs/releases/0.19.0.md#publication), [Python API](docs/API.md), [Node.js API](docs/NODE_API.md) and [release history](docs/releases/index.md).
 
 **[0.18.0 release guide](docs/releases/0.18.0.md)** — Validate overlapping list ranges, maps and unions on both bindings. [Publication status](docs/releases/0.18.0.md#publication)
 
