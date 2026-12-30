@@ -187,11 +187,43 @@ const qty = arrow.makeData({
 const table = new arrow.Table([new arrow.RecordBatch({ qty })]);
 const bytes = arrow.tableToIPC(table, 'stream');
 const model = lc.object({ qty: lc.list(lc.int32().gt(0)).dictionary('int8') });
+const schema = model.checkSchemaIpc(bytes);
+console.log(schema.status, schema.stage, schema.rowsExamined); // valid metadata 0n
 const report = model.validateIpc(bytes, { maxErrors: 1 });
+console.log(report.status, report.stage, report.rowsExamined); // invalid data 3n
 console.log(report.errorCount, report.errors[0].row, report.errors[0].path.join('.')); // 2n 1n qty.1
 ```
 
-The scan costs six [logical visits](RESOURCES.md#logical-visits). Use `lc.list(lc.int32().dictionary('int8'))` instead if each item has its own key. For runs of dictionary text use `lc.string().encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` with IPC. [Check route support](../NODE_API.md#arrow)
+The schema matches, but the scan finds two failures in six [logical visits](RESOURCES.md#logical-visits). If each item has its own dictionary key, move `.dictionary('int8')` to the item and keep `.gt(0)`. The same quantities still fail at the same positions.
+
+```js
+import assert from 'node:assert/strict';
+import * as arrow from 'apache-arrow';
+import { lc } from 'licanius';
+
+const item = new arrow.Dictionary(new arrow.Int32(), new arrow.Int8(), 0);
+const child = arrow.makeData({
+  type: item,
+  dictionary: arrow.vectorFromArray([2, 3, 4, 0], new arrow.Int32()),
+  data: Int8Array.of(0, 1, 2, 3, 2, 3),
+  length: 6,
+});
+const qty = arrow.makeData({
+  type: new arrow.List(new arrow.Field('item', item, true)),
+  valueOffsets: Int32Array.of(0, 2, 4, 6),
+  child,
+  length: 3,
+});
+const table = new arrow.Table([new arrow.RecordBatch({ qty })]);
+const model = lc.object({ qty: lc.list(lc.int32().gt(0).dictionary('int8')) });
+const report = model.validateIpc(arrow.tableToIPC(table, 'stream'));
+assert.deepEqual(report.errors.map(e => [e.row, e.path]), [
+  [1n, ['qty', 1]],
+  [2n, ['qty', 1]],
+]);
+```
+
+For runs of dictionary text use `lc.string().encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` with IPC. [Check route support](../NODE_API.md#arrow)
 
 ## Convert Arrow text views
 
@@ -230,7 +262,7 @@ The output is an IPC stream of UInt64 values. A failed conversion returns no out
 
 ## Handle the result
 
-Check `status` first. Only `valid` means the batch passed. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
+Accept a batch only when `report.status === 'valid'` and `report.stage === 'data'`. A successful `checkSchemaIpc` report has stage `'metadata'` and covers only the schema. A report can have no retained errors because the detail cap was zero or because the route was unsupported.
 
 A zero detail cap preserves the failure count. Malformed JSON still raises an exception.
 

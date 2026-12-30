@@ -29,7 +29,7 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | Dates, times, timestamps, and durations | Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Null if nullable. Otherwise no matching token |
 | YearMonth, DayTime, and MonthDayNano intervals | Match the interval kind. | Exact Licanius interval value with matching components | Null if nullable. Otherwise no matching token |
 | `lc.Decimal` and `lc.arrow.Decimal32`–`Decimal256` | Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Null if nullable. Otherwise no matching token |
-| Dictionary and run-end storage of integers, Float32, Float64 and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
+| Single dictionary or run-end layer on integers, Float32, Float64 and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values only when the entire schema is flat | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
 | Fixed-shape nested records and homogeneous lists | `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
 | Schema with nonempty `dataset_rules` | Strict Arrow `validate`, plus `normalize` for supported output layouts. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
@@ -40,6 +40,8 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | [LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion, DenseUnion](ARROW.md#collections-and-unions) | Strict validation and schema checks only | Unsupported schema | Unsupported schema |
 | [Dictionary or run-end storage on text, binary, exact types, containers or items, and chains](ARROW.md#composed-storage) | Strict validation and schema checks with matching layers and widths | Unsupported schema | Unsupported schema |
 | Extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
+
+Python records and columns [check support](../API.md#check_support) for the whole model. For example, `n: Annotated[lc.Int32, lc.arrow.Dictionary(lc.Int8)]` can appear alongside `sku: str` on both routes. Adding `items: list[str]` makes the model unsupported on both, even though the list itself is unencoded. The same restriction applies if `n` uses `lc.arrow.RunEndEncoded(lc.Int16)`.
 
 The [five scalar and byte layouts](ARROW.md#text-and-binary-columns) support strict validation, including inside structs and standard lists. They cannot be normalized as output fields. For typed output from a UTF-8 view, declare a supported target and [select the source explicitly](ARROW.md#explicit-arrow-text-conversion).
 

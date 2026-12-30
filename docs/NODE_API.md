@@ -41,7 +41,7 @@ Direct validation methods take input followed by an optional options object and 
 | `validateRecords` | Dense array of records | Nested lists must be dense. Accessors and proxies are rejected by default. |
 | `validateColumns` | Plain mapping of dense arrays | Check lengths for every column, including ignored columns. |
 | `readRecords(source).validate()` | Synchronous iterable or factory | [Session ownership and cleanup](guide/NODE.md#one-pass-records). |
-| `checkSchemaIpc` | IPC stream bytes | Check metadata before scanning values. |
+| `checkSchemaIpc` | IPC stream bytes | Check schema compatibility without scanning values. |
 | `validateJson` | Well-formed string or UTF-8 byte view containing one array | Nullable binary accepts null. Other binary values give `type_mismatch`. Use integer tokens for integers and a fraction or exponent for floats. |
 | `validateIpc` | Fixed, unshared `Uint8Array` or `Buffer` | One uncompressed little-endian V5 IPC stream with an explicit end marker. |
 | `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked serialization to IPC within the call. |
@@ -114,6 +114,7 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 
 | `status` | `valid` | `stage` | `errorCount` | Action |
 |---|---|---|---|---|
+| `valid` | `true` | `metadata` | `0n` | `checkSchemaIpc` matched the schema and examined zero rows. Run `validateIpc` on the stream to check the data. |
 | `valid` | `true` | `data` | `0n` | Accept the batch. |
 | `invalid` | `false` | `metadata` or `data` | Exact BigInt | Check schema or findings. Metadata mismatches examine zero rows. |
 | `unsupported` | `false` | `null` | `null` | Inspect `unsupported.adapter`, `feature` and `path`. Choose a compatible route. No rows were scanned. |

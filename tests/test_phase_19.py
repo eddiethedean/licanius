@@ -26,6 +26,24 @@ def dictionary(keys, values):
     return pa.DictionaryArray.from_arrays(pa.array(keys, pa.int8()), values)
 
 
+@pytest.mark.parametrize("storage", [D, R])
+def test_logical_scalar_encoding_requires_flat_model(storage):
+    class Flat(arrow.Model):
+        n: Annotated[lc.Int32, storage]
+        sku: str
+
+    class Nested(arrow.Model):
+        n: Annotated[lc.Int32, storage]
+        sku: str
+        items: list[str]
+
+    flat = {"n": 1, "sku": "A"}
+    for model, row, status in [(Flat, flat, "valid"), (Nested, {**flat, "items": ["A"]}, "unsupported")]:
+        for reader in (lc.records.read([row]), lc.columns.read({k: [v] for k, v in row.items()})):
+            assert reader.check_support(model).supported is (status == "valid")
+            assert reader.validate(model).status == status
+
+
 @pytest.mark.parametrize("storage", [D, R, arrow.EncodingChain(R, D), arrow.EncodingChain(D, R)])
 def test_encoded_list_visits(storage):
     values = pa.array([[2, 3], [2, 0]], pa.list_(pa.int32()))

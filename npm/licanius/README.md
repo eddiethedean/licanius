@@ -67,7 +67,9 @@ report.raiseForErrors();
 console.log(Order.validateIpc(output).valid); // true
 ```
 
-For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. Use IPC for binary, UTF-8 and list views. For [explicit conversion from an Arrow JS table](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/NODE/#arrow-tables-and-ipc), choose `Utf8` or `LargeUtf8` in `textSources` to match the offset width. Arrow JS tables support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. All five new declarations are restricted to Arrow validation. They cannot appear in normalized output schemas.
+For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. For [explicit conversion from an Arrow JS table](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/NODE/#arrow-tables-and-ipc), choose `Utf8` or `LargeUtf8` in `textSources` to match the offset width.
+
+Arrow JS tables and IPC both support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. The two view types `lc.binaryView()` and `lc.stringView()` require IPC. These five declarations support strict Arrow validation and schema checks only. Normalized output schemas cannot contain them. List views also require IPC.
 
 ## Choose an input
 
@@ -80,7 +82,7 @@ For a conversion check alone, use `Order.validateIpc(input, options)`. Without `
 | `validateIpc` | One Arrow IPC stream | Use this for views, exact decimals, temporal and encoded layouts. |
 | `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.19.0/docs/NODE_API/#arrow). |
 
-Check `report.status`. A valid scan has `errorCount === 0n`. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
+Accept a batch when `report.status === 'valid'` and `report.stage === 'data'`. A valid scan has `errorCount === 0n`. A successful `checkSchemaIpc` call reports `'metadata'` and examines zero rows. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
 
 Use the matching `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc` or `normalizeTable` method for output. An invalid or unsupported report comes with null output. For `extra_field`, read the unexpected key from `sourceName`. The path identifies its parent.
 
