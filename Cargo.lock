@@ -470,7 +470,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "licanius-arrow"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-columns"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "licanius-records",
  "pyo3",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-core"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -503,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-engine"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "ethnum",
  "half",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-json"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "licanius-engine",
  "licanius-pyo3",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-node"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-pyo3"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "licanius-engine",
  "pyo3",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "licanius-records"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "licanius-engine",
  "licanius-pyo3",

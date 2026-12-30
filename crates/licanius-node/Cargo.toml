@@ -1,6 +1,6 @@
 [package]
 name = "licanius-node"
-version = "0.18.0"
+version = "0.19.0"
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -13,8 +13,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 half = "=2.7.1"
-licanius-core = { path = "../licanius-core", version = "=0.18.0" }
-licanius-engine = { path = "../licanius-engine", version = "=0.18.0" }
+licanius-core = { path = "../licanius-core", version = "=0.19.0" }
+licanius-engine = { path = "../licanius-engine", version = "=0.19.0" }
 arrow-array = { version = "=60.1.0", default-features = false }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-data = { version = "=60.1.0", default-features = false }
