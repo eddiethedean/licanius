@@ -282,12 +282,15 @@ def test_install_pins_match_documented_release():
         assert re.findall(r"^npm install licanius@([\d.]+)$", content, re.M) == [version]
         assert "npm install ./" not in content
     version = documented_python_version(root)
-    for path in ("README.md", "docs/guide/INSTALL.md"):
+    for path in ("README.md", "python/README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
         assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {version}
         assert re.search(
             rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(version)}"', content,
         )
+    package_readme = (root / "python/README.md").read_text(encoding="utf-8")
+    pins = re.findall(r"licanius\[([\w,.-]+)\]==([\w.+-]+)", package_readme)
+    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "arrow,json")}
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
     assert f'licanius-core = "={version}"' in rust
     assert f"https://docs.rs/licanius-core/{version}/" in rust

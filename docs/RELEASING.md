@@ -101,6 +101,8 @@ The legacy tag workflow rejects 0.13 tags. Publication uses the separately autho
 
 ## Dotted Python packages from 0.14
 
+When preparing a Python release, update the Python install pins and hosted documentation links in the root `README.md`, `python/README.md` and `docs/guide/INSTALL.md`. In `python/README.md`, check the base install, both individual extras and the combined `[arrow,json]` install. Align the `Documentation` and `Changelog` URLs in `pyproject.toml` with the Python release. For npm-only releases, keep `python/README.md` on the published Python version.
+
 Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9 from 0.14 onward. For later Python releases use the previous supported release as the migration baseline and the candidate’s own adapter inventory, dependency pins and target matrix. Use dotted project names for the API and adapters. Check normalized project identity throughout build, dependency resolution, publication and reinstall. Validate each candidate against its actual filename, metadata, version, wheel tags and hash. Publish the shared API first, then adapters, then the facade.
 
 - For 0.15, verify the six Python distributions and three Rust crates together at 0.15.0. Test upgrades from 0.14.0. Run the Python side of 15D with the published 0.14 standalone Arrow adapter and facade against the original 14B archive. Keep the candidate export separate. The npm package follows its own naming and distribution gates.
@@ -348,7 +350,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-For the current release, wait for npm approval (when applicable), publication of the release artifacts, and deployment of both the tagged and stable docs for that version. Then run **Verify public installation and docs** on the matching release tag. The check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. A fresh environment installs `licanius.columns` directly from PyPI, checks that the facade and sibling adapters are absent, and runs the standalone checker and README example. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+For the current release, wait for npm approval (when applicable), publication of the release artifacts, and deployment of both the tagged and stable docs for that version. Then run **Verify public installation and docs** on the matching release tag. The check runs the homepage and `python/README.md` examples against the exact public base install. It then adds the JSON extra without PyArrow and installs both extras for the root README and API examples. A fresh environment installs `licanius.columns` directly from PyPI, checks that the facade and sibling adapters are absent, and runs the standalone checker and README example. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z

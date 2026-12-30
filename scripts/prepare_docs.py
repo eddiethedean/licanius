@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stage the version's Markdown and documented assets for MkDocs.
 
-Keep the repository root README as the sole project/PyPI description; the
-generated source tree preserves repository-relative links without maintaining
-copies of the documentation in Git or importing the Rust extension.
+The root README supplies the GitHub and MkDocs homepages. PyPI uses
+python/README.md for the licanius package. The generated source tree preserves
+repository-relative links without importing the Rust extension.
 """
 from __future__ import annotations
 

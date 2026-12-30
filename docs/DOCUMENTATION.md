@@ -1,6 +1,6 @@
 # Documentation website
 
-Licanius uses MkDocs with Material and Read the Docs versioned hosting. The repository's Markdown files are the source of truth, including the single root README used by GitHub and PyPI. Documentation builds do not install Licanius or require Rust, PyArrow or benchmark dependencies.
+Licanius uses MkDocs with Material and Read the Docs versioned hosting. Edit the root `README.md` for GitHub and the documentation homepage. Edit `python/README.md` for the `licanius` project description on PyPI. The `readme` field in `pyproject.toml` selects that file. Documentation builds do not install Licanius or require Rust, PyArrow or benchmark dependencies.
 
 ## Build locally
 
@@ -21,9 +21,18 @@ mkdocs serve
 
 Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths, derives homepage benchmark values and their context from the evidence selected in `docs/site-benchmarks.toml`, and generates indices for raw evidence directories. Both generated directories are ignored by Git.
 
-## Visual design
+## README versions and links
 
-The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quickstarts compatible with the version they target. Put future proposals in the engineering contract, roadmap, or phase plans. Staging uses the README's versioned Documentation link to preview the intended release and rewrites its destinations to local pages. For a coordinated release with publication pending, stage the READMEs and guides against the intended site tag. The local checker validates the root, npm, standalone adapter and Rust READMEs against that site while the package metadata stays on its own version until the release bump. For an npm-only release, set the root README's Documentation link and badge to the site tag. Keep Python and Rust install pins and Python metadata on their own release. The public checker follows the root README's site tag, the version from `pyproject.toml` for Python metadata and the version from `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the contract example, and compatibility and release links.
+The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the quickstarts in both READMEs compatible with their target versions. Put future proposals in the engineering contract, roadmap or phase plans.
+
+Staging uses the root README's versioned Documentation link to select the preview site and rewrites its destinations to local pages.
+
+- For a coordinated release, stage the READMEs and guides against the intended site tag. The local checker validates the root, Python package, npm, standalone adapter and Rust READMEs against that site. Package metadata stays on its own version until the release bump.
+- For an npm-only release, update the root README's Documentation link and badge to the site tag. Keep Python and Rust install pins, Python package README links and Python metadata on their own release.
+
+The public checker uses the root README's site tag for the homepage, `pyproject.toml` for the Python package README and metadata, and `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the contract example, and compatibility and release links.
+
+## Visual design
 
 The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`. The homepage leads to all shipped input routes. Archive evidence carries a lower search boost than the current guides. Each reference describes its own version's public signatures.
 
