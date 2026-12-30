@@ -1433,12 +1433,24 @@ fn check_keys(bytes: &[u8], kind: &DataType, validity: &[u8], limit: usize) -> R
     macro_rules! scan {
         ($ty:ty) => {{
             let (keys, _) = bytes.as_chunks::<{ size_of::<$ty>() }>();
-            if !validity.is_empty() && validity.len() < keys.len().div_ceil(8) {
+            // Without a validity bitmap every key is live. Reduce independent
+            // bounds checks together, preserving signed and width checks.
+            if validity.is_empty() {
+                let valid = keys.iter().fold(true, |valid, key| {
+                    valid & usize::try_from(<$ty>::from_le_bytes(*key)).is_ok_and(|k| k < limit)
+                });
+                return if valid {
+                    Ok(0)
+                } else {
+                    Err(input("IPC dictionary key is outside its dictionary"))
+                };
+            }
+            if validity.len() < keys.len().div_ceil(8) {
                 return Err(input("truncated IPC dictionary bitmap"));
             }
             let mut nulls = 0;
             for (row, key) in keys.iter().enumerate() {
-                if !validity.is_empty() && validity[row / 8] & (1 << (row % 8)) == 0 {
+                if validity[row / 8] & (1 << (row % 8)) == 0 {
                     nulls += 1;
                 } else if !usize::try_from(<$ty>::from_le_bytes(*key)).is_ok_and(|key| key < limit)
                 {
@@ -1516,4 +1528,40 @@ fn check_batch(
         return Err(input("IPC record descriptors do not match the schema"));
     }
     Ok((check.alignment_bytes, descriptors))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dictionary_bounds_with_and_without_null_keys() {
+        macro_rules! cases {
+            ($kind:ident, $ty:ty) => {{
+                let kind = DataType::$kind;
+                let mut keys = Vec::new();
+                for i in 0..65 {
+                    keys.extend_from_slice(&((i % 2) as $ty).to_le_bytes());
+                }
+                assert_eq!(check_keys(&keys, &kind, &[], 2).unwrap(), 0);
+                for invalid in [(2 as $ty), (-1_i64 as $ty)] {
+                    let last = keys.len() - size_of::<$ty>();
+                    keys[last..].copy_from_slice(&invalid.to_le_bytes());
+                    assert!(check_keys(&keys, &kind, &[], 2).is_err());
+                    assert!(check_keys(&keys, &kind, &[255; 9], 2).is_err());
+                    let mut validity = [255; 9];
+                    validity[8] = 0;
+                    assert_eq!(check_keys(&keys, &kind, &validity, 2).unwrap(), 1);
+                }
+            }};
+        }
+        cases!(Int8, i8);
+        cases!(Int16, i16);
+        cases!(Int32, i32);
+        cases!(Int64, i64);
+        cases!(UInt8, u8);
+        cases!(UInt16, u16);
+        cases!(UInt32, u32);
+        cases!(UInt64, u64);
+    }
 }

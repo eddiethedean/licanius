@@ -1434,7 +1434,18 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   assert.throws(() => items.encodingChain([['dictionary', 'int8']]));
   assert.throws(() => lc.object({ qty }).dictionary('int8').compile());
   const adjacent = lc.string().encodingChain([['dictionary', 'int8'], ['dictionary', 'int8']]);
-  assert.equal(lc.object({ adjacent }).checkSupport('ipc').supported, false);
+  const adjacentPlan = lc.object({ adjacent });
+  for (const route of ['ipc', 'table']) {
+    const support = adjacentPlan.checkSupport(route);
+    assert.equal(support.supported, false);
+    assert.equal(support.reason.feature, 'adjacent_ipc_dictionaries');
+  }
+  for (const method of ['checkSchemaIpc', 'validateIpc', 'validateTable']) {
+    const report = adjacentPlan[method](new Uint8Array());
+    assert.equal(report.status, 'unsupported');
+    assert.equal(report.unsupported.feature, 'adjacent_ipc_dictionaries');
+    assert.deepEqual(report.unsupported.path, ['adjacent']);
+  }
   for (const [name, fields, rows, failures] of [
     ['Text', { sku: lc.string().dictionary('int8').minLength(2) }, 10n, [0n, 2n, 3n, 4n, 6n, 8n]],
     ['Order', { qty }, 3n, [1n, 2n]],

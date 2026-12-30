@@ -31,7 +31,7 @@ From 0.16 onward, ship each new portable feature in both bindings together. The 
 
 ## Next work
 
-Track [0.19 qualification](docs/phases/0.19.md#19b--installed-evidence) against the [release record](docs/releases/0.19.0.md). The [transport gaps](docs/phases/0.19.md#transport-observations) remain open.
+Track [0.19 qualification](docs/phases/0.19.md#19b--installed-evidence) against the [release record](docs/releases/0.19.0.md). The maintainer deferred adjacent dictionaries on Node to [0.20](#0200--canonical-arrow-extensions). Other [transport checks](docs/phases/0.19.md#transport-observations) remain open.
 
 [Phase evidence](#planning-and-evidence-for-remaining-phases) · [Unscheduled readers](#reader-api-follow-ups) · [Validation proposals](#planned-validation-follow-ups) · [Earlier phase plans](#earlier-phase-plans)
 
@@ -123,6 +123,7 @@ Start with the [shared quantity lists](docs/phases/0.19.md#first-workflow) and [
 Build on verified nested and encoded Arrow storage. Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.22](#0220--parquet-variant).
 
 - **Node.js acceptance.** Declare and round-trip all seven extension identities and their storage parameters. Check missing metadata and invalid shapes independently of embedded JSON decoding.
+- **Adjacent dictionaries on Node.** Provide a lossless public route for the [0.19 deferral](docs/phases/0.19.md#transport-observations). Preserve both key widths, nulls, references and the original field structure. Replay the Python C Data fixtures and compare ordered findings.
 - **20A — extension correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies for these seven types with independent positive and negative fixtures. Validate JSON syntax with bounded parser budgets, UUID storage, Bool8 nonzero truth semantics, Opaque external type identity and storage, UTC timestamps and minute offsets. Check tensor shapes and element counts with checked arithmetic, including overflow.
 - **20B — extension release evidence.** Verify metadata survives each designated ingestion route on both installed bindings. Benchmark variable-shape tensors with valid and inconsistent shapes and record JSON parser controls. Measure parser and tensor scratch separately from producer buffers and any explicit output allocation. Retain these cases for the complete extension regression suite in 0.22.
 

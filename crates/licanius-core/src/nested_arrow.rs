@@ -539,13 +539,21 @@ impl BatchScan<'_> {
                 "nested Arrow child does not cover a reachable parent value",
             ));
         }
-        let (mut node, nullable) = match node {
+        let (mut node, nullable, encoded) = match node {
             Node::Nullable {
-                inner, nullable, ..
-            } => (inner.as_ref(), *nullable),
-            _ => (node, false),
+                inner,
+                nullable,
+                storage,
+            } => (inner.as_ref(), *nullable, !storage.is_empty()),
+            _ => (node, false, false),
         };
-        let (mut array, mut index) = crate::collections::resolve(array, index)?;
+        // Storage was matched during schema validation. Plain list items
+        // already have their physical index, including overlapping views.
+        let (mut array, mut index) = if encoded {
+            crate::collections::resolve(array, index)?
+        } else {
+            (array, index)
+        };
         let mut depth = depth;
         while let Node::Struct {
             union: Some(layout),
