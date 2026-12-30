@@ -14,7 +14,7 @@ DOCS_BASE = "https://licanius.readthedocs.io/en/v0.4.0/"
 @pytest.fixture
 def project(tmp_path):
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nversion = "0.4.0"\n[project.urls]\n'
+        '[project]\nversion = "0.4.0"\nreadme = "python/README.md"\n[project.urls]\n'
         f'Documentation = "{DOCS_BASE}"\nChangelog = "{DOCS_BASE}CHANGELOG/"\n',
         encoding="utf-8",
     )
@@ -23,6 +23,8 @@ def project(tmp_path):
         f"[Rows]({DOCS_BASE}docs/guide/QUICKSTART/#python-records)\n",
         encoding="utf-8",
     )
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python/README.md").write_text(f"[Guide]({DOCS_BASE})", encoding="utf-8")
     return tmp_path
 
 
@@ -45,6 +47,12 @@ def test_checks_each_page_and_all_anchors(project, monkeypatch):
     monkeypatch.setattr(checker, "urlopen", open_page)
     checker.check_published_docs(project)
     assert fetched == [DOCS_BASE, f"{DOCS_BASE}CHANGELOG/", f"{DOCS_BASE}docs/guide/QUICKSTART/"]
+
+
+def test_checks_python_package_readme_links(project):
+    readme = project / "python/README.md"
+    readme.write_text(f"[API]({DOCS_BASE}docs/API/#reports-and-issues)", encoding="utf-8")
+    assert checker.public_pages(project)[DOCS_BASE + "docs/API/"] == {"reports-and-issues"}
 
 
 def test_npm_only_release_keeps_python_metadata_on_its_own_site(project):
@@ -177,6 +185,7 @@ def test_staged_npm_readme_does_not_change_public_package_checks(project):
     )
     readme = npm / "README.md"
     readme.write_text(f"[Arrow]({site}docs/NODE_API/#arrow)", encoding="utf-8")
+    (project / "python/README.md").write_text(f"[API]({site}docs/API/)", encoding="utf-8")
     assert checker.public_pages(project, local=True)[site + "docs/NODE_API/"] == {"arrow"}
     with pytest.raises(ValueError, match="Expected a documentation link for v0.4.0"):
         checker.public_pages(project)

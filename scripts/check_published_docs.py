@@ -244,6 +244,7 @@ def public_links(root, *, local=False):
         yield site if local else package["version"], readme_links(npm / "README.md")
         if local and site != package["version"]:
             python_site = site
+    yield python_site, readme_links(root / python["readme"])
     if local:
         for path in [root / "api/README.md", *sorted(root.glob("crates/licanius-*/README.md"))]:
             if path.is_file():

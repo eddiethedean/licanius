@@ -99,6 +99,11 @@ def expected_license_files(project_root):
     return expected
 
 
+def _package_readme(project_root):
+    config = (Path(project_root) / "pyproject.toml").read_text(encoding="utf-8")
+    return tomllib.loads(config)["project"]["readme"]
+
+
 def _check_metadata(metadata, expected, project_root, version):
     headers, separator, description = metadata.replace("\r\n", "\n").partition("\n\n")
     parsed = Parser().parsestr(headers)
@@ -117,10 +122,10 @@ def _check_metadata(metadata, expected, project_root, version):
         required_headers[field] = values[0]
     if required_headers["Name"] != "licanius" or required_headers["Version"] != version:
         raise ValueError("Distribution name or version differs from the project")
-    readme = (Path(project_root) / "README.md").read_text(encoding="utf-8")
+    readme = (Path(project_root) / _package_readme(project_root)).read_text(encoding="utf-8")
     content_type = required_headers["Description-Content-Type"].split(";", 1)[0].strip()
     if content_type != "text/markdown" or not separator or description.strip() != readme.strip():
-        raise ValueError("Distribution description must be the root README in Markdown")
+        raise ValueError("Distribution description must be the package README in Markdown")
 
 
 def _check_license_contents(project_root, relative, contents):
@@ -173,9 +178,11 @@ def check_sdist(path, version, project_root=Path.cwd()):
         with archive.extractfile(metadata_entry) as contents:
             metadata = contents.read().decode("utf-8")
         _check_metadata(metadata, expected, project_root, version)
-        readme = archive.extractfile(prefix + "README.md")
-        if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
-            raise ValueError("Source archive does not contain the root README")
+        readme_path = _package_readme(project_root)
+        readme = archive.extractfile(prefix + readme_path)
+        source = (Path(project_root) / readme_path).read_text(encoding="utf-8")
+        if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != source:
+            raise ValueError("Source archive does not contain the package README")
         licenses = {}
         for member in members:
             if not (member.name == prefix + "LICENSE" or member.name.startswith(prefix + "LICENSES/")):

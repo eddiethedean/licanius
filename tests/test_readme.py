@@ -49,6 +49,23 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == uses_arrow
 
 
+def test_python_package_readme_examples(capsys):
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["readme"] == "python/README.md"
+    readme = root / project["readme"]
+    examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
+    namespace = {"__name__": "__main__"}
+    for example in examples:
+        exec(compile(example, str(readme), "exec"), namespace)
+    assert capsys.readouterr().out.splitlines() == [
+        "1 quantity type_mismatch",
+        "{'order_id': 102, 'quantity': 3}",
+        "2 1 True",
+        "quantity lower_bound 2",
+    ]
+
+
 @pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow"))
 def test_adapter_readme_example(adapter):
     root = Path(__file__).resolve().parents[1]
@@ -243,6 +260,7 @@ def test_readme_badges_and_hosted_guide_links():
 
 @pytest.mark.parametrize("path, project", [
     ("README.md", "licanius"),
+    ("python/README.md", "licanius"),
     ("api/README.md", "licanius.api"),
     *((f"crates/licanius-{adapter}/README.md", f"licanius.{adapter}")
       for adapter in ("records", "columns", "json", "arrow")),
