@@ -70,19 +70,35 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-056 | implemented in candidate, release evidence pending | Release Python, Rust and npm packages together at 0.15.0. |
 | ADR-057 | planning revision | Keep Python and Node.js portable features and release evidence aligned from 0.16, including CSV. |
 | ADR-058 | proposed integrations | Prioritize Standard Schema, worker threads and streams, then framework and database examples. |
-| ADR-059 | approved schedule | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
+| ADR-059 | schedule revised by ADR-064 | Dedicate 0.16 to portable parity and move the subsequent phases to 0.17–0.22. |
 | ADR-060 | planned for 0.16 | Preserve ordered declarations and distinguish artifact identity from equivalent authoring. |
-| ADR-061 | planning direction | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
-| ADR-062 | planning direction | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
+| ADR-061 | schedule revised by ADR-064 | Share streaming validation between CSV and SQLAlchemy, then verify the same contract on Spark. |
+| ADR-062 | schedule revised by ADR-064 | Schedule the Parquet file reader in 0.22 alongside independent Arrow Variant qualification. |
 | ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
+| ADR-064 | planning direction | Give NDJSON its own phase after CSV and move Parquet, SQLAlchemy and Spark to 0.23–0.25. |
+| ADR-065 | planning direction | Count logical records across byte chunks and define NDJSON error precedence. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-065 — 2026-12-30 — Limits on chunked records
+
+The iterator limit in the streaming contract assumes one item per pull. An input chunk may be empty or already contain the start of another record. Use [one logical probe](READERS.md#row-limits-on-byte-streams) at the row ceiling for CSV and NDJSON. Inspect buffered input first. Stop as soon as a byte proves excess. Empty chunks cannot establish exhaustion.
+
+For a permitted NDJSON line, resolve the [framing, encoding and parser outcomes](phases/ndjson-reader.md#error-precedence) before committing model findings. Keep JSON array semantics unchanged. Verify both bindings with mixed failures and instrumented sources under V4/V7 and J1/J2/J4/J7.
+
+### ADR-064 — 2026-12-30 — NDJSON after CSV
+
+Schedule [NDJSON](phases/ndjson-reader.md) in 0.22. Like CSV, a JSON Lines feed needs one report across chunks, atomic typed output and a stream of original accepted bytes. Line boundaries allow recovery after malformed JSON. Preserve the existing JSON array framing and error behavior.
+
+Reuse the JSON adapter and npm package, the [streaming state from 0.21](phases/csv-reader.md#shared-streaming-validation) and [filtered read checks](READERS.md#filtered-read-preflight). Verify both bindings under J1–J7. CSV keeps its own V1–V7 gates and performance targets.
+
+This revises the schedule in ADR-059, ADR-061 and ADR-062. Move Parquet and Variant together to 0.23 (23A–E), SQLAlchemy to 0.24 (24A–C) and Spark to 0.25 (25A–C). Retain the existing acceptance criteria. Arrow qualification can start after 0.23. Implementation and release approval remain pending.
 
 ### ADR-063 — 2026-12-29 — Filtered reads and exact projection
 
 Removing a rejected row can change the result of an adjacent comparison. A filtered pass also needs extra buffers. Use [filtered read preflight](READERS.md#filtered-read-preflight) to reject all dataset rules and plan those buffers before acquiring CSV, Parquet or SQL input. Keep the existing validation report format.
 
-Parquet names can describe both literal and nested fields. Require an exact physical selection after footer binding. Reject ambiguity before decoding pages. The package maintainer will review the shared preflight cases and [P1 and P3 regressions](phases/parquet-reader.md#22c--footer-and-batch-input) in their scheduled phases. Implementation and qualification remain pending.
+Parquet names can describe both literal and nested fields. Require an exact physical selection after footer binding. Reject ambiguity before decoding pages. The package maintainer will review the shared preflight cases and [P1 and P3 regressions](phases/parquet-reader.md#23c--footer-and-batch-input) in their scheduled phases. Implementation and qualification remain pending.
 
 ### ADR-062 — 2026-12-29 — Parquet file reading in 0.22
 

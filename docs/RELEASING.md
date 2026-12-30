@@ -104,7 +104,7 @@ The legacy tag workflow rejects 0.13 tags. Publication uses the separately autho
 Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9 from 0.14 onward. For later Python releases use the previous supported release as the migration baseline and the candidate’s own adapter inventory, dependency pins and target matrix. Use dotted project names for the API and adapters. Check normalized project identity throughout build, dependency resolution, publication and reinstall. Validate each candidate against its actual filename, metadata, version, wheel tags and hash. Publish the shared API first, then adapters, then the facade.
 
 - For 0.15, verify the six Python distributions and three Rust crates together at 0.15.0. Test upgrades from 0.14.0. Run the Python side of 15D with the published 0.14 standalone Arrow adapter and facade against the original 14B archive. Keep the candidate export separate. The npm package follows its own naming and distribution gates.
-- For 0.17–0.20 and 0.22, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
+- For 0.17–0.20 and 0.23, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
 - For 0.21 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
 
 ### Local Apple Silicon build for 0.15
@@ -149,8 +149,9 @@ Compare the Apple Silicon hashes in both manifests with `handoff.json` inside th
 
 - In [0.14](phases/0.14.md), follow the [columns packaging plan](phases/columns-reader.md#packaging). The required fourth native adapter brings the candidate inventory to 43 artifacts. Build 2 pure wheels, 32 native wheels, 6 source distributions and 3 Cargo archives. Verify the [standalone adapter and facade matrix](phases/columns-reader.md#release-gates) and retain the 14B export for 15D. The distribution verification job runs `scripts/archive_phase_014_fixture.py` in a clean environment with the verified interface and Linux x86-64 wheels from the release bundle.
 - In [0.21](phases/csv-reader.md), verify `licanius.csv` directly and through the facade extra under V5. Confirm the exact inventory against the package graph at that phase. Verify the [Node CSV gates](phases/csv-reader.md#nodejs-acceptance) in the same release using the existing npm distribution.
-- In [0.22](phases/parquet-reader.md), verify `read_parquet` through the standalone Arrow adapter and facade extra on the supported PyArrow matrix. Record accepted-batch parity on Node and retain the independent Variant checks.
-- In [0.23](phases/sql-reader.md), verify standalone `licanius.sql` and the `sql` extra. In [0.24](phases/spark-reader.md), verify standalone `licanius.spark` and the `spark` extra. Test the base install without either integration. Record the installed Node cursor and portable contract checks alongside the Python results.
+- In [0.22](phases/ndjson-reader.md#acceptance-gates), verify `read_lines` in standalone `licanius.json` and the `json` extra. Exercise all three NDJSON operations in the installed npm package and rerun JSON array and CSV controls.
+- In [0.23](phases/parquet-reader.md), verify `read_parquet` through the standalone Arrow adapter and facade extra on the supported PyArrow matrix. Record accepted-batch parity on Node and retain the independent Variant checks.
+- In [0.24](phases/sql-reader.md), verify standalone `licanius.sql` and the `sql` extra. In [0.25](phases/spark-reader.md), verify standalone `licanius.spark` and the `spark` extra. Test the base install without either integration. Record the installed Node cursor and portable contract checks alongside the Python results.
 
 ### Merge and tag 0.14.0
 

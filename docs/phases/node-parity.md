@@ -52,7 +52,7 @@ These rows define the 0.16 acceptance cases. Retain them as regression tests. On
 | 16D | Enable embedded JSON on records and columns. Keep summary requests on these plans explicitly unsupported. Complete the audit of the [portable catalog](portable-contract-v1.md) against the cumulative builder and operation matrix. | Replay the rejected columns fixture from 16B with valid and malformed payloads. Exercise invalid inner text, depth and decoded-size limits, nested paths and atomic discard. Require a positive and negative fixture for every portable declaration. |
 | 16E | Qualify every capability using the installed artifacts and [N1–N4](#required-checks-for-each-phase). | Upgrade from 0.15.0. Verify both directions of exchange and every portable operation with no unresolved differences. Record separate evidence for each host boundary. |
 
-Carry these checks forward with every [later phase](../../ROADMAP.md#release-sequence). Include both bindings from the first declaration through installed operation tests. Apply the same requirements to [CSV in 0.21](csv-reader.md#nodejs-acceptance), [accepted Parquet batches](parquet-reader.md#22e--installed-evidence) and all three [Variant forms in 0.22](../../ROADMAP.md#parquet-variant), the [0.23 cursor workflow](sql-reader.md#23c--installed-evidence-and-handoff) and [0.24 Spark contract comparisons](spark-reader.md#24c--installed-evidence).
+Carry these checks forward with every [later phase](../../ROADMAP.md#release-sequence). Include both bindings from the first declaration through installed operation tests. Apply the same requirements to [CSV in 0.21](csv-reader.md#nodejs-acceptance), [NDJSON in 0.22](ndjson-reader.md#nodejs-acceptance), [accepted Parquet batches](parquet-reader.md#23e--installed-evidence) and all three [Variant forms in 0.23](../../ROADMAP.md#parquet-variant), the [0.24 cursor workflow](sql-reader.md#24c--installed-evidence-and-handoff) and [0.25 Spark contract comparisons](spark-reader.md#25c--installed-evidence).
 
 Freeze exact host representations and signatures in the relevant phase plan before implementation. An Arrow-only layout does not imply a new JavaScript record representation. Preserve precision, scale, units and timezone labels. Do not round through JavaScript Number or Date when they cannot represent a value exactly. Model unsupported host combinations explicitly. No new conversion grammar, implicit conversion or default-on normalization is authorized here.
 
@@ -113,7 +113,7 @@ Use independent expected results on installed wheels and the installed npm tarba
 
 Keep the 0.15 differences as version-specific controls. At 16E require matching outcomes for every portable capability, preserving the stronger behavior on each side. Never narrow existing support to obtain a match.
 
-Exercise checked and trusted records, JSON bytes, IPC and supported Arrow JS tables separately. Include columns and CSV as they ship. Check trusted results against checked results on eligible inputs, with a correct fallback when specialization is unavailable. A table producer gap needs a tested native alternative such as IPC and an explicit unsupported case. Do not silently flatten, decode or coerce a layout to claim coverage.
+Exercise checked and trusted records, JSON bytes, IPC and supported Arrow JS tables separately. Include columns, CSV and NDJSON as they ship. Check trusted results against checked results on eligible inputs, with a correct fallback when specialization is unavailable. A table producer gap needs a tested native alternative such as IPC and an explicit unsupported case. Do not silently flatten, decode or coerce a layout to claim coverage.
 
 ### N3 — installed packages and performance
 
@@ -129,6 +129,6 @@ In the release record, identify the candidate commit, package versions and hashe
 |---|---|---|---|---|---|
 | _Phase and feature_ | _Installed adapter_ | _Installed tarball_ | _Independent oracle_ | _Run and artifact links_ | Pending |
 
-Update the root and npm READMEs, guides, API references, migration notes, support tables and release notes. Run the [coordinated distribution checks](../RELEASING.md#planned-npm-release-gates) for every phase, including CSV. Verify the exact public packages after authorized publication.
+Update the root and npm READMEs, guides, API references, migration notes, support tables and release notes. Run the [coordinated distribution checks](../RELEASING.md#planned-npm-release-gates) for every phase, including CSV and NDJSON. Verify the exact public packages after authorized publication.
 
 A regression, unresolved portable gap, failed comparison or missing evidence blocks approval. A host-specific integration such as pandas, a Python import path or a Node stream needs a documented rationale, the equivalent portable operation and tests of the boundary. A missing portable operation cannot be classified as host-specific. Deferring one requires a maintainer-approved roadmap change with a target phase and an explicit unsupported result in the interim.

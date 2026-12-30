@@ -93,16 +93,28 @@ Inspection and open use one preparation path. Inspection never opens a file, rea
 | Filtered operation | Additional checks and managed scratch |
 |---|---|
 | [CSV](phases/csv-reader.md#shared-streaming-validation) `open_valid_csv` | Require `header=True`. Include the bounded forwarding buffer. |
-| [Parquet](phases/parquet-reader.md#22d--accepted-batches-and-reporting) `open_valid_batches` | Include the batch mask and selection scratch. Verify exact column selection once the footer is available. |
-| [SQL](phases/sql-reader.md#23a--bind-and-validate-one-result) `open_valid_result` | Include bounded adapter staging across fetches. Account for driver buffering separately. |
+| [NDJSON](phases/ndjson-reader.md#accepted-lines) `open_valid_lines` | Include the line buffer, JSON parser state and pending output. There is no header. |
+| [Parquet](phases/parquet-reader.md#23d--accepted-batches-and-reporting) `open_valid_batches` | Include the batch mask and selection scratch. Verify exact column selection once the footer is available. |
+| [SQL](phases/sql-reader.md#24a--bind-and-validate-one-result) `open_valid_result` | Include bounded adapter staging across fetches. Account for driver buffering separately. |
 
 **Row eligibility.** Permit only rules whose outcome depends on the current row. Reject every nonempty `dataset_rules` tuple, including adjacent comparisons and group rules, even with `max_errors=0`. For example, [monotonic validation](guide/DATASETS.md#nulls-and-invalid-values) of `[3, 1, 2]` flags only the middle row. Dropping it leaves `[3, 2]`, which still fails. Preserve supported dataset checks on whole-input operations. Never drop a rule or change its meaning to enable filtering.
 
-**Outcomes.** For a well-formed but unsupported filter request, `check_support` returns `supported=False`, `estimate_workspace` returns the same `UnsupportedReason` as `support.reason`, and open raises `UnsupportedOperationError` before acquisition. Its report has status `unsupported`, zero examined rows, no error count and that same reason. Use feature `filter_dataset_rules` for dataset rules on the three readers above. A reader without a filtered operation reports `filter_unavailable`.
+**Outcomes.** For a well-formed but unsupported filter request, `check_support` returns `supported=False`, `estimate_workspace` returns the same `UnsupportedReason` as `support.reason`, and open raises `UnsupportedOperationError` before acquisition. Its report has status `unsupported`, zero examined rows, no error count and that same reason. Use feature `filter_dataset_rules` for dataset rules on the four readers above. A reader without a filtered operation reports `filter_unavailable`.
 
 **Budget.** Include validation scratch and all simultaneously live filter buffers. Reserve known requirements before acquisition. Opening with insufficient workspace raises `MemoryBudgetError`. For input-dependent bounds follow the [unknown estimate contract](#operation-support) and check additional reservations before use. Account for producer memory and caller-held output separately.
 
 **Acceptance.** Instrument each source. Verify no access on either inspection, unsupported open or a known one-byte shortfall. Exercise exact fit, unknown bounds, cap zero, supported row predicates and each dataset rule family on compiled and reloaded schemas. Compare the final report with standalone validation on identical input, allowing for different workspace usage. Apply the equivalent checks to the corresponding Node streams.
+
+### Row limits on byte streams
+
+**Planned for CSV and NDJSON.** Apply the [streaming limits](CONTRACT.md#planned-csv-and-ndjson-row-limits) to validation, normalization and filtering with the same row counter. Use the [normalization fallback](#default-budgets-and-output-accounting) only for normalization. At `max_rows=0` still bind a required CSV header. A supplied header consumes no input. Count quoted CSV records across physical newlines, and count recoverable NDJSON errors as one row each. Empty chunks and the terminator of a completed record add no rows.
+
+1. Finish the last permitted record, including its terminator or the EOF that completes an unterminated final record. Finish any pending CRLF decision. Propagate errors within that record normally.
+2. At capacity, check the unread portion of the current buffer first. Any next byte at a record boundary proves excess input, including whitespace, a blank line, an opening quote or invalid UTF-8. Raise `LimitExceededError` for `max_rows` immediately. Never parse, validate, count or forward the extra record. Never pull another chunk when buffered bytes already prove excess.
+3. If exhausted input is already known, finish. Otherwise probe for the next byte. Request at most one byte from an owned file. A chunk iterator can return an arbitrary block. Ignore empty chunks and stop at the first nonempty chunk, producer failure or EOF. This is one logical probe and can require several producer calls. An infinite sequence of empty chunks cannot establish EOF. Count and document actual pulls and bytes read ahead. Never drain the source to enforce a limit.
+4. A failed probe is a producer error. An excess or failed pass discards provisional normalized output and publishes no final report or skipped count. Previously delivered bytes stay with the consumer. On clean EOF publish filtered totals only after pending output drains. On cancellation or early close release the pass without probing further.
+
+**Shared acceptance.** Under CSV V4/V7 and NDJSON J4/J7, instrument reads and pulls on both bindings. At caps zero and one, test zero rows, exact fit with and without a final terminator, a rejected last permitted row, split CRLF, quoted multiline CSV and an empty chunk before EOF. Repeat with an excess byte already buffered, empty chunks followed by excess, and a producer that fails on the probe. Assert exact pull counts, no scan of malformed excess, no further access and exactly-once cleanup. Include a second terminator after the last allowed row and a source error queued behind buffered excess.
 
 ### Unified validation reports
 
@@ -633,6 +645,8 @@ The [0.12.2 diagnostic enum](https://github.com/eddiethedean/licanius/blob/v0.12
 **Limits.** A single change word already costs eight bytes under the disjoint-mask plan. Fixed assignment removes its per-scope collision choice and permits one immutable reachability word. Check alignment and actual metadata before claiming further savings. Multiple top-level fields still require distinct bindings. Use unsigned 64-bit operations through bit 63. Reserve no high bit for a sentinel. Require an explicit registry update for any new pair. If the inventory outgrows one word, extend the internal layout before enabling the new writer. Never truncate a mask, reuse a live bit or cap public diagnostic coverage.
 
 ##### One registry for all summary counts
+
+The inventory below precedes [NDJSON in 0.22](phases/ndjson-reader.md#line-rules). Before enabling that reader, add a separate unbound `invalid_json` assignment for malformed lines. Retain the existing field assignment for embedded payloads and verify both at cap zero.
 
 **Agreed direction.** Use the [same registry](#distinct-bit-positions-for-field-and-unbound-codes) for ordinary data, ordered dataset rules and schema mismatches. The 43 public code strings require 46 positions, comprising 37 field and nine unbound assignments. Only `predicate_failed`, `predicate_null` and `duplicate_field` have two owners in this inventory. Keep the field index outside the bit. Two fields can use the same bit while contributing to distinct counters. Keep stage, scope, path, source position and rule ID on the report or issue. They never split a summary group.
 

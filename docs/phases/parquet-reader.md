@@ -5,9 +5,11 @@ search:
   boost: 0.25
 ---
 
-# Phase 0.22 — Parquet reader
+<a id="phase-022--parquet-reader"></a>
 
-**Planned for [0.22.0](../../ROADMAP.md#0220--parquet-reader).** Proposed API. Implementation, qualification and release approval are pending.
+# Phase 0.23 — Parquet reader
+
+**Planned for [0.23.0](../../ROADMAP.md#0230--parquet-reader).** Proposed API. Implementation, qualification and release approval are pending.
 
 Read one Parquet file, check its footer against a Licanius model and pass accepted rows directly to PyArrow consumers. The final report covers every selected row. The same release retains the [Parquet Variant checks](#variant-qualification) for Arrow arrays.
 
@@ -43,7 +45,9 @@ assert report.truncated and report.errors[0].row == 1
 
 The example materializes a small table. For a bounded pipeline, iterate over `batches` and send each `RecordBatch` to a downstream consumer such as `pyarrow.parquet.ParquetWriter.write_batch`. The caller controls publication of any file written before the input finishes.
 
-## 22C — Footer and batch input
+<a id="22c--footer-and-batch-input"></a>
+
+## 23C — Footer and batch input
 
 Keep `read_parquet`, `ParquetReader` and `ParquetSettings` in the existing Arrow adapter. Use [PyArrow ParquetFile](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.ParquetFile.html) for footer access and batch decoding. Support a model class, a compiled schema and a loaded portable contract.
 
@@ -64,7 +68,9 @@ Keep `read_parquet`, `ParquetReader` and `ParquetSettings` in the existing Arrow
 
 **P2 — Positions and parity.** Select row groups by zero-based index. Reject repeated or out-of-range indices before scanning and visit the selection in file order. Use one zero-based row index across selected rows, including rejected rows. Expose the selected groups on the reader so reports can be traced to the selection. Honor Arrow batch, workspace, conversion and output limits. Compare against independent expectations and `lc.arrow.read` on equivalent decoded values for every supported layout. Include empty groups, uneven batches, selections and boundaries inside a group.
 
-## 22D — Accepted batches and reporting
+<a id="22d--accepted-batches-and-reporting"></a>
+
+## 23D — Accepted batches and reporting
 
 Reuse [CSV's streaming validation state](csv-reader.md#shared-streaming-validation) with Arrow column access. Keep validation columnar. Evaluate each logical row once and use its acceptance decision to filter the projected batch. A per-batch mask is bounded by `batch_size` and charged to managed workspace. Never infer acceptance from sampled errors, retain a file-wide mask, construct Python row dictionaries or rescan to produce the report.
 
@@ -77,7 +83,9 @@ Reuse [CSV's streaming validation state](csv-reader.md#shared-streaming-validati
 
 Replay the four orders at caps 0, 1, 3 and 100 with varied batch sizes, row groups and worker counts. Compare original positions, paths, codes, truncation and summaries with an independent oracle and standalone validation. Test all-valid, empty, all-rejected, multiple findings per row, an invalid last row, early exit and late corruption. Verify exactly-once cleanup, safe retained batches, reopening and no further reads on cancellation. Hand the same fixture to [SQLAlchemy](sql-reader.md) and [Spark](spark-reader.md).
 
-## 22E — Installed evidence
+<a id="22e--installed-evidence"></a>
+
+## 23E — Installed evidence
 
 **P4 — Bindings.** Verify standalone `licanius.arrow` and `licanius[arrow]` under [14E](0.14.md#installed-acceptance-matrix). Pin supported PyArrow versions and record the Parquet-to-Arrow type matrix. Exercise full and incremental consumers. On Node, supply equivalent decoded Arrow batches through IPC and verify accepted rows, exact reports, cancellation and ownership with the same portable contract. Test the file-to-batch boundary with a pinned optional Parquet producer. Document producer-specific mappings and keep PyArrow file handles specific to Python. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).
 
@@ -85,4 +93,4 @@ Replay the four orders at caps 0, 1, 3 and 100 with varied batch sizes, row grou
 
 ## Variant qualification
 
-Retain [22A and 22B](../../ROADMAP.md#parquet-variant) for the canonical Arrow extension and its three storage forms. Verify the file route for each form a supported producer preserves. Record unsupported mappings explicitly. Reading ordinary files must work without Variant columns. File round trips cannot replace independent Arrow fixtures for extension correctness.
+Retain [23A and 23B](../../ROADMAP.md#parquet-variant) for the canonical Arrow extension and its three storage forms. Verify the file route for each form a supported producer preserves. Record unsupported mappings explicitly. Reading ordinary files must work without Variant columns. File round trips cannot replace independent Arrow fixtures for extension correctness.

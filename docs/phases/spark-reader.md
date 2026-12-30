@@ -5,9 +5,11 @@ search:
   boost: 0.25
 ---
 
-# Phase 0.24 — Spark DataFrames
+<a id="phase-024--spark-dataframes"></a>
 
-**Planned for [0.24.0](../../ROADMAP.md#0240--spark-dataframes).** Proposed API. Implementation, qualification and release approval are pending.
+# Phase 0.25 — Spark DataFrames
+
+**Planned for [0.25.0](../../ROADMAP.md#0250--spark-dataframes).** Proposed API. Implementation, qualification and release approval are pending.
 
 Use the [same Order model](sql-reader.md#first-workflow) on a finite PySpark DataFrame. Spark evaluates supported rules on the workers. The caller gets a regular DataFrame of accepted rows and a Licanius report covering the entire input. Only aggregates and bounded diagnostics return to the driver for validation.
 
@@ -33,14 +35,18 @@ def check_orders(df, Order):
 
 For summary-only validation use `lc.spark.read(df).validate(Order, options=lc.ValidationOptions(max_errors=0, summarize=True))`. This path needs neither an order nor a second action to consume output.
 
-## 24A — Compile native Spark expressions
+<a id="24a--compile-native-spark-expressions"></a>
 
-- Accept the same model class, compiled schema and portable artifact as SQL. Resolve aliases and bind columns once. Check duplicate, missing and extra names, ambiguous Spark resolution and incompatible physical types at metadata time. Resolve literal dotted or quoted aliases without interpreting them as nested paths. Use the standard metadata outcome and filtered-open exception from [23A](sql-reader.md#23a--bind-and-validate-one-result).
+## 25A — Compile native Spark expressions
+
+- Accept the same model class, compiled schema and portable artifact as SQL. Resolve aliases and bind columns once. Check duplicate, missing and extra names, ambiguous Spark resolution and incompatible physical types at metadata time. Resolve literal dotted or quoted aliases without interpreting them as nested paths. Use the standard metadata outcome and filtered-open exception from [24A](sql-reader.md#24a--bind-and-validate-one-result).
 - Start with strict, flat signed integers of matching widths, booleans, nullability, integer bounds, equality, integer membership and same-type integer row comparisons. Use typed Spark expressions and exact literals. Reject unsupported plans before a data action. Report-only validation returns `unsupported` with zero examined rows and no error count. Filtered open raises `UnsupportedOperationError` with that report. No implicit casts, Python UDFs or fallback collection.
 - Compute a primary code per failing scalar in Licanius precedence order. A required null yields `null_not_allowed`. A permitted null bypasses scalar rules. Follow [predicate semantics](../guide/PREDICATES.md#understand-nulls-and-unavailable-operands) for unavailable operands, unknown comparisons and rule order. Derive a non-null acceptance flag from the absence of findings. Negating a nullable condition can lose rows under [Spark SQL null semantics](https://spark.apache.org/docs/latest/sql-ref-null-semantics.html).
 - Keep coercion, normalization, nested data, ordered dataset rules, streaming DataFrames and Spark Connect outside the initial support matrix. Verify each unsupported boundary. Keep PySpark optional through `licanius.spark` and `licanius[spark]`.
 
-## 24B — Produce a consistent DataFrame and report
+<a id="24b--produce-a-consistent-dataframe-and-report"></a>
+
+## 25B — Produce a consistent DataFrame and report
 
 **Snapshot.** Spark actions can reevaluate a lazy plan. For filtered output or multiple reporting actions, eagerly [checkpoint](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.checkpoint.html) the evaluated rows and finding codes on reliable storage once. Require explicit application configuration and document the data retained, access, storage cost and cleanup policy. Fail before starting if the prerequisite is missing. Use the same snapshot for all aggregates, samples and downstream reads. A cache that can recompute changed input is insufficient.
 
@@ -50,7 +56,9 @@ For summary-only validation use `lc.spark.read(df).validate(Order, options=lc.Va
 
 **Delivery.** Complete the report action before exposing `result.frame`. Project only original columns in source schema order with original values and multiplicity. Consumers can filter, join or write accepted rows. They must request their own sort for ordered output. A downstream `limit` cannot shrink the completed report. Unlike cursor exhaustion, completion here is the successful validation action. On a failed Spark job or cancellation release owned resources without publishing partial totals. Preserve caller-owned storage, sessions and caches. Document the frame lifetime and retain a completed report after close.
 
-## 24C — Installed evidence
+<a id="24c--installed-evidence"></a>
+
+## 25C — Installed evidence
 
 1. Pin supported Python, PySpark, JVM and cluster versions. Test real Spark locally and on multiple executors. Check plans for native expressions, bounded driver results and distributed ordering. Verify installs with and without the Spark extra.
 2. Match the independent [CSV fixture](csv-reader.md#reuse-checks) and [SQL workflow](sql-reader.md#first-workflow). Require accepted IDs 1 and 3, two skipped rows and three findings. Compare the same artifact in installed Python and Node records validation, including exact BigInt values on Node. Check acceptance per row and compare complete logical reports on the ordered corpus. PySpark is Python-specific. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase).

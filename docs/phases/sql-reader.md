@@ -5,11 +5,13 @@ search:
   boost: 0.25
 ---
 
-# Phase 0.23 — SQLAlchemy reader
+<a id="phase-023--sqlalchemy-reader"></a>
 
-**Planned for [0.23.0](../../ROADMAP.md#0230--sqlalchemy-reader).** Proposed API. Implementation, qualification and release approval are pending.
+# Phase 0.24 — SQLAlchemy reader
 
-A pipeline can read accepted rows from a SQLAlchemy Core query while Licanius accounts for every row the query returns. In 0.23 the database executes the caller's statement and Licanius validates driver values in bounded batches. Every result row crosses the driver boundary, including rejected rows.
+**Planned for [0.24.0](../../ROADMAP.md#0240--sqlalchemy-reader).** Proposed API. Implementation, qualification and release approval are pending.
+
+A pipeline can read accepted rows from a SQLAlchemy Core query while Licanius accounts for every row the query returns. In 0.24 the database executes the caller's statement and Licanius validates driver values in bounded batches. Every result row crosses the driver boundary, including rejected rows.
 
 ## First workflow
 
@@ -43,14 +45,18 @@ def read_orders(conn, orders):
     return report
 ```
 
-## 23A — Bind and validate one result
+<a id="23a--bind-and-validate-one-result"></a>
+
+## 24A — Bind and validate one result
 
 - Accept a synchronous Core SELECT and caller-owned connection. Support a model class, compiled schema or loaded portable contract. Follow the [common reader interface](../READERS.md#common-interface) for support checks, workspace estimates, validation and atomic normalization. For `open_valid_result`, use [filtered read preflight](../READERS.md#filtered-read-preflight) with `operation="filter"`. Reject all dataset rules and reserve known scratch before executing SQL.
 - Execute once per pass. Request [server-side streaming](https://docs.sqlalchemy.org/en/20/core/connections.html#using-server-side-cursors-a-k-a-stream-results) where supported. Bound the adapter fetch size even if the driver buffers the result. Inspect result keys before yielding rows. Bind SQLAlchemy string labels such as `quoted_name` once as plain strings for internal lookup, preserving spelling and case. Check aliases, duplicate and missing names and the extra-field policy by position before projecting any mappings. Test quoted and dotted names and verify the caller still receives original SQLAlchemy keys and values. For invalid metadata return the metadata report from `validate` and raise `SchemaMismatchError` with that report on filtered open. Test empty results with both valid and invalid keys.
 - Supply positional access to driver values through the [shared Rust validation state](csv-reader.md#shared-streaming-validation). Keep strict defaults. Document the exact supported driver types. With `coerce=True`, test the converted value and forward the original row. Only `normalize` produces typed output and any invalid finding discards that output.
 - A row index is the zero-based position in the original result after the caller's filters and limits. Document that callers need a unique ordering for reproducibility across executions. Never rerun a query to obtain the report.
 
-## 23B — Consume accepted rows
+<a id="23b--consume-accepted-rows"></a>
+
+## 24B — Consume accepted rows
 
 `open_valid_result(model, *, coerce=False, options=None)` returns a forward-only context manager. Provide the following subset of the [SQLAlchemy Result interface](https://docs.sqlalchemy.org/en/20/core/connections.html#sqlalchemy.engine.Result). All views share one cursor, one position and one report.
 
@@ -63,7 +69,9 @@ def read_orders(conn, orders):
 
 Match [CSV completion](csv-reader.md#valid-row-stream-for-pandas). Count rejected rows toward input limits. On early exit close the owned result without draining. Propagate a failed fetch, including a failure after accepted rows were delivered. Neither case publishes a final report. Leave the connection and transaction open for the caller. Test exactly-once cleanup and no further fetches after close.
 
-## 23C — Installed evidence and handoff
+<a id="23c--installed-evidence-and-handoff"></a>
+
+## 24C — Installed evidence and handoff
 
 - Verify standalone `licanius.sql`, `licanius[sql]` and the base install without SQLAlchemy. Freeze supported SQLAlchemy 2.x and driver versions before implementation. Exercise SQLite and a PostgreSQL server-side cursor. Keep ORM entities, wrapping existing results, async Python and predicate pushdown for later decisions. Any future pushdown must preserve diagnostics for excluded rows.
 - Run the shared preflight checks with a statement counter. Verify no executions on inspection, rejected dataset rules or a known budget shortfall, and one execution on a supported pass. Include staging at the configured fetch size in the filter estimate.
