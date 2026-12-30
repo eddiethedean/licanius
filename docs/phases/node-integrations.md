@@ -43,7 +43,7 @@ Build on the [one-pass records work](node-parity.md#closing-the-015-gaps). Suppo
 
 - Use one logical validation pass with global row numbers, counts, limits and a single capped prefix across chunks. Check support and reserve scratch before pulling. Respect downstream demand and bound in-flight rows and bytes. Own only the resources opened by the integration.
 - **Acceptance.** Compare arbitrary chunking against the same dense array, including empty input, a bad row at a chunk boundary and a failure after the detail cap. Exercise slow producers, early exit, source errors and abort. Verify exactly-once cleanup and no final report after an interrupted pass. Measure time to completion and peak buffered bytes at fixed settings as input grows.
-- Reuse the lifecycle for the already scheduled [0.21 CSV accepted-byte stream](csv-reader.md#nodejs-acceptance). Exercise Web Stream consumers and a slow writable with exact header and record bytes. Keep [JSON Lines](ndjson-reader.md) separately scheduled. Arbitrary byte chunks are not complete JSON documents.
+- Reuse the lifecycle for the [0.21 CSV](csv-reader.md#nodejs-acceptance) and [0.22 NDJSON](ndjson-reader.md#nodejs-acceptance) accepted-byte streams. Exercise Web Stream consumers and a slow writable with exact record bytes and the CSV header. Arbitrary byte chunks are not complete JSON documents.
 
 ## Fastify and Express
 
@@ -54,7 +54,7 @@ Show how to validate a request before running business logic. Use [Fastify’s v
 
 ## PostgreSQL
 
-The 0.19 review concerns an early example. The [0.23 SQL phase](sql-reader.md#23c--installed-evidence-and-handoff) requires a cursor workflow that also forwards accepted records and reports rejected rows, independently of the earlier review.
+The 0.19 review concerns an early example. The [0.24 SQL phase](sql-reader.md#24c--installed-evidence-and-handoff) requires a cursor workflow that also forwards accepted records and reports rejected rows, independently of the earlier review.
 
 Use [node-postgres cursors](https://node-postgres.com/apis/cursor) to validate a large ordered query result without collecting every row. Build on the async record path. Ship an example first, with the driver installed only by the example.
 

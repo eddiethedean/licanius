@@ -181,6 +181,12 @@ TypedDict keys must describe the keys actually present in the preserved source d
 - Reuse the JSON record, token and depth limits and deterministic path and diagnostic rules. Report-only checks avoid decoded Python row trees. Explicit normalization constructs canonical rows and returns a result only after the entire input validates. Immutable text and float values may share instances within one normalized JSON result. Attribute parser, traversal and output-builder scratch separately from input bytes and retained output.
 - Nested normalization accepts the optional exact bool `large_string_cache`. It selects 64 short-string cache entries instead of the default eight for a single call. Match it on `estimate_workspace(mode="json_output")`. The larger reservation counts against `memory_budget`. Validation rules and finding order are the same with either cache size. Other modes and flat schemas reject `True`.
 
+### Planned NDJSON reader (0.22)
+
+The [JSON Lines reader](phases/ndjson-reader.md#line-rules) applies existing JSON value rules per line. Count original lines from zero. A recoverable syntax error replaces that line’s provisional findings with one unbound `invalid_json`. Fatal source and limit errors discard the report. Keep the JSON array reader’s document errors unchanged.
+
+Use the [shared streaming state](phases/csv-reader.md#shared-streaming-validation) for exact counts, bounded details and opt-in summaries. Normalization remains atomic. Filtered reads preserve original accepted line bytes, including terminators, and publish final counts only after clean exhaustion.
+
 ### Future nested-model extensions
 
 Host-language mappings and discriminated unions require dedicated decisions and gates. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
@@ -405,6 +411,10 @@ Version 0.5.0 adds flat `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with bor
 - Optional `max_batches` limits the number of Arrow batches validated, including empty batches. Optional `max_rows` limits the number of Python iterable rows validated. Each accepts `None` (no limit) or a nonnegative integer; invalid options are rejected before consumption. The limits are separate from the managed memory budget and error-detail cap. A C Array is one batch, including an empty array; an exact Python list may preflight excess by length.
 - For a generic iterator/stream, when the limit is reached, make at most one additional pull to distinguish exact-limit exhaustion from excess input. If that pull observes end of input, return the complete report. If it returns an additional item, do not validate it; release any acquired Arrow batch exactly once and raise a distinct limit-exceeded exception (`LimitExceededError`). This applies even to an extra empty batch and to a zero limit. No partial validation report is returned as success. Document that the probe may consume one extra item.
 - A producer error during that probe remains a producer error. Follow the source's ownership and cleanup policy when exiting; never drain the remaining input to enforce the limit. Limits bound validated items and pull counts, not wall-clock time; an individual producer pull may block.
+
+### Planned CSV and NDJSON row limits
+
+For [CSV](phases/csv-reader.md) and [NDJSON](phases/ndjson-reader.md), apply the one-extra-item rule to **logical records**. A byte chunk can contain part of a record, several records or no bytes. Use the [byte-stream limit checks](READERS.md#row-limits-on-byte-streams) for both bindings. Count every examined data record, including rejected records, before filtering. A CSV header never consumes a data row.
 
 ## Non-goals
 
