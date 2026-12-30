@@ -49,6 +49,23 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == uses_arrow
 
 
+def test_python_package_readme_examples(capsys):
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["readme"] == "python/README.md"
+    readme = root / project["readme"]
+    examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
+    namespace = {"__name__": "__main__"}
+    for example in examples:
+        exec(compile(example, str(readme), "exec"), namespace)
+    assert capsys.readouterr().out.splitlines() == [
+        "1 quantity type_mismatch",
+        "{'order_id': 102, 'quantity': 3}",
+        "2 1 True",
+        "quantity lower_bound 2",
+    ]
+
+
 @pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow"))
 def test_adapter_readme_example(adapter):
     root = Path(__file__).resolve().parents[1]
@@ -243,6 +260,7 @@ def test_readme_badges_and_hosted_guide_links():
 
 @pytest.mark.parametrize("path, project", [
     ("README.md", "licanius"),
+    ("python/README.md", "licanius"),
     ("api/README.md", "licanius.api"),
     *((f"crates/licanius-{adapter}/README.md", f"licanius.{adapter}")
       for adapter in ("records", "columns", "json", "arrow")),
@@ -264,12 +282,15 @@ def test_install_pins_match_documented_release():
         assert re.findall(r"^npm install licanius@([\d.]+)$", content, re.M) == [version]
         assert "npm install ./" not in content
     version = documented_python_version(root)
-    for path in ("README.md", "docs/guide/INSTALL.md"):
+    for path in ("README.md", "python/README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
         assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {version}
         assert re.search(
             rf'python -m pip install [^\n]*--only-binary=:all: "licanius=={re.escape(version)}"', content,
         )
+    package_readme = (root / "python/README.md").read_text(encoding="utf-8")
+    pins = re.findall(r"licanius\[([\w,.-]+)\]==([\w.+-]+)", package_readme)
+    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "arrow,json")}
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
     assert f'licanius-core = "={version}"' in rust
     assert f"https://docs.rs/licanius-core/{version}/" in rust

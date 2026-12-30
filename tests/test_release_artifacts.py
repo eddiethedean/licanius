@@ -204,7 +204,10 @@ def test_matching_stable_abi_wheel(tmp_path, target, platform):
 def _license_tree(project):
     (project / "LICENSES/third_party").mkdir(parents=True)
     (project / "LICENSE").write_text("project license\n")
-    (project / "README.md").write_text("# Project\n", encoding="utf-8")
+    (project / "README.md").write_text("# Repository\n", encoding="utf-8")
+    (project / "pyproject.toml").write_text('[project]\nreadme = "python/README.md"\n')
+    (project / "python").mkdir()
+    (project / "python/README.md").write_text("# Project\n", encoding="utf-8")
     (project / "LICENSES/THIRD-PARTY-NOTICES.md").write_text("third-party notices\n")
     (project / "LICENSES/third_party/dependency.txt").write_text("dependency license\n")
     return project
@@ -223,7 +226,7 @@ def _metadata(project, version, *, leading_headers=(), extra_headers=()):
         *extra_headers,
         "",
     ]
-    return "\n".join(headers) + "\n" + (project / "README.md").read_text()
+    return "\n".join(headers) + "\n" + (project / "python/README.md").read_text()
 
 
 def _write_wheel(path, version, project, omit=None, *, leading_headers=(), extra_headers=()):
@@ -242,7 +245,7 @@ def _write_sdist(path, version, project, omit=None, *, leading_headers=(), extra
         pkg_info = project / "PKG-INFO"
         pkg_info.write_text(metadata)
         archive.add(pkg_info, arcname=prefix + "PKG-INFO")
-        archive.add(project / "README.md", arcname=prefix + "README.md")
+        archive.add(project / "python/README.md", arcname=prefix + "python/README.md")
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.add(project / relative, arcname=prefix + relative)
 
@@ -265,7 +268,7 @@ def test_license_verification_uses_metadata_headers(
     tmp_path, write_artifact, check_artifact, filename, extra_headers,
 ):
     project = _license_tree(tmp_path / "project")
-    (project / "README.md").write_text(
+    (project / "python/README.md").write_text(
         "License-Expression: MIT\nLicense-File: docs/example.txt\n\n# Project\n",
         encoding="utf-8",
     )
@@ -438,8 +441,8 @@ def test_wrong_abi_or_duplicate_target_rejected(candidate, tag):
 def test_distribution_rejects_stale_readme(distribution):
     project, build = distribution
     check = build("0.2.0")
-    (project / "README.md").write_text("# Changed\n")
-    with pytest.raises(ValueError, match="root README"):
+    (project / "python/README.md").write_text("# Changed\n")
+    with pytest.raises(ValueError, match="package README"):
         check()
 
 
