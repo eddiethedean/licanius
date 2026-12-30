@@ -59,6 +59,42 @@ struct DictionaryScan<'a, K> {
     rows: Range<usize>,
 }
 
+// Only specialize once live keys have populated every cache entry. Unseen
+// dictionary values must never be evaluated just to enable this shortcut.
+fn single_failure(outcomes: &[Outcome]) -> Option<(usize, ErrorCode)> {
+    let mut failure = None;
+    for (key, &entry) in outcomes.iter().enumerate() {
+        if let Some(code) = entry? {
+            if failure.is_some() {
+                return None;
+            }
+            failure = Some((key, code));
+        }
+    }
+    failure
+}
+
+fn count_key<K: Copy>(keys: &[K], len: usize, target: usize) -> Result<u64, CoreError>
+where
+    usize: TryFrom<K>,
+{
+    let mut count = 0;
+    for tile in keys.chunks(4096) {
+        let mut valid = true;
+        let mut hits = 0u32;
+        for &raw in tile {
+            let key = usize::try_from(raw).unwrap_or(usize::MAX);
+            valid &= key < len;
+            hits += u32::from(key == target);
+        }
+        if !valid {
+            return Err(INVALID_KEY);
+        }
+        count += u64::from(hits);
+    }
+    Ok(count)
+}
+
 impl Accumulator {
     pub(crate) fn scan_extended_flat(
         &mut self,
@@ -197,16 +233,30 @@ impl Accumulator {
                     if clean {
                         return Ok(());
                     }
-                    self.scan_dictionary(scan, |raw| {
-                        usize::try_from(raw)
-                            .ok()
-                            .and_then(|key| {
-                                dense
-                                    .get_mut(key)
-                                    .map(|entry| *entry.get_or_insert_with(|| evaluate(key)))
-                            })
-                            .ok_or(INVALID_KEY)
-                    })
+                    let lookup = |dense: &mut [Outcome], raw| {
+                        let key = checked_key(raw)?;
+                        Ok(*dense[key].get_or_insert_with(|| evaluate(key)))
+                    };
+                    let mut scan = scan;
+                    if scan.nulls.is_none() && scan.rows.len() >= 4096 {
+                        // Sample a bounded prefix normally. Only switch to counting
+                        // if no later row in this column can enter the report.
+                        let start = scan.rows.start;
+                        let end = start + 2 * DENSE_CACHE_SLOTS;
+                        self.scan_key_outcomes(
+                            index,
+                            (start..end)
+                                .map(|row| lookup(dense, keys[row]).map(|code| (row, code))),
+                        )?;
+                        scan.rows.start = end;
+                        if !self.can_sample(self.rows_examined + end as u64, index)
+                            && let Some((key, code)) = single_failure(dense)
+                        {
+                            let count = count_key(&keys[scan.rows], dense.len(), key)?;
+                            return self.add_group(index, code, count);
+                        }
+                    }
+                    self.scan_dictionary(scan, |raw| lookup(dense, raw))
                 })
             }
             DictionaryLookup::Keyed(mut lookup) => self.scan_dictionary(scan, |raw| {
@@ -383,6 +433,37 @@ impl Accumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counting_requires_complete_outcomes_and_one_failing_key() {
+        let bad = Some(Some(ErrorCode::LowerBound));
+        let good = Some(None);
+        assert_eq!(
+            single_failure(&[good, bad, good]),
+            Some((1, ErrorCode::LowerBound))
+        );
+        assert_eq!(single_failure(&[bad, None]), None);
+        assert_eq!(single_failure(&[bad, bad]), None);
+        assert_eq!(single_failure(&[good, good]), None);
+    }
+
+    #[test]
+    fn counting_validates_keys_even_after_a_full_tile() {
+        let mut keys = vec![1_i32; 4097];
+        keys[0] = 0;
+        assert_eq!(count_key(&keys, 2, 1).unwrap(), 4096);
+        for invalid in [-1, 2, i32::MAX] {
+            keys[4096] = invalid;
+            assert!(matches!(
+                count_key(&keys, 2, 1),
+                Err(CoreError::BatchSchema(_))
+            ));
+        }
+        assert!(matches!(
+            count_key(&[u64::MAX], 2, 0),
+            Err(CoreError::BatchSchema(_))
+        ));
+    }
 
     #[test]
     fn clean_dictionary_probe_checks_the_tail_and_leaves_unused_entries_unevaluated() {

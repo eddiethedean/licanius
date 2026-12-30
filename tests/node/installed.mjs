@@ -198,6 +198,28 @@ assert.deepEqual(capped.errors, []);
 assert.equal(capped.failureSummary.reduce((n, e) => n + e.count, 0n), 8n);
 
 {
+  const type = new arrow.Dictionary(new arrow.Int32(), new arrow.Int32(), 0);
+  const model = lc.object({ qty: lc.int32().dictionary('int32').gt(0) });
+  // The third entry is either already known or first referenced in the final row.
+  for (const late of [false, true]) {
+    const keys = Int32Array.from({ length: 9001 }, (_, i) => i % (late ? 2 : 3));
+    keys[keys.length - 1] = 2;
+    const dictionary = arrow.vectorFromArray([0, 2, late ? -1 : 3], type.dictionary);
+    const qty = arrow.makeData({ type, length: keys.length, data: keys, dictionary });
+    const input = arrow.tableToIPC(new arrow.Table([new arrow.RecordBatch({ qty })]), 'stream');
+    const rows = Array.from(keys, (key, row) => dictionary.get(key) <= 0 ? BigInt(row) : null)
+      .filter(row => row !== null);
+    for (const maxErrors of [0, 1, 100, 5000]) {
+      const report = model.validateIpc(input, { maxErrors, summarize: true });
+      assert.equal(report.errorCount, BigInt(rows.length));
+      assert.equal(report.truncated, rows.length > maxErrors);
+      assert.deepEqual(report.errors.map(e => e.row), rows.slice(0, maxErrors));
+      assert.deepEqual(report.failureSummary.map(e => [e.code, e.count]), [['lower_bound', BigInt(rows.length)]]);
+    }
+  }
+}
+
+{
   const keep = lc.object({ y: lc.int32() }).compile({ extra: 'ignore' });
   const scan = name => keep.validateTable(arrow.tableFromIPC(fixture('phase19-' + name + '.arrow')),
     { maxErrors: 0, maxLogicalVisits: 0 });
