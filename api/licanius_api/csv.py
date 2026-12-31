@@ -11,7 +11,7 @@ from typing import Annotated, Any, ClassVar, Generic, Literal, TypeVar, cast
 from . import _providers, _routes
 from ._adapter_protocol import ListNode, ScalarNode, StructNode
 from ._errors import (
-    CountOverflowError, CsvDocumentError, InvalidOptionError, LimitExceededError,
+    CountOverflowError, CsvDocumentError, InvalidOptionError, LicaniusError, LimitExceededError,
     MemoryBudgetError, ProducerError, ReaderExhaustedError, ReaderStateError, UnsupportedInputError,
 )
 from ._exact import DayTimeInterval, MonthDayNanoInterval, YearMonthInterval
@@ -193,7 +193,7 @@ class _Execution:
                     eof = not block
                     start = 0
                     while True:
-                        start, out, header, row, extra = _feed(
+                        start, out, header, row, extra, pending_failure = _feed(
                             cursor, block, start, eof, min(want, settings.chunk_bytes),
                         )
                         if header is not None:
@@ -209,7 +209,9 @@ class _Execution:
                                 out = b""
                         if out:
                             want = yield out
-                        if start == len(block):
+                        # Drain any saved failure before pulling another block,
+                        # including when the offending byte ended this one.
+                        if start == len(block) and not pending_failure:
                             break
                     del block
                     if eof:
@@ -485,16 +487,25 @@ class CsvReader(BaseReader[Source, Rows], Generic[_S]):
         if automatic:
             self._acquire(state, False, start_pass=True)
         try:
-            return (yield from cast(_Pass, prepared.run(state.source)))
-        except ProducerError:
-            with state.lock:
-                state.poisoned = True
+            result = yield from cast(_Pass, prepared.run(self._pass_source(state.source)))
+        except BaseException as error:
+            # Closing a partial stream sends GeneratorExit to the automatic
+            # source manager. Only clean exhaustion is a successful pass.
+            if isinstance(error, ProducerError) or not isinstance(error, (LicaniusError, GeneratorExit)):
+                with state.lock:
+                    state.poisoned = True
+            if automatic:
+                self._finish_automatic(state, error)
             raise
         finally:
+            if not automatic:
+                with state.lock:
+                    state.phase = "open"
+        if automatic:
             with state.lock:
-                state.phase = "closing" if automatic else "open"
-            if automatic:
-                self._release(state, claimed=True)
+                state.phase = "closing"
+            self._release(state, claimed=True)
+        return result
 
 
 class _Csv(_Builtin, CsvReader[CsvSettings]):

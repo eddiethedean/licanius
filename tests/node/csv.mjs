@@ -197,3 +197,43 @@ for (const type of [lc.binary(), lc.list(lc.int64())]) {
   assert.equal(reason.pathTruncated, true);
   assert.deepEqual(reason.path, [longName.slice(0, 249)]);
 }
+
+// A late failure must follow every earlier accepted byte, even when the
+// scanner sees the whole document in one call or the bad byte ends a chunk.
+for (const [suffix, opts, expected] of [
+  ['c"\n', {}, { name: 'CsvDocumentError', byteOffset: 7 }],
+  ['c"', {}, { name: 'CsvDocumentError', byteOffset: 7 }],
+  ['c\n', { maxRows: 2 }, { name: 'LimitExceededError', limitName: 'maxRows' }],
+]) {
+  const source = Buffer.from('x\na\nb\n' + suffix);
+  for (const chunkBytes of [1, 4, 65536]) {
+    let pulls = 0;
+    async function* oneChunk() {
+      pulls++;
+      yield source;
+      pulls++;
+    }
+    for (const input of [source, oneChunk()]) {
+      const stream = text.openValidCsv(input, { ...opts, chunkBytes });
+      const parts = [];
+      await assert.rejects(async () => {
+        for await (const part of stream) parts.push(part);
+      }, expected);
+      assert.equal(Buffer.concat(parts).toString(), 'x\na\nb\n');
+      assert.equal(stream.report, null);
+      assert.equal(stream.rowsSkipped, null);
+    }
+    assert.equal(pulls, 1);
+  }
+}
+
+// Keep small output buffers alive across many scratch-window reuses.
+async function* tinyBlocks() {
+  yield Buffer.from('x\n');
+  for (let i = 0; i < 1024; i++) yield Buffer.from(String(i).padStart(4, '0') + '\n');
+}
+const small = text.openValidCsv(tinyBlocks());
+assert.equal((await collect(small)).toString(),
+  'x\n' + Array.from({ length: 1024 }, (_, i) => String(i).padStart(4, '0') + '\n').join(''));
+const embeddedBytes = Buffer.from('values\n' + '[1]\n[2]\n'.repeat(512));
+assert.deepEqual(await collect(nested.openValidCsv(embeddedBytes)), embeddedBytes);

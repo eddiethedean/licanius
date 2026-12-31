@@ -68,6 +68,7 @@ struct Cursor {
     filter: bool,
     embedded: bool,
     chunk: usize,
+    pending_failure: Option<Error>,
 }
 
 type Detail = (u64, Option<usize>, &'static str, Option<String>);
@@ -78,6 +79,7 @@ type Step<'py> = (
     Bound<'py, PyBytes>,
     Option<Vec<String>>,
     Option<Bound<'py, PyDict>>,
+    bool,
     bool,
 );
 #[pymethods]
@@ -122,6 +124,7 @@ impl Cursor {
             filter: l.filter,
             embedded,
             chunk: l.chunk,
+            pending_failure: None,
         })
     }
     fn bind(&mut self, indices: Vec<usize>, width: usize) -> PyResult<()> {
@@ -165,6 +168,9 @@ impl Cursor {
         eof: bool,
         want: usize,
     ) -> PyResult<Step<'py>> {
+        if let Some(e) = self.pending_failure.take() {
+            return Err(error(e));
+        }
         let end = input.len().min(start.saturating_add(self.chunk));
         let mut remaining = input.get(start..end).ok_or_else(|| error(Error::Invalid))?;
         let mut bytes = Vec::new();
@@ -181,7 +187,18 @@ impl Cursor {
         let mut header = None;
         let mut row = None;
         let schema = self.plan.get().host_schema();
-        while self.pass.advance(&mut remaining, eof).map_err(error)? {
+        loop {
+            match self.pass.advance(&mut remaining, eof) {
+                Ok(false) => break,
+                Ok(true) => {}
+                // Keep the completed prefix deliverable even if the error
+                // consumed the last byte of the caller's chunk.
+                Err(e) if !bytes.is_empty() => {
+                    self.pending_failure = Some(e);
+                    break;
+                }
+                Err(e) => return Err(error(e)),
+            }
             let pass = &mut self.pass;
             if pass.needs_header() {
                 header = Some(
@@ -243,6 +260,7 @@ impl Cursor {
             header,
             row,
             self.pass.extra(),
+            self.pending_failure.is_some(),
         ))
     }
 }

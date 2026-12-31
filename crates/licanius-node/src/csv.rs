@@ -63,6 +63,7 @@ pub struct CsvCursor {
     managed: usize,
     normalize: bool,
     embedded: bool,
+    forwarding: Vec<u8>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -165,7 +166,18 @@ impl NativeContract {
             opts.coerce,
         )
         .map_err(error)?;
+        let mut forwarding = Vec::new();
+        if l.filter {
+            let capacity = l
+                .chunk
+                .checked_add(l.record)
+                .ok_or_else(|| error(Error::Overflow))?;
+            forwarding
+                .try_reserve_exact(capacity)
+                .map_err(|_| error(Error::Memory))?;
+        }
         Ok(CsvCursor {
+            forwarding,
             pass,
             limits: l,
             managed,
@@ -203,20 +215,16 @@ impl CsvCursor {
         let pass = &mut self.pass;
         let mut header = None;
         let mut records = Vec::new();
-        let mut accepted = Vec::new();
-        if self.limits.filter {
-            accepted
-                .try_reserve_exact(self.limits.chunk + self.limits.record)
-                .map_err(|_| error(Error::Memory))?;
-        }
+        let accepted = &mut self.forwarding;
+        accepted.clear();
         let mut failure = None;
         loop {
             match pass.advance(&mut input, eof) {
                 Ok(false) => break,
                 Ok(true) => {}
-                // Project and charge earlier rows before reporting a later
+                // Project or forward completed rows before surfacing a later
                 // framing or limit error, regardless of the input window.
-                Err(e) if !records.is_empty() => {
+                Err(e) if !records.is_empty() || !accepted.is_empty() => {
                     failure = Some(error(e).reason);
                     break;
                 }
@@ -273,7 +281,9 @@ impl CsvCursor {
             consumed: (initial - input.len()) as f64,
             header,
             records,
-            accepted: (!accepted.is_empty()).then(|| accepted.into()),
+            // Copy only the emitted bytes. The cursor retains its reserved
+            // window even when the consumer holds many small output chunks.
+            accepted: (!accepted.is_empty()).then(|| Buffer::from(accepted.as_slice())),
             extra: pass.extra(),
             invalid: pass.totals.count != 0,
             at_limit: pass.at_limit(),

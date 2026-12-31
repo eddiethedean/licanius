@@ -156,9 +156,9 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
             output.push(p.object(root, field => p.fieldValue(field, values[embedded ? bindings[i++][1] : i++])));
           }
         }
-        if (step.failure) throw nativeFailure(step.failure);
         if (step.invalid || !valid) output = null;
         if (valid && step.accepted) yield step.accepted;
+        if (step.failure) throw nativeFailure(step.failure);
         if (eof) break;
       }
     }

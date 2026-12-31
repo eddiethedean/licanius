@@ -441,3 +441,73 @@ def test_unsupported_path_is_bounded():
     name = "x" * 1000
     model = lc.compile_schema((lc.RuntimeField(name, lc.Binary()),))
     assert lc.csv.read(b"").check_support(model).reason.path == ("x" * 249,)
+
+
+@pytest.mark.parametrize("window", [1, 4, 65536])
+@pytest.mark.parametrize(("suffix", "options", "failure"), [
+    (b'c"\n', {}, lc.CsvDocumentError),
+    (b'c"', {}, lc.CsvDocumentError),
+    (b"c\n", {"max_rows": 2}, lc.LimitExceededError),
+])
+def test_filter_drains_prefix_before_same_window_failure(window, suffix, options, failure):
+    prefix = b"x\na\nb\n"
+
+    def one_chunk():
+        yield prefix + suffix
+        pytest.fail("source pulled after a decisive error")
+
+    for source in (prefix + suffix, one_chunk()):
+        reader = lc.csv.read(source, chunk_bytes=window, **options)
+        with reader.open_valid_csv(Text) as stream:
+            output = bytearray()
+            with pytest.raises(failure) as caught:
+                while block := stream.read(65536):
+                    output.extend(block)
+            assert output == prefix
+            if failure is lc.CsvDocumentError:
+                assert caught.value.byte_offset == 7
+            else:
+                assert caught.value.limit_name == "max_rows"
+            assert stream.report is stream.rows_skipped is None
+
+
+def test_automatic_filter_source_sees_completion_failure_or_cancellation():
+    from contextlib import contextmanager
+
+    exits = []
+
+    class Reader(lc.csv.CsvReader):
+        def __init__(self, data):
+            self.settings = lc.csv.CsvSettings()
+            self.data = data
+
+        @contextmanager
+        def open_source(self):
+            try:
+                yield self.data
+            except BaseException as exc:
+                exits.append(exc)
+                raise
+            else:
+                exits.append(None)
+
+    reader = Reader(b"x\nok\n")
+    with reader.open_valid_csv(Text) as stream:
+        assert stream.read() == b"x\nok\n"
+    assert exits == [None]
+    assert not reader.is_open
+
+    reader = Reader(b'x\nok\n"bad')
+    with reader.open_valid_csv(Text) as stream:
+        with pytest.raises(lc.CsvDocumentError) as caught:
+            stream.read()
+    assert exits == [None, caught.value]
+    assert not reader.is_open
+
+    reader = Reader(b"x\nok\n")
+    with reader.open_valid_csv(Text) as stream:
+        assert stream.read(1) == b"x"
+        assert len(exits) == 2
+    assert len(exits) == 3 and isinstance(exits[-1], GeneratorExit)
+    assert stream.report is stream.rows_skipped is None
+    assert not reader.is_open
