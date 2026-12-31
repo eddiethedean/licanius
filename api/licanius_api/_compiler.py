@@ -676,7 +676,7 @@ class _NestedCompiler:
                 options = typing.cast(layouts.MapOptions, params[0]) if params else layouts.MapOptions()
                 if optional or key_type is t.Null:
                     raise SchemaError("map keys must be non-nullable and cannot use Null")
-                if options.unique_keys and (any(isinstance(r, FixedSizeBinary) for r in key_rules) or key_type not in (
+                if options.unique_keys and (any(isinstance(r, (FixedSizeBinary, Extension)) for r in key_rules) or key_type not in (
                     int, str, bytes, t.Int8, t.Int16, t.Int32, t.Int64, t.UInt8, t.UInt16, t.UInt32, t.UInt64,
                     t.Binary, t.LargeBinary, t.Utf8, t.LargeUtf8,
                 )):

@@ -1524,6 +1524,9 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   assert.throws(() => lc.opaque(lc.arrowUuid(), names));
   assert.throws(() => lc.arrowJson(lc.string().dictionary('int8')));
   assert.throws(() => lc.bool8().eq(1));
+  for (const key of [lc.bool8(), lc.arrowJson(lc.string()), lc.opaque(lc.int8(), names)]) {
+    assert.throws(() => lc.map(key, lc.int32(), {uniqueKeys:true}));
+  }
   assert.throws(() => lc.fixedShapeTensor(lc.int32(), { shape: [1,,3] }));
   assert.throws(() => lc.variableShapeTensor(lc.int32(), { rank: 1, extra: true }));
   assert.throws(() => schema(lc.fixedShapeTensor(lc.int32(), { shape: [1, 1], permutation: [1, 1] })));
@@ -1570,6 +1573,80 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const r = json.validateBuffers(input, {maxErrors:0, summarize:true});
   assert.equal(r.errorCount, 3n);
   assert.deepEqual(Object.fromEntries(r.failureSummary.map(g => [g.code,g.count])), {invalid_json:2n,null_not_allowed:1n});
+  // Check the same input with the marker on each dictionary value layout.
+  const inline = Buffer.alloc(64);
+  for (const [i, value] of ['null', '[1,]', '{}', ''].entries()) {
+    inline.writeInt32LE(value.length, i * 16);
+    inline.write(value, i * 16 + 4);
+  }
+  for (const [format, type, buffers] of [
+    ['u', lc.string(), [Int32Array.of(0,4,8,10,10), Buffer.from('null[1,]{}')]],
+    ['U', lc.largeString(), [BigInt64Array.of(0n,4n,8n,10n,10n), Buffer.from('null[1,]{}')]],
+    ['vu', lc.stringView(), [inline]],
+  ]) {
+    const model = schema(lc.arrowJson(type).dictionary('int8'));
+    input.schema.fields[0].dictionary.format = format;
+    input.batches[0].columns[0].dictionary.buffers = buffers;
+    const before = buffers.map(v => Buffer.copyBytesFrom(v));
+    for (const maxErrors of [0, 1, 100]) {
+      const report = model.validateBuffers(input, {maxErrors});
+      assert.equal(report.errorCount, 3n);
+      assert.deepEqual(issues(report), [[1n,['x'],'invalid_json'],[2n,['x'],'null_not_allowed'],
+        [3n,['x'],'invalid_json']].slice(0,maxErrors));
+    }
+    assert.deepEqual(buffers.map(v => Buffer.copyBytesFrom(v)), before);
+  }
+
+  const text = lc.arrowJson(lc.string());
+  const pair = lc.object({ x: text, y: text }).compile({family:'arrow'});
+  const field = (name, payload) => ({ name, format:'u', metadata:marker('json', payload) });
+  const members = n => JSON.stringify(Object.fromEntries(Array.from({length:n}, (_, i) => ['k'+i, i])));
+  const metadataCase = (value, other) => ({ fields:[field('x',value), field('y',other)] });
+  for (const [first, second, over] of [
+    ['', '{}'.padEnd(1048576), '{}'.padEnd(1048577)],
+    ['{}'.padEnd(524288), '{}'.padEnd(524288), '{}'.padEnd(524289)],
+    ['', members(4096), members(4097)],
+    [members(2048), members(2048), members(2049)],
+    ['', '{"x":'+'['.repeat(31)+'0'+']'.repeat(31)+'}', '{"x":'+'['.repeat(32)+'0'+']'.repeat(32)+'}'],
+  ]) {
+    for (const check of [s => pair.checkSchemaBuffers(s, {maxErrors:0}),
+      s => pair.validateBuffers({schema:s, batches:[]}, {maxErrors:0})]) {
+      assert.equal(check(metadataCase(first, second)).valid, true);
+      assert.throws(() => check(metadataCase(first, over)), {code:'limit_exceeded'});
+      assert.equal(check(metadataCase(first, second)).valid, true);
+    }
+  }
+  for (const bad of ['{"a":1,"\\u0061":2}', Buffer.of(255), '{"x":[1,]}']) {
+    assert.throws(() => pair.checkSchemaBuffers(metadataCase('',bad)), {code:'invalid_ipc'});
+    const keep = lc.object({x:text}).compile({family:'arrow', extra:'ignore'});
+    assert.equal(keep.checkSchemaBuffers(metadataCase('',bad)).valid,true);
+    const duplicate = metadataCase('',bad);
+    duplicate.fields[1].metadata.push(duplicate.fields[1].metadata[0]);
+    assert.throws(() => keep.checkSchemaBuffers(duplicate), {code:'invalid_ipc'});
+  }
+  const model = schema(text);
+  const one = { fields:[field('x','')] };
+  const batch = value => ({ length:1, columns:[{length:1, buffers:[Int32Array.of(0,value.length),Buffer.from(value)]}] });
+  for (const [exact, excess] of [
+    ['0'.padEnd(1048576), '0'.padEnd(1048577)],
+    ['"'+ 'x'.repeat(262144)+'"', '"'+ 'x'.repeat(262145)+'"'],
+    ['1'.repeat(1024), '1'.repeat(1025)],
+    ['['.repeat(32)+']'.repeat(32), '['.repeat(33)+']'.repeat(33)],
+    ['{'+'"k":0,'.repeat(4095)+'"k":0}', '{'+'"k":0,'.repeat(4096)+'"k":0}'],
+  ]) {
+    assert.equal(model.validateBuffers({schema:one,batches:[batch(exact)]}).valid,true);
+    assert.throws(() => model.validateBuffers({schema:one,batches:[batch(''),batch(excess)]}, {maxErrors:0}),
+      {code:'limit_exceeded'});
+  }
+  const bad = batch('1');
+  bad.columns[0].buffers[0] = new Int32Array(new ArrayBuffer(8, {maxByteLength:16}));
+  assert.throws(() => model.validateBuffers({schema:one,batches:[bad]}), {code:'unsupported_backing'});
+  bad.columns[0].buffers[0] = new Int32Array(new SharedArrayBuffer(8));
+  assert.throws(() => model.validateBuffers({schema:one,batches:[bad]}), {code:'invalid_buffers'});
+  let touched = false;
+  const getter = {get fields() {touched = true;}};
+  assert.throws(() => model.checkSchemaBuffers(getter), {code:'invalid_buffers'});
+  assert.equal(touched, false);
 }
 
 console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');

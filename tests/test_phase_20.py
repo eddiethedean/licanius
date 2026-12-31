@@ -457,3 +457,12 @@ def test_masked_and_repeated_nested_extensions():
             .validate(plan)
             .valid
         )
+
+
+@pytest.mark.parametrize(
+    "key", [arrow.Bool8, arrow.Json(lc.Utf8), arrow.Opaque(lc.Int8, **NAMES)]
+)
+def test_extension_keys_cannot_inherit_storage_uniqueness(key):
+    plans(arrow.Map[key, lc.Int32])
+    with pytest.raises(lc.SchemaError, match="map uniqueness"):
+        plans(Annotated[arrow.Map[key, lc.Int32], arrow.MapOptions(unique_keys=True)])
