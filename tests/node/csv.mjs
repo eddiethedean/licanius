@@ -107,6 +107,50 @@ assert.deepEqual(pair.validateCsv(Buffer.from('b,a\nx\na,b,c,d')).errors.map(e =
 assert.throws(() => text.validateCsv(Buffer.from('x\n"'), { maxRows: 0 }), { limitName: 'maxRows' });
 assert.throws(() => text.validateCsv(Buffer.from('x\n1,2'), { maxRecordBytes: 2, maxFields: 1 }), { limitName: 'maxFields' });
 assert.throws(() => text.normalizeCsv(Buffer.from('x\nabc'), { maxOutputBytes: 100 }), { name: 'LimitExceededError' });
+
+// The byte ceiling includes the final LF. At the comma it takes precedence
+// over a simultaneous field overflow, even at a producer boundary.
+for (const [value, size] of [['x', 9], ['é', 10]]) {
+  const wire = Buffer.from('1,"' + value + '\ny"\r\n');
+  const two = { header: ['a', 'b'], maxFields: 2 };
+  const one = { header: ['x'], maxFields: 1 };
+  for (let i = 0; i <= wire.length; i++) {
+    const result = await pair.normalizeCsv(split(wire, i), { ...two, maxRecordBytes: size });
+    assert.equal(result.report.valid, true);
+    assert.deepEqual(result.output.map(r => [r.a, r.b]), [['1', value + '\ny']]);
+    for (const [model, settings, maxRecordBytes, limitName] of [
+      [pair, two, size - 1, 'maxRecordBytes'],
+      [text, one, 1, 'maxRecordBytes'],
+      [text, one, size, 'maxFields'],
+    ]) {
+      await assert.rejects(model.validateCsv(split(wire, i), { ...settings, maxRecordBytes }),
+        { name: 'LimitExceededError', limitName });
+    }
+  }
+}
+
+const numbers = lc.object({
+  i: lc.int64(), u: lc.uint64(), f: lc.float32(), d: lc.float64(), b: lc.boolean(),
+});
+const validNumbers = Buffer.from('i,u,f,d,b\n-9223372036854775808,"18446744073709551615",-0.0,-1e-999,TrUe\r\n');
+const mixedNumbers = Buffer.concat([validNumbers, Buffer.from('-9223372036854775809,18446744073709551616,0.1,1e309,yes')]);
+const numericOptions = { coerce: true, chunkBytes: 1 };
+assert.deepEqual(numbers.validateCsv(validNumbers).errors.map(e => e.code), Array(5).fill('type_mismatch'));
+const [numericRow] = numbers.normalizeCsv(validNumbers, numericOptions).output;
+assert.deepEqual(Object.values(numericRow), [-(2n ** 63n), 2n ** 64n - 1n, -0, -0, true]);
+const invalidNumbers = numbers.normalizeCsv(mixedNumbers, numericOptions);
+assert.equal(invalidNumbers.output, null);
+assert.deepEqual(invalidNumbers.report.errors.map(e => [e.row, e.field, e.code]), [
+  [1n, 'i', 'out_of_range'], [1n, 'u', 'out_of_range'], [1n, 'f', 'precision_loss'],
+  [1n, 'd', 'non_finite'], [1n, 'b', 'invalid_token'],
+]);
+const numericStream = numbers.openValidCsv(mixedNumbers, { ...numericOptions, maxErrors: 0 });
+assert.deepEqual(await collect(numericStream), validNumbers);
+assert.equal(numericStream.rowsSkipped, 1n);
+assert.equal(numericStream.report.errorCount, 5n);
+assert.equal(numericStream.report.truncated, true);
+assert.deepEqual(numericStream.report.errors, []);
+
 const nested = lc.object({ values: lc.list(lc.int64()).jsonFormat() });
 const stream = nested.openValidCsv(Buffer.from('values\n"[1,2]"\nBAD\n'));
 assert.equal((await collect(stream)).toString(), 'values\n"[1,2]"\n');

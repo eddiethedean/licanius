@@ -1,5 +1,6 @@
 """Installed CSV reader. Expected framing is independent of the native scanner."""
 import csv
+import math
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
@@ -197,6 +198,62 @@ def test_limits_and_probe():
     assert pulls == [b"x\none\r", b"\n", b"", b'"']
     with pytest.raises(lc.LimitExceededError, match="max_output_bytes"):
         lc.csv.read(b"x\none\n").normalize(Text, max_output_bytes=100)
+
+
+@pytest.mark.parametrize("value", ["x", "é"])
+def test_logical_record_byte_limits_at_every_split(value):
+    data = f'1,"{value}\ny"\r\n'.encode()
+    size = 9 if value == "x" else 10
+    for chunks in splits(data):
+        reader = lc.csv.read(chunks, header=("a", "b"), max_fields=2, max_record_bytes=size)
+        report, rows = reader.normalize(Pair)
+        assert report.valid and rows == [{"a": "1", "b": value + "\ny"}]
+
+    # The final LF counts toward the byte limit. At the comma the byte
+    # limit wins a tie with the field limit, whichever chunk contains it.
+    for names, limit, expected in (
+        (("a", "b"), size - 1, "max_record_bytes"),
+        (("x",), 1, "max_record_bytes"),
+        (("x",), size, "max_fields"),
+    ):
+        for chunks in splits(data):
+            reader = lc.csv.read(chunks, header=names, max_fields=len(names), max_record_bytes=limit)
+            with pytest.raises(lc.LimitExceededError) as caught:
+                reader.validate(Pair if len(names) == 2 else Text)
+            assert caught.value.limit_name == expected
+
+
+def test_numeric_boundaries_and_atomic_late_failure():
+    class Numbers(lc.ValidationModel):
+        i: lc.Int64
+        u: lc.UInt64
+        f: lc.Float32
+        d: lc.Float64
+        b: bool
+
+    good = b'i,u,f,d,b\n-9223372036854775808,"18446744073709551615",-0.0,-1e-999,TrUe\r\n'
+    bad = b"-9223372036854775809,18446744073709551616,0.1,1e309,yes"
+    reader = lc.csv.read(good, chunk_bytes=1)
+    assert [e.code for e in reader.validate(Numbers).errors] == ["type_mismatch"] * 5
+    report, rows = reader.normalize(Numbers, coerce=True)
+    assert report.valid
+    row, = rows
+    assert list(row) == ["i", "u", "f", "d", "b"]
+    assert [type(value) for value in row.values()] == [int, int, float, float, bool]
+    assert tuple(row.values()) == (-(2**63), 2**64 - 1, 0.0, 0.0, True)
+    assert math.copysign(1, row["f"]) == math.copysign(1, row["d"]) == -1
+
+    reader = lc.csv.read(good + bad, chunk_bytes=1)
+    report, rows = reader.normalize(Numbers, coerce=True)
+    assert rows is None and report.rows_examined == 2 and report.error_count == 5
+    assert [(e.row, e.field, e.code) for e in report.errors] == [
+        (1, "i", "out_of_range"), (1, "u", "out_of_range"), (1, "f", "precision_loss"),
+        (1, "d", "non_finite"), (1, "b", "invalid_token"),
+    ]
+    with reader.open_valid_csv(Numbers, coerce=True, options=lc.ValidationOptions(max_errors=0)) as stream:
+        assert stream.read() == good
+        assert stream.rows_skipped == 1 and stream.report.error_count == 5
+        assert stream.report.truncated and not stream.report.errors
 
 
 def test_preflight():
