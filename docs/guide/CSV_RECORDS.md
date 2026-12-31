@@ -1,4 +1,108 @@
-# Validate records from CSV
+<a id="validate-records-from-csv"></a>
+# Validate and filter CSV
+
+[Install the CSV extra](INSTALL.md#native-csv) for `import licanius as lc`. For a [standalone install](INSTALL.md#standalone-adapters), import `licanius.api as lc` and `licanius.csv as csv_reader` and call `csv_reader.read`. The [Node.js example](NODE.md#csv) uses the same input and checks.
+
+## Check four orders
+
+Two orders fail. The second has both a quantity and a price problem, and the fourth has a quantity problem. Strict validation flags all 12 integer cells because they arrive as text. With conversion enabled, a sample of one still gives **three findings and two skipped records**. The stream keeps the quotes around the first quantity and the original CRLF endings.
+
+```python
+from typing import Annotated
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    order_id: int
+    quantity: Annotated[int, lc.Ge(1)]
+    price_cents: Annotated[int, lc.Ge(0)]
+
+
+header = b'order_id,quantity,price_cents\r\n'
+records = [b'1,"2",100\r\n', b'2,0,-1\r\n', b'3,1,0\r\n', b'4,0,25']
+data = header + b"".join(records)
+accepted = header + records[0] + records[2]
+reader = lc.csv.read(data)
+options = lc.ValidationOptions(max_errors=1, summarize=True)
+assert reader.validate(Order).error_count == 12
+with reader.open_valid_csv(Order, coerce=True, options=options) as stream:
+    assert stream.report is None
+    assert stream.read() == accepted
+    assert stream.rows_skipped == 2
+    report = stream.report
+
+assert (report.rows_examined, report.error_count, report.truncated) == (4, 3, True)
+assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "quantity", "lower_bound")]
+assert reader.normalize(Order, coerce=True)[1] is None
+
+report, rows = lc.csv.read(accepted).normalize(Order, coerce=True)
+assert report.valid
+assert [tuple(row.values()) for row in rows] == [(1, 2, 100), (3, 1, 0)]
+```
+
+Replace `data` with a path such as `"orders.csv"` to reopen the file on each pass. Exact `bytes` also support repeated passes. An iterable of exact `bytes` chunks is single-use. Recreate it for a second operation. Keep caller-owned file handles open during consumption and close them yourself.
+
+| Goal | Method | Failure behavior |
+|---|---|---|
+| Count problems without building rows | `validate` | Inspect the report even if `max_errors=0`. |
+| Get typed rows in model order | `normalize` | An invalid or unsupported request returns no output. Exceptions discard provisional rows. |
+| Give a consumer the original accepted bytes | `open_valid_csv` | Requires a source header. A late failure can follow earlier output. Final totals stay unavailable. |
+
+Read to EOF, including any rejected tail. A completed report describes **all** input records, so it can be invalid even when the filtered file contains only valid records. For atomic file delivery, write to a temporary destination and publish it only after successful completion.
+
+## Read with pandas
+
+Install pandas separately. With the `Order` and `data` above, this reads only the two accepted records. Use the same delimiter and quoting rules as the reader. pandas chooses the DataFrame types independently of validation.
+
+~~~python
+import pandas as pd
+
+with lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
+    frame = pd.read_csv(source, engine="c", na_filter=False, skip_blank_lines=False)
+    assert frame["order_id"].tolist() == [1, 3]
+    assert source.rows_skipped == 2
+~~~
+
+For large files, pass `chunksize=10000` and consume every chunk within the context manager. Avoid an unbounded `read()` when you need bounded output memory. A consumer that stops early cannot rely on final totals.
+
+## Dialect and limits
+
+| Python setting | Node option | Default and meaning |
+|---|---|---|
+| `header` | `header` | Read names from the first record. Alternatively supply a nonempty sequence of names (an array on Node) and treat the first record as data for validation or normalization. |
+| `delimiter` | `delimiter` | Comma. Choose one ASCII character other than double quote, CR or LF. |
+| `null_tokens` | `nullTokens` | No tokens. Supply a sequence of strings. Only unquoted data cells match exactly, before trimming. |
+| `max_record_bytes` | `maxRecordBytes` | 65,536 raw bytes including quotes, delimiters and terminator, also for the header. |
+| `max_fields` | `maxFields` | 4,096 cells including empty and ignored cells. Also limits supplied names. |
+| `chunk_bytes` | `chunkBytes` | 65,536 bytes per file read or scanner window. Caller chunks can be larger. |
+| `max_rows` | `maxRows` | Normalization defaults to 1,000,000 data records. Set an explicit limit to count accepted and rejected records together. Headers never count. |
+
+Use UTF-8 without a BOM and LF or CRLF endings. The final terminator is optional. Quote a cell at its start to include delimiters or newlines. Double an internal quote. A blank record is one empty cell. With `null_tokens=("", "NA")`, an unquoted `NA` becomes null, `"NA"` stays text and `""` stays the empty string. Quoted numbers still require conversion.
+
+## Types and conversion
+
+Strict mode accepts non-null cells as strings. Enable `coerce=True` in Python or `coerce: true` in Node to check other supported scalars. Filtering uses the converted value for the decision and forwards the original bytes. [Token grammar](COERCION.md#text-grammar) · [Exact values in Node](../NODE_API.md#exact-values-and-storage)
+
+| Target | Converted Python value | Converted Node value |
+|---|---|---|
+| UTF-8 text | Unchanged `str` | String |
+| Signed or unsigned integers at 8, 16, 32 or 64 bits | `int` in range | Number through 32 bits, BigInt at 64 bits |
+| Boolean, Float32 or Float64 | `bool` or finite `float` | Boolean or finite Number. Float32 must narrow exactly. |
+| Date32 | `date` in years 1–9999 | Frozen object with BigInt days |
+| Naive or UTC timestamp in s, ms, us or ns | `datetime` with whole microseconds | Frozen object with BigInt ticks, unit and zone. The same precision restrictions apply. |
+| Decimal with precision 1–76 and scale 0 through precision | Exact `Decimal` | Frozen object with BigInt coefficient and scale |
+
+Aliases, projections, scalar constraints and row predicates apply. Use an explicit embedded JSON format for struct or list cells. Bind a top-level field with `formats={"items": lc.json.JsonFormat()}` or `.jsonFormat()` in Node. Malformed embedded JSON gives an `invalid_json` finding. Embedded decoders do not support summaries. Binary targets, other temporal types, Arrow storage declarations and ordered dataset rules are unsupported. Check support before acquiring a source.
+
+## Handle failures
+
+- Missing, duplicate and forbidden names produce a metadata report with zero data rows. Unexpected names do too unless the model ignores them. A filter raises a schema mismatch before delivering the header. A missing cell in a short record gives `missing_field` even when nullable. A long record gives one `extra_field` for its unnamed suffix.
+- A malformed quote, invalid UTF-8, BOM, bare CR outside quotes or empty input requiring a header aborts the pass. Python exposes `CsvDocumentError.byte_offset`. Node exposes `LicaniusError` with `code === 'invalid_csv'` and `byteOffset`. Offsets count source bytes from zero. An unterminated quote at EOF points to the input length.
+- An explicit limit raises a limit error. A producer failure stops the scan. Do not treat either case as an invalid row to skip. [Resource accounting](RESOURCES.md#csv-streams) · [Troubleshooting](TROUBLESHOOTING.md#csv)
+
+## Use an external CSV parser
+
+Choose this recipe when you want the Python parser to control the dialect and reject uneven row widths before validation. This changes error handling and loses the distinction between quoted and unquoted null tokens.
 
 Use Python's `csv.reader` to check the header and row widths before building dictionaries. A CSV reader returns strings that can go directly into declared `str` fields. For numeric and Boolean targets, choose strict validation for values you already converted, report-only coercion to check convertible text, or `lc.records.read(rows).normalize` to return normalized values. [Python-record install](INSTALL.md#python-records)
 

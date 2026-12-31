@@ -1,23 +1,21 @@
 ---
 tags:
-  - Planned work
+  - CSV
 search:
   boost: 0.25
 ---
 
 # Phase 0.21 — CSV reader
 
-**Scheduled for [0.21.0](../../ROADMAP.md#0210--native-csv-ingestion).** The [revised schedule](../DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) retains the [V6 performance targets](#approved-performance-targets) approved on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. A development implementation is available for local qualification. Release approval is pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+**Native CSV in [0.21.0](../releases/0.21.0.md).** See the [Python guide](../guide/CSV_RECORDS.md) and [Node API](../NODE_API.md#csv) for usage. This page records the scanner contract and qualification criteria. Check the [release record](../releases/0.21.0.md#qualification) for measured evidence and open gates. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
-[First workflow](#first-workflow) · [Proposed settings](#settings-and-limits) · [Conversion matrix](#types-and-conversion) · [Node operations](#nodejs-acceptance) · [V1–V7](#implementation-milestones) · [V6 files](#million-row-fixtures)
+[First workflow](#first-workflow) · [Settings](#settings-and-limits) · [Conversion matrix](#types-and-conversion) · [Node operations](#nodejs-acceptance) · [V1–V7](#implementation-milestones) · [V6 files](#million-row-fixtures)
 
-**Goal.** Use one Rust scanner for Python and Node.js. Parse and validate UTF-8 CSV in one native pass from bytes, chunks, or a file path. For validation, work directly on parsed fields. For normalization, build the final typed rows during that pass. Offer a separate file-like stream for callers that want to load only valid records into pandas.
-
-**Release boundary.** Ship validation, atomic normalization and the accepted-record stream together in the Python adapter and the existing npm package. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) to the [Node.js operations](#nodejs-acceptance). The stream preserves source bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader, automatic type inference or dependency on [Parquet Variant](../../ROADMAP.md#0230--parquet-reader).
+Python and Node use the same Rust scanner for UTF-8 bytes, chunks and files. Validation returns a report. Normalization builds typed rows in one pass and releases them on failure. Filtering preserves original accepted bytes even when conversion determines admission. A late error can follow previously emitted records. The consumer controls DataFrame construction and types. CSV adds no general DataFrame reader or automatic type inference.
 
 ## First workflow
 
-**Candidate API.** Reuse the [four orders](#reuse-checks) with a quoted quantity and a rejected final record without a terminator. Use the same bytes on both bindings. The first error fills the sample.
+Reuse the [four orders](#reuse-checks) with a quoted quantity and a rejected final record without a terminator. Use the same bytes on both bindings. The first error fills the sample.
 
 ```python
 from typing import Annotated
@@ -60,20 +58,20 @@ On macOS ARM64, CPython 3.11.15 and Node 26.7.0, the installed [0.20.0 packages]
 
 ## API
 
-The candidate signatures below describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
+The signatures below describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
 
 | Call | Behavior |
 |---|---|
 | `lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None, max_record_bytes=65536, max_fields=4096, chunk_bytes=65536, formats=None)` | Returns a `CsvReader[CsvSettings]`. Accept exact `bytes` or a path (`str` or `os.PathLike[str]`) for repeatable passes, or an iterable of exact `bytes` chunks for one pass. `header=True` reads names from the first record. A sequence of `str` supplies names and treats every record as data. |
 | `validate`, `normalize`, `check_support`, `estimate_workspace` | The [common interface](../READERS.md#common-interface). `normalize` returns a fresh list of dicts. No `check_schema`. |
 | `reader.open_valid_csv(model, *, coerce=False, options=None)` | Returns a context-managed, forward-only binary stream of the source header and accepted records. Requires `header=True`. |
-| `licanius.csv` | New native distribution `licanius.csv`, optional through `licanius[csv]`. Exports `read`, `CsvReader`, `CsvSettings` and `Model`. |
+| `licanius.csv` | Native distribution `licanius.csv`, optional through `licanius[csv]`. Exports `read`, `CsvReader`, `CsvSettings` and `Model`. |
 
 ### Settings and limits
 
-These defaults are proposed for both bindings. Snapshot settings before opening a source. CSV settings belong to the reader and leave portable v1 model bytes unchanged.
+Both bindings use the settings below. Snapshot settings before opening a source. CSV settings belong to the reader and leave portable v1 model bytes unchanged.
 
-| Setting | Proposed boundary |
+| Setting | Boundary |
 |---|---|
 | `header` | `True` by default. Alternatively supply a nonempty sequence of exact strings. Reject a bare string, `False` or invalid Unicode. Bind supplied names before acquiring input. |
 | `delimiter` | One ASCII character except CR, LF or double quote. Default comma. |
@@ -81,7 +79,7 @@ These defaults are proposed for both bindings. Snapshot settings before opening 
 | `max_record_bytes` | 65,536 raw bytes per logical record, including delimiters, quotes, embedded newlines and any final LF or CRLF. Apply to the source header too. |
 | `max_fields` | 4,096 cells per record including empty and ignored cells. Check supplied names against this count as well. A trailing delimiter adds one cell. |
 | `chunk_bytes` | 65,536 bytes per owned read or scanner window. Process larger caller chunks in bounded slices. Never copy an entire unbounded chunk into scratch. |
-| `max_rows` | No default validation or filter ceiling. Normalization defaults to 1,000,000 data records. An explicit nonnegative limit replaces the fallback. |
+| `max_rows` | Validation and filtering default to no row ceiling in Python and `Number.MAX_SAFE_INTEGER` in Node. Normalization defaults to 1,000,000 data records. An explicit nonnegative limit replaces the fallback. |
 
 Require positive exact integers for the byte sizes and field count. Reject booleans, out-of-domain integers, unknown options and invalid settings before acquisition. Use safe integers on Node. Apply the [shared defaults](../READERS.md#default-budgets-and-output-accounting) of 100 details, summaries off, 64 MiB scratch and 256 MiB normalized output. Check arithmetic before allocating. A larger record limit does not relax scalar token limits.
 
@@ -137,7 +135,7 @@ Expect accepted positions 0 and 2, four examined rows, two skipped rows and thre
 
 ## Parsing rules
 
-Follow the [proposed record and field boundaries](../DECISIONS.md#adr-066--2026-12-31--csv-field-and-record-boundaries). Read strict UTF-8 with LF or CRLF record endings. A final record may omit its terminator. Outside quotes reject a bare CR. Inside quotes preserve CR, LF and delimiters. Only a quote at field start opens a quoted field. A quote inside an unquoted field raises `CsvDocumentError` at that quote’s byte offset. Decode doubled quotes and require a delimiter, terminator or EOF after the closing quote. Keep whitespace. Reject a leading UTF-8 BOM. Check syntax and encoding even in ignored cells.
+Follow the [record and field boundaries](../DECISIONS.md#adr-066--2026-12-31--csv-field-and-record-boundaries). Read strict UTF-8 with LF or CRLF record endings. A final record may omit its terminator. Outside quotes reject a bare CR. Inside quotes preserve CR, LF and delimiters. Only a quote at field start opens a quoted field. A quote inside an unquoted field raises `CsvDocumentError` at that quote’s byte offset. Decode doubled quotes and require a delimiter, terminator or EOF after the closing quote. Keep whitespace. Reject a leading UTF-8 BOM. Check syntax and encoding even in ignored cells.
 
 **V1 quote fixture.** At every byte split of `b'x\na"b\n'`, require `CsvDocumentError` at byte 3 whether the scanner retains or ignores `x`. For the filter, keep a required text field `y` alongside the ignored `x`. At every split of `b'x,y\na"b,ok\n'`, require the same error at byte 5. The filter must never emit the malformed record or publish totals. Hand-author these expectations because Python’s `csv.reader(strict=True)` accepts the embedded quote.
 
@@ -182,7 +180,7 @@ With a source header, `b'a,b\n1,"x"z\n'` gives a document error at byte 9, even 
 
 Use the same host domain for validation, filtering and normalization. For supported scalar targets strict mode accepts present text only for strings. Every other non-null text cell gives `type_mismatch` until the caller enables conversion. Reuse the [scalar token limits](../guide/COERCION.md#text-grammar) and [rich text grammar](0.9.md#3-exact-rich-text-grammar). Check the declared constraints on the resulting value.
 
-| Proposed CSV target | Non-null value with conversion enabled | Owned Python and Node results |
+| CSV target | Non-null value with conversion enabled | Owned Python and Node results |
 |---|---|---|
 | Utf8 | Decoded cell, unchanged | `str` and string |
 | Int and UInt at 8, 16, 32 or 64 bits | Exact signedness and width, including values beyond 2⁵³ | `int` and Number through 32 bits or BigInt at 64 bits |
@@ -207,7 +205,7 @@ Run `python benchmarks/check_phase_21.py /tmp/csv-check` with the installed whee
 
 ## Prototype evidence
 
-The isolated research prototype and reproduction commands are in `benchmarks/csv_validation/README.md`. It established the streaming, normalization, and filtering workflows on macOS ARM64. Its CSV dialect and some header, blank-record, and arity behavior differ from this proposal. Match the release contract in qualification.
+The isolated research prototype and reproduction commands are in `benchmarks/csv_validation/README.md`. It established the streaming, normalization, and filtering workflows on macOS ARM64. Its CSV dialect and some header, blank-record, and arity behavior differ from the native reader. Match the release contract in qualification.
 
 - **Streaming validation.** The million-row file runs matched the `DictReader` plus Licanius validation reports and measured 6.86–7.23× speedups. Managed workspace stayed fixed through a separate five-million-row check. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-file.json`.
 - **Streaming normalization.** The million-row runs matched the reports and normalized rows, including key order and exact scalar types. Both paths discarded provisional output on a final-row error. Measured speedups were 6.80–7.88×. Raw evidence is in `benchmarks/csv_validation/macos-arm64-cpython311-normalize.json`.
@@ -215,9 +213,9 @@ The isolated research prototype and reproduction commands are in `benchmarks/csv
 
 ## Node.js acceptance
 
-The development package exposes these methods on root builders and compiled plans, including loaded contracts. Use the existing npm package without Python, pandas or Arrow JS. Keep [record output typing](../NODE_API.md#normalize-a-batch) for declared and alias names. Use camelCase for CSV settings and the existing `memoryBudgetBytes`, `maxErrors` and `maxOutputBytes` options.
+The npm package exposes these methods on root builders and compiled plans, including loaded contracts. Use the existing npm package without Python, pandas or Arrow JS. Keep [record output typing](../NODE_API.md#normalize-a-batch) for declared and alias names. Use camelCase for CSV settings and the existing `memoryBudgetBytes`, `maxErrors` and `maxOutputBytes` options.
 
-| Proposed operation | Fixed, unshared `Uint8Array` or `Buffer` | Path object `{ path: string }` or `AsyncIterable<Uint8Array>` |
+| Operation | Fixed, unshared `Uint8Array` or `Buffer` | Path object `{ path: string }` or `AsyncIterable<Uint8Array>` |
 |---|---|---|
 | `plan.validateCsv(source, options?)` | `ValidationReport` | `Promise<ValidationReport>` |
 | `plan.normalizeCsv(source, options?)` | `Normalized<T[]>` | `Promise<Normalized<T[]>>` |
@@ -229,7 +227,7 @@ Use `checkSupport('csv', options)` and `estimateWorkspace('csv', options)` with 
 
 Accept an `AbortSignal` for asynchronous operations and streams. Reject a pre-aborted request before opening or pulling. Pause reads on backpressure. On abort stop scheduling pulls, discard any outstanding result and close the owned file or request iterator `return()` once on early exit. A pending producer call can delay cleanup. Check exactly-once release even when consumer destruction races a pending pull.
 
-Run the [first workflow](#first-workflow) as an ES module with the proposed stream API. Repeat with an async source split at each byte boundary.
+Run the [first workflow](#first-workflow) as an ES module with the stream API. Repeat with an async source split at each byte boundary.
 
 ```js
 import assert from 'node:assert/strict'
@@ -269,11 +267,11 @@ assert.deepEqual(plan.normalizeCsv(accepted, options).output.map(row => row.orde
 | V6 | Start before opening the shared million-row file. Time validation through the final report and normalization through the completed result. For accepted bytes stop only once the consumer has drained to EOF and the final report and skipped-record count are available. Report latency to the first accepted data record separately, excluding the header and marking it unavailable when none passes. Compare against a pinned Node CSV parser plus the matching Licanius records operation where equivalent. Record parser versions, output work, raw samples, managed bytes and sampled RSS. Review the [proposed Node targets](#proposed-node-targets) before implementation. The approved Python and pandas thresholds remain specific to those workflows. |
 | V7 | Expose accepted bytes through a Node readable stream. Check original bytes and timing with slow consumers, a long rejected tail, all rows rejected and header-only files. Verify a late malformed row or early cancellation produces neither a completed timing sample nor a final report. Only a complete scan exposes the final report and skipped-record count. Count a rejected row once even when it has multiple errors. Keep pandas conformance on Python. |
 
-If the [Node stream integration](node-integrations.md#streams-and-async-iterables) ships first, reuse its backpressure, cancellation and cleanup tests for V4 and V7. CSV still requires its own byte-preservation and late-error checks. These gates apply even if the general stream proposal is deferred.
+The [general Node stream proposal](node-integrations.md#streams-and-async-iterables) remains separate. Keep CSV byte preservation, backpressure, cancellation and late errors in V4 and V7.
 
 ## Implementation milestones
 
-Review the [API](#api), [target matrix](#types-and-conversion), [Node lifecycle](#nodejs-acceptance), pandas versions and [V6 controls](#million-row-fixtures) before implementation. The milestones below describe one release. V1–V7, [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) remain pending.
+The following criteria define V1–V7. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) to the same candidate. Track outcomes in the [release record](../releases/0.21.0.md#qualification).
 
 ### 1. Parser and input sources
 
@@ -349,7 +347,7 @@ Apply the universal regression policy to shared paths. A missed target requires 
 
 ### Proposed Node targets
 
-Review these thresholds before implementation. No Node CSV timings or approvals are recorded. Compare with the [parser control](#node-parser-control) on each file. Require a median paired baseline time divided by candidate time of **at least 1.00** separately for validation on plain valid and quoted sparse, normalization on plain and quoted valid, and drained accepted bytes at both filter strides. Keep dense validation, late normalization failure, slow readers and cancellation as separate controls.
+Review these thresholds before qualification. No Node CSV timings or approvals are recorded. Compare with the [parser control](#node-parser-control) on each file. Require a median paired baseline time divided by candidate time of **at least 1.00** separately for validation on plain valid and quoted sparse, normalization on plain and quoted valid, and drained accepted bytes at both filter strides. Keep dense validation, late normalization failure, slow readers and cancellation as separate controls.
 
 Start before opening the file. Include parsing, validation, report assembly and all requested output work. For filters use the same bounded sink, drain through the rejected tail and wait for final counts. Verify exact outputs outside timing. Use alternating order, at least three fresh processes and five timed calls per process. Record the first correct untuned build before optimization. Recheck affected shared routes against installed 0.20.0 under the [regression policy](../PERFORMANCE.md#measurement-protocol).
 

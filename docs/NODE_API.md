@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [Licanius 0.20.0](releases/0.20.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [Licanius 0.21.0](releases/0.21.0.md). Validation is strict by default. Calls are synchronous except for [CSV file and stream operations](#csv). For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -27,13 +27,13 @@ Use `minLength`, `maxLength` and `exactLength` for length rules. Pass an array t
 Use `lc.objectEntries([['10', lc.int32()], ['2', lc.int32()]])` for explicit order, including integer-like names. Use `plan.outputKeys(path, names)` to recover that order through nested lists. The default path is the root. Use declared path segments and choose `'declared'` or `'alias'` for output names.
 
 - `.alias('orderId', { accept: ['id'], allowName: true })` permits the declared name too. Supply only one spelling per field. Alternate names are input-only.
-- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to an ordinary `lc.list()` or struct to decode embedded JSON text or bytes on records and columns. Formats cannot overlap.
+- `.exclude('ignore')` drops a field. `.exclude('forbid')` rejects its presence. Apply `.jsonFormat()` to an ordinary `lc.list()` or struct to decode embedded JSON text or bytes on records, columns and CSV. Formats cannot overlap.
 - See the [row predicate example](guide/NODE.md#check-a-relationship-between-fields). Pass portable v1 arrays as `predicates` or `datasetRules` to `compile`. Predicates can check related fields or list items. Ordered dataset rules require strict Arrow.
 - `inspect()` returns a detached declaration. `exportContract()` returns fresh v1 bytes for `loadContract` or [Python](guide/CONTRACTS.md#export-from-nodejs). Reader settings and data stay local.
 
 ## Validation methods
 
-Direct validation methods take input followed by an optional options object and return a `ValidationReport`. For a session, supply the source to `readRecords` and options to `validate`. For large batches, call the method in a Node worker thread with a plan compiled in that worker. Input must stay stable until the call returns. Set `coerce: true` to check supported conversions without materializing output. For Arrow, specify source types by declared name, for example `textSources: { id: "LargeUtf8" }`. Strict Arrow checks require matching physical layouts.
+Direct validation methods take input followed by an optional options object and return a `ValidationReport` or, for asynchronous CSV, a promise for that report. For a session, supply the source to `readRecords` and options to `validate`. For large batches, call the method in a Node worker thread with a plan compiled in that worker. Keep input stable until the call returns, the promise settles or the stream closes. Set `coerce: true` to check supported conversions without materializing output. For Arrow, specify source types by declared name, for example `textSources: { id: "LargeUtf8" }`. Strict Arrow checks require matching physical layouts.
 
 | Method | Input | Route restrictions |
 |---|---|---|
@@ -44,15 +44,16 @@ Direct validation methods take input followed by an optional options object and 
 | `checkSchemaBuffers` (0.20) | Independent [buffer schema](#direct-buffers-020) | No batches are read. |
 | `validateBuffers` (0.20) | Finite CPU buffer descriptors | No Arrow JS peer required. |
 | `checkSchemaIpc` | IPC stream bytes | Check schema compatibility without scanning values. |
+| [`validateCsv`](#csv) | Fixed byte view, path object or async byte iterable | Use explicit conversion for numbers. Await paths and iterables. |
 | `validateJson` | Well-formed string or UTF-8 byte view containing one array | Nullable binary accepts null. Other binary values give `type_mismatch`. Use integer tokens for integers and a fraction or exponent for floats. |
 | `validateIpc` | Fixed, unshared `Uint8Array` or `Buffer` | One uncompressed little-endian V5 IPC stream with an explicit end marker. |
 | `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked IPC serialization or [direct validation](releases/0.20.0.md#layout-support) for eligible 0.20 plans. |
 
 ### Normalize a batch
 
-Use `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc`, `normalizeTable` or a record reader’s `normalize()`. Each returns `{ report, output }`. Output is null on invalid or unsupported requests. Exceptions expose no partial result. Call `report.raiseForErrors()` to throw with the original report on either unsuccessful status.
+Use `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeCsv`, `normalizeJson`, `normalizeIpc`, `normalizeTable` or a record reader’s `normalize()`. Each returns `{ report, output }`, wrapped in a promise for asynchronous CSV. Output is null on invalid or unsupported requests. Exceptions expose no partial result. Call `report.raiseForErrors()` to throw with the original report on either unsuccessful status.
 
-Normalization produces a fresh record, array of records (including JSON), mapping of arrays, IPC stream or Arrow JS table respectively. Output records have a null prototype. Set `names: 'alias'` to write primary aliases for strict revalidation. Conversion still requires `coerce: true`.
+Normalization produces a fresh record, array of records (including CSV and JSON), mapping of arrays, IPC stream or Arrow JS table respectively. Output records have a null prototype. Set `names: 'alias'` to write primary aliases for strict revalidation. Conversion still requires `coerce: true`.
 
 ### Exact values and storage
 
@@ -177,6 +178,7 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8` or `LargeUtf8` on tables and IPC. IPC also accepts `Utf8View`. |
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
+| CSV | `header: true`, `delimiter: ","`, `nullTokens: []`, `chunkBytes: 65536`, `maxRecordBytes: 65536`, `maxFields: 4096`. `maxRows` defaults to 1,000,000 for normalization and `Number.MAX_SAFE_INTEGER` otherwise. |
 | JSON only | `maxJsonBytes: 536870912` |
 | Strict Arrow validation | [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits) defaults to 16,777,216 for the seven collection or union layouts added in 0.18 and new encoded plans containing lists, maps or unions. In 0.20 any selected extension activates the same limit across all fields and batches. Include sibling lists, repeated references and both data items and dimensions of variable tensors. |
 | IPC, table and buffers (0.20) | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
@@ -194,9 +196,9 @@ Use `checkSchemaIpc` or `validateIpc` for all seven layouts. In 0.20, `checkSche
 
 ### Estimate before reading
 
-Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC or buffers). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
+Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'`, `'check_schema'` (IPC or buffers) or `'filter'` (CSV). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
 
-Pass a route (`record`, `records`, `columns`, `json`, `ipc`, `buffers` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables, buffers and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
+Pass a route (`record`, `records`, `columns`, `csv`, `json`, `ipc`, `buffers` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables, buffers and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
 
 The output ceiling is separate from managed scratch. For Arrow it covers the returned IPC encoding including framing. Successful IPC normalization snapshots the input twice, including a second pass to materialize output. Check `copiedIpcBytes` and `report.execution` for copy volume, requested and effective workers and SIMD backends. [Output accounting](phases/0.16.md#sessions-and-limits)
 
@@ -212,16 +214,31 @@ The limits below apply to each record, including ignored fields. Exceeding one t
 | String or key | Counts toward the combined payload | 256 KiB per encoded token, including quotes and escapes |
 | Number | Subject to the declared numeric type | 1,024 bytes per token, including sign, fraction and exponent |
 
-## CSV in development for 0.21
+## CSV
 
-Builders and loaded plans expose `validateCsv`, `normalizeCsv` and `openValidCsv`. Pass a fixed, unshared byte view for synchronous validation or normalization. With `{ path: 'orders.csv' }` or an async iterable of byte chunks, await the result. Keep input buffers stable until consumption finishes.
+Builders and compiled contracts expose all three operations. A byte view must be a fixed, unshared `Uint8Array` or `Buffer`. Use `{ path: 'orders.csv' }` for a file or `AsyncIterable<Uint8Array>` for chunks. Keep the source stable until completion.
+
+| Method | Byte view | Path or async iterable |
+|---|---|---|
+| `validateCsv(source, options?)` | Report | Promise for a report |
+| `normalizeCsv(source, options?)` | Report and typed array, with null output on failure | Promise for the same result |
+| `openValidCsv(source, options?)` | Binary readable | Binary readable |
+
+Use `plan.checkSupport('csv', { operation: 'filter' })` and `plan.estimateWorkspace('csv', { operation: 'filter' })` with the same settings as the stream. Unsupported filters and insufficient known workspace throw synchronously. A filter needs the original header. Pass `signal` for cancellation. [CSV settings](guide/CSV_RECORDS.md#dialect-and-limits) · [Types and conversion](guide/CSV_RECORDS.md#types-and-conversion)
+
+The following ES module writes only CSV to standard output. It waits for a slow destination and sends the counts to standard error.
 
 ```js
+import { once } from 'node:events'
+import { lc } from 'licanius'
+
 const orders = lc.object({ id: lc.int64(), quantity: lc.int64().ge(1n) })
 const data = Buffer.from('id,quantity\n1,2\n2,0\n')
 const stream = orders.openValidCsv(data, { coerce: true })
-for await (const bytes of stream) process.stdout.write(bytes)
-console.log(stream.rowsSkipped, stream.report.errorCount)
+for await (const bytes of stream) {
+  if (!process.stdout.write(bytes)) await once(process.stdout, 'drain')
+}
+console.error(stream.rowsSkipped, stream.report.errorCount)
 ```
 
-The readable forwards the source header and accepted records in their original encoding. A malformed record raises `CsvDocumentError` with a zero-based `byteOffset`. Only a clean end publishes the report and skipped count. Use `checkSupport('csv', { operation: 'filter' })` and `estimateWorkspace` before opening. The [CSV plan](phases/csv-reader.md#settings-and-limits) lists the settings. Use camelCase on Node, including `nullTokens`, `chunkBytes`, `maxFields`, `maxRows` and `maxRecordBytes`. Pass `signal` for cancellation.
+The stream forwards original bytes even with conversion enabled. Header mismatches surface through the stream before output. A malformed document produces a `LicaniusError` with `name === 'CsvDocumentError'`, `code === 'invalid_csv'` and a zero-based `byteOffset`. Handle errors around consumption as well as creation. An error cannot recall bytes already delivered. Only clean `end` publishes `report` and `rowsSkipped` (BigInt). Both remain null on failure, cancellation or early destruction.

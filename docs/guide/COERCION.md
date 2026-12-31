@@ -22,6 +22,8 @@ assert normalized == [{"percent": 25, "temperature": 12.5, "active": True}]
 assert rows[0]["percent"] == "25"
 ```
 
+[CSV cells](CSV_RECORDS.md#types-and-conversion) start as text. Exact unquoted null tokens are matched before conversion. Quoting protects a token from null matching. Enable conversion explicitly for numeric text, including quoted numbers. Filtering preserves the original spelling.
+
 ## Conversion rules
 
 | Exact source type | Accepted targets |

@@ -15,9 +15,11 @@ The [generated inventory](../LICENSES/THIRD-PARTY-NOTICES.md) lists every locked
 | `pyo3` | `0.29.0` | `extension-module`; build enables `abi3-py311` |
 | `licanius-core` | workspace | Python-independent Arrow validation crate |
 
+The optional [`licanius.csv` distribution](guide/INSTALL.md#native-csv) depends on the matching `licanius.api`. The scanner is part of `licanius-engine`. pandas is an optional consumer. Neither PyArrow nor a separate CSV parser is required.
+
 ## Node package
 
-`licanius-node` is a private Node-API addon in the public npm tarball. It depends on the 0.15.0 core and engine. The npm package includes prebuilt native binaries and has one optional peer, `apache-arrow@21.2.0`, for table validation. Records, JSON and IPC need no runtime JavaScript dependency.
+`licanius-node` is a private Node-API addon in the public npm tarball. It depends on the matching core and engine. The npm package includes prebuilt native binaries and has one optional peer, `apache-arrow@21.2.0`, for table validation. Records, columns, CSV, JSON and IPC need no runtime JavaScript dependency.
 
 | Native component | Pinned crates |
 |---|---|

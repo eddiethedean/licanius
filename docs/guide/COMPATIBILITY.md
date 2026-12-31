@@ -1,8 +1,10 @@
 # Compatibility and support
 
+**0.21.** [CSV](CSV_RECORDS.md) uses existing v1 models. The reader settings stay local. Use 0.21.0 or later for native CSV in each runtime that reads it. [Upgrade from 0.20](MIGRATIONS.md#upgrade-to-021) · [Delivery and limits](../releases/0.21.0.md#limitations)
+
 **0.20.** A v1 declaration with `kind: "extension"` requires a 0.20.0 or newer reader. [Upgrade receivers first](MIGRATIONS.md#upgrade-to-020). A successful load establishes that the reader understands the declaration. Check [transport support](../releases/0.20.0.md#layout-support) separately. For example, Node can load a dictionary of extension values but needs buffer descriptors to distinguish the marker placement.
 
-Python and Node.js 0.20.0 both export and load version 1 contracts. Existing v1 artifacts keep their format. The five scalar and byte layouts added in 0.17 require at least a 0.17 reader. The seven collection and union tags require 0.18 or later. New storage placements and `encoding_chain` require 0.19 or later. Reader capabilities differ by layout, so check support in the receiving runtime. Use BigInt for 64-bit JavaScript record values and retain raw JSON tokens for large integers. [Contract exchange](CONTRACTS.md) · [Upgrade notes](MIGRATIONS.md#upgrade-to-020)
+Python and Node.js 0.21.0 both export and load version 1 contracts. Existing v1 artifacts keep their format. The five scalar and byte layouts added in 0.17 require at least a 0.17 reader. The seven collection and union tags require 0.18 or later. New storage placements and `encoding_chain` require 0.19 or later. Reader capabilities differ by layout, so check support in the receiving runtime. Use BigInt for 64-bit JavaScript record values and retain raw JSON tokens for large integers. [Contract exchange](CONTRACTS.md) · [Upgrade notes](MIGRATIONS.md#upgrade-to-021)
 
 | Area | Interface and evidence |
 |---|---|
@@ -16,6 +18,8 @@ Python and Node.js 0.20.0 both export and load version 1 contracts. Existing v1 
 The project currently provides public issue triage and a [security reporting route](../../SECURITY.md). There is no published long-term support window, security backport schedule, or response-time commitment. For an affected version, monitor the repository's [security advisories](https://github.com/eddiethedean/licanius/security/advisories) and the [release index](../releases/index.md). [Where to get help](../../SUPPORT.md)
 
 ## Verify release artifacts
+
+Check the [0.21.0 publication status](../releases/0.21.0.md#publication) for the seven Python distributions, npm package and Rust crates.
 
 See the [0.20.0 publication status](../releases/0.20.0.md#publication) before upgrading. Check [0.19.0 publication and verification status](../releases/0.19.0.md#publication) before installing. [0.18.0 publication record](../releases/0.18.0.md#publication)
 

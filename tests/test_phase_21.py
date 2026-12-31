@@ -111,6 +111,37 @@ def test_filter_errors_and_partial_consumption():
     assert stream.report is stream.rows_skipped is None
 
 
+@pytest.mark.parametrize("operation", ["validate", "normalize"])
+def test_supplied_header_is_bound_before_acquisition(operation):
+    from contextlib import contextmanager
+
+    opens = []
+
+    class Reader(lc.csv.Reader):
+        def __init__(self, names):
+            self.settings = lc.csv.Settings(header=names)
+
+        @contextmanager
+        def open_source(self):
+            opens.append(True)
+            yield b"second,first\n"
+
+    reader = Reader(("a", "a"))
+    assert reader.check_support(Pair, operation=operation).supported
+    assert reader.estimate_workspace(Pair, operation=operation).required_bytes
+    result = getattr(reader, operation)(Pair)
+    report, output = result if operation == "normalize" else (result, None)
+    assert output is None
+    assert (report.operation, report.stage, report.rows_examined) == (operation, "metadata", 0)
+    assert [error.code for error in report.errors] == ["duplicate_field", "missing_field"]
+    assert not opens and not reader.exhausted
+
+    valid = Reader(("b", "a"))
+    report, rows = valid.normalize(Pair)
+    assert report.valid and rows == [{"a": "first", "b": "second"}]
+    assert opens == [True]
+
+
 def test_header_and_arity():
     source = b'a,"a",z\n"bad'
     report = lc.csv.read(source).validate(Pair, options=lc.ValidationOptions(summarize=True))

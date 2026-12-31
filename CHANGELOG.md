@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.21.0](docs/releases/0.21.0.md) — Native CSV
+
+- Validate UTF-8 CSV files, chunks or in-memory bytes in [Python](docs/guide/CSV_RECORDS.md) and [Node.js](docs/guide/NODE.md#csv). Cells start as text. Enable conversion explicitly for numeric, Boolean, date, timestamp and decimal targets.
+- Normalize the whole input to typed rows or stream the original header and accepted records. Filtering preserves quoting and line endings. Read to EOF to get the full report and skipped count.
+- [Add the CSV adapter](docs/guide/MIGRATIONS.md#upgrade-to-021) with `licanius[csv]` or standalone `licanius.csv`. The npm package includes CSV. Existing v1 model contracts keep their format.
+
 ## [0.20.0](docs/releases/0.20.0.md) — Canonical Arrow extensions
 
 - Validate [seven canonical Arrow extensions](docs/guide/ARROW.md#canonical-extensions) on Python and Node.js. Check field identity and storage before scanning JSON values, Bool8 equality and variable tensor dimensions.

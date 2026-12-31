@@ -246,7 +246,9 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
 
     def _pass(self, prepared: _routes.Prepared, defaults: BaseSettings | None = None) -> object:
         if prepared.preflight is not None:
-            prepared.preflight()
+            result = prepared.preflight()
+            if result is not None:
+                return result
         run = prepared.run
         # Only an exact factory reader with its original source hook has
         # no context manager work to perform on automatic acquisition.

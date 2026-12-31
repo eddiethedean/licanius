@@ -13,6 +13,7 @@ on:
       - 'LICENSES/**'
       - 'npm/**'
       - 'README.md'
+      - 'docs/NODE_API.md'
       - 'docs/guide/NODE.md'
       - 'docs/guide/CONTRACTS.md'
       - 'scripts/package_node.py'

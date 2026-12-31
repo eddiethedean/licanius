@@ -8,7 +8,7 @@ search:
 # Phase 0.13 reader-first Python API
 
 **Reader design for 0.13.0.** The [phase plan](phases/0.13.md) records the acceptance criteria.
-The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. The [versioned 0.13.0 API reference](https://licanius.readthedocs.io/en/v0.13.0/docs/API/) describes that release. See the [current API reference](API.md) for the columns reader and portable contract functions. This page also records design proposals and targets. See the [release notes](releases/0.13.0.md#known-limitations) for implementation limits. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates.
+The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. The [versioned 0.13.0 API reference](https://licanius.readthedocs.io/en/v0.13.0/docs/API/) describes that release. See the [current API reference](API.md) for the columns reader, [CSV reader](API.md#csv-reader) and portable contract functions. This page also records design proposals and targets. See the [release notes](releases/0.13.0.md#known-limitations) for implementation limits. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates.
 
 ## Start with the data
 
@@ -79,7 +79,7 @@ Keep the [0.12.2 conversion grammar](https://github.com/eddiethedean/licanius/bl
 
 ### Filtered read preflight
 
-**Planned from 0.21.** Use `operation="filter"` on the two inspection methods to plan an accepted-row stream. Pass the same model, settings, conversion flag and validation options as the corresponding open call.
+**CSV in 0.21.** The remaining filtered readers in the table are planned. Use `operation="filter"` on the two inspection methods to plan an accepted-row stream. Pass the same model, settings, conversion flag and validation options as the corresponding open call.
 
 ```python
 reader = lc.csv.read("orders.csv")
@@ -88,7 +88,7 @@ support = reader.check_support(Order, operation="filter", coerce=True, options=o
 estimate = reader.estimate_workspace(Order, operation="filter", coerce=True, options=options)
 ```
 
-Inspection and open use one preparation path. Inspection never opens a file, reads a footer, pulls input or executes SQL. It can determine eligibility and known workspace costs before acquisition. Source metadata checks still run at open.
+Inspection and open use one preparation path. Inspection never opens a file, reads a footer, pulls input or executes SQL. It can determine eligibility and known workspace costs before acquisition. The Python CSV filter checks its source header during consumption, before the first output. Validation and normalization bind supplied names before automatic acquisition. A mismatch leaves a one-pass source available.
 
 | Filtered operation | Additional checks and managed scratch |
 |---|---|
@@ -107,7 +107,7 @@ Inspection and open use one preparation path. Inspection never opens a file, rea
 
 ### Row limits on byte streams
 
-**Planned for CSV and NDJSON.** Apply the [streaming limits](CONTRACT.md#planned-csv-and-ndjson-row-limits) to validation, normalization and filtering with the same row counter. Use the [normalization fallback](#default-budgets-and-output-accounting) only for normalization. At `max_rows=0` still bind a required CSV header. A supplied header consumes no input. Count quoted CSV records across physical newlines, and count recoverable NDJSON errors as one row each. Empty chunks and the terminator of a completed record add no rows.
+**CSV in 0.21 and planned NDJSON in 0.22.** Apply the [streaming limits](CONTRACT.md#csv-and-planned-ndjson-row-limits) to validation, normalization and filtering with the same row counter. Use the [normalization fallback](#default-budgets-and-output-accounting) only for normalization. At `max_rows=0` still bind a required CSV header. A supplied header consumes no input. Count quoted CSV records across physical newlines, and count recoverable NDJSON errors as one row each. Empty chunks and the terminator of a completed record add no rows.
 
 1. Finish the last permitted record, including its terminator or the EOF that completes an unterminated final record. Finish any pending CRLF decision. Propagate errors within that record normally.
 2. At capacity, check the unread portion of the current buffer first. Any next byte at a record boundary proves excess input, including whitespace, a blank line, an opening quote or invalid UTF-8. Raise `LimitExceededError` for `max_rows` immediately. Never parse, validate, count or forward the extra record. Never pull another chunk when buffered bytes already prove excess.

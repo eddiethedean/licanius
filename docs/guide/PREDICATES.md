@@ -7,6 +7,8 @@ Use a row predicate to compare two fields in the same record. Use an item predic
 Install the [JSON extra](INSTALL.md#raw-json) to run both the Python records and JSON checks. The order exceeds its approval limit, the second item ships too many units, and its price is negative. The predicate and price failures are independent.
 
 ```python
+import csv
+import io
 import json
 from typing import Annotated
 
@@ -116,7 +118,7 @@ assert [e.code for e in lc.records.read_one({"floor": 2, "ceiling": 6}).validate
 
 | Input | Predicate behavior |
 |---|---|
-| Python dictionaries, Python columns and JSON | Strict methods compare canonical values within the route's supported types. Explicit conversion checks compare successfully converted values. A failed predicate prevents normalized output. |
+| Python dictionaries, Python columns, CSV and JSON | Strict methods compare canonical values within the route's supported types. Explicit conversion checks compare successfully converted values. A failed predicate prevents normalized output. |
 | Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Item predicates support structs in List, LargeList, FixedSizeList, ListView and LargeListView. A shared item is checked once per logical position. Two ranges that start at the same failing item each report it at index zero in their own row. Map entries and union arms cannot be item scopes. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
@@ -124,17 +126,19 @@ The schema's scalar types and input layouts still determine which routes you can
 
 ## Check the same order on every reader
 
-Install both extras to run all four Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
+Install the CSV, JSON and Arrow extras to run all five Python readers on a [supported PyArrow platform](INSTALL.md#tested-compatibility).
 
-For 0.20.0 use the [matching packages](../releases/0.20.0.md#python).
+For 0.21.0 use the [matching packages](../releases/0.21.0.md#python).
 
 ```sh
-python -m pip install --only-binary=:all: "licanius[arrow,json]==0.20.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius[arrow,json,csv]==0.21.0" "pyarrow==23.0.1"
 ```
 
-This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, Python columns, JSON and an Arrow stream report the same findings at every cap.
+This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, Python columns, CSV, JSON and an Arrow stream report the same findings at every cap. The CSV reader decodes the two [embedded JSON fields](CSV_RECORDS.md#types-and-conversion) after CSV unquoting.
 
 ```python
+import csv
+import io
 import json
 from typing import Annotated
 
@@ -192,6 +196,13 @@ def reports(rows, cap):
     yield lc.records.read(iter(rows)).validate(schema, options=options)
     columns = {name: [row[name] for row in rows] for name in schema.fields}
     yield lc.columns.read(columns).validate(schema, options=options)
+    text = io.StringIO(newline="")
+    writer = csv.writer(text)
+    writer.writerow(schema.fields)
+    for row in rows:
+        writer.writerow([json.dumps(row[name]) for name in schema.fields])
+    formats = {name: lc.json.JsonFormat() for name in schema.fields}
+    yield lc.csv.read(text.getvalue().encode(), formats=formats).validate(schema, options=options)
     yield lc.json.read(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
     yield lc.arrow.read(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
 

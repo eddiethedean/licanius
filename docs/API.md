@@ -1,11 +1,12 @@
 # API reference
 
-This reference covers Python 0.20.0. For JavaScript and TypeScript, see the [Node.js 0.20.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.21.0. For JavaScript and TypeScript, see the [Node.js 0.21.0 API](NODE_API.md). The base installation supports Python records and columns. CSV, JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
 | Share fields across models or override a field | [Model inheritance](#model-inheritance) |
-| Choose a reader for records, columns, JSON or Arrow | [Readers](#readers) |
+| Choose a reader for records, columns, CSV, JSON or Arrow | [Readers](#readers) |
+| Stream original accepted CSV records | [open_valid_csv](#csv-reader) |
 | Validate any source and get a report | [validate](#validate) |
 | Return a normalized copy, optionally with coercion | [normalize](#normalize) |
 | Check order, sequence steps, counts and totals across batches | [Ordered dataset rules](#ordered-dataset-rules) |
@@ -14,7 +15,7 @@ This reference covers Python 0.20.0. For JavaScript and TypeScript, see the [Nod
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.20.0 release notes](releases/0.20.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-020) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.21.0 release notes](releases/0.21.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-021) for changes.
 
 ## Models and descriptors
 
@@ -33,7 +34,7 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
 | `Nullable()`, `Alias(name, *, accept=(), allow_name=False)` | Present-null permission and external source name |
 | `String`, `Struct` | `String` is the reader-era spelling of `Utf8`. `Struct` is the descriptor behind a nested model or `TypedDict` field. |
-| `Decimal(*, precision, scale)` | Exact decimal on every reader: Decimal128 storage for precision 1–38, Decimal256 for 39–76 |
+| `Decimal(*, precision, scale)` | Exact decimal with [CSV scale restrictions](guide/CSV_RECORDS.md#types-and-conversion). Decimal128 storage for precision 1–38, Decimal256 for 39–76 |
 | `lc.arrow.Model` | Base for models that use the Arrow-only declarations below |
 | `lc.arrow.Null` | Arrow Null. Every reachable slot follows the nullability rule. |
 | `lc.arrow.Float16` | Finite binary16 numbers. Numeric rule operands must be exactly representable. |
@@ -47,13 +48,13 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | None` to accept an Arrow Null column. The five [layouts added in 0.17](guide/ARROW.md#text-and-binary-columns) support strict schema checks and validation, including under structs and standard lists. Records, columns, JSON and normalized output schemas do not support these five types.
+Use `lc.arrow.Model` for Arrow-specific declarations. Declare `lc.arrow.Null | None` to accept an Arrow Null column. The five [layouts added in 0.17](guide/ARROW.md#text-and-binary-columns) support strict schema checks and validation, including under structs and standard lists. Records, columns, CSV, JSON and normalized output schemas do not support these five types.
 
 Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-producer) to validate compatible Arrow input without PyArrow. Use one storage marker per field or item in `Annotated` on `lc.arrow.Model`. Use `EncodingChain` for adjacent layers. A top-level scalar fits at most 30 layers. A scalar inside one standard list fits 28 if the list itself is plain. Keep the root a plain struct. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python records and columns accept logical values for a single dictionary or run-end layer on integers, Float32, Float64 and Boolean only when [the whole schema is flat](guide/INPUTS.md#supported-inputs-and-types). New compositions support strict Arrow validation and schema checks only. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Arrow collections
 
-Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.20.0 interface and adapter packages.
+Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.21.0 interface and adapter packages.
 
 | Annotation | Required physical layout |
 |---|---|
@@ -91,7 +92,7 @@ Each class caches its own default schema. Clearing a cache leaves related classe
 
 Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
 
-Use `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` for a decimal that works on every reader, including a records-only install. It matches Arrow Decimal128 for precision 1–38 and Decimal256 for 39–76. To pin another Arrow storage width, derive the model from `lc.arrow.Model` and use `lc.arrow.Decimal32(precision, scale)`, `Decimal64`, `Decimal128` or `Decimal256`. Their maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
+Use `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` for a base decimal. CSV requires scale from zero through precision. It matches Arrow Decimal128 for precision 1–38 and Decimal256 for 39–76. To pin another Arrow storage width, derive the model from `lc.arrow.Model` and use `lc.arrow.Decimal32(precision, scale)`, `Decimal64`, `Decimal128` or `Decimal256`. Their maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
 
 Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal constraints. For example, `Ge(Ticks(0))` on a timestamp requires the epoch or later, and `MultipleOf(Coefficient(5))` on a decimal with scale 2 requires five-cent increments. Divisibility applies to durations and fixed-scale decimals.
 
@@ -203,7 +204,7 @@ Use an exact `bool` for `strict` and either `"skip"` or `"fail"` for `on_null`. 
 
 Steps and integer bounds require exact Python integers. For an integer type with endpoints `lo` and `hi`, steps range from `lo - hi` through `hi - lo`. Counts range from zero through `2**64 - 1`. Sum bounds must fit the mathematical total domain of up to that many rows, including zero. Supply at least one bound. If both are present, `lower <= upper` must hold.
 
-With dataset rules, `check_schema` only verifies metadata. Records, columns, JSON and
+With dataset rules, `check_schema` only verifies metadata. Records, columns, CSV, JSON and
 Arrow text validation return an unsupported report before reading the source.
 Normalization returns `(report, None)`, and `estimate_workspace` on those
 readers returns the `UnsupportedReason`. On an Arrow reader, use the same cap
@@ -245,22 +246,46 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 | `lc.records.read_one(row, *, formats=None)` | One exact Python `dict` | One fresh `dict` |
 | `lc.records.read(rows, *, max_rows=None, formats=None)` | A list or iterable of dicts, including a one-pass iterator | A fresh list of dicts |
 | `lc.columns.read(data, *, max_rows=None, formats=None)` | Exact dict of equal-length exact lists or tuples | A fresh dict of fresh lists |
+| [`lc.csv.read(source, **settings)`](#csv-reader) | UTF-8 bytes, byte chunks or a file path | A fresh list of dicts |
 | `lc.json.read(data, *, max_rows=None, large_string_cache=False, formats=None)` | Exact `bytes` holding a JSON array of objects | A fresh list of dicts |
 | `lc.arrow.read(source, *, max_batches=None, workers=1, max_logical_visits=..., text_sources=None, formats=None)` | A CPU Arrow table, record batch, or stream. In 0.20 any selected extension defaults the whole scan to 16,777,216 [logical visits](guide/RESOURCES.md#logical-visits). | A PyArrow table for supported output schemas |
 
-The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.columns.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records and columns.
+The factories construct readers without consuming the input. Use `lc.records.Model`, `lc.columns.Model`, `lc.csv.Model`, `lc.json.Model` or `lc.arrow.Model` for adapter-specific declarations. The JSON namespace also exposes `lc.json.JsonFormat` for embedded values in records, columns and CSV.
 
-All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Subclass `lc.columns.Reader` for an exact dict of columns. Each accepts a single settings type parameter.
+All factories return readers derived from `BaseReader`. Subclass `lc.records.SingleReader` for one record, `lc.records.Reader` for a batch, `lc.csv.Reader` for CSV, `lc.json.Reader` for one JSON document or `lc.arrow.Reader` for an Arrow source. Subclass `lc.columns.Reader` for an exact dict of columns. Each accepts a single settings type parameter.
 
 Use `isinstance(reader, lc.records.SingleReader)` for a single record or `isinstance(reader, lc.records.Reader)` for a batch. A custom records reader inherits from one of those reader types and implements `open_source()` before instantiation.
 
-The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `lc.records.read_one()` or a fresh list of those dictionaries for `lc.records.read()` and `lc.json.read()`.
+The record input annotations accept read-only mappings so an inferred `dict[str, int]` or a `TypedDict` can be passed directly. At runtime each record must be an exact Python `dict`. Successful normalization yields a fresh `dict[str, object]` for `lc.records.read_one()` or a fresh list of those dictionaries for `lc.records.read()`, `lc.csv.read()` and `lc.json.read()`.
 
 Arrow normalization returns a PyArrow table on success. Its static type is `lc.arrow.ArrowTable | None`. The `lc.arrow.ArrowTable` protocol exposes `num_rows`, `num_columns`, `column_names` and `to_pylist()` without a PyArrow typing dependency. Use PyArrow's table type after narrowing when the application needs PyArrow-specific operations. See [static typing](READERS.md#static-typing) for supported checks and their limits.
 
 Operations check known workspace requirements and minimum output costs before claiming a pass. If one of those checks raises, you can correct the budget and retry with the same reader.
 
-All four reader modules are importable in the base installation. Calling a JSON operation requires `licanius.json`, and calling an Arrow operation requires `licanius.arrow`. Direct installs expose the matching dotted import and `licanius.api`. The factory keywords populate `lc.records.Settings`, `lc.columns.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8`, `lc.arrow.LargeUtf8` or `lc.arrow.Utf8View`. Only calls with `coerce=True` use this mapping. Keep the [target model](guide/ARROW.md#explicit-arrow-text-conversion) flat and unencoded.
+All five reader modules are importable in the base installation. CSV operations require `licanius.csv`. Calling a JSON operation requires `licanius.json`, and calling an Arrow operation requires `licanius.arrow`. Direct installs expose the matching dotted import and `licanius.api`. The factory keywords populate `lc.records.Settings`, `lc.columns.Settings`, `lc.csv.Settings`, `lc.json.Settings` or `lc.arrow.Settings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8`, `lc.arrow.LargeUtf8` or `lc.arrow.Utf8View`. Only calls with `coerce=True` use this mapping. Keep the [target model](guide/ARROW.md#explicit-arrow-text-conversion) flat and unencoded.
+
+### CSV reader
+
+```text
+lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None,
+            max_record_bytes=65536, max_fields=4096, chunk_bytes=65536, formats=None)
+reader.open_valid_csv(model, *, coerce=False, options=None) -> ValidCsv
+```
+
+[Install the adapter](guide/INSTALL.md#native-csv). `lc.csv.read` returns a `CsvReader[CsvSettings]`. Exact `bytes` and text paths (`str` or `os.PathLike[str]`) support repeat passes. An iterable of exact `bytes` chunks supports one pass. The first logical record supplies names unless you pass a sequence of names. Supplied names bind before automatic acquisition. Check the [dialect, limits and types](guide/CSV_RECORDS.md#dialect-and-limits) before using a custom delimiter, null tokens or embedded formats.
+
+`validate` and `normalize` report header mismatches at the metadata stage. `open_valid_csv` requires `header=True` and raises `UnsupportedOperationError` for unsupported plans before opening the source. It returns a forward-only binary stream. Read inside a context manager to handle `SchemaMismatchError` before the first output and `CsvDocumentError` even after earlier bytes were delivered.
+
+```python
+source = lc.csv.read(b"value\n2\n0\n")
+assert source.check_support(Reading, operation="filter", coerce=True).supported
+with source.open_valid_csv(Reading, coerce=True) as stream:
+    assert stream.read() == b"value\n2\n"
+    assert stream.rows_skipped == 1
+    assert stream.report.operation == "validate"
+```
+
+Use `read(size)` or `readinto(buffer)` for bounded consumption. Reads may split a record or UTF-8 sequence. The stream preserves the header and accepted bytes. Only clean EOF after draining publishes `report` and `rows_skipped`. Both stay `None` after early close or failure. [Complete example](guide/CSV_RECORDS.md#check-four-orders)
 
 ### Column inputs
 
@@ -276,7 +301,7 @@ reader.validate(model, *, coerce=False, options=None) -> ValidationReport
 
 **Returns** A frozen `ValidationReport`. Invalid values never raise.
 
-**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows`, `max_batches` or the [logical visit limit](guide/RESOURCES.md#logical-visits), `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `JsonDocumentError` for a malformed JSON document, `ColumnLengthError` for unequal column lengths, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
+**Raises** `ProducerError` when the source fails while producing data, `LimitExceededError` above `max_rows`, `max_batches`, the [CSV limits](guide/CSV_RECORDS.md#dialect-and-limits) or the [logical visit limit](guide/RESOURCES.md#logical-visits), `MemoryBudgetError` when the workspace exceeds `max_workspace_bytes`, `CsvDocumentError` for malformed CSV, `JsonDocumentError` for a malformed JSON document, `ColumnLengthError` for unequal column lengths, and `ReaderStateError` or `ReaderExhaustedError` for a closed or consumed reader.
 
 **Example**
 
@@ -301,7 +326,7 @@ reader.normalize(
 ) -> tuple[ValidationReport, output | None]
 ```
 
-**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB. When the reader's input limit is `None`, batch records, columns and JSON normalization allow up to 1,000,000 rows and Arrow normalization allows up to 65,536 batches. Set an explicit reader limit to change the input ceiling. [Memory and limits](guide/RESOURCES.md#stream-and-row-limits)
+**Inputs** `names="python"` keys output by Python field names. `names="alias"` keys output by declared aliases. `max_output_bytes` bounds the accounted size of the returned value and defaults to 256 MiB. When the reader's input limit is `None`, batch records, columns, CSV and JSON normalization allow up to 1,000,000 rows and Arrow normalization allows up to 65,536 batches. Set an explicit reader limit to change the input ceiling. [Memory and limits](guide/RESOURCES.md#stream-and-row-limits)
 
 **Returns** `(report, output)` for a valid scan and `(report, None)` for an invalid or unsupported one. The input is never mutated. Arrow output keeps any shared source buffers alive after the reader closes.
 
@@ -320,7 +345,7 @@ assert report.valid and row == {"value": 3}
 reader.check_support(model, *, operation="validate", coerce=False, options=None) -> SupportResult
 ```
 
-**Inputs** Pass `"validate"`, `"normalize"` or `"check_schema"` as a string or a `ValidationOperation` member. You can reuse `report.operation`. Only Arrow supports `"check_schema"`.
+**Inputs** Pass `"validate"`, `"normalize"` or `"check_schema"` as a string or a `ValidationOperation` member. You can reuse `report.operation`. Only Arrow supports `"check_schema"`. For CSV, pass the string `"filter"` to either inspection method before `open_valid_csv`. It is an inspection option only. The final report uses `"validate"`.
 
 **Returns** A frozen `SupportResult`. `supported` is true when `reason` is `None`. An unsupported request carries a bounded `UnsupportedReason`. The source is not touched.
 
@@ -411,7 +436,7 @@ assert (issue.code, issue.path, issue.source_name) == ("duplicate_field", ("orde
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. Optional row or batch limits accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. Optional row or batch limits accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. `max_errors=0` retains no details and counts every issue. For ordinary iterators a limit can consume one extra item. CSV probes for the [next logical record](guide/RESOURCES.md#csv-streams) across byte chunks. See [memory and limits](guide/RESOURCES.md).
 
 ## Reports and issues
 
@@ -420,7 +445,7 @@ Reports, issues and estimates are immutable. Reports omit source data and cell v
 | `ValidationReport` field | Meaning |
 |---|---|
 | `operation: ValidationOperation` | `validate`, `normalize`, or `check_schema` |
-| `stage: ValidationStage \| None` | `metadata` for Arrow schema results and columns with name findings, `data` after a scan, `None` for an unsupported request |
+| `stage: ValidationStage \| None` | `metadata` for Arrow schema results, CSV header mismatches and columns with name findings, `data` after a scan, `None` for an unsupported request |
 | `status: ValidationStatus` | `valid`, `invalid`, or `unsupported` |
 | `rows_examined: int` | Number of rows examined. Zero for an unsupported operation. |
 | `error_count: int \| None` | Exact total issues for a completed check. An unsupported outcome has no count. |
@@ -482,7 +507,7 @@ else:
 
 | `ExecutionStats` field | Meaning |
 |---|---|
-| `requested_workers: int` | Accepted worker ceiling, always 1 for records and JSON |
+| `requested_workers: int` | Accepted worker ceiling, always 1 for records, CSV and JSON |
 | `effective_workers: int` | Largest planned partition count; 0 for empty input |
 | `simd_backends: tuple[str, ...]` | Distinct selected Arrow kernels in the order `portable`, `neon`, `avx2` |
 
@@ -499,7 +524,7 @@ else:
 | `code: str` | Diagnostic code |
 | `count: int` | Nonzero exact count |
 
-Standalone JSON supports summaries for validation and normalization, including conversion. Embedded JSON decoders reject summary requests. Summary entries are ordered by declaration index and then code. Non-field issues appear last. The sum of the counts equals `error_count` at every cap. See [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries).
+CSV and standalone JSON support summaries for validation and normalization, including conversion. Embedded JSON decoders reject summary requests. Summary entries are ordered by declaration index and then code. Non-field issues appear last. The sum of the counts equals `error_count` at every cap. See [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries).
 
 An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path` and `rule_id`. A `SupportResult` has `reason` and the `supported` property.
 
@@ -513,6 +538,7 @@ An `UnsupportedReason` has `adapter`, `operation`, `feature`, and optional `path
 | `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. |
 | `exact_for_reserved_nested_vectors` | Reserved capacity for nested Python records or columns. |
 | `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity. Returned Python objects use separate memory. |
+| `exact` | CSV scanner, diagnostics and any forwarding buffers for a plan without embedded JSON. |
 | `unknown` | The operation has no input-independent estimate. `required_bytes` is `None` and `categories` is empty. This includes map uniqueness checks, BinaryView and Utf8View scans and conversion from `Utf8View`. List views alone have a known estimate. |
 
 ## Diagnostic codes
@@ -594,6 +620,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 | `ProducerError` | Export, iterator or stream callback failure; inspect the chained cause when available |
 | `LimitExceededError` | Source has more items than allowed; `limit_name: str`, `limit: int` |
 | `ColumnLengthError` (also `ValueError`) | Unequal lengths in a columns source. Carries `column_name: str`, `expected_length: int` and `actual_length: int`. |
+| `CsvDocumentError` (also `ValueError`) | Invalid CSV framing or UTF-8. Read `code` and zero-based `byte_offset`. [CSV failures](guide/CSV_RECORDS.md#handle-failures) |
 | `JsonDocumentError` (also `ValueError`) | JSON syntax, framing, UTF-8, duplicate-key or trailing-input failure; `code: str`, `byte_offset: int` |
 | `ValidationError` | Explicit raising helper; `report: ValidationReport` |
 
@@ -635,10 +662,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.20.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
-
-## CSV in development for 0.21
-
-The candidate `licanius.csv` adapter adds `lc.csv.read(source, **settings)` for UTF-8 bytes, text paths and one-pass byte iterables. Files and exact bytes support another pass. The default header is the first logical record. Supply a sequence of names to treat the first record as data. Use `null_tokens` for exact unquoted matches. Conversion requires `coerce=True`.
-
-`CsvReader.validate` returns a report. `normalize` returns a report and owned dictionaries on success. With a source header, `open_valid_csv` returns a binary stream that keeps the original header and accepted record bytes. Read to EOF before using `report` and `rows_skipped`. A late `CsvDocumentError` includes the zero-based `byte_offset` and leaves the totals unavailable. Header mismatches raise `SchemaMismatchError` on the stream. Use `operation="filter"` on the reader's support and workspace methods before opening. See the [settings and limits](phases/csv-reader.md#settings-and-limits).
+See the [input matrix](guide/INPUTS.md) and [0.21.0 release notes](releases/0.21.0.md). The [roadmap](../ROADMAP.md) covers future readers.

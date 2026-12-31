@@ -24,6 +24,7 @@ def test_readme_python_examples(capsys):
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
         ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
+        ("", False),  # Native CSV filter
         ("1 1 quantity", False),  # Custom records reader
         (
             "\n".join(
@@ -66,7 +67,7 @@ def test_python_package_readme_examples(capsys):
     ]
 
 
-@pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow"))
+@pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow", "csv"))
 def test_adapter_readme_example(adapter):
     root = Path(__file__).resolve().parents[1]
     readme = root / "crates" / f"licanius-{adapter}" / "README.md"
@@ -263,7 +264,7 @@ def test_readme_badges_and_hosted_guide_links():
     ("python/README.md", "licanius"),
     ("api/README.md", "licanius.api"),
     *((f"crates/licanius-{adapter}/README.md", f"licanius.{adapter}")
-      for adapter in ("records", "columns", "json", "arrow")),
+      for adapter in ("records", "columns", "json", "arrow", "csv")),
 ])
 def test_public_readme_install_uses_package_index(path, project):
     root = Path(__file__).resolve().parents[1]
@@ -290,7 +291,7 @@ def test_install_pins_match_documented_release():
         )
     package_readme = (root / "python/README.md").read_text(encoding="utf-8")
     pins = re.findall(r"licanius\[([\w,.-]+)\]==([\w.+-]+)", package_readme)
-    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "arrow,json")}
+    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "csv", "arrow,json,csv")}
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
     assert f'licanius-core = "={version}"' in rust
     assert f"https://docs.rs/licanius-core/{version}/" in rust

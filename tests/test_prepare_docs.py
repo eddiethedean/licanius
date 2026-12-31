@@ -20,7 +20,7 @@ def test_contributor_build_examples_use_the_coordinated_distributions():
     assert len(re.findall(r"^python scripts/build_adapter_wheels.py --out dist$", guide, re.M)) == 3
     assert "python scripts/build_adapter_wheels.py --sdist --out dist" in guide
     assert not re.search(r"^maturin (develop|build|sdist)\b", guide, re.M)
-    for extra in ("json", "arrow,json"):
+    for extra in ("json,csv", "arrow,json,csv"):
         assert (
             'version=$(python scripts/release_artifacts.py version)\n'
             f'python -m pip install --no-index --find-links dist "licanius[{extra}]==${{version}}"'
@@ -97,7 +97,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f"{github}/releases/tag/v{release}" in publication
         for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
             assert f"https://pypi.org/project/{project}/{release}/#files" in publication
-        if release in {"0.17.0", "0.18.0", "0.19.0", "0.20.0"}:
+        if tuple(map(int, release.split("."))) >= (0, 21, 0):
+            assert f"https://pypi.org/project/licanius.csv/{release}/#files" in publication
+        if release in {"0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.0"}:
             assert f"{github}/blob/main/docs/releases/{release}.md#publication" in publication
             for asset in ("manifest.json", "npm-manifest.json", "digests.sha256", "public-files.sha256"):
                 assert f"{github}/releases/download/v{release}/{asset}" in publication
@@ -308,6 +310,15 @@ def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
             assert actual == expected.strip()
 
 
+def test_csv_pandas_example():
+    pytest.importorskip("pandas")
+    guide = ROOT / "docs/guide/CSV_RECORDS.md"
+    markdown = guide.read_text(encoding="utf-8")
+    setup = markdown.split("```python\n", 1)[1].split("```", 1)[0]
+    example, = re.findall(r"~~~python\n(.*?)\n~~~", markdown, re.S)
+    exec(compile(setup + "\n" + example, str(guide), "exec"), {"__name__": "__main__"})
+
+
 def test_flat_json_guide():
     path = ROOT / "docs/guide/JSON.md"
     examples = re.findall(r"~~~python\n(.*?)\n~~~", path.read_text(encoding="utf-8"), re.S)
@@ -408,7 +419,8 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
         active: bool | None
 
     guide = ROOT / "docs/guide/CSV_RECORDS.md"
-    example = guide.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    external = guide.read_text(encoding="utf-8").split("## Use an external CSV parser", 1)[1]
+    example = external.split("```python\n", 1)[1].split("```", 1)[0]
     recipe = {"__name__": "__main__"}
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
@@ -460,7 +472,7 @@ def test_reference_documents_all_public_names_and_report_fields():
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
 
 
-@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0"])
+@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.0"])
 def test_release_navigation(version):
     release = ROOT / f"docs/releases/{version}.md"
     assert "## Publication" in release.read_text(encoding="utf-8")

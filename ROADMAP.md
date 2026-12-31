@@ -7,17 +7,17 @@ search:
 
 # Licanius release roadmap
 
-**Current release · [0.20.0](docs/releases/0.20.0.md)** validates seven canonical Arrow extensions in Python and Node.js. Node also supports adjacent dictionaries via direct tables and buffers. [Verified downloads](docs/releases/0.20.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
+**Current interface · [0.21.0](docs/releases/0.21.0.md)** adds [CSV in Python](docs/guide/CSV_RECORDS.md) and [Node.js](docs/guide/NODE.md#csv). Validate a file, normalize typed rows or forward original accepted bytes. [Publication status](docs/releases/0.21.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
 
 [Release sequence](#release-sequence) · [Shared reader example](#one-order-feed-across-five-readers) · [Evidence and benchmarks](#planning-and-evidence-for-remaining-phases) · [Path to 1.0](#full-arrow-type-coverage-before-10) · [Unscheduled proposals](#reader-api-follow-ups) · [Earlier plans](#earlier-phase-plans)
 
 ## Release sequence
 
-The versions below describe planned scope. Implementation and publication require separate approval. Each portable operation must work on installed Python and Node.js packages under the [parity gates](#nodejs-parity-from-016). The [reader schedule](docs/DECISIONS.md#adr-064--2026-12-30--ndjson-after-csv) keeps NDJSON in its own phase after CSV.
+Versions from 0.22 onward describe planned scope. Implementation and publication require separate approval. Each portable operation must work on installed Python and Node.js packages under the [parity gates](#nodejs-parity-from-016). The [reader schedule](docs/DECISIONS.md#adr-064--2026-12-30--ndjson-after-csv) keeps NDJSON in its own phase after CSV.
 
-| Release and gates | What a developer can do | Decision to resolve before implementation |
+| Release and gates | What a developer can do | Evidence or next decision |
 |---|---|---|
-| [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Review the [CSV contract](docs/phases/csv-reader.md#parsing-rules), [conversion matrix](docs/phases/csv-reader.md#types-and-conversion) and [Node targets](docs/phases/csv-reader.md#proposed-node-targets). |
+| [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | [CSV contract](docs/phases/csv-reader.md#parsing-rules) · [Release evidence](docs/releases/0.21.0.md#qualification) |
 | [0.22 · J1–J7](#0220--native-ndjson-ingestion) | Recover after a malformed JSON line and keep the original bytes of accepted lines. | Freeze [error precedence](docs/phases/ndjson-reader.md#error-precedence), byte limits and stream cancellation behavior across bindings. |
 | [0.23 · 23A–E](#0230--parquet-reader) | Check a Parquet footer, consume accepted batches and validate all three Variant forms. | Establish [exact column selection](docs/phases/parquet-reader.md#23c--footer-and-batch-input) and independent fixtures for each Variant form. |
 | [0.24 · 24A–C](#0240--sqlalchemy-reader) | Validate a query once and read accepted rows with a complete report. | Pin [driver types and cursor ownership](docs/phases/sql-reader.md#24c--installed-evidence-and-handoff) for SQLAlchemy and Node. |
@@ -27,13 +27,7 @@ The versions below describe planned scope. Implementation and publication requir
 
 ## Next work
 
-Start with the [four-order CSV workflow](docs/phases/csv-reader.md#first-workflow). A sample of one shows only the second order’s quantity failure. The reader must still count three findings, skip two orders and preserve the quotes and line endings of the accepted records.
-
-| Review before implementing 0.21 | Evidence to carry into qualification |
-|---|---|
-| [Dialect and limits](docs/phases/csv-reader.md#settings-and-limits) | Check exact record sizes, split CRLF, quoted null tokens and [competing errors](docs/phases/csv-reader.md#error-precedence) at every byte split. |
-| [Python and Node operations](docs/phases/csv-reader.md#api) | Replay the [0.20.0 records controls](docs/phases/csv-reader.md#records-controls) on CSV, then verify header binding, atomic output and cancellation on installed packages. |
-| [V6 workloads](docs/phases/csv-reader.md#million-row-fixtures) | Verify the input and accepted-byte hashes. Review the proposed Node parser and thresholds separately from the approved Python targets. |
+The next planned reader is [NDJSON](#0220--native-ndjson-ingestion). Reuse the [CSV orders](docs/guide/CSV_RECORDS.md#check-four-orders), filter preflight and byte-stream limit cases. Specify which malformed lines permit recovery before implementation. The [0.21 qualification record](docs/releases/0.21.0.md#qualification) tracks outstanding evidence separately.
 
 ### Earlier planning controls for 0.20
 
@@ -63,7 +57,7 @@ See the [0.20.0 transport matrix](docs/releases/0.20.0.md#layout-support). Follo
 
 The [four shared orders](docs/phases/csv-reader.md#reuse-checks) make filtering testable even at a detail cap of zero. Require quantity ≥ 1 and price in cents ≥ 0. Order 2 fails both checks and order 4 fails the quantity check. Each reader must return **IDs 1 and 3**. Expect four examined rows and three findings in the report, with a separate skipped count of two. At cap one the first detail is the quantity failure at zero-based row 1.
 
-| Source and proposed Python entry point | Accepted output | When the report is final |
+| Source and Python entry point (planned after CSV) | Accepted output | When the report is final |
 |---|---|---|
 | [CSV](docs/phases/csv-reader.md#valid-row-stream-for-pandas) · `lc.csv.read()` | `open_valid_csv` forwards the header and original accepted records. Enable explicit conversion for these integer fields. | After EOF and all pending bytes drain. |
 | [NDJSON](docs/phases/ndjson-reader.md#accepted-lines) · `lc.json.read_lines()` | `open_valid_lines` preserves accepted JSON lines, whitespace and terminators. | After EOF, including any rejected tail, and delivery of pending bytes. |
@@ -77,11 +71,9 @@ Keep rejection decisions independent of sampled errors. [Filtered preflight](doc
 
 > **User story** As a pipeline maintainer, I want to validate a CSV as it arrives in Python or Node.js and choose between a report, typed rows and a stream of accepted records.
 
-Ship `lc.csv.read()` through standalone `licanius.csv` and the `licanius[csv]` extra. Include CSV in the existing npm package. Keep automatic inference and general DataFrame readers out of scope. Build on the reader lifecycle and shared text conversion rules, and verify parity for portable models supported by CSV. Ship file streaming, atomic normalization and accepted-record output in both bindings. Apply [V1–V7 to the npm package](docs/phases/csv-reader.md#nodejs-acceptance) with Node streams and the shared Rust scanner. Keep the Python file-like and pandas checks. [CSV implementation milestones and acceptance gates](docs/phases/csv-reader.md#implementation-milestones) · [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+Use [`lc.csv.read`](docs/API.md#csv-reader) with `licanius[csv]` or standalone `licanius.csv`. The [npm package](docs/NODE_API.md#csv) includes CSV. Both bindings provide strict validation, explicit conversion, atomic normalization and original accepted bytes. The consumer controls DataFrame construction and inference.
 
-Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reader.md#shared-streaming-validation) can serve other readers. Use [`operation="filter"`](docs/READERS.md#filtered-read-preflight) to check support and workspace before acquisition. All filtered reads reject dataset rules. Under V2 and V7, feed the same Rust validation state from the CSV scanner and a test source of batched rows. Both must identify the same accepted rows and count every finding, even when the caller retains no error details. Hand these cases to the [0.22 NDJSON reader](#0220--native-ndjson-ingestion), [0.23 Parquet reader](#0230--parquet-reader) and [0.24 SQLAlchemy reader](#0240--sqlalchemy-reader).
-
-Apply the [shared byte-stream row limits](docs/READERS.md#row-limits-on-byte-streams) to CSV and NDJSON. Count rejected records, check buffered excess before pulling and stop at the first byte beyond the last permitted record. Exercise exact EOF, empty chunks and failed probes on both bindings.
+[CSV acceptance gates V1–V7](docs/phases/csv-reader.md#implementation-milestones) cover the shared scanner, portability, pandas integration and cancellation. Carry the [streaming state](docs/phases/csv-reader.md#shared-streaming-validation), [filtered read preflight](docs/READERS.md#filtered-read-preflight) and [logical row limits](docs/READERS.md#row-limits-on-byte-streams) into later reader reviews. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
 The Python V6 performance targets were approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
 
@@ -211,7 +203,7 @@ Completing qualification makes 1.0 eligible for a separate maintainer decision.
 
 ## Node.js integrations
 
-The phase numbers below identify the earliest proposed reviews. Each integration needs a separate decision. The scheduled CSV and NDJSON streams and the 0.24 Node cursor still require their own tests. Approve an integration only after defining the public API or example, supported versions, independent fixtures and performance controls. Deferring an integration leaves the [required Node work](docs/phases/node-parity.md#closing-the-015-gaps) in place.
+The phase numbers below identify the earliest proposed reviews. Each integration needs a separate decision. Keep the [CSV stream](docs/NODE_API.md#csv) tests independent of the proposed NDJSON stream and 0.24 Node cursor. Approve an integration only after defining the public API or example, supported versions, independent fixtures and performance controls. Deferring an integration leaves the [required Node work](docs/phases/node-parity.md#closing-the-015-gaps) in place.
 
 | Earliest review | Candidate | First decision and evidence |
 |---|---|---|

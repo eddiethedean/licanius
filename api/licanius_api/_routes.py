@@ -433,7 +433,8 @@ class Prepared:
 
     run: Callable[[object], object]
     estimate: Callable[[], WorkspaceEstimate]
-    preflight: Callable[[], None] | None = None
+    # Supplied metadata can determine the result before a pass is claimed.
+    preflight: Callable[[], ValidationReport | tuple[ValidationReport, None] | None] | None = None
 
 
 def _preflight(

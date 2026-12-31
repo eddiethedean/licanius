@@ -1,11 +1,11 @@
 # Validate data in Node.js
 
-Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
+Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon, including the [CSV reader](#csv). You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. [Licanius 0.20.0](../releases/0.20.0.md#install) also accepts direct buffers. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.20.0 release notes](../releases/0.20.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. Use [direct buffers](../NODE_API.md#direct-buffers-020) for layouts that IPC cannot represent. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.21.0 release notes](../releases/0.21.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.20.0
+npm install licanius@0.21.0
 ```
 
 ## JavaScript
@@ -77,6 +77,40 @@ assert.deepEqual(result.output.orderId, [9007199254740993n]);
 assert.equal(input.orderId[0], '9007199254740993');
 assert.equal(plan.validateColumns(result.output).valid, true);
 ```
+
+## CSV
+
+Use `validateCsv` for a report, `normalizeCsv` for typed objects or `openValidCsv` for a binary readable. This example checks [the same four orders as Python](CSV_RECORDS.md#check-four-orders). Two records fail three checks. The one retained detail identifies the first failure.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const plan = lc.object({
+  order_id: lc.int64(),
+  quantity: lc.int64().ge(1n),
+  price_cents: lc.int64().ge(0n),
+}).compile()
+const header = 'order_id,quantity,price_cents\r\n'
+const data = Buffer.from(header + '1,"2",100\r\n2,0,-1\r\n3,1,0\r\n4,0,25')
+const options = { coerce: true, maxErrors: 1, summarize: true }
+const stream = plan.openValidCsv(data, options)
+assert.equal(stream.report, null)
+const parts = []
+for await (const chunk of stream) parts.push(chunk)
+const accepted = Buffer.concat(parts)
+assert.deepEqual(accepted, Buffer.from(header + '1,"2",100\r\n3,1,0\r\n'))
+assert.equal(stream.rowsSkipped, 2n)
+assert.equal(stream.report.rowsExamined, 4n)
+assert.equal(stream.report.errorCount, 3n)
+assert.equal(stream.report.errors[0].row, 1n)
+assert.equal(plan.normalizeCsv(data, options).output, null)
+assert.deepEqual(plan.normalizeCsv(accepted, options).output.map(row => row.order_id), [1n, 3n])
+```
+
+For files use `await plan.validateCsv({ path: 'orders.csv' }, options)`. A bare string is invalid. Byte views return a report synchronously. A path or async byte iterable returns a promise for validation and normalization.
+
+For large files, pass `plan.openValidCsv({ path: 'orders.csv' }, options)` to `pipeline` from `node:stream/promises` with a writable destination. Wait for completion before publishing the file. A late error can follow accepted bytes. Supply an `AbortSignal` to cancel and keep input buffers stable through completion. [CSV API and error handling](../NODE_API.md#csv) · [Settings](CSV_RECORDS.md#dialect-and-limits)
 
 ## One-pass records
 

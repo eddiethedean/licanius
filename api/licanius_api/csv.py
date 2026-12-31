@@ -156,6 +156,7 @@ class _Execution:
         self.native, self.plan, self.config = native, plan, config
         self.usage, self.filtering, self.embedded = usage, filtering, embedded
         self.projection = projection
+        self.supplied_binding: list[int] | None = None
         self.normalize = req.operation is Op.NORMALIZE
         self.root = schema._binding
         self.translator = Translator(self.root, "canonical", schema)
@@ -179,10 +180,8 @@ class _Execution:
             req.max_output_bytes if self.normalize and not embedded else None, bool(embedded),
         )
         if settings.header is not True:
-            binding = _header(settings.header, self.schema, req, self.usage)
-            if isinstance(binding, ValidationReport):
-                return binding, None, 0
-            cursor.bind(binding, len(settings.header))
+            assert self.supplied_binding is not None
+            cursor.bind(self.supplied_binding, len(settings.header))
         # A filtered pass is claimed immediately, before the first read.
         want = (yield b"") if self.filtering else settings.chunk_bytes
         nested = _EmbeddedRows(self) if embedded else None
@@ -380,13 +379,19 @@ def _prepare_csv(schema: CompiledSchema, settings: CsvSettings, req: _routes.Req
     usage = WorkspaceUsage(managed, req.budget, categories)
     execution = _Execution(schema, settings, req, provider._native, plan, config, usage, filtering, embedded, projection)
 
-    def check() -> None:
+    def check() -> ValidationReport | tuple[ValidationReport, None] | None:
         if managed > req.budget:
             raise MemoryBudgetError(managed, req.budget)
         if normalize and req.max_output_bytes < 64:
             raise LimitExceededError("max_output_bytes", req.max_output_bytes)
         if embedded and embedded.preflight:
             embedded.preflight()
+        if settings.header is not True:
+            binding = _header(settings.header, schema, req, usage)
+            if isinstance(binding, ValidationReport):
+                return (binding, None) if normalize else binding
+            execution.supplied_binding = binding
+        return None
 
     return _routes.Prepared(
         (lambda source: execution.scan(cast(Source, source))) if filtering else execution.run,

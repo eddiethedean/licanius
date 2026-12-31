@@ -98,6 +98,8 @@ class Homepage(HTMLParser):
 
 
 def onboarding_anchors(version):
+    if tuple(map(int, version.split("."))) >= (0, 21, 0):
+        return ONBOARDING | {"python-columns", "javascript-and-typescript", "csv"}
     if tuple(map(int, version.split("."))) >= (0, 15, 0):
         return ONBOARDING | {"python-columns", "javascript-and-typescript"}
     if tuple(map(int, version.split("."))) >= (0, 14, 0):
@@ -183,6 +185,18 @@ def required_navigation(version, benchmark):
         pages["docs/guide/ARROW/"].update({"canonical-extensions", "preflight-and-limits"})
         pages["docs/NODE_API/"].update({"canonical-extensions-020", "direct-buffers-020"})
         pages["docs/phases/0.20/"] = {"source-metadata-parser-limits", "local-verification"}
+    if tuple(map(int, version.split("."))) >= (0, 21, 0):
+        pages[QUICKSTART].add("start-with-licanius-0200")
+        pages["docs/guide/INSTALL/"].add("native-csv")
+        pages["docs/guide/MIGRATIONS/"].add("upgrade-to-021")
+        pages["docs/guide/CSV_RECORDS/"] = {
+            "check-four-orders", "dialect-and-limits", "types-and-conversion", "read-with-pandas", "handle-failures",
+        }
+        pages["docs/guide/RESOURCES/"].add("csv-streams")
+        pages["docs/API/"].add("csv-reader")
+        for page in ("docs/guide/NODE/", "docs/NODE_API/", "docs/guide/TROUBLESHOOTING/"):
+            pages[page].add("csv")
+        pages["docs/releases/0.21.0/"] = {"install", "csv-support", "limitations", "publication"}
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)

@@ -30,7 +30,7 @@ Staging uses the root README's versioned Documentation link to select the previe
 - For a coordinated release, stage the READMEs and guides against the intended site tag. The local checker validates the root, Python package, npm, standalone adapter and Rust READMEs against that site. Package metadata stays on its own version until the release bump.
 - For an npm-only release, update the root README's Documentation link and badge to the site tag. Keep Python and Rust install pins, Python package README links and Python metadata on their own release.
 
-The public checker uses the root README's site tag for the homepage, `pyproject.toml` for the Python package README and metadata, and `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the contract example, and compatibility and release links.
+The public checker uses the root README's site tag for the homepage, `pyproject.toml` for the Python package README and metadata, and `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the CSV quickstart, dialect, pandas and failure sections, the contract example, and compatibility and release links. The Node example test compares the CSV bytes on stdout and diagnostic counts on stderr separately.
 
 ## Visual design
 

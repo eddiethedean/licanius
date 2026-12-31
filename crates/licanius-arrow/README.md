@@ -1,15 +1,15 @@
 # licanius.arrow
 
-Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `Null`, `Float16`, `FixedSizeBinary`, `BinaryView` and `Utf8View`. Strict validation also supports LargeList, FixedSizeList, ListView, LargeListView, Map and sparse and dense unions. [Validate overlapping ranges](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#collections-and-unions)
+Native validation for CPU Arrow tables, record batches, and streams in Licanius. Install `licanius.arrow` for standalone use with its matching `licanius.api` dependency. Use `read()` for a compatible CPU producer or subclass `Reader` for a custom source. Use the adapter’s `Model` base for Arrow-specific fields such as `Null`, `Float16`, `FixedSizeBinary`, `BinaryView` and `Utf8View`. Strict validation also supports LargeList, FixedSizeList, ListView, LargeListView, Map and sparse and dense unions. [Validate overlapping ranges](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/ARROW/#collections-and-unions)
 
-Use the [canonical extension declarations](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions) to check tagged fields, including JSON values and variable tensor shapes, on strict Arrow inputs.
+Use the [canonical extension declarations](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/ARROW/#canonical-extensions) to check tagged fields, including JSON values and variable tensor shapes, on strict Arrow inputs.
 
-For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.20.0"`. Use this route on Windows ARM64.
+For validation with a compatible Arrow C Data or C Stream producer, run `python -m pip install --only-binary=:all: "licanius.arrow==0.21.0"`. Use this route on Windows ARM64.
 
-The example below uses PyArrow 23.0.1. On macOS, its wheels require version 12 or later. On Windows, the pinned wheels target x86-64. Check wheel availability for your Python and platform before running the example. [Platform matrix](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/INSTALL/#tested-compatibility)
+The example below uses PyArrow 23.0.1. On macOS, its wheels require version 12 or later. On Windows, the pinned wheels target x86-64. Check wheel availability for your Python and platform before running the example. [Platform matrix](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```sh
-python -m pip install --only-binary=:all: "licanius.arrow==0.20.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius.arrow==0.21.0" "pyarrow==23.0.1"
 ```
 
 ```python
@@ -26,9 +26,9 @@ table = pa.table({"value": pa.array(["1", "2"], type=pa.string_view())})
 assert arrow.read(table).validate(Reading).valid
 ```
 
-For dictionary text, use `Annotated[str, arrow.Dictionary(lc.Int8)]` on `arrow.Model` with `from typing import Annotated` and a matching Int8 index. [Declare storage on fields and items](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#composed-storage).
+For dictionary text, use `Annotated[str, arrow.Dictionary(lc.Int8)]` on `arrow.Model` with `from typing import Annotated` and a matching Int8 index. [Declare storage on fields and items](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/ARROW/#composed-storage).
 
-Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+Normalized Arrow output requires PyArrow. The facade extra `licanius[arrow]` installs both the adapter and PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
 
 ## Historical benchmarks from 0.12.2
 

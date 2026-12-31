@@ -4,6 +4,10 @@ Compare caller-to-report time for the input you already have. The [0.18.0 collec
 
 For encoded Arrow data, see the [0.19.0 results](releases/0.19.0.md) and the [0.20 development measurements](phases/0.20.md#local-verification). The latter use `e6ee7c44` on macOS ARM64 and include the [workload definitions](phases/0.20.md#json-and-dictionary-controls), [tensor sizing](phases/0.20.md#tensor-benchmark-limits) and [raw samples](phases/fixtures/0.20-local.json). Compare managed workspace, bytes copied, producer storage and sampled RSS separately. The [0.20.0 release measurements](releases/0.20.0.md#release-measurements) include paired repeats for five tensor cases.
 
+## CSV validation and filtering
+
+The [0.21 scale checks](../benchmarks/README.md#phase-021-csv) verify original accepted bytes and compare managed workspace at fixed settings. Check [qualification status](releases/0.21.0.md#qualification) before making a performance claim. The earlier [research prototype](phases/csv-reader.md#prototype-evidence) used different parsing rules. Its speed and RSS measurements apply only to those experiments.
+
 ## Node.js records and JSON
 
 These local measurements used an Apple M4 Pro, macOS ARM64 and Node 26.7.0. Each number is a median of process medians in milliseconds, including report extraction at a cap of 100. Lower is faster. The results describe the indicated builds and workloads.

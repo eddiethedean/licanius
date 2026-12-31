@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.20.0 to 0.21.0 | [Add native CSV and review parser differences](#upgrade-to-021). |
 | 0.19.0 to 0.20.0 | [Check extension placement and storage](#upgrade-to-020). |
 | 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
@@ -25,6 +26,18 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.21
+
+Keep existing model declarations and v1 contracts. Choose [the install for your input](INSTALL.md#native-csv). Upgrade all installed Licanius distributions together. For example, if you already use JSON and Arrow and want CSV, run `python -m pip install --upgrade "licanius[arrow,json,csv]==0.21.0"`. A standalone CSV installation needs only `licanius.csv` and its dependencies. For Node, use `npm install licanius@0.21.0`.
+
+If you switch from `csv.reader` or `DictReader` to [native CSV](CSV_RECORDS.md), compare a representative file before changing the pipeline.
+
+1. Supply UTF-8 bytes or a path. Check quote handling, blank lines, duplicate names, ragged rows and unquoted null tokens. Malformed CSV aborts a scan. A header mismatch returns a metadata report for validation and normalization.
+2. Keep conversion explicit. Check numeric text with `coerce=True` or `coerce: true`. A filtered stream still contains source bytes. Use normalization if you need typed rows.
+3. Read a filter through EOF before using its report. Count rejected records separately from findings. A late error leaves final totals unavailable. Stage output until completion if downstream consumers require an atomic file.
+
+To return to 0.20.0, remove `licanius.csv` and reinstall the matching earlier versions of all retained packages. Replace native CSV calls with your previous producer and rerun the comparison.
 
 <a name="prepare-for-020"></a>
 ## Upgrade to 0.20

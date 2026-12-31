@@ -57,17 +57,17 @@ Routine PR checks produce `node-ci-candidate` for Linux and Windows. Add `--ci-o
 
 For local addon changes, build `cargo build --release --locked -p licanius-node`. Follow the [candidate workflow](https://github.com/eddiethedean/licanius/blob/main/.github/workflows/node-candidate.yml) for platform filenames, packaging, the peer-free installation and strict TypeScript tests. A local single-platform build only verifies that platform.
 
-### Python records and JSON
+### Python records, CSV and JSON
 
 ~~~bash
 python -m pip install -r requirements-build.txt "pytest==9.1.1" "typing_extensions==4.15.0; python_version < '3.13'"
 python scripts/build_adapter_wheels.py --out dist
 version=$(python scripts/release_artifacts.py version)
-python -m pip install --no-index --find-links dist "licanius[json]==${version}"
-python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
+python -m pip install --no-index --find-links dist "licanius[json,csv]==${version}"
+python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_06.py tests/test_phase_21.py tests/test_prepare_docs.py::test_dependency_free_docs
 ~~~
 
-This selection works without PyArrow. Success ends with passing tests for the installed extension and the documented record and JSON paths. On native Windows ARM64, use this setup and the [expanded Windows selection](docs/TESTING.md#native-windows-arm64).
+This selection works without PyArrow. Success ends with passing tests for the installed extension and the documented record, CSV and JSON paths. Add `pandas==2.3.3` to run the optional DataFrame check. On native Windows ARM64, use this setup and the [expanded Windows selection](docs/TESTING.md#native-windows-arm64).
 
 ### Arrow integration
 
@@ -75,7 +75,7 @@ This selection works without PyArrow. Success ends with passing tests for the in
 python -m pip install -r requirements-build.txt -r requirements-test.txt
 python scripts/build_adapter_wheels.py --out dist
 version=$(python scripts/release_artifacts.py version)
-python -m pip install --no-index --find-links dist "licanius[arrow,json]==${version}"
+python -m pip install --no-index --find-links dist "licanius[arrow,json,csv]==${version}"
 python -m pytest -q tests/test_arrow_schema_matching.py tests/test_phase_04.py tests/test_phase_05.py tests/test_prepare_docs.py
 ~~~
 

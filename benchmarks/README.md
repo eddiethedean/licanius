@@ -6,6 +6,18 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Phase 0.21 CSV
+
+Use matching installed Python wheels with the CSV extra and the npm package. From the checkout, set `node_project` to the directory containing the installed `node_modules`. The Python command generates files, an exported contract and a manifest. The Node command reads them.
+
+```bash
+python benchmarks/check_phase_21.py "$benchmark_run/csv"
+cp benchmarks/check_phase_21.cjs "$node_project/"
+node "$node_project/check_phase_21.cjs" "$benchmark_run/csv"
+```
+
+Compare accepted bytes against the [frozen hashes](../docs/phases/csv-reader.md#million-row-fixtures) and managed reservations at 100K, 1M and 5M records. These checks do not time operations or sample process RSS. See the [measurement protocol](../docs/phases/csv-reader.md#approved-performance-targets) for matched comparisons.
+
 ## Phase 0.19 encoded Arrow validation
 
 Run [the paired workload](run_phase_19.py) from a directory containing an installed npm package and a Python environment with the matching wheels and PyArrow. Set `repo` to the source checkout. Use separate installations for the baseline and development builds.
