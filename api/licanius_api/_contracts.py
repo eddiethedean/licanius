@@ -258,7 +258,8 @@ class Encoder:
             kind = {"kind": "extension", "name": ext.name,
                     "parameters": {k: self.value(v) for k, v in ext.parameters},
                     "storage": {"type": kind, "rules": [] if ext.storage is None else [encode(ext.storage)]}}
-            rules = [r for r in rules if r is not ext and r is not ext.storage]
+            storage_index = ext.storage_index(rules)
+            rules = [r for i, r in enumerate(rules) if r is not ext and i != storage_index]
         return kind, [encode(rule) for rule in rules]
 
     def struct(self, binding: StructBinding, *, root: bool = False) -> dict[str, Any]:

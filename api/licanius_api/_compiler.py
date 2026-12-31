@@ -588,14 +588,15 @@ class _NestedCompiler:
             inner_rules = []
             outer = []
             equal = None
-            for m in metadata:
+            storage_index = ext.storage_index(metadata)
+            for i, m in enumerate(metadata):
                 if m is ext:
                     continue
-                if (_is_arrow_storage(m) or isinstance(m, EncodingChain)) and m is not ext.storage:
+                if (_is_arrow_storage(m) or isinstance(m, EncodingChain)) and i != storage_index:
                     outer.append(m)
                 elif isinstance(m, Eq) and ext.name == "arrow.bool8" and type(m.value) is bool and equal is None:
                     equal = m.value
-                elif m is ext.storage or type(m) in (Nullable, FixedSizeBinary, *layouts.PARAMETERS) or is_marker(m):
+                elif i == storage_index or type(m) in (Nullable, FixedSizeBinary, *layouts.PARAMETERS) or is_marker(m):
                     inner_rules.append(m)
                 else:
                     raise SchemaError("invalid extension rule")

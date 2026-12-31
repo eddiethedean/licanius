@@ -83,7 +83,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc, direct) {
       default: return true;
     }
   };
-  const sameMetadata = (a, b) => a === b || (a.size === b.size && [...a].every(([key, value]) => b.get(key) === value));
+  const sameMetadata = (a, b) => {
+    if (a === b) return true;
+    if (a.size !== b.size) return false;
+    for (const [key, value] of a) if (b.get(key) !== value) return false;
+    return true;
+  };
   const sameField = (a, b) => a === b || (a.name === b.name && a.nullable === b.nullable
     && sameMetadata(a.metadata, b.metadata) && sameType(a.type, b.type));
 
@@ -93,7 +98,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc, direct) {
       if (typeof key !== 'string' || typeof value !== 'string'
         || !key.isWellFormed() || !value.isWellFormed()) throw malformed();
       if (schema && (key === 'ARROW:extension:name' || key === 'ARROW:extension:metadata')) throw unsupported();
-      charge(96 + align8(Buffer.byteLength(key) + 5) + align8(Buffer.byteLength(value) + 5));
+      if (!direct) charge(96 + align8(Buffer.byteLength(key) + 5) + align8(Buffer.byteLength(value) + 5));
     }
   };
   let fieldCount = 0;
@@ -135,7 +140,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc, direct) {
   if (table.batches.length > options.maxBatches) throw exceeds('maxBatches');
   metadata(table.schema.metadata);
   const supported = table.schema.fields.map(field => inspectField(field, 1));
-  const projection = supported.includes(false)
+  const projection = !direct && supported.includes(false)
     ? supported.flatMap((keep, index) => keep ? [index] : []) : null;
   const schemaBudget = budget;
 
@@ -471,7 +476,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc, direct) {
     return output;
   }
 
-  if (direct) return direct(require('./buffers.cjs').fromTable(table, arrow, unsupported));
+  if (direct) return direct({ arrow, unsupported });
   if (!projection) return validateIpc(write(table.schema, true, budget));
 
   // Bind the original schema first, preserving column indices, aliases,

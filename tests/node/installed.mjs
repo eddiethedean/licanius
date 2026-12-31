@@ -1078,6 +1078,23 @@ for (const width of [2, 4, 8]) {
   ]).nullable()});
   const checked = nullable.validateTable(nested);
   assert.deepEqual([checked.valid,checked.rowsExamined,checked.copiedIpcBytes], [true,2n,0]);
+  const metadata = nested.schema.fields[0].metadata;
+  metadata.set('label', '\ud800');
+  assert.throws(() => nullable.validateTable(nested), {code:'invalid_table'});
+  const label = 'a'.repeat(8 * 1024 * 1024);
+  metadata.set('label', label);
+  // A discarded copy is invisible to the final managed byte count.
+  const from = Buffer.from;
+  try {
+    Buffer.from = function(value, ...args) {
+      assert(value !== label, 'copied unrelated Arrow metadata');
+      return from.call(this, value, ...args);
+    };
+    assert.deepEqual(nullable.validateTable(nested, {memoryBudgetBytes:checked.managedBytes}), checked);
+  } finally {
+    Buffer.from = from;
+  }
+  metadata.delete('label');
   assert.equal(payload[4], 255);
   payload[0] = 255;
   assert.throws(() => nullable.validateTable(nested), {code:'invalid_buffers'});
@@ -1118,6 +1135,20 @@ for (const [label, x] of [
   const scan = model.validateTable(table);
   assert.equal(scan.rowsExamined, BigInt(table.numRows));
   assert.deepEqual(coordinates(scan), coordinates(model.validateIpc(raw)));
+  if (label === 'large') {
+    assert.equal(scan.copiedIpcBytes, 0);
+    const payload = '{}'.padEnd(256 * 1024);
+    for (const source of [table, ...table.batches]) {
+      source.schema.fields[0].metadata.set('ARROW:extension:metadata', payload);
+    }
+    assert.throws(() => model.validateTable(table, {memoryBudgetBytes:scan.managedBytes}), {code:'memory_budget'});
+    const retained = model.validateTable(table);
+    assert(retained.managedBytes > scan.managedBytes + payload.length);
+    assert.deepEqual(coordinates(retained), coordinates(scan));
+    const memoryBudgetBytes = retained.managedBytes;
+    assert.throws(() => model.validateTable(table, {memoryBudgetBytes:memoryBudgetBytes - 1}), {code:'memory_budget'});
+    assert.deepEqual(model.validateTable(table, {memoryBudgetBytes}), retained);
+  }
 }
 
 console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership and worker isolation');

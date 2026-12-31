@@ -283,8 +283,8 @@ function loadContract(input, configuration) {
     }
     return columnBytes;
   }
-  function direct(input, options) {
-    const args = require('./buffers.cjs').snapshot(input, options, bytes, LicaniusError);
+  function direct(input, options, table) {
+    const args = require('./buffers.cjs').snapshot(input, options, bytes, LicaniusError, table);
     return invoke(() => plan.validateBuffers(options, ...args));
   }
   function buffers(input, configuration, metadataOnly) {
@@ -443,7 +443,7 @@ function loadContract(input, configuration) {
       const report = validateTable(input, options, bytes, LicaniusError, encoded => {
         const view = bytes(encoded);
         return invoke(() => plan.validateIpc(options, ...view));
-      }, plan.directTable() ? input => direct(input, options) : null);
+      }, plan.directTable() ? table => direct(input, options, table) : null);
       return immutable(report, report.copiedIpcBytes, 'arrow', options.workers);
     },
   });

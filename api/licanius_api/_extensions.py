@@ -21,6 +21,19 @@ class Extension:
     storage: object = None
     _family: ClassVar[str] = "arrow"
 
+    def storage_index(self, rules: list[object]) -> int | None:
+        # Annotated flattens the storage rules immediately before this marker.
+        # The same encoding object may also occur outside the extension.
+        if self.storage is None:
+            return None
+        index = None
+        for i, rule in enumerate(rules):
+            if rule is self:
+                break
+            if isinstance(rule, STORAGE):
+                index = i
+        return index
+
 
 def _declare(annotation: Any, name: str, parameters: dict[str, Any]) -> Any:
     from ._compiler import _bound_items

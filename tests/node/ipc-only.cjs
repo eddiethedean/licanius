@@ -1657,6 +1657,20 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const pair = lc.object({ x: text, y: text }).compile({family:'arrow'});
   const field = (name, payload) => ({ name, format:'u', metadata:marker('json', payload) });
   const members = n => JSON.stringify(Object.fromEntries(Array.from({length:n}, (_, i) => ['k'+i, i])));
+  const nested = schema(lc.object({a:text, b:text}));
+  for (const [label, payload] of [['fit', '{}'.padEnd(1048574)], ['over', '{}'.padEnd(1048575)], ['bad', '{']]) {
+    const ipc = read('sibling-' + label);
+    const s = {fields:[{name:'x', format:'+s', children:[field('a','[]'), field('b',payload)]}]};
+    for (const [check, invalid] of [
+      [() => nested.checkSchemaIpc(ipc), 'invalid_ipc'],
+      [() => nested.validateIpc(ipc), 'invalid_ipc'],
+      [() => nested.checkSchemaBuffers(s), 'invalid_buffers'],
+      [() => nested.validateBuffers({schema:s, batches:[]}), 'invalid_buffers'],
+    ]) {
+      if (label === 'fit') assert.deepEqual(check().errors.map(e => e.code), ['physical_type']);
+      else assert.throws(check, {code:label === 'bad' ? invalid : 'limit_exceeded'});
+    }
+  }
   const metadataCase = (value, other) => ({ fields:[field('x',value), field('y',other)] });
   for (const [first, second, over] of [
     ['', '{}'.padEnd(1048576), '{}'.padEnd(1048577)],

@@ -217,9 +217,9 @@ impl<'a> SchemaView<'a> {
     ) -> Result<bool, CoreError> {
         let schema = self.schema;
         let (name, payload) = extension_metadata(schema)?;
-        if !budget.matches(expected, name, payload)? {
-            return Ok(false);
-        }
+        // Continue checking corresponding children after a readable mismatch.
+        // Parsing and schema-wide limits apply to every selected sibling.
+        let mut matched = budget.matches(expected, name, payload)?;
         if let Some(dict) = self.dictionary()? {
             let DataType::Dictionary(key, value) = expected.data_type() else {
                 return Ok(false);
@@ -235,11 +235,12 @@ impl<'a> SchemaView<'a> {
                 DataType::UInt64 => "L",
                 _ => return Ok(false),
             };
-            return Ok(self.format == expected_key
-                && Self::new(dict)?.nested_matches(
-                    budget,
-                    &licanius_core::extensions::dictionary_value(expected, value),
-                )?);
+            matched &= self.format == expected_key;
+            matched &= Self::new(dict)?.nested_matches(
+                budget,
+                &licanius_core::extensions::dictionary_value(expected, value),
+            )?;
+            return Ok(matched);
         }
         if let DataType::RunEndEncoded(end, value) = expected.data_type() {
             if self.format != "+r" {
@@ -247,35 +248,31 @@ impl<'a> SchemaView<'a> {
             }
             let e = Self::new(self.child(0)?)?;
             let v = Self::new(self.child(1)?)?;
-            return Ok(e.name()? == "run_ends"
-                && v.name()? == "values"
-                && e.nested_matches(budget, end)?
-                && v.nested_matches(budget, value)?);
+            matched &= e.name()? == "run_ends" && v.name()? == "values";
+            matched &= e.nested_matches(budget, end)?;
+            matched &= v.nested_matches(budget, value)?;
+            return Ok(matched);
         }
         if matches!(expected.data_type(), DataType::Dictionary(..)) {
             return Ok(false);
         }
         if let Some(format) = expected.metadata().get(FORMAT_METADATA) {
-            return Ok(ExactLayout::parse(format).map_err(malformed)?
-                == ExactLayout::parse(self.format).map_err(malformed)?);
+            return Ok(matched
+                && ExactLayout::parse(format).map_err(malformed)?
+                    == ExactLayout::parse(self.format).map_err(malformed)?);
         }
         let timestamp = licanius_core::extensions::timestamp(expected);
         let expected = expected.data_type();
         match expected {
             DataType::Struct(fields) if self.format == "+s" => {
-                if fields.len() != self.children.len() {
-                    return Ok(false);
-                }
-                for (index, field) in fields.iter().enumerate() {
+                matched &= fields.len() == self.children.len();
+                for (index, field) in fields.iter().take(self.children.len()).enumerate() {
                     let child = Self::new(self.child(index)?)?;
-                    if (timestamp && child.raw.flags & 2 != 0)
-                        || child.name()? != field.name()
-                        || !child.nested_matches(budget, field)?
-                    {
-                        return Ok(false);
-                    }
+                    matched &= !timestamp || child.raw.flags & 2 == 0;
+                    matched &= child.name()? == field.name();
+                    matched &= child.nested_matches(budget, field)?;
                 }
-                Ok(true)
+                Ok(matched)
             }
             DataType::List(item)
             | DataType::LargeList(item)
@@ -295,24 +292,26 @@ impl<'a> SchemaView<'a> {
                     }
                     _ => false,
                 };
-                Ok(same && Self::new(self.child(0)?)?.nested_matches(budget, item)?)
+                if !same {
+                    return Ok(false);
+                }
+                matched &= Self::new(self.child(0)?)?.nested_matches(budget, item)?;
+                Ok(matched)
             }
             DataType::Map(entries, sorted) if self.format == "+m" => {
                 let entry = Self::new(self.child(0)?)?;
                 let DataType::Struct(fields) = entries.data_type() else {
                     return Ok(false);
                 };
-                if (self.raw.flags & 4 != 0) != *sorted
-                    || entry.format != "+s"
-                    || entry.raw.flags & 2 != 0
-                    || entry.children.len() != 2
-                {
+                matched &= (self.raw.flags & 4 != 0) == *sorted && entry.raw.flags & 2 == 0;
+                if entry.format != "+s" || entry.children.len() != 2 {
                     return Ok(false);
                 }
                 let key = Self::new(entry.child(0)?)?;
-                Ok(key.raw.flags & 2 == 0
-                    && key.nested_matches(budget, &fields[0])?
-                    && Self::new(entry.child(1)?)?.nested_matches(budget, &fields[1])?)
+                matched &= key.raw.flags & 2 == 0;
+                matched &= key.nested_matches(budget, &fields[0])?;
+                matched &= Self::new(entry.child(1)?)?.nested_matches(budget, &fields[1])?;
+                Ok(matched)
             }
             DataType::Union(fields, mode) => {
                 let prefix = if *mode == arrow_schema::UnionMode::Dense {
@@ -323,21 +322,22 @@ impl<'a> SchemaView<'a> {
                 let Some(ids) = self.format.strip_prefix(prefix) else {
                     return Ok(false);
                 };
-                if self.children.len() != fields.len() {
-                    return Ok(false);
-                }
-                for (index, ((id, field), raw)) in fields.iter().zip(ids.split(',')).enumerate() {
+                matched &= self.children.len() == fields.len();
+                for (index, ((id, field), raw)) in fields
+                    .iter()
+                    .zip(ids.split(','))
+                    .take(self.children.len())
+                    .enumerate()
+                {
                     let child = Self::new(self.child(index)?)?;
-                    if raw.parse::<i8>().ok() != Some(id)
-                        || child.name()? != field.name()
-                        || !child.nested_matches(budget, field)?
-                    {
-                        return Ok(false);
-                    }
+                    matched &= raw.parse::<i8>().ok() == Some(id);
+                    matched &= child.name()? == field.name();
+                    matched &= child.nested_matches(budget, field)?;
                 }
-                Ok(true)
+                Ok(matched)
             }
-            _ => Ok(!self.format.starts_with('+')
+            _ => Ok(matched
+                && !self.format.starts_with('+')
                 && decode_unencoded_type(schema, self)? == SourceType::from(expected)
                 && matches!(SourceType::from(expected), SourceType::Scalar(_))),
         }

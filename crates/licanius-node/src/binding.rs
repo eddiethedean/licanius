@@ -314,33 +314,30 @@ fn extension_match(
             text.as_bytes()
         })
     };
-    if !budget.matches(expected, get(EXTENSION_TYPE_NAME_KEY), get(PAYLOAD))? {
-        return Ok(false);
-    }
+    // A readable mismatch must not mask invalid or over-budget sibling metadata.
+    let mut matched = budget.matches(expected, get(EXTENSION_TYPE_NAME_KEY), get(PAYLOAD))?;
     match (expected.data_type(), actual.data_type()) {
-        (DataType::Dictionary(_, e), DataType::Dictionary(_, a)) => extension_match(
-            budget,
-            &dictionary_value(expected, e),
-            &dictionary_value(actual, a),
-        ),
+        (DataType::Dictionary(_, e), DataType::Dictionary(_, a)) => {
+            matched &= extension_match(
+                budget,
+                &dictionary_value(expected, e),
+                &dictionary_value(actual, a),
+            )?;
+        }
         (DataType::Struct(e), DataType::Struct(a)) => {
             for (e, a) in e.iter().zip(a) {
-                if (timestamp(expected) && a.is_nullable()) || !extension_match(budget, e, a)? {
-                    return Ok(false);
-                }
+                matched &= !timestamp(expected) || !a.is_nullable();
+                matched &= extension_match(budget, e, a)?;
             }
-            Ok(true)
         }
         (DataType::Union(e, _), DataType::Union(a, _)) => {
             for ((_, e), (_, a)) in e.iter().zip(a.iter()) {
-                if !extension_match(budget, e, a)? {
-                    return Ok(false);
-                }
+                matched &= extension_match(budget, e, a)?;
             }
-            Ok(true)
         }
         (DataType::RunEndEncoded(e, v), DataType::RunEndEncoded(a, w)) => {
-            Ok(extension_match(budget, e, a)? && extension_match(budget, v, w)?)
+            matched &= extension_match(budget, e, a)?;
+            matched &= extension_match(budget, v, w)?;
         }
         (DataType::List(e), DataType::List(a))
         | (DataType::LargeList(e), DataType::LargeList(a))
@@ -348,10 +345,11 @@ fn extension_match(
         | (DataType::LargeListView(e), DataType::LargeListView(a))
         | (DataType::Map(e, _), DataType::Map(a, _))
         | (DataType::FixedSizeList(e, _), DataType::FixedSizeList(a, _)) => {
-            extension_match(budget, e, a)
+            matched &= extension_match(budget, e, a)?;
         }
-        _ => Ok(true),
+        _ => {}
     }
+    Ok(matched)
 }
 
 fn matches(expected: &Field, actual: &Field, node: Option<&Node>, names: &[String]) -> bool {

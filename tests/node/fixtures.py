@@ -47,6 +47,17 @@ def phase20(target: Path) -> None:
     for label, ty in [("text", pa.string()), ("large", pa.large_string()), ("view", pa.string_view())]:
         write(label, "json", ty, ["null", "[1,]", None, "1e400", '{"x":1,"x":2}', ""], b'{"future":true}')
     write("duplicate", "json", pa.string(), [], b'{"a":0,"\\u0061":1}')
+    def child(name, payload):
+        return pa.field(name, pa.string(), metadata={
+            b"ARROW:extension:name": b"arrow.json",
+            b"ARROW:extension:metadata": payload,
+        })
+
+    for label, payload in [("fit", b"{}".ljust(1048574)), ("over", b"{}".ljust(1048575)), ("bad", b"{")]:
+        pair = pa.struct([child("a", b"[]"), child("b", payload)])
+        with pa.ipc.new_stream(str(target / f"phase20-sibling-{label}.arrow"), pa.schema([("x", pair)])):
+            pass
+
     write("opaque", "opaque", pa.binary(), [b"abc"], b'{"type_name":"t","vendor_name":"v","future":2}')
     write("uuid", "uuid", pa.binary(16), [bytes(16), b"\xff" * 16])
     write("fixed", "fixed_shape_tensor", pa.list_(pa.int32(), 6), [list(range(6))], b'{"shape":[2,3]}')

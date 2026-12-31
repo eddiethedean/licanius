@@ -260,6 +260,32 @@ def test_schema_metadata_parser_and_workspace():
     )
 
 
+def test_mismatch_does_not_hide_selected_sibling_metadata():
+    class Pair(arrow.Model):
+        a: arrow.Json(lc.Utf8)
+        b: arrow.Json(lc.Utf8)
+
+    def empty(payload):
+        children = [
+            field("json", pa.string(), b"[]", "a"),
+            field("json", pa.string(), payload, "b"),
+        ]
+        schema = pa.schema([("x", pa.struct(children))])
+        return pa.Table.from_batches([], schema=schema)
+
+    for plan in plans(Pair):
+        mismatch(plan, empty(b"{}".ljust(1048576 - 2)))
+        for payload, error in [
+            (b"{", lc.UnsupportedInputError),
+            (b"{}".ljust(1048576 - 1), lc.LimitExceededError),
+        ]:
+            table = empty(payload)
+            with pytest.raises(error):
+                arrow.read(None).check_schema(plan, table.schema)
+            with pytest.raises(error):
+                arrow.read(table).validate(plan)
+
+
 def test_opaque_dictionary_placement():
     values = pa.array([b"a", b"b"])
     keys = pa.array([0, 1, None, 1, 0], pa.int8())
@@ -269,13 +295,21 @@ def test_opaque_dictionary_placement():
 
     outer = pa.DictionaryArray.from_arrays(keys, opaque(values))
     inner = opaque(pa.DictionaryArray.from_arrays(keys, values))
+    both = pa.DictionaryArray.from_arrays(keys, inner)
+    storage = arrow.Opaque(Annotated[lc.Binary, D], **NAMES)
     declarations = (
         Annotated[arrow.Opaque(lc.Binary, **NAMES), D] | None,
-        arrow.Opaque(Annotated[lc.Binary, D], **NAMES) | None,
+        storage | None,
+        Annotated[storage, D] | None,
     )
     for i, annotation in enumerate(declarations):
         for plan in plans(annotation):
-            for j, arr in enumerate((outer, inner)):
+            if i == 2:
+                spec = json.loads(lc.export_contract(plan))["root"]["fields"][0]
+                assert [r["kind"] for r in spec["rules"]] == ["dictionary"]
+                rules = spec["type"]["storage"]["rules"]
+                assert rules == spec["rules"]
+            for j, arr in enumerate((outer, inner, both)):
                 b = pa.record_batch([arr], names=["x"])
                 if i == j:
                     for s in sources(b):
