@@ -17,7 +17,7 @@ The versions below describe planned scope. Implementation and publication requir
 
 | Release and gates | What a developer can do | Decision to resolve before implementation |
 |---|---|---|
-| [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Pin the [dialect, limits, supported conversions](docs/phases/csv-reader.md#implementation-milestones) and Node performance targets. |
+| [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Review the [CSV contract](docs/phases/csv-reader.md#parsing-rules), [conversion matrix](docs/phases/csv-reader.md#types-and-conversion) and [Node targets](docs/phases/csv-reader.md#proposed-node-targets). |
 | [0.22 · J1–J7](#0220--native-ndjson-ingestion) | Recover after a malformed JSON line and keep the original bytes of accepted lines. | Freeze [error precedence](docs/phases/ndjson-reader.md#error-precedence), byte limits and stream cancellation behavior across bindings. |
 | [0.23 · 23A–E](#0230--parquet-reader) | Check a Parquet footer, consume accepted batches and validate all three Variant forms. | Establish [exact column selection](docs/phases/parquet-reader.md#23c--footer-and-batch-input) and independent fixtures for each Variant form. |
 | [0.24 · 24A–C](#0240--sqlalchemy-reader) | Validate a query once and read accepted rows with a complete report. | Pin [driver types and cursor ownership](docs/phases/sql-reader.md#24c--installed-evidence-and-handoff) for SQLAlchemy and Node. |
@@ -26,6 +26,16 @@ The versions below describe planned scope. Implementation and publication requir
 **Two dependencies converge in 0.23.** Variant extends the 0.20 metadata and storage checks. Parquet file reading uses the streaming state introduced by CSV. [Final Arrow qualification](#final-qualification-milestone) can start once 0.23 ships, independently of SQLAlchemy and Spark. A 1.0 release still needs a separate maintainer decision.
 
 ## Next work
+
+Start with the [four-order CSV workflow](docs/phases/csv-reader.md#first-workflow). A sample of one shows only the second order’s quantity failure. The reader must still count three findings, skip two orders and preserve the quotes and line endings of the accepted records.
+
+| Review before implementing 0.21 | Evidence to carry into qualification |
+|---|---|
+| [Dialect and limits](docs/phases/csv-reader.md#settings-and-limits) | Check exact record sizes, split CRLF, quoted null tokens and [competing errors](docs/phases/csv-reader.md#error-precedence) at every byte split. |
+| [Python and Node operations](docs/phases/csv-reader.md#api) | Replay the [0.20.0 records controls](docs/phases/csv-reader.md#records-controls) on CSV, then verify header binding, atomic output and cancellation on installed packages. |
+| [V6 workloads](docs/phases/csv-reader.md#million-row-fixtures) | Verify the input and accepted-byte hashes. Review the proposed Node parser and thresholds separately from the approved Python targets. |
+
+### Earlier planning controls for 0.20
 
 The [0.20 public replay](docs/releases/0.20.0.md#candidate-qualification) passed 490 extension cases and 16,819 inherited cases per binding on macOS ARM64. The [publication record](docs/releases/0.20.0.md#publication) confirms all 40 distribution hashes. The table below preserves the original producer controls and follow-up questions.
 
@@ -73,7 +83,7 @@ Use CSV to prove that [streaming validation and reporting](docs/phases/csv-reade
 
 Apply the [shared byte-stream row limits](docs/READERS.md#row-limits-on-byte-streams) to CSV and NDJSON. Count rejected records, check buffered excess before pulling and stop at the first byte beyond the last permitted record. Exercise exact EOF, empty chunks and failed probes on both bindings.
 
-The revised 0.21 slot retains the V6 performance targets approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
+The Python V6 performance targets were approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
 
 ## 0.22.0 — native NDJSON ingestion
 

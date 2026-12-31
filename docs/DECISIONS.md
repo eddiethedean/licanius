@@ -77,8 +77,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-063 | planning direction | Check filtered reads separately and require exact Parquet projection. |
 | ADR-064 | planning direction | Give NDJSON its own phase after CSV and move Parquet, SQLAlchemy and Spark to 0.23–0.25. |
 | ADR-065 | planning direction | Count logical records across byte chunks and define NDJSON error precedence. |
+| ADR-066 | proposed for 0.21 | Keep original CSV bytes and quote information through the row decision. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-066 — 2026-12-31 — CSV field and record boundaries
+
+A decoded string alone cannot distinguish an empty cell from a quoted empty string. Rewriting a parsed record can also change its quotes and terminator. The [Node parser control](phases/csv-reader.md#node-parser-control) lost a byte of CRLF when using the parser’s raw text.
+
+For [0.21](phases/csv-reader.md#parsing-rules), retain the original logical record and each cell’s quoted state within checked workspace. Count every source byte including the terminator toward the record limit. Match null tokens only on unquoted data cells. Use the [same host conversion domain](phases/csv-reader.md#types-and-conversion) for all three operations. Forward original bytes only after deciding the complete row. Release input spans once consumed or copied into bounded pending output.
+
+Verify the distinction at every split under V1, V3 and V7. Keep header binding separate from data checks. This proposal leaves the existing records and Arrow conversion rules unchanged. Implementation and release approval remain pending.
 
 ### ADR-065 — 2026-12-30 — Limits on chunked records
 
