@@ -9,6 +9,7 @@ from typing import Annotated, Any, ClassVar
 from . import _types as t
 from ._collections import FixedSizeList
 from ._errors import SchemaError
+from ._exact import TimeUnit
 
 STORAGE = (t.Dictionary, t.RunEndEncoded, t.EncodingChain)
 
@@ -151,7 +152,7 @@ def VariableShapeTensor(
 
 
 def TimestampWithOffset(
-    unit: t.TimeUnit, *, offset_storage: t.Dictionary | t.RunEndEncoded | None = None
+    unit: TimeUnit, *, offset_storage: t.Dictionary | t.RunEndEncoded | None = None
 ) -> Any:
     if unit not in ("s", "ms", "us", "ns") or type(offset_storage) not in (
         type(None),
