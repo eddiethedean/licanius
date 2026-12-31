@@ -625,7 +625,7 @@ This removes most explicit slot pairs when a mask describes several counters. Sm
 
 **Agreed direction.** Assign an internal position to each supported pair of summary owner (field or unbound) and diagnostic code. Reuse that assignment in the ordinary operation masks, scope reachability and change words. Keep the actual top-level field identity in the prepared binding. Use one shared registry with checked forward and reverse mappings. Internal positions have no effect on public code strings, existing diagnostic tags, issue scope or report ordering.
 
-The table reflects the [0.19.0 diagnostic catalog](https://github.com/eddiethedean/licanius/blob/v0.19.0/api/catalog/diagnostics.toml). Keep dataset and schema-only positions outside ordinary JSON checkpoint masks. See [planned registry additions](#one-registry-for-all-summary-counts) for Arrow extensions and NDJSON.
+The table includes the 0.20 development catalog. Keep dataset and schema-only positions outside ordinary JSON checkpoint masks. See the [registry notes](#one-registry-for-all-summary-counts) for Arrow extensions and NDJSON.
 
 | Bits, zero-based | Owner | Internal assignment |
 |---|---|---|
@@ -635,7 +635,8 @@ The table reflects the [0.19.0 diagnostic catalog](https://github.com/eddiethede
 | 32–34 | Field | `dataset_null`, `not_monotonic`, `sequence_step` |
 | 35–36 | Field | `field_order`, `physical_type` |
 | 37 | Field | `duplicate_key` for repeated map keys |
-| 38–54 | Unassigned | 17 spare positions in 0.19.0 |
+| 38 | Field | `invalid_tensor_shape` in 0.20 |
+| 39–54 | Unassigned | 16 spare positions |
 | 55–57 | Unbound | `group_count_bounds`, `group_key_order`, `group_sum_bounds` |
 | 58 | Unbound | `duplicate_field` for repeated source columns without a declaration binding |
 | 59–61 | Unbound | `invalid_row`, `extra_field`, `invalid_key` |
@@ -649,9 +650,9 @@ The table reflects the [0.19.0 diagnostic catalog](https://github.com/eddiethede
 
 **0.19.0 inventory.** The [shared registry](#distinct-bit-positions-for-field-and-unbound-codes) covers ordinary data, ordered dataset rules and schema mismatches. Its 44 public code strings require 47 positions, comprising 38 field and nine unbound assignments. Only `predicate_failed`, `predicate_null` and `duplicate_field` have two owners in this release.
 
-**Planned additions.** Check each proposed position against the catalog before enabling the writer. Verify summary counts at cap zero and with retained details.
+**Registry changes.** Check each proposed position against the catalog before enabling the writer. Verify summary counts at cap zero and with retained details.
 
-- [Arrow extensions in 0.20](phases/0.20.md) propose a field assignment for `invalid_tensor_shape` at bit 38. Reuse field bit 31 for malformed Arrow JSON.
+- [Arrow extensions in 0.20](phases/0.20.md) use field bit 38 for `invalid_tensor_shape` and bit 31 for malformed Arrow JSON.
 - [NDJSON in 0.22](phases/ndjson-reader.md#line-rules) proposes a row-scoped, unbound assignment for `invalid_json` at bit 54. Keep bit 31 for field findings. Check that the two owners map to distinct summary counters.
 
 **Grouping.** Keep the field index outside the bit. Two fields can use the same bit while contributing to distinct counters. Keep stage, scope, path, source position and rule ID on the report or issue. They never split a summary group.

@@ -23,6 +23,7 @@ const MAX_SCHEMA_FIELDS: usize = 4096;
 const MAX_SCHEMA_DEPTH: usize = 32;
 
 pub struct Stream {
+    direct: Option<crate::buffers::Direct>,
     snapshot: Buffer,
     offset: usize,
     fields: Arc<Schema>,
@@ -213,6 +214,7 @@ impl Stream {
                 .collect::<Vec<_>>(),
         );
         Ok(Self {
+            direct: None,
             snapshot,
             offset,
             fields: Arc::new(Schema::new(fields)),
@@ -230,6 +232,26 @@ impl Stream {
         })
     }
 
+    pub fn direct(source: crate::buffers::Direct, options: Options, base: usize) -> Self {
+        let fields = source.schema.clone();
+        Self {
+            snapshot: Buffer::from_vec(Vec::<u8>::new()),
+            offset: 0,
+            fields: fields.clone(),
+            decode_schema: fields,
+            dictionary_fields: Default::default(),
+            dictionaries: Default::default(),
+            dictionary_bytes: Default::default(),
+            options,
+            batches: 0,
+            metadata_bytes: source.scratch,
+            peak_decoder_bytes: 0,
+            alignment_copy_bytes: 0,
+            peak_managed_bytes: base + source.scratch,
+            batch_managed_bytes: 0,
+            direct: Some(source),
+        }
+    }
     pub fn source_schema(&self) -> Arc<Schema> {
         Arc::clone(&self.fields)
     }
@@ -239,6 +261,16 @@ impl Stream {
         scan_reservation: usize,
         projection: Option<&[usize]>,
     ) -> Result<Option<ImportedBatch>> {
+        if let Some(source) = self.direct.as_mut() {
+            let Some((batch, used)) =
+                source.next(projection, scan_reservation, self.options.memory_budget)?
+            else {
+                return Ok(None);
+            };
+            self.peak_managed_bytes = self.peak_managed_bytes.max(used);
+            self.batch_managed_bytes = used;
+            return Ok(Some(batch));
+        }
         loop {
             let Some(frame) = next_frame(&self.snapshot, &mut self.offset)? else {
                 return Ok(None);
@@ -428,6 +460,9 @@ impl Stream {
     /// A readable mismatch does not need to decode values. Still require a
     /// single well-framed stream and enforce transport and batch bounds.
     pub fn finish_metadata(&self) -> Result<()> {
+        if self.direct.is_some() {
+            return Ok(());
+        }
         let mut offset = self.offset;
         let mut batches = 0;
         while let Some(frame) = next_frame(&self.snapshot, &mut offset)? {
@@ -486,6 +521,16 @@ fn count_fields(
     // FlatBuffers permits shared offsets. Charge repeated names and labels
     // for each expanded field, including references to the same bytes.
     *bytes = checked_sum(*bytes, field.name().unwrap_or_default().len())?;
+    if let Some(entries) = field.custom_metadata() {
+        for entry in entries {
+            if matches!(
+                entry.key(),
+                Some(EXTENSION_TYPE_NAME_KEY | licanius_core::extensions::PAYLOAD)
+            ) {
+                *bytes = checked_sum(*bytes, entry.value().unwrap_or_default().len())?;
+            }
+        }
+    }
     if let Some(zone) = field
         .type_as_timestamp()
         .and_then(|timestamp| timestamp.timezone())
@@ -581,8 +626,13 @@ fn decode_field(
     let mut metadata = HashMap::new();
     if let Some(entries) = raw.custom_metadata() {
         for entry in entries {
-            if entry.key() == Some(EXTENSION_TYPE_NAME_KEY) {
-                metadata.insert(EXTENSION_TYPE_NAME_KEY.to_owned(), String::new());
+            if let Some(key @ (EXTENSION_TYPE_NAME_KEY | licanius_core::extensions::PAYLOAD)) =
+                entry.key()
+                && metadata
+                    .insert(key.to_owned(), entry.value().unwrap_or_default().to_owned())
+                    .is_some()
+            {
+                return Err(input("duplicate reserved Arrow metadata key"));
             }
         }
     }
@@ -777,7 +827,7 @@ fn decode_field(
 
 // Source nullability belongs to schema matching. Allow actual null slots
 // through to the logical rules, except for map entries, keys and run ends.
-fn decoder_field(field: &Field, rewrite_views: bool) -> Field {
+pub(crate) fn decoder_field(field: &Field, rewrite_views: bool) -> Field {
     field
         .clone()
         .with_data_type(decoder_type(field.data_type(), rewrite_views))

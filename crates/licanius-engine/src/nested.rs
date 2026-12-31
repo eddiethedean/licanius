@@ -57,6 +57,16 @@ pub struct NestedIssue {
 }
 
 #[derive(Clone)]
+pub struct Extension {
+    pub name: String,
+    pub parameters: String,
+    /// Number of outer encoding layers before the extension marker.
+    pub placement: usize,
+    pub uniform: Vec<Option<i32>>,
+    pub equal: Option<bool>,
+}
+
+#[derive(Clone)]
 pub enum Node {
     Struct {
         union: Option<UnionLayout>,
@@ -74,6 +84,7 @@ pub enum Node {
         index: usize,
     },
     Nullable {
+        extension: Option<Box<Extension>>,
         storage: Box<[crate::schema::Storage]>,
         nullable: bool,
         inner: Arc<Node>,
@@ -109,7 +120,12 @@ pub struct UnionLayout {
 impl Node {
     pub fn has_collections(&self) -> bool {
         match self {
-            Node::Nullable { inner, storage, .. } => !storage.is_empty() || inner.has_collections(),
+            Node::Nullable {
+                inner,
+                storage,
+                extension,
+                ..
+            } => extension.is_some() || !storage.is_empty() || inner.has_collections(),
             Node::Struct { union, fields, .. } => {
                 union.is_some() || fields.iter().any(|f| f.node.has_collections())
             }
@@ -194,8 +210,19 @@ impl LogicalSchema {
                             .sum::<usize>()
                 }
                 Node::List { item, .. } => node_bytes(item, seen),
-                Node::Nullable { inner, storage, .. } => {
-                    size_of_val(storage.as_ref()) + node_bytes(inner, seen)
+                Node::Nullable {
+                    inner,
+                    storage,
+                    extension,
+                    ..
+                } => {
+                    extension.as_ref().map_or(0, |e| {
+                        size_of::<Extension>()
+                            + e.name.capacity()
+                            + e.parameters.capacity()
+                            + e.uniform.capacity() * size_of::<Option<i32>>()
+                    }) + size_of_val(storage.as_ref())
+                        + node_bytes(inner, seen)
                 }
                 Node::Scalar { .. } => 0,
             };
@@ -321,6 +348,7 @@ mod tests {
             minimum: None,
             maximum: None,
             item: Arc::new(Node::Nullable {
+                extension: None,
                 storage: Default::default(),
                 nullable: false,
                 inner: Arc::new(Node::Scalar { index: 0 }),

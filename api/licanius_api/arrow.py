@@ -11,6 +11,7 @@ from ._readers import _DEFAULT_ARROW, _Arrow
 from ._schema import ValidationModel as _ValidationModel
 from ._settings import ArrowSettings as Settings
 from ._settings import _OMITTED_VISITS, _VisitLimit, _name_settings_class, FormatMapping, TextSourceMapping
+from ._extensions import Json, Uuid, Bool8, Opaque, FixedShapeTensor, VariableShapeTensor, TimestampWithOffset
 from ._collections import (
     LargeList, FixedSizeList, ListView, LargeListView, Map, MapOptions, DenseUnion, SparseUnion, Variant,
 )
@@ -57,6 +58,7 @@ def read(
 
 
 __all__ = [
+    "Json", "Uuid", "Bool8", "Opaque", "FixedShapeTensor", "VariableShapeTensor", "TimestampWithOffset",
     "LargeList", "FixedSizeList", "ListView", "LargeListView", "Map", "MapOptions", "DenseUnion", "SparseUnion", "Variant",
     "BinaryView", "FixedSizeBinary", "Float16", "Null", "Utf8View",
     "ArrowTable", "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Dictionary", "EncodingChain",

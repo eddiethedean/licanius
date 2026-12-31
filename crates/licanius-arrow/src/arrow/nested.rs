@@ -53,7 +53,7 @@ pub(crate) fn estimate_workspace(
     nested_arrow::estimate_workspace(
         schema,
         nested.root_field_count(),
-        SCHEMA_SCRATCH,
+        SCHEMA_SCRATCH + nested.extension_scratch,
         cap,
         summarize,
     )
@@ -72,7 +72,7 @@ pub(super) fn check_schema(
         py,
         request.max_errors,
         request.memory_budget,
-        SCHEMA_SCRATCH,
+        SCHEMA_SCRATCH + nested.extension_scratch,
     )?;
     let method =
         optional_protocol(metadata, pyo3::intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
@@ -143,7 +143,7 @@ pub(super) fn validate_many(
         request.summarize,
         budget,
         schema_issues.capacity(),
-        SCHEMA_SCRATCH,
+        SCHEMA_SCRATCH + nested.extension_scratch,
     )
     .map_err(|error| map_scan_error(py, error, None, budget))?;
     DatasetScan::combined_capacity(
@@ -233,7 +233,8 @@ fn validate_array(
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
                     .required_bytes
-                - SCHEMA_SCRATCH,
+                - SCHEMA_SCRATCH
+                - nested.extension_scratch,
             limit: request.metadata.memory_budget,
         },
         issues,
@@ -313,7 +314,8 @@ fn validate_stream(
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
                     .required_bytes
-                - SCHEMA_SCRATCH,
+                - SCHEMA_SCRATCH
+                - nested.extension_scratch,
             limit: request.metadata.memory_budget,
         },
         issues,
@@ -436,13 +438,14 @@ fn compare_schema(
     actual
         .preflight_nested()
         .map_err(|error| map_core_error(py, error, budget.limit))?;
-    let scratch = SCHEMA_SCRATCH;
+    let scratch = SCHEMA_SCRATCH + nested.extension_scratch;
     let other_bytes = budget
         .other_bytes
         .checked_add(scratch)
         .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?;
     let mut report = compare_field_layouts(
         &NestedFields {
+            metadata: Default::default(),
             compiled,
             expected,
             actual,
@@ -463,6 +466,7 @@ fn compare_schema(
 }
 
 struct NestedFields<'a, 'schema> {
+    metadata: licanius_core::extensions::MetadataBudget,
     compiled: &'a CompiledSchema,
     nested: &'a NestedSchema,
     expected: &'a Schema,
@@ -497,7 +501,7 @@ impl<'schema> SchemaFields<'schema> for NestedFields<'_, 'schema> {
     }
 
     fn matches(&self, index: usize, field: Self::Source) -> Result<bool, licanius_core::CoreError> {
-        field.nested_matches(self.expected.field(index))
+        field.nested_matches(&self.metadata, self.expected.field(index))
     }
 
     fn describe_expected(&self, index: usize) -> BoundedText<128> {

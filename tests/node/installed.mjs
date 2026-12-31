@@ -730,7 +730,6 @@ async function checkWorkerIsolation() {
 
 checkTableBudget();
 await checkWorkerIsolation();
-console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership and worker isolation');
 
 {
   const order = lc.object({ order_id: lc.uint64().ge(1n) });
@@ -1056,3 +1055,54 @@ for (const width of [2, 4, 8]) {
   ]) assert.throws(bad, e => code(e, 'invalid_contract'));
   assert.equal(getter, false);
 }
+
+{
+  const table = arrow.tableFromIPC(fixture('phase20-text.arrow'));
+  const model = lc.object({ x: lc.arrowJson(lc.string()) });
+  assert.deepEqual(coordinates(model.validateTable(table)), coordinates(model.validateIpc(fixture('phase20-text.arrow'))));
+  assert.equal(lc.object({ x: lc.string() }).validateTable(table).errors[0].code, 'physical_type');
+
+  const text = arrow.vectorFromArray(['skip', 'ok', ''], new arrow.Utf8()).slice(1);
+  function dictionary(values, width, data, nullBitmap) {
+    const type = new arrow.Dictionary(values.type, width);
+    return arrow.makeVector(arrow.makeData({ type, data, dictionary: values, nullBitmap, nullCount: nullBitmap ? 1 : 0 })).slice(1);
+  }
+  for (const width of [8, 16]) {
+    const inner = dictionary(text, width === 8 ? new arrow.Int8() : new arrow.Int16(),
+      width === 8 ? Int8Array.of(0, 1, 0) : Int16Array.of(0, 1, 0));
+    const keys = Int8Array.of(1, 0, 0, 1);
+    const outer = dictionary(inner, new arrow.Int8(), keys, Uint8Array.of(11));
+    const adjacent = new arrow.Table({ x: outer, other: arrow.makeVector(Int32Array.of(1, 2, 3)) });
+    const plan = lc.object({x:lc.string().minLength(2).encodingChain([
+      ['dictionary','int8'], ['dictionary','int'+width],
+    ])}).compile({extra:'ignore'});
+    const report = plan.validateTable(adjacent);
+    assert.deepEqual(coordinates(report), [[0n, ['x'], 'min_length'], [1n, ['x'], 'null_not_allowed']]);
+    assert.equal(report.copiedIpcBytes, 0);
+    const n = report.borrowedBufferBytes;
+    assert.equal(plan.validateTable(adjacent, {maxIpcBytes:n}).copiedBufferBytes, n);
+    assert.throws(() => plan.validateTable(adjacent, {maxIpcBytes:n-1}), {code:'limit_exceeded'});
+    assert.deepEqual(Array.from(keys), [1,0,0,1]);
+    keys[3] = 2;
+    assert.throws(() => plan.validateTable(adjacent, {maxErrors:0}), {code:'invalid_ipc'});
+    assert.deepEqual(Array.from(keys), [1,0,0,2]);
+  }
+}
+
+for (const [label, x] of [
+  ['large', lc.arrowJson(lc.largeString())],
+  ['stamp', lc.timestampWithOffset('us')],
+  ['uuid', lc.arrowUuid()],
+  ['fixed', lc.fixedShapeTensor(lc.int32(), {shape:[2,3]})],
+  ['opaque', lc.opaque(lc.binary(), {vendorName:'v', typeName:'t'})],
+  ['bool8', lc.bool8().eq(true)],
+]) {
+  const model = lc.object({ x });
+  const raw = fixture('phase20-' + label + '.arrow');
+  const table = arrow.tableFromIPC(raw);
+  const scan = model.validateTable(table);
+  assert.equal(scan.rowsExamined, BigInt(table.numRows));
+  assert.deepEqual(coordinates(scan), coordinates(model.validateIpc(raw)));
+}
+
+console.log('Verified installed IPC, Arrow JS, limits, diagnostics, ownership and worker isolation');

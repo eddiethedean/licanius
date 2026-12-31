@@ -5,12 +5,14 @@ use std::mem::size_of;
 use crate::diagnostics::ORDERED_CODES as CODES;
 
 // Keep existing wire discriminants stable without allocating dataset slots.
-const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize + 1;
+const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize + 3;
 
 fn slot(code: ErrorCode) -> usize {
     match code {
-        ErrorCode::DuplicateKey => ORDINARY_CODES - 1,
-        _ if (code as usize) < ORDINARY_CODES => code as usize - 1,
+        ErrorCode::DuplicateKey => ORDINARY_CODES - 3,
+        ErrorCode::InvalidJson => ORDINARY_CODES - 2,
+        ErrorCode::InvalidTensorShape => ORDINARY_CODES - 1,
+        _ if code as usize <= ErrorCode::PredicateNull as usize => code as usize - 1,
         _ => ORDINARY_CODES,
     }
 }

@@ -9,15 +9,15 @@ use crate::validate_count;
 
 pub(crate) fn metadata_fields(
     py: Python<'_>,
-    nested: bool,
+    nested: Option<&NestedSchema>,
     max_errors: usize,
     selection: Option<&super::text::Selection>,
 ) -> PyResult<Py<PyDict>> {
     validate_count(max_errors)?;
     let selection_bytes = selection.map_or(0, super::text::Selection::metadata_bytes);
     let plan = SchemaPlan::for_cap(max_errors).map_err(invalid_option)?;
-    let scratch = if nested {
-        super::nested::SCHEMA_SCRATCH
+    let scratch = if let Some(tree) = nested {
+        super::nested::SCHEMA_SCRATCH + tree.extension_scratch
     } else {
         licanius_core::exact::SCHEMA_PREFLIGHT_BYTES
     };

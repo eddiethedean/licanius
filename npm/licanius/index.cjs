@@ -282,10 +282,22 @@ function loadContract(input, configuration) {
     }
     return columnBytes;
   }
+  function direct(input, options) {
+    const args = require('./buffers.cjs').snapshot(input, options, bytes, LicaniusError);
+    return invoke(() => plan.validateBuffers(options, ...args));
+  }
+  function buffers(input, configuration, metadataOnly) {
+    const options = { ...arrowOptions(configuration), metadataOnly };
+    const reason = invoke(() => plan.preflight(options, false, true));
+    const report = immutable(reason ?? direct(input, options), 0, 'arrow', options.workers);
+    if (!metadataOnly) return report;
+    return freezeReport({ ...report, operation: 'check_schema', unsupported: report.unsupported
+      && Object.freeze({ ...report.unsupported, operation: 'check_schema' }) });
+  }
   function support(route, configuration, estimate) {
     const record = route === 'records' || route === 'record' || route === 'columns';
     const json = route === 'json';
-    if (!record && !json && route !== 'ipc' && route !== 'table') {
+    if (!record && !json && route !== 'ipc' && route !== 'table' && route !== 'buffers') {
       throw new LicaniusError('invalid_options', 'Unknown validation route', 'InvalidOptionError');
     }
     const adapter = route === 'columns' ? 'columns' : record ? 'records' : json ? 'json' : 'arrow';
@@ -305,8 +317,13 @@ function loadContract(input, configuration) {
     const reason = invoke(() => record || json ? plan.preflightRows(options, json)
       : plan.preflight({ ...options, memoryBudgetBytes: Number.MAX_SAFE_INTEGER,
         metadataOnly: operation === 'check_schema', outputLimit: options.maxOutputBytes,
-        aliasOutput: options.names === 'alias' }, route === 'table'));
-    if (operation === 'check_schema' && route !== 'ipc') {
+        aliasOutput: options.names === 'alias' }, route === 'table', route === 'buffers'));
+    if (normalize && route === 'buffers' && !reason) {
+      return Object.freeze({ supported: false, reason: Object.freeze({
+        adapter, operation, feature: 'buffer_normalization', path: Object.freeze([]), pathTruncated: false,
+      }) });
+    }
+    if (operation === 'check_schema' && route !== 'ipc' && route !== 'buffers') {
       return Object.freeze({ supported: false, reason: Object.freeze({
         adapter, operation, feature: 'schema_check_route', path: Object.freeze([]), pathTruncated: false,
       }) });
@@ -400,6 +417,8 @@ function loadContract(input, configuration) {
     validateJson,
     normalizeIpc: (input, config) => normalizeArrow(input, config, false),
     normalizeTable: (input, config) => normalizeArrow(input, config, true),
+    checkSchemaBuffers: (input, configuration) => buffers(input, configuration, true),
+    validateBuffers: (input, configuration) => buffers(input, configuration, false),
     checkSchemaIpc(input, configuration) {
       const options = { ...arrowOptions(configuration), metadataOnly: true };
       const unsupported = invoke(() => plan.preflight(options, false));
@@ -423,7 +442,7 @@ function loadContract(input, configuration) {
       const report = validateTable(input, options, bytes, LicaniusError, encoded => {
         const view = bytes(encoded);
         return invoke(() => plan.validateIpc(options, ...view));
-      });
+      }, plan.directTable() ? input => direct(input, options) : null);
       return immutable(report, report.copiedIpcBytes, 'arrow', options.workers);
     },
   });

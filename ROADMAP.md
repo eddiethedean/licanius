@@ -9,7 +9,7 @@ search:
 
 **Current release · [0.19.0](docs/releases/0.19.0.md)** supports strict validation of dictionary and run-end encoded Arrow data. [Verified downloads](docs/releases/0.19.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
 
-**Next up is [0.20 · Arrow extensions](#0200--canonical-arrow-extensions).** Two questions come first. Can both bindings preserve extension metadata through ingestion? Can Node validate a dictionary of dictionaries without flattening it? [See the current evidence](#next-work).
+**In development · [0.20 · Arrow extensions](#0200--canonical-arrow-extensions).** Both bindings check canonical extension metadata. Node can validate adjacent dictionaries through direct table and buffer inputs. [See the current evidence](#next-work).
 
 [Release sequence](#release-sequence) · [Shared reader example](#one-order-feed-across-five-readers) · [Evidence and benchmarks](#planning-and-evidence-for-remaining-phases) · [Path to 1.0](#full-arrow-type-coverage-before-10) · [Unscheduled proposals](#reader-api-follow-ups) · [Earlier plans](#earlier-phase-plans)
 
@@ -19,7 +19,7 @@ The versions below describe planned scope. Implementation and publication requir
 
 | Release and gates | What a developer can do | Decision to resolve before implementation |
 |---|---|---|
-| [0.20 · 20A–B](#0200--canonical-arrow-extensions) | Validate seven canonical extensions and preserve adjacent dictionary layers on Node. | Review the [proposed declarations](docs/phases/0.20.md#declarations-and-exchange) and verify metadata and dictionary ownership across the native boundary. |
+| [0.20 · 20A–B](#0200--canonical-arrow-extensions) | Validate seven canonical extensions and preserve adjacent dictionary layers on Node. | Qualify the [extension declarations](docs/phases/0.20.md#declarations-and-exchange) across installed builds and verify native ownership. |
 | [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Pin the [dialect, limits, supported conversions](docs/phases/csv-reader.md#implementation-milestones) and Node performance targets. |
 | [0.22 · J1–J7](#0220--native-ndjson-ingestion) | Recover after a malformed JSON line and keep the original bytes of accepted lines. | Freeze [error precedence](docs/phases/ndjson-reader.md#error-precedence), byte limits and stream cancellation behavior across bindings. |
 | [0.23 · 23A–E](#0230--parquet-reader) | Check a Parquet footer, consume accepted batches and validate all three Variant forms. | Establish [exact column selection](docs/phases/parquet-reader.md#23c--footer-and-batch-input) and independent fixtures for each Variant form. |
@@ -39,7 +39,7 @@ The [0.19 public replay](docs/releases/0.19.0.md#candidate-qualification) passed
 | Which metadata survives producer re-export? | [All seven names survived](docs/phases/0.20.md#extension-metadata). PyArrow rewrote JSON and Opaque payloads. The installed 0.19 Node table route rejected the tagged JSON column. | Compare decoded parameters and [dictionary placement](docs/phases/0.20.md#dictionary-and-extension-placement). IPC loses the distinction between Opaque on a dictionary and Opaque on its values. |
 | Can the validator distinguish valid storage from an invalid tensor? | [All three image batches](docs/phases/0.20.md#first-workflow) passed physical producer checks. One has a short image and another has a null width. | Compare both exports with the [Frame fixture](docs/phases/0.20.md#canonical-frame-contract). Verify one finding per failing batch even at cap zero. Check incorrect declarations and exact workspace limits. |
 
-Both 0.20 gates remain open. The probes establish what the producers can represent. The installed bindings still need to validate those inputs against the independent expectations below.
+The table records the original producer controls. The development branch implements [strict extension checks](docs/guide/ARROW.md#canonical-extensions) and [direct Node buffers](docs/NODE_API.md#direct-buffers-020). Both 0.20 release gates remain open pending qualification.
 
 ## 0.20.0 — canonical Arrow extensions
 

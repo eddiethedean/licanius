@@ -26,6 +26,9 @@ pub struct Contract {
     pub nested: Option<NestedSchema>,
     pub bindings: Bindings,
     pub physical_names: Vec<String>,
+    pub direct_table: bool,
+    pub ipc_only: Option<Unsupported>,
+    pub ambiguous: Option<Unsupported>,
     pub unsupported: Option<Unsupported>,
     pub text_unsupported: Option<Unsupported>,
     pub output_unsupported: Option<Unsupported>,
@@ -82,6 +85,10 @@ struct Builder<'a, 'b> {
     nested: bool,
     embedded: Option<Unsupported>,
     inside_embedded: bool,
+    extension_depth: usize,
+    direct_table: bool,
+    ipc_only: Option<Unsupported>,
+    ambiguous: Option<Unsupported>,
     unsupported: Option<Unsupported>,
     text_unsupported: Option<Unsupported>,
     output_unsupported: Option<Unsupported>,
@@ -165,6 +172,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
             field["type"]["kind"].as_str(),
             Some(
                 "list"
+                    | "extension"
                     | "struct"
                     | "largelist"
                     | "fixedsizelist"
@@ -188,6 +196,10 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         nested,
         embedded: None,
         inside_embedded: false,
+        extension_depth: 0,
+        direct_table: false,
+        ipc_only: None,
+        ambiguous: None,
         unsupported: None,
         text_unsupported: None,
         output_unsupported: None,
@@ -264,6 +276,9 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
         nested,
         bindings,
         physical_names: builder.physical_names,
+        direct_table: builder.direct_table || builder.ipc_only.is_some(),
+        ipc_only: builder.ipc_only,
+        ambiguous: builder.ambiguous,
         unsupported: builder.unsupported,
         text_unsupported: builder.text_unsupported,
         output_unsupported: builder.output_unsupported,
@@ -292,9 +307,11 @@ fn requires_arrow(kind: &Object, rules: &[Value], arrow_decimal: bool) -> Result
         return Ok(true);
     }
     Ok(match tag(kind)? {
-        "float16" | "null" | "utf8view" | "binaryview" | "fixedsizebinary" | "largeutf8"
-        | "largebinary" | "largelist" | "fixedsizelist" | "listview" | "largelistview" | "map"
-        | "denseunion" | "sparseunion" | "decimal32" | "decimal64" => true,
+        "extension" | "float16" | "null" | "utf8view" | "binaryview" | "fixedsizebinary"
+        | "largeutf8" | "largebinary" | "largelist" | "fixedsizelist" | "listview"
+        | "largelistview" | "map" | "denseunion" | "sparseunion" | "decimal32" | "decimal64" => {
+            true
+        }
         "decimal128" => narrow::<u8>(required(kind, "precision")?)? > 38 || arrow_decimal,
         "decimal256" => narrow::<u8>(required(kind, "precision")?)? <= 38 || arrow_decimal,
         _ => false,
@@ -354,7 +371,10 @@ fn canonicalize_families(
                     "portable field family does not match its declaration",
                 ));
             }
-            if matches!(tag(child)?, "map" | "denseunion" | "sparseunion") {
+            if matches!(
+                tag(child)?,
+                "extension" | "map" | "denseunion" | "sparseunion"
+            ) {
                 let mut nested = field.get_mut("type").unwrap();
                 for _ in depth + 1..levels {
                     nested = &mut nested["item"]["type"];
@@ -393,6 +413,10 @@ fn collection_families(entry: &mut Value, depth: usize) -> Result<()> {
         return Err(schema("contract exceeds the expanded schema limit"));
     }
     match tag(object(entry)?)? {
+        "extension" => {
+            crate::extensions::canonicalize(entry)?;
+            collection_families(&mut entry["storage"]["type"], depth)?;
+        }
         "struct" => {
             let family = entry
                 .get("family")
@@ -715,7 +739,7 @@ impl Builder<'_, '_> {
                     && matches!(storage, Storage::Dictionary(_))
                     && matches!(layers.last(), Some(Storage::Dictionary(_)))
                 {
-                    self.reject("adjacent_ipc_dictionaries", path);
+                    Self::reject_host(&mut self.ipc_only, "adjacent_ipc_dictionaries", path);
                 }
                 layers.push(storage);
                 if retained && !dict {
@@ -748,6 +772,49 @@ impl Builder<'_, '_> {
             }) {
                 return Err(schema("multiple storage markers"));
             }
+        }
+        if kind == "extension" {
+            use licanius_engine::schema::Storage;
+            self.budget.node(depth, 1)?;
+            let extension = crate::extensions::descriptor(entry, rules, layers.len())?;
+            let storage = &entry["storage"];
+            self.extension_depth += 1;
+            let child = self.node(
+                object(&storage["type"])?,
+                array(&storage["rules"])?,
+                nullable,
+                depth,
+                path,
+                retained,
+            )?;
+            self.extension_depth -= 1;
+            let Node::Nullable { storage, inner, .. } = child.as_ref() else {
+                return Err(schema("invalid storage"));
+            };
+            if retained {
+                Self::reject_host(&mut self.record_unsupported, "arrow_only_scalar", path);
+                Self::reject_host(&mut self.json_unsupported, "arrow_only_scalar", path);
+                Self::reject_host(&mut self.output_unsupported, "arrow_scalar_output", path);
+                Self::reject_host(&mut self.text_unsupported, "arrow_text_plan", path);
+                let outer = matches!(layers.last(), Some(Storage::Dictionary(_)));
+                let inner = matches!(storage.first(), Some(Storage::Dictionary(_)));
+                if outer && inner {
+                    Self::reject_host(&mut self.ipc_only, "adjacent_ipc_dictionaries", path);
+                }
+                if outer || inner {
+                    Self::reject_host(&mut self.ambiguous, "ambiguous_extension_placement", path);
+                }
+            }
+            layers.extend_from_slice(storage);
+            if layers.len() > 32 {
+                return Err(schema("too many encoding layers"));
+            }
+            return Ok(Arc::new(Node::Nullable {
+                nullable,
+                inner: Arc::clone(inner),
+                extension: Some(extension),
+                storage: layers.into_boxed_slice(),
+            }));
         }
         if retained
             && matches!(
@@ -883,6 +950,7 @@ impl Builder<'_, '_> {
                         minimum: bounds.min.map(|n| n as usize),
                         maximum: bounds.max.map(|n| n as usize),
                         item: Arc::new(Node::Nullable {
+                            extension: None,
                             storage: Default::default(),
                             nullable: false,
                             inner,
@@ -1015,7 +1083,17 @@ impl Builder<'_, '_> {
                     if self.nested && storage != ArrowStorage::Flat {
                         return Err(schema("nested Arrow scalar storage must be unencoded"));
                     }
-                    if self.table_unsupported.is_none()
+                    // JS can preserve these extension storage buffers directly.
+                    // Retain the existing IPC-only restriction on ordinary plans.
+                    if self.extension_depth != 0
+                        && (exact.is_some()
+                            || matches!(
+                                primitive,
+                                PrimitiveType::LargeBinary | PrimitiveType::LargeUtf8
+                            ))
+                    {
+                        self.direct_table = true;
+                    } else if self.table_unsupported.is_none()
                         && (storage != ArrowStorage::Flat
                             || exact.is_some()
                             || matches!(
@@ -1044,6 +1122,7 @@ impl Builder<'_, '_> {
             }
         };
         Ok(Arc::new(Node::Nullable {
+            extension: None,
             nullable,
             inner,
             storage: layers.into_boxed_slice(),

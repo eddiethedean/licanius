@@ -499,6 +499,7 @@ dependencies = [
  "arrow-schema",
  "licanius-engine",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]

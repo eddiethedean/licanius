@@ -3,9 +3,11 @@
 #![deny(unsafe_code)]
 
 mod binding;
+mod buffers;
 mod contract;
 mod declaration;
 mod error;
+mod extensions;
 mod ipc;
 mod json;
 mod json_data;
@@ -192,10 +194,16 @@ impl NativeContract {
     }
 
     #[napi]
+    pub fn direct_table(&self) -> bool {
+        self.0.direct_table
+    }
+
+    #[napi]
     pub fn preflight(
         &self,
         options: ValidationOptions,
         table: bool,
+        buffers: Option<bool>,
     ) -> napi::Result<Option<Report>> {
         let layouts = selection(&self.0, &options)?;
         let normalize = options.output_limit.is_some();
@@ -220,11 +228,18 @@ impl NativeContract {
                 path: vec![self.0.bindings.fields[i].name.clone()],
             })));
         }
-        let unsupported = self
-            .0
-            .unsupported
-            .as_ref()
-            .or_else(|| table.then_some(self.0.table_unsupported.as_ref()).flatten());
+        let unsupported = self.0.unsupported.as_ref().or_else(|| {
+            if buffers == Some(true) {
+                None
+            } else if table {
+                self.0
+                    .ambiguous
+                    .as_ref()
+                    .or(self.0.table_unsupported.as_ref())
+            } else {
+                self.0.ipc_only.as_ref().or(self.0.ambiguous.as_ref())
+            }
+        });
         if let Some(reason) = unsupported {
             return Ok(Some(Report::unsupported(reason)));
         }
@@ -307,6 +322,33 @@ impl NativeContract {
     }
 
     #[napi]
+    pub fn validate_buffers(
+        &self,
+        options: ValidationOptions,
+        descriptor: String,
+        views: Vec<napi::bindgen_prelude::Uint8Array>,
+    ) -> napi::Result<Report> {
+        let metadata = options.metadata_only.unwrap_or(false);
+        let layouts = selection(&self.0, &options)?;
+        let options = Options::try_from(options)?;
+        let (_, base) = reservation(&self.0, options, &layouts)?;
+        catch_unwind(AssertUnwindSafe(|| {
+            let source = buffers::Direct::new(descriptor, views, options, base)?;
+            let bytes = source.bytes;
+            let mut report = validate(&self.0, options, &[], &layouts, metadata, Some(source))?;
+            report.borrowed_buffer_bytes = Some(bytes as f64);
+            report.copied_buffer_bytes = Some(if report.stage.as_deref() == Some("data") {
+                bytes as f64
+            } else {
+                0.0
+            });
+            Ok::<_, error::Failure>(report)
+        }))
+        .map_err(|_| input("invalid buffer descriptor"))?
+        .map_err(Into::into)
+    }
+
+    #[napi]
     pub fn validate_ipc(
         &self,
         options: ValidationOptions,
@@ -322,7 +364,13 @@ impl NativeContract {
         if let Some(reason) = blocked(&self.0, &layouts, ceiling.is_some()) {
             return Ok(reason);
         }
-        if let Some(reason) = &self.0.unsupported {
+        if let Some(reason) = self
+            .0
+            .unsupported
+            .as_ref()
+            .or(self.0.ipc_only.as_ref())
+            .or(self.0.ambiguous.as_ref())
+        {
             return Ok(Report::unsupported(reason));
         }
         // The N-API ArrayBuffer conversion rejects SharedArrayBuffer. All
@@ -330,7 +378,7 @@ impl NativeContract {
         // buffer argument last. The borrow cannot outlive this call.
         let bytes = view(&buffer, offset, length)?;
         catch_unwind(AssertUnwindSafe(|| {
-            let mut report = validate(&self.0, options, bytes, &layouts, metadata)?;
+            let mut report = validate(&self.0, options, bytes, &layouts, metadata, None)?;
             if let Some(limit) = ceiling.filter(|_| {
                 !metadata
                     && report
@@ -394,11 +442,11 @@ fn reservation(contract: &Contract, options: Options, layouts: &Layouts) -> Resu
     let schema = &contract.schema;
     let roots = contract.bindings.fields.len();
     let scan = match &contract.nested {
-        Some(_) => {
+        Some(tree) => {
             nested_arrow::estimate_workspace(
                 schema,
                 roots,
-                SCHEMA_PREFLIGHT_BYTES,
+                SCHEMA_PREFLIGHT_BYTES + tree.extension_scratch,
                 options.max_errors,
                 options.summarize,
             )?
@@ -463,9 +511,10 @@ fn validate(
     input: &[u8],
     layouts: &Layouts,
     metadata: bool,
+    direct: Option<buffers::Direct>,
 ) -> Result<Report> {
     let (scan, mut total) = reservation(contract, options, layouts)?;
-    let mut execution = if contract.nested.is_some() {
+    let mut execution = if let Some(tree) = &contract.nested {
         Execution::Nested(nested_arrow::Workspace::new(
             &contract.schema,
             contract.bindings.fields.len(),
@@ -473,7 +522,7 @@ fn validate(
             options.summarize,
             options.memory_budget,
             options.max_errors,
-            SCHEMA_PREFLIGHT_BYTES,
+            SCHEMA_PREFLIGHT_BYTES + tree.extension_scratch,
         )?)
     } else {
         let (execution, _) = ArrowExecution::try_new(
@@ -489,7 +538,10 @@ fn validate(
         Execution::Flat(Box::new(execution))
     };
     reserve(total, options.memory_budget)?;
-    let mut stream = Stream::open(input, options, total)?;
+    let mut stream = match direct {
+        Some(source) => Stream::direct(source, options, total),
+        None => Stream::open(input, options, total)?,
+    };
     let source = stream.source_schema();
     let mut binding = Binding::new(contract, source.fields());
     binding.map_text(layouts);

@@ -717,7 +717,6 @@ assert.equal(strings.validateRecord({ x: ['a'.repeat(1048575)] }, directCount).v
 assert.throws(() => strings.validateRecord({ x: ['a'.repeat(1048576)] }, directCount), { code: 'limit_exceeded' });
 assert.throws(() => strings.validateRecord({ x: ['', '🧪'.repeat(262144)] }, directCount), { code: 'limit_exceeded' });
 
-console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');
 
 // Phase 0.16 portable conversion and ownership, with the peer absent.
 {
@@ -1435,12 +1434,14 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   assert.throws(() => lc.object({ qty }).dictionary('int8').compile());
   const adjacent = lc.string().encodingChain([['dictionary', 'int8'], ['dictionary', 'int8']]);
   const adjacentPlan = lc.object({ adjacent });
-  for (const route of ['ipc', 'table']) {
-    const support = adjacentPlan.checkSupport(route);
+  assert.equal(adjacentPlan.checkSupport('table').supported, true);
+  assert.equal(adjacentPlan.checkSupport('buffers').supported, true);
+  {
+    const support = adjacentPlan.checkSupport('ipc');
     assert.equal(support.supported, false);
     assert.equal(support.reason.feature, 'adjacent_ipc_dictionaries');
   }
-  for (const method of ['checkSchemaIpc', 'validateIpc', 'validateTable']) {
+  for (const method of ['checkSchemaIpc', 'validateIpc']) {
     const report = adjacentPlan[method](new Uint8Array());
     assert.equal(report.status, 'unsupported');
     assert.equal(report.unsupported.feature, 'adjacent_ipc_dictionaries');
@@ -1469,3 +1470,106 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
     }
   }
 }
+
+// Arrow 26.0.1 canonical extensions and lossless dictionary placement.
+{
+  const read = name => readFileSync(join(process.argv[2], 'phase20-' + name + '.arrow'));
+  const raw = readFileSync(join(process.argv[2], 'phase20-frame.json'));
+  const dimensions = [2, null];
+  const image = lc.variableShapeTensor(lc.int32(), { rank: 2, uniformShape: dimensions, permutation: [0, 1] });
+  dimensions[0] = 7;
+  const frame = lc.object({ image }).compile({ name: 'Frame', family: 'arrow' });
+  const issues = r => r.errors.map(e => [e.row, e.path, e.code]);
+  for (const model of [frame, loadContract(raw)]) {
+    assert.deepEqual(Buffer.from(model.exportContract()), raw);
+    for (const label of ['pass', 'short', 'null']) {
+      const input = read(label);
+      const maxLogicalVisits = label === 'short' ? 17 : 18;
+      assert.equal(model.checkSchemaIpc(input).valid, true);
+      const result = model.validateIpc(input, { maxLogicalVisits, maxIpcBytes: input.length });
+      assert.equal(result.rowsExamined, 3n);
+      assert.deepEqual(issues(result), label === 'pass' ? [] : [[1n, ['image'], 'invalid_tensor_shape']]);
+      for (const opts of [{ maxLogicalVisits: maxLogicalVisits - 1 }, { maxIpcBytes: input.length - 1 }]) {
+        assert.throws(() => model.validateIpc(input, opts), { code: 'limit_exceeded' });
+      }
+    }
+  }
+  const schema = type => lc.object({x: type}).compile({family: 'arrow'});
+  for (const value of [true, false]) {
+    const flags = schema(lc.bool8().eq(value));
+    const expected = Array.from({length: 256}, (_, i) => i).filter(i => (i !== 128) !== value);
+    for (const cap of [0, 1, 100, 256]) {
+      const r = flags.validateIpc(read('bool8'), { maxErrors: cap, summarize: true, workers: 4 });
+      assert.equal(r.errorCount, BigInt(expected.length));
+      assert.deepEqual(issues(r), expected.slice(0, cap).map(i => [BigInt(i), ['x'], 'not_equal']));
+      assert.equal(r.failureSummary[0].count, r.errorCount);
+    }
+    for (const route of ['records', 'columns', 'json']) assert.equal(flags.checkSupport(route).supported, false);
+    assert.equal(flags.checkSupport('ipc', { operation: 'normalize' }).supported, false);
+  }
+  for (const [label, builder] of [['text', lc.string()], ['large', lc.largeString()], ['view', lc.stringView()]]) {
+    const model = schema(lc.arrowJson(builder));
+    const r = model.validateIpc(read(label));
+    assert.deepEqual(issues(r), [[1n, ['x'], 'invalid_json'], [2n, ['x'], 'null_not_allowed'], [5n, ['x'], 'invalid_json']]);
+    assert.equal(schema(builder).validateIpc(read(label)).errors[0].code, 'physical_type');
+  }
+  assert.throws(() => schema(lc.arrowJson(lc.string())).checkSchemaIpc(read('duplicate')), { code: 'invalid_ipc' });
+  const names = {vendorName: 'v', typeName: 't'};
+  assert.equal(schema(lc.opaque(lc.binary(), names)).validateIpc(read('opaque')).valid, true);
+  assert.equal(schema(lc.arrowUuid()).validateIpc(read('uuid')).valid, true);
+  assert.equal(schema(lc.fixedShapeTensor(lc.int32(), {shape:[2,3]})).validateIpc(read('fixed')).valid, true);
+  assert.equal(schema(lc.fixedShapeTensor(lc.int32(), {shape:[3,2]})).validateIpc(read('fixed')).stage, 'metadata');
+  assert.deepEqual(issues(schema(lc.timestampWithOffset('us')).validateIpc(read('stamp'))),
+    [[2n, ['x', 'offset_minutes'], 'null_not_allowed']]);
+  assert.throws(() => lc.opaque(lc.arrowUuid(), names));
+  assert.throws(() => lc.arrowJson(lc.string().dictionary('int8')));
+  assert.throws(() => lc.bool8().eq(1));
+  assert.throws(() => lc.fixedShapeTensor(lc.int32(), { shape: [1,,3] }));
+  assert.throws(() => lc.variableShapeTensor(lc.int32(), { rank: 1, extra: true }));
+  assert.throws(() => schema(lc.fixedShapeTensor(lc.int32(), { shape: [1, 1], permutation: [1, 1] })));
+  const marker = (name, payload) => [
+    [Buffer.from('ARROW:extension:name'), Buffer.from('arrow.' + name)],
+    [Buffer.from('ARROW:extension:metadata'), Buffer.from(payload)],
+  ];
+  const meta = marker('opaque', '{"type_name":"t","vendor_name":"v"}');
+  const keys = Int8Array.of(0, 1, 0, 1, 2);
+  const columns = [{ length: 5, buffers: [keys], validity: Uint8Array.of(27),
+    dictionary: { length: 4, buffers: [Int32Array.of(0,1,2,3,4), Buffer.from('abcd')] } }];
+  for (const [i, declaration] of [
+    lc.opaque(lc.binary(), names).dictionary('int8'), lc.opaque(lc.binary().dictionary('int8'), names),
+  ].entries()) {
+    const model = schema(declaration.nullable());
+    assert.equal(model.checkSupport('buffers').supported, true);
+    assert.equal(model.estimateWorkspace('buffers').estimate, 'unknown');
+    for (const method of ['validateTable', 'validateIpc', 'checkSchemaIpc']) {
+      assert.equal(model[method](null).unsupported.feature, 'ambiguous_extension_placement');
+    }
+    for (const j of [0, 1]) {
+      const s = {fields:[{ name:'x', format:'c', metadata:j ? meta : [],
+        dictionary:{format:'z', metadata:j ? [] : meta} }]};
+      const input = { schema:s, batches:[{ length:5, columns }] };
+      assert.equal(model.checkSchemaBuffers(s).valid, i === j);
+      const r = model.validateBuffers(input, {maxIpcBytes:30});
+      assert.equal(r.rowsExamined, i === j ? 5n : 0n);
+      assert.deepEqual(issues(r), i === j ? [] : [[null, ['x'], 'physical_type']]);
+      assert.throws(() => model.validateBuffers(input, {maxIpcBytes:29}), {code:'limit_exceeded'});
+      if (i === j) {
+        assert.equal(r.copiedBufferBytes, 30);
+        assert.throws(() => model.validateBuffers(input, {memoryBudgetBytes:r.managedBytes-1}), {code:'memory_budget'});
+        assert.equal(model.validateBuffers(input, {memoryBudgetBytes:r.managedBytes}).valid, true);
+        keys[4] = 4;
+        assert.throws(() => model.validateBuffers(input, {maxErrors:0}), {code:'invalid_ipc'});
+        keys[4] = 2;
+      }
+    }
+  }
+  const json = schema(lc.arrowJson(lc.string()).dictionary('int8'));
+  const input = { schema:{ fields:[{name:'x',format:'c',dictionary:{format:'u',metadata:marker('json','')}}] },
+    batches:[{length:5,columns:[{...columns[0],dictionary:{length:4,buffers:[
+      Int32Array.of(0,4,8,10,10),Buffer.from('null[1,]{}')]}}]}] };
+  const r = json.validateBuffers(input, {maxErrors:0, summarize:true});
+  assert.equal(r.errorCount, 3n);
+  assert.deepEqual(Object.fromEntries(r.failureSummary.map(g => [g.code,g.count])), {invalid_json:2n,null_not_allowed:1n});
+}
+
+console.log('Verified installed CommonJS IPC, records and JSON with the optional peer absent');

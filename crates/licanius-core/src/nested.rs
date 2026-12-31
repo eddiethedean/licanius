@@ -14,6 +14,7 @@ pub use licanius_engine::nested::{
 
 pub struct NestedSchema {
     logical: LogicalSchema,
+    pub extension_scratch: usize,
     arrow_import_schema: Option<Arc<ArrowSchema>>,
 }
 
@@ -35,6 +36,7 @@ impl NestedSchema {
             names: logical.names(),
             compiled,
             types: HashMap::new(),
+            extension_scratch: 0,
         };
         let ArrowDataType::Struct(fields) = arrow.data_type(logical.root_shared())? else {
             return Err(CoreError::InvalidOption(
@@ -42,6 +44,7 @@ impl NestedSchema {
             ));
         };
         Ok(Self {
+            extension_scratch: arrow.extension_scratch,
             logical,
             arrow_import_schema: Some(Arc::new(ArrowSchema::new(fields))),
         })
@@ -50,6 +53,7 @@ impl NestedSchema {
     pub fn new_flat_host(root: Arc<Node>, names: Vec<String>) -> Result<Self, CoreError> {
         Ok(Self {
             logical: LogicalSchema::new(root, names).map_err(CoreError::from_engine)?,
+            extension_scratch: 0,
             arrow_import_schema: None,
         })
     }
@@ -120,19 +124,21 @@ struct ArrowDefinitions<'a> {
     names: &'a [String],
     compiled: &'a CompiledSchema,
     types: HashMap<usize, ArrowDataType>,
+    extension_scratch: usize,
 }
 
 impl ArrowDefinitions<'_> {
     fn field(&mut self, name: &str, node: &Arc<Node>) -> Result<Arc<ArrowField>, CoreError> {
         use crate::PrimitiveType;
         use licanius_engine::schema::Storage;
-        let (inner, nullable, layers) = match node.as_ref() {
+        let (inner, nullable, layers, extension) = match node.as_ref() {
             Node::Nullable {
                 nullable,
                 inner,
                 storage,
-            } => (inner, *nullable, storage.as_ref()),
-            _ => (node, false, &[][..]),
+                extension,
+            } => (inner, *nullable, storage.as_ref(), extension.as_deref()),
+            _ => (node, false, &[][..], None),
         };
         let mut field = if let Node::Scalar { index } = inner.as_ref() {
             self.compiled.field(*index).ok_or(CoreError::InvalidOption(
@@ -142,7 +148,23 @@ impl ArrowDefinitions<'_> {
         } else {
             ArrowField::new(name, self.data_type(inner)?, nullable)
         };
-        for layer in layers.iter().rev() {
+        for i in (0..=layers.len()).rev() {
+            if let Some(ext) = extension.filter(|e| e.placement == i) {
+                if matches!(
+                    ext.name.as_str(),
+                    "arrow.json"
+                        | "arrow.opaque"
+                        | "arrow.fixed_shape_tensor"
+                        | "arrow.variable_shape_tensor"
+                ) {
+                    self.extension_scratch = crate::extensions::METADATA_BYTES;
+                }
+                crate::extensions::mark(&mut field, ext);
+            }
+            if i == 0 {
+                break;
+            }
+            let layer = &layers[i - 1];
             layer
                 .validate(licanius_engine::ScalarType::Int32)
                 .map_err(CoreError::InvalidOption)?;
@@ -152,6 +174,7 @@ impl ArrowDefinitions<'_> {
                         Box::new(PrimitiveType::from(key).arrow_type()),
                         Box::new(field.data_type().clone()),
                     );
+                    crate::extensions::wrap_dictionary(&mut field);
                     field.with_data_type(ty)
                 }
                 Storage::RunEnd(width) => ArrowField::new(

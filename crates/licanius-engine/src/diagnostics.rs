@@ -79,10 +79,12 @@ pub enum ErrorCode {
     ForbiddenName = 39,
     DuplicateField = 40,
     DuplicateKey = 41,
+    InvalidJson = 42,
+    InvalidTensorShape = 43,
 }
 
 impl ErrorCode {
-    pub const COUNT: usize = Self::DuplicateKey as usize;
+    pub const COUNT: usize = Self::InvalidTensorShape as usize;
 
     /// Resolve a stored internal diagnostic discriminant.
     pub fn from_tag(tag: u8) -> Option<Self> {
@@ -107,6 +109,8 @@ impl ErrorCode {
             Self::UpperBound => "upper_bound",
             Self::NotEqual => "not_equal",
             Self::DuplicateField => "duplicate_field",
+            Self::InvalidJson => "invalid_json",
+            Self::InvalidTensorShape => "invalid_tensor_shape",
             Self::DuplicateKey => "duplicate_key",
             Self::ForbiddenName => "forbidden_name",
             Self::ForbiddenValue => "forbidden_value",
@@ -159,8 +163,10 @@ pub const ORDERED_CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::GroupKeyOrder,
     ErrorCode::GroupSumBounds,
     ErrorCode::InvalidEmail,
+    ErrorCode::InvalidJson,
     ErrorCode::InvalidKey,
     ErrorCode::InvalidRow,
+    ErrorCode::InvalidTensorShape,
     ErrorCode::InvalidToken,
     ErrorCode::InvalidUnicode,
     ErrorCode::InvalidUrl,

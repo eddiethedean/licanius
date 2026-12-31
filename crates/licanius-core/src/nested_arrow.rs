@@ -322,6 +322,10 @@ pub enum ScanError {
     Visits(usize),
 }
 
+pub fn check_physical(array: &dyn Array) -> Result<(), ScanError> {
+    crate::collections::check(array)
+}
+
 pub fn scan_batch(
     batch: &RecordBatch,
     views: &crate::byte_views::ViewBuffers,
@@ -539,13 +543,19 @@ impl BatchScan<'_> {
                 "nested Arrow child does not cover a reachable parent value",
             ));
         }
-        let (mut node, nullable, encoded) = match node {
+        let (mut node, nullable, encoded, mut extension) = match node {
             Node::Nullable {
                 inner,
                 nullable,
                 storage,
-            } => (inner.as_ref(), *nullable, !storage.is_empty()),
-            _ => (node, false, false),
+                extension,
+            } => (
+                inner.as_ref(),
+                *nullable,
+                !storage.is_empty(),
+                extension.as_deref(),
+            ),
+            _ => (node, false, false, None),
         };
         // Storage was matched during schema validation. Plain list items
         // already have their physical index, including overlapping views.
@@ -583,10 +593,16 @@ impl BatchScan<'_> {
             if index >= array.len() {
                 return Err(ScanError::Storage("union offset outside child"));
             }
-            let Node::Nullable { inner, .. } = field.node.as_ref() else {
+            let Node::Nullable {
+                inner,
+                extension: variant,
+                ..
+            } = field.node.as_ref()
+            else {
                 return Err(ScanError::Storage("missing variant wrapper"));
             };
             node = inner;
+            extension = variant.as_deref();
         }
         if array.data_type() == &arrow_schema::DataType::Null || array.is_null(index) {
             return if nullable {
@@ -594,6 +610,81 @@ impl BatchScan<'_> {
             } else {
                 self.record(ErrorCode::NullNotAllowed, depth)
             };
+        }
+        if let Some(ext) = extension {
+            match ext.name.as_str() {
+                "arrow.bool8" => {
+                    if let Some(equal) = ext.equal {
+                        let flag = primitive_value::<arrow_array::types::Int8Type, _>(
+                            array,
+                            index,
+                            |v| v != 0,
+                        )?;
+                        if flag != equal {
+                            self.record(ErrorCode::NotEqual, depth)?
+                        }
+                    }
+                    return Ok(());
+                }
+                "arrow.json" => {
+                    let bytes = crate::extensions::text(array, index, self.views)
+                        .map_err(ScanError::Core)?;
+                    if !crate::extensions::valid_json(bytes).map_err(ScanError::Core)? {
+                        self.record(ErrorCode::InvalidJson, depth)?
+                    }
+                    return Ok(());
+                }
+                "arrow.variable_shape_tensor" => {
+                    let Node::Struct { fields, .. } = node else {
+                        return Err(ScanError::Storage("tensor storage must be a struct"));
+                    };
+                    let value = array
+                        .as_any()
+                        .downcast_ref::<StructArray>()
+                        .ok_or(ScanError::Storage("invalid tensor storage"))?;
+                    let data = value.column(0);
+                    let shape = value.column(1);
+                    let mut valid = data.is_valid(index) && shape.is_valid(index);
+                    if shape.is_valid(index) {
+                        let (dims, start, end) =
+                            crate::collections::list_range(shape.as_ref(), index)?;
+                        self.workspace.debit(end - start)?;
+                        let dims = dims
+                            .as_any()
+                            .downcast_ref::<arrow_array::Int32Array>()
+                            .ok_or(ScanError::Storage("invalid tensor dimensions"))?;
+                        let mut product = Some(1i32);
+                        for (i, j) in (start..end).enumerate() {
+                            if dims.is_null(j) {
+                                valid = false;
+                                continue;
+                            }
+                            let d = dims.value(j);
+                            valid &= d >= 0
+                                && ext.uniform.get(i).copied().flatten().is_none_or(|n| n == d);
+                            product = if d == 0 {
+                                Some(0)
+                            } else {
+                                product.and_then(|n| n.checked_mul(d))
+                            };
+                        }
+                        if data.is_valid(index) {
+                            let (_, start, end) =
+                                crate::collections::list_range(data.as_ref(), index)?;
+                            valid &= product == i32::try_from(end - start).ok();
+                        }
+                    }
+                    if !valid {
+                        self.record(ErrorCode::InvalidTensorShape, depth)?
+                    }
+                    if data.is_valid(index) {
+                        self.set_segment(depth, Segment::Field(fields[0].name_id))?;
+                        self.scan_node::<EXACT>(&fields[0].node, data.as_ref(), index, depth + 1)?;
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
         }
         match node {
             Node::Struct { fields, .. } => {
@@ -875,6 +966,7 @@ mod tests {
             fields: vec![Field {
                 name_id: 0,
                 node: Arc::new(Node::Nullable {
+                    extension: None,
                     storage: Default::default(),
                     nullable: false,
                     inner: Arc::new(Node::Scalar { index: 0 }),

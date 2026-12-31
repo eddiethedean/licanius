@@ -17,6 +17,7 @@ mod error;
 #[doc(hidden)]
 pub mod exact;
 mod execution;
+pub mod extensions;
 #[doc(hidden)]
 pub mod nested;
 #[doc(hidden)]

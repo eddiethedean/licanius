@@ -28,7 +28,7 @@ Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or v
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types and the relative order of declared columns must match. Names are case-sensitive and follow the model's alias policy. Missing and duplicate columns are rejected. Extra columns are rejected by default, and `extra="ignore"` permits extra top-level columns. Arrow validation and metadata checks support compatible capsule producers without PyArrow. PyArrow is required to return normalized tables. The declared field controls value nullability.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Declare [dictionary or run-end storage](#composed-storage) on the field or item that carries it. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with matching child layouts. GPU or device-only exports and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child marker must match its [extension declaration](#canonical-extensions). An unexpected marker gives a physical-type mismatch. Unrelated metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Declare [dictionary or run-end storage](#composed-storage) on the field or item that carries it. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with matching child layouts. GPU or device-only exports and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time. A C Array export transfers both its schema and array owners, including when the schema is rejected before validation. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
@@ -43,6 +43,39 @@ Licanius compares the original C format before borrowing exact fixed-width buffe
 | Decimal128 and Decimal256 | 16 bytes |
 
 Empty buffers may have no value pointer when the declared span is zero. Licanius checks counts, alignment, declared spans and child coverage before import. The producer guarantees accessible backing storage and keeps it stable through release. Unencoded temporal, interval and decimal buffers retain their addresses on import. See the [ledger example](#validate-timestamps-and-decimals) and the [producer and fixture matrix](../phases/0.8.md#4-ingestion-and-fixture-handoff).
+
+## Canonical extensions
+
+**Development build for 0.20.** Declare the extension on the field or item that carries its marker. Both schema checks and validation compare its name, physical storage and parameters. Use strict Arrow validation for these plans. Host records, JSON documents, conversion and normalization are unsupported.
+
+```python
+from typing import Annotated
+import pyarrow as pa
+import licanius.api as lc
+import licanius.arrow as arrow
+
+class Event(arrow.Model):
+    payload: arrow.Json(lc.Utf8)
+    enabled: Annotated[arrow.Bool8, lc.Eq(True)]
+
+batch = pa.record_batch([
+    pa.array(['{"x":1}', '[1,]'], type=pa.json_()),
+    pa.ExtensionArray.from_storage(pa.bool8(), pa.array([-7, 0], pa.int8())),
+], names=["payload", "enabled"])
+plan = Event.compile()
+assert arrow.read(None).check_schema(plan, batch.schema).valid
+report = arrow.read(batch).validate(plan)
+assert [(e.row, e.code) for e in report.errors] == [(1, "invalid_json"), (1, "not_equal")]
+```
+
+`arrow.Json` also accepts `arrow.LargeUtf8` and `arrow.Utf8View`. Each present slot must contain one JSON value. Duplicate object names and large exponents are valid. [Parser limits](../phases/0.20.md#json-values) abort the call. `arrow.Bool8` interprets every nonzero byte as true.
+
+- `arrow.Uuid` requires exactly 16 bytes. All bit patterns are valid.
+- `arrow.Opaque(lc.Binary, vendor_name="v", type_name="t")` checks the two names and recursively checks the declared storage. Licanius leaves vendor data uninterpreted.
+- `arrow.FixedShapeTensor(lc.Int32, shape=(2, 3))` requires a fixed list of six elements. `arrow.VariableShapeTensor(lc.Int32, rank=2, uniform_shape=(2, None))` checks each row’s physical dimensions against its data length. Null or negative dimensions and length mismatches produce one `invalid_tensor_shape` at the tensor. Element nullability is independent.
+- `arrow.TimestampWithOffset("us")` requires a UTC timestamp and Int16 `offset_minutes`, both declared non-nullable. Pass `offset_storage=arrow.Dictionary(lc.Int8)` or `offset_storage=arrow.RunEndEncoded(lc.Int16)` for encoded offsets. Offsets leave stored ticks unchanged.
+
+Use [C Data or C Stream](../phases/0.20.md#dictionary-and-extension-placement) to distinguish an extension on dictionary values from an extension on the dictionary field. The position of `Annotated` determines which one the contract requires.
 
 ## Validate timestamps and decimals
 

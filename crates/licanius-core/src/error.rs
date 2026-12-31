@@ -5,6 +5,7 @@ use crate::PrimitiveType;
 /// Failure kinds shared by planning, validation, and the Python adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreError {
+    Limit(&'static str, usize),
     CountOverflow(&'static str),
     WorkspaceOverflow,
     MemoryBudget {
@@ -21,6 +22,7 @@ pub enum CoreError {
 impl fmt::Display for CoreError {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Limit(name, limit) => write!(output, "{name} exceeded ({limit})"),
             Self::CountOverflow(message)
             | Self::Reservation(message)
             | Self::InvalidOption(message)

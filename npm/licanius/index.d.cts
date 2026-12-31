@@ -1,3 +1,4 @@
+declare const extensionName: unique symbol;
 export interface ContractLimits {
   maxArtifactBytes?: number;
   maxDepth?: number;
@@ -80,6 +81,8 @@ interface ReportFields {
   raiseForErrors(): void;
   readonly encodedIpcBytes: number;
   readonly copiedIpcBytes: number;
+  readonly borrowedBufferBytes?: number;
+  readonly copiedBufferBytes?: number;
   readonly alignmentCopyUpperBoundBytes: number;
   readonly decoderPeakUpperBoundBytes: number;
 }
@@ -96,7 +99,31 @@ export interface ArrowTable {
   readonly batches: readonly object[];
 }
 
-export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table';
+export type ArrowMetadata = readonly (readonly [Uint8Array, Uint8Array])[];
+export interface BufferField {
+  readonly format: string;
+  readonly name?: string;
+  readonly nullable?: boolean;
+  readonly metadata?: ArrowMetadata;
+  readonly dictionary?: BufferField;
+  readonly children?: readonly BufferField[];
+  readonly keysSorted?: boolean;
+}
+export interface BufferSchema { readonly fields: readonly BufferField[]; readonly metadata?: ArrowMetadata }
+export interface BufferColumn {
+  readonly length: number;
+  readonly offset?: number;
+  readonly validity?: Uint8Array;
+  readonly validityOffset?: number;
+  readonly buffers?: readonly Exclude<ArrayBufferView, DataView>[];
+  readonly children?: readonly BufferColumn[];
+  readonly dictionary?: BufferColumn;
+}
+export interface BufferInput {
+  readonly schema: BufferSchema;
+  readonly batches: readonly { readonly length: number; readonly columns: readonly BufferColumn[] }[];
+}
+export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table' | 'buffers';
 type RouteOptions<R extends Route> =
   R extends 'record' | 'records' ? RecordValidationOptions :
   R extends 'columns' ? RowValidationOptions :
@@ -148,6 +175,8 @@ interface Operations<T,A> {
   estimateWorkspace<R extends Route>(route: R, options?: InspectionOptions<R>): Estimate;
   normalizeIpc(bytes: Uint8Array, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<Uint8Array>;
   normalizeTable(table: ArrowTable, options?: ValidationOptions & Pick<NormalizeOptions, 'names' | 'maxOutputBytes'>): Normalized<ArrowTable>;
+  validateBuffers(input: BufferInput, options?: ValidationOptions): ValidationReport;
+  checkSchemaBuffers(schema: BufferSchema, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
   checkSchemaIpc(bytes: Uint8Array, options?: ValidationOptions): Omit<ValidationReport,'stage' | 'operation'> & { readonly operation: 'check_schema'; readonly stage: 'metadata' | null };
   validateColumns(input: unknown, options?: RowValidationOptions): ValidationReport;
   normalizeRecord(input: unknown, options: NormalizeOptions & { names: 'alias' }): Normalized<A>;
@@ -212,6 +241,25 @@ export namespace lc {
   type Infer<S extends Schema<unknown>> = S[typeof output] |
     (S extends Nullable ? null : never);
 
+  type ArrowExtension<Name extends string> = { readonly [extensionName]: Name };
+  interface Bool8 extends Field<boolean> { eq(value: boolean): this }
+  interface TensorOptions {
+    readonly dimNames?: readonly string[];
+    readonly permutation?: readonly number[];
+  }
+  function bool8(): Bool8;
+  function arrowJson(storage: Text): Field<string>;
+  function arrowUuid(): Field<ArrowExtension<'arrow.uuid'>>;
+  function opaque<S extends Builder>(storage: Item<S>, options: {
+    readonly vendorName: string; readonly typeName: string;
+  }): Field<ArrowExtension<'arrow.opaque'>>;
+  function fixedShapeTensor<S extends Builder>(item: Item<S>, options: TensorOptions & {
+    readonly shape: readonly number[];
+  }): Field<ArrowExtension<'arrow.fixed_shape_tensor'>>;
+  function variableShapeTensor<S extends Builder>(item: Item<S>, options: TensorOptions & {
+    readonly rank: number; readonly uniformShape?: readonly (number | null)[];
+  }): Field<ArrowExtension<'arrow.variable_shape_tensor'>>;
+  function timestampWithOffset(unit: Unit, options?: { readonly offsetStorage?: Layer }): Field<ArrowExtension<'arrow.timestamp_with_offset'>>;
   type RunWidth = 'int16' | 'int32' | 'int64';
   type IndexWidth = RunWidth | 'int8' | 'uint8' | 'uint16' | 'uint32' | 'uint64';
   type Layer = readonly ['dictionary', IndexWidth] | readonly ['run_end', RunWidth];

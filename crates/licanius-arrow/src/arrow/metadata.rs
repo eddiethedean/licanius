@@ -210,9 +210,14 @@ impl<'a> SchemaView<'a> {
         schema_text(self.raw, self.raw.name)?.ok_or_else(|| malformed("missing Arrow field name"))
     }
 
-    pub(super) fn nested_matches(&self, expected: &Field) -> Result<bool, CoreError> {
+    pub(super) fn nested_matches(
+        &self,
+        budget: &licanius_core::extensions::MetadataBudget,
+        expected: &Field,
+    ) -> Result<bool, CoreError> {
         let schema = self.schema;
-        if has_extension_marker(schema)? {
+        let (name, payload) = extension_metadata(schema)?;
+        if !budget.matches(expected, name, payload)? {
             return Ok(false);
         }
         if let Some(dict) = self.dictionary()? {
@@ -231,8 +236,10 @@ impl<'a> SchemaView<'a> {
                 _ => return Ok(false),
             };
             return Ok(self.format == expected_key
-                && Self::new(dict)?
-                    .nested_matches(&expected.clone().with_data_type(value.as_ref().clone()))?);
+                && Self::new(dict)?.nested_matches(
+                    budget,
+                    &licanius_core::extensions::dictionary_value(expected, value),
+                )?);
         }
         if let DataType::RunEndEncoded(end, value) = expected.data_type() {
             if self.format != "+r" {
@@ -242,8 +249,8 @@ impl<'a> SchemaView<'a> {
             let v = Self::new(self.child(1)?)?;
             return Ok(e.name()? == "run_ends"
                 && v.name()? == "values"
-                && e.nested_matches(end)?
-                && v.nested_matches(value)?);
+                && e.nested_matches(budget, end)?
+                && v.nested_matches(budget, value)?);
         }
         if matches!(expected.data_type(), DataType::Dictionary(..)) {
             return Ok(false);
@@ -252,6 +259,7 @@ impl<'a> SchemaView<'a> {
             return Ok(ExactLayout::parse(format).map_err(malformed)?
                 == ExactLayout::parse(self.format).map_err(malformed)?);
         }
+        let timestamp = licanius_core::extensions::timestamp(expected);
         let expected = expected.data_type();
         match expected {
             DataType::Struct(fields) if self.format == "+s" => {
@@ -260,7 +268,10 @@ impl<'a> SchemaView<'a> {
                 }
                 for (index, field) in fields.iter().enumerate() {
                     let child = Self::new(self.child(index)?)?;
-                    if child.name()? != field.name() || !child.nested_matches(field)? {
+                    if (timestamp && child.raw.flags & 2 != 0)
+                        || child.name()? != field.name()
+                        || !child.nested_matches(budget, field)?
+                    {
                         return Ok(false);
                     }
                 }
@@ -284,7 +295,7 @@ impl<'a> SchemaView<'a> {
                     }
                     _ => false,
                 };
-                Ok(same && Self::new(self.child(0)?)?.nested_matches(item)?)
+                Ok(same && Self::new(self.child(0)?)?.nested_matches(budget, item)?)
             }
             DataType::Map(entries, sorted) if self.format == "+m" => {
                 let entry = Self::new(self.child(0)?)?;
@@ -300,8 +311,8 @@ impl<'a> SchemaView<'a> {
                 }
                 let key = Self::new(entry.child(0)?)?;
                 Ok(key.raw.flags & 2 == 0
-                    && key.nested_matches(&fields[0])?
-                    && Self::new(entry.child(1)?)?.nested_matches(&fields[1])?)
+                    && key.nested_matches(budget, &fields[0])?
+                    && Self::new(entry.child(1)?)?.nested_matches(budget, &fields[1])?)
             }
             DataType::Union(fields, mode) => {
                 let prefix = if *mode == arrow_schema::UnionMode::Dense {
@@ -319,7 +330,7 @@ impl<'a> SchemaView<'a> {
                     let child = Self::new(self.child(index)?)?;
                     if raw.parse::<i8>().ok() != Some(id)
                         || child.name()? != field.name()
-                        || !child.nested_matches(field)?
+                        || !child.nested_matches(budget, field)?
                     {
                         return Ok(false);
                     }
@@ -701,9 +712,14 @@ fn decode_unencoded_type<'a>(
 }
 
 fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
+    Ok(extension_metadata(schema)?.0.is_some())
+}
+
+type ExtensionMetadata<'a> = (Option<&'a [u8]>, Option<&'a [u8]>);
+fn extension_metadata(schema: &FFI_ArrowSchema) -> Result<ExtensionMetadata<'_>, CoreError> {
     let metadata = raw_schema(schema).metadata.cast::<u8>();
     if metadata.is_null() {
-        return Ok(false);
+        return Ok((None, None));
     }
 
     // A live C Data schema guarantees a readable metadata buffer encoded as
@@ -723,24 +739,36 @@ fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
 
     let marker = EXTENSION_TYPE_NAME_KEY.as_bytes();
     let mut offset = 0;
-    let mut found = false;
+    let (mut name, mut payload) = (None, None);
     let entry_count = read_length(&mut offset)?;
     for _ in 0..entry_count {
         let key_length = read_length(&mut offset)?;
         let key_start = take_metadata_bytes(&mut offset, key_length)?;
         let value_length = read_length(&mut offset)?;
-        take_metadata_bytes(&mut offset, value_length)?;
+        let value_start = take_metadata_bytes(&mut offset, value_length)?;
         if metadata.addr().checked_add(offset).is_none() {
             return Err(malformed("Arrow metadata address overflow"));
         }
-        if key_length == marker.len() {
+        if key_length == marker.len() || key_length == licanius_core::extensions::PAYLOAD.len() {
             // SAFETY: these key bytes are part of the producer-owned metadata
             // buffer and are read only while the schema is live.
             let key = unsafe { slice::from_raw_parts(metadata.add(key_start), key_length) };
-            found |= key == marker;
+            let dest = if key == marker {
+                &mut name
+            } else if key == licanius_core::extensions::PAYLOAD.as_bytes() {
+                &mut payload
+            } else {
+                continue;
+            };
+            // SAFETY: this range was checked above and borrows the live schema's
+            // length-prefixed buffer for at most the schema lifetime.
+            let bytes = unsafe { slice::from_raw_parts(metadata.add(value_start), value_length) };
+            if dest.replace(bytes).is_some() {
+                return Err(malformed("duplicate reserved Arrow metadata key"));
+            }
         }
     }
-    Ok(found)
+    Ok((name, payload))
 }
 
 fn take_metadata_bytes(offset: &mut usize, size: usize) -> Result<usize, CoreError> {

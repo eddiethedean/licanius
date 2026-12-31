@@ -193,3 +193,19 @@ lc.map(lc.float16(), lc.int32(), { uniqueKeys: true });
 lc.map(lc.binaryView(), lc.int32(), { uniqueKeys: true });
 // @ts-expect-error fixed-size binary keys do not support uniqueness
 lc.map(lc.fixedSizeBinary(3), lc.int32(), { uniqueKeys: true });
+
+const uuid = lc.arrowUuid();
+const extensions = lc.object({
+  id: uuid, flag: lc.bool8().eq(true), json: lc.arrowJson(lc.string()),
+  image: lc.variableShapeTensor(lc.int32(), {rank:2, uniformShape:[2,null] as const}),
+  at: lc.timestampWithOffset('us', {offsetStorage:['dictionary','int8'] as const}),
+});
+extensions.checkSupport('buffers');
+extensions.checkSchemaBuffers({fields: [{name:'flag',format:'c'}]});
+type CheckExtension<T extends true> = T;
+type RequiredId = CheckExtension<null extends licanius.lc.Infer<typeof uuid> ? false : true>;
+type Flag = CheckExtension<licanius.lc.Infer<typeof extensions>['flag'] extends boolean ? true : false>;
+// @ts-expect-error Bool8 uses logical booleans.
+lc.bool8().eq(1);
+// @ts-expect-error Run-end indices are signed.
+lc.timestampWithOffset('ms', {offsetStorage:['run_end','uint16']});

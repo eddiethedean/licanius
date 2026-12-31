@@ -525,7 +525,8 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `forbidden_name` | An aliased field was supplied under its Python name without `allow_name=True` |
 | `duplicate_key` | A key repeats within an Arrow map declared with `unique_keys=True` |
 | `duplicate_field` | Multiple accepted keys resolve to the same declared field |
-| `invalid_json` | A selected embedded JSON payload is malformed |
+| `invalid_json` | A selected embedded payload or an `arrow.json` slot contains malformed JSON |
+| `invalid_tensor_shape` | A variable tensor has missing or invalid dimensions, missing data, a uniform dimension mismatch or the wrong element count |
 | `null_not_allowed` | Present null in non-nullable field |
 | `type_mismatch` | Wrong exact type or unsupported conversion route |
 | `out_of_range` | Value outside the target physical domain |
