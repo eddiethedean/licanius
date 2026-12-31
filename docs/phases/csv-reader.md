@@ -76,13 +76,16 @@ These defaults are proposed for both bindings. Snapshot settings before opening 
 | Setting | Proposed boundary |
 |---|---|
 | `header` | `True` by default. Alternatively supply a nonempty sequence of exact strings. Reject a bare string, `False` or invalid Unicode. Bind supplied names before acquiring input. |
-| `delimiter`, `null_tokens` | One ASCII character except CR, LF or double quote. Default comma. Use a sequence of exact Unicode strings for nulls, empty by default. Compare only unquoted data cells. |
+| `delimiter` | One ASCII character except CR, LF or double quote. Default comma. |
+| `null_tokens` | A sequence of exact Unicode strings in Python or an array of strings in Node, empty by default. Reject a bare string before acquisition on both bindings. Compare only unquoted data cells. |
 | `max_record_bytes` | 65,536 raw bytes per logical record, including delimiters, quotes, embedded newlines and any final LF or CRLF. Apply to the source header too. |
 | `max_fields` | 4,096 cells per record including empty and ignored cells. Check supplied names against this count as well. A trailing delimiter adds one cell. |
 | `chunk_bytes` | 65,536 bytes per owned read or scanner window. Process larger caller chunks in bounded slices. Never copy an entire unbounded chunk into scratch. |
 | `max_rows` | No default validation or filter ceiling. Normalization defaults to 1,000,000 data records. An explicit nonnegative limit replaces the fallback. |
 
 Require positive exact integers for the byte sizes and field count. Reject booleans, out-of-domain integers, unknown options and invalid settings before acquisition. Use safe integers on Node. Apply the [shared defaults](../READERS.md#default-budgets-and-output-accounting) of 100 details, summaries off, 64 MiB scratch and 256 MiB normalized output. Check arithmetic before allocating. A larger record limit does not relax scalar token limits.
+
+**V3/V4 null tokens.** Reject `null_tokens="NA"` and `nullTokens: "NA"` with zero opens and zero pulls. For a nullable text field, use `null_tokens=("NA",)` or `nullTokens: ["NA"]`. In `b'x\nN\nA\nNA\n"NA"\n'`, only the third data record becomes null. The other values remain `N`, `A` and `NA` in order.
 
 ### File input and normalization
 
@@ -134,7 +137,9 @@ Expect accepted positions 0 and 2, four examined rows, two skipped rows and thre
 
 ## Parsing rules
 
-Follow the [proposed record and field boundaries](../DECISIONS.md#adr-066--2026-12-31--csv-field-and-record-boundaries). Read strict UTF-8 with LF or CRLF record endings. A final record may omit its terminator. Outside quotes reject a bare CR. Inside quotes preserve CR, LF and delimiters. Only a quote at field start opens a quoted field. Decode doubled quotes and require a delimiter, terminator or EOF after the closing quote. Keep whitespace. Reject a leading UTF-8 BOM. Check syntax and encoding even in ignored cells.
+Follow the [proposed record and field boundaries](../DECISIONS.md#adr-066--2026-12-31--csv-field-and-record-boundaries). Read strict UTF-8 with LF or CRLF record endings. A final record may omit its terminator. Outside quotes reject a bare CR. Inside quotes preserve CR, LF and delimiters. Only a quote at field start opens a quoted field. A quote inside an unquoted field raises `CsvDocumentError` at that quote’s byte offset. Decode doubled quotes and require a delimiter, terminator or EOF after the closing quote. Keep whitespace. Reject a leading UTF-8 BOM. Check syntax and encoding even in ignored cells.
+
+**V1 quote fixture.** At every byte split of `b'x\na"b\n'`, require `CsvDocumentError` at byte 3 whether the scanner retains or ignores `x`. For the filter, keep a required text field `y` alongside the ignored `x`. At every split of `b'x,y\na"b,ok\n'`, require the same error at byte 5. The filter must never emit the malformed record or publish totals. Hand-author these expectations because Python’s `csv.reader(strict=True)` accepts the embedded quote.
 
 An empty line is one empty field. A final terminator adds no further record. Compare unquoted cells exactly with `null_tokens` **before** any scalar trimming. Quoting always protects text from null matching. For a nullable text field with tokens `("", "NA")`, the records below distinguish four cases.
 
@@ -154,7 +159,17 @@ With no tokens every present cell begins as text. A matched null on a required f
 3. Invalid UTF-8, BOM, malformed quotes, a lone CR or EOF inside quotes raises `CsvDocumentError` (Python `LicaniusError` and `ValueError`). Use the absolute zero-based byte offset of the offending sequence, or the input length for an unclosed quote at EOF. Report a pending bare CR at its own offset. Propagate a failed read while waiting for more bytes as `ProducerError`. Never read beyond a decisive error to look for another one.
 4. Bind or validate only a complete record. Stop on header findings. Continue after data findings. Fatal failures discard the report and provisional output. Match error categories and offsets on Node. Omit input values from diagnostics.
 
-**V1/V4 cases.** With supplied names `("a", "b")`, `b'1,"x\ny"\r\n'` fits exactly nine bytes and two fields. Eight bytes fail on LF. Under a one-field limit the comma fails first. For `b'a,b\n1,"x"z\n'` expect a document error at byte 9, even if the first cell would fail its model rule. With `max_rows=0` expect a row limit at the first data byte. Repeat at every split, including between CR and LF. Replace `x` in the quoted multiline case with `é` and require ten bytes, including a split inside the character.
+**V1/V4 limit cases.** Use `b'1,"x\ny"\r\n'` and a text model matching the supplied names. Repeat the scanner cases at every byte split, including between CR and LF.
+
+| Supplied header | `max_fields` | `max_record_bytes` | Expected outcome |
+|---|---:|---:|---|
+| `("a", "b")` | 2 | 9 | Exact fit. Replacing `x` with `é` requires ten bytes. Also split inside `é`. |
+| `("a", "b")` | 2 | 8 | `max_record_bytes` at the final LF, byte 8. |
+| `("a", "b")` | 1 | 9 | Reject the two supplied names before acquisition. Assert zero opens and zero pulls. |
+| `("a",)` | 1 | 9 | `max_fields` at the comma, byte 1. |
+| `("a",)` | 1 | 1 | Both limits cross at the comma. Expect `max_record_bytes` at byte 1. |
+
+With a source header, `b'a,b\n1,"x"z\n'` gives a document error at byte 9, even if the first cell would fail its model rule. With `max_rows=0` expect a row limit at the first data byte.
 
 ## Header and arity
 
