@@ -4,23 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "licanius"
-version = "0.19.0"
+version = "0.20.0"
 description = "Validation for Python records and columns, Arrow data, and JSON"
 requires-python = ">=3.11"
 readme = "python/README.md"
 license = "MIT"
 license-files = ["LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
-dependencies = ["licanius.api==0.19.0", "licanius.records==0.19.0", "licanius.columns==0.19.0"]
+dependencies = ["licanius.api==0.20.0", "licanius.records==0.20.0", "licanius.columns==0.20.0"]
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
-Documentation = "https://licanius.readthedocs.io/en/v0.19.0/"
-Changelog = "https://licanius.readthedocs.io/en/v0.19.0/CHANGELOG/"
+Documentation = "https://licanius.readthedocs.io/en/v0.20.0/"
+Changelog = "https://licanius.readthedocs.io/en/v0.20.0/CHANGELOG/"
 Issues = "https://github.com/eddiethedean/licanius/issues"
 
 [project.optional-dependencies]
-arrow = ["licanius.arrow==0.19.0", "pyarrow"]
-json = ["licanius.json==0.19.0"]
+arrow = ["licanius.arrow==0.20.0", "pyarrow"]
+json = ["licanius.json==0.20.0"]
 
 [tool.setuptools]
 package-dir = { "" = "python" }

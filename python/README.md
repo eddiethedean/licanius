@@ -2,15 +2,17 @@
 
 Validate a batch of records, columns, JSON or Arrow data against one Python model. Licanius checks types and constraints in Rust and reports the exact number of failures. You choose how many examples to keep.
 
-[Quickstart](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#python-records) · [Python API](https://licanius.readthedocs.io/en/v0.19.0/docs/API/) · [Changelog](https://licanius.readthedocs.io/en/v0.19.0/CHANGELOG/)
+[Quickstart](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/QUICKSTART/#python-records) · [Python API](https://licanius.readthedocs.io/en/v0.20.0/docs/API/) · [Changelog](https://licanius.readthedocs.io/en/v0.20.0/CHANGELOG/)
+
+The [0.20.0 candidate](https://licanius.readthedocs.io/en/v0.20.0/docs/releases/0.20.0/#publication) adds strict [Arrow extension checks](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions). Check publication status before using the registry commands below.
 
 ## Install
 
 ```sh
-python -m pip install --only-binary=:all: "licanius==0.19.0"
+python -m pip install --only-binary=:all: "licanius==0.20.0"
 ```
 
-The base package includes records and columns for standard CPython 3.11–3.14. See [supported platforms and installation options](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/INSTALL/#tested-compatibility).
+The base package includes records and columns for standard CPython 3.11–3.14. See [supported platforms and installation options](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/INSTALL/#tested-compatibility).
 
 ## Find a bad value
 
@@ -43,7 +45,7 @@ Rows start at zero. For a single dictionary, use `lc.records.read_one(order)`.
 
 ## Convert only when you choose
 
-If the feed allows integer strings, reuse the reader and opt into [conversion](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/COERCION/). A successful normalization returns a fresh batch. If any value fails, the output is `None`.
+If the feed allows integer strings, reuse the reader and opt into [conversion](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/COERCION/). A successful normalization returns a fresh batch. If any value fails, the output is `None`.
 
 ```python
 report, normalized = reader.normalize(Order, coerce=True)
@@ -67,15 +69,15 @@ for failure in report.failure_summary:
 # quantity lower_bound 2
 ```
 
-Check `report.status` to distinguish `valid`, `invalid` and `unsupported`. An unsupported request has no error count. See [reports and issues](https://licanius.readthedocs.io/en/v0.19.0/docs/API/#reports-and-issues).
+Check `report.status` to distinguish `valid`, `invalid` and `unsupported`. An unsupported request has no error count. See [reports and issues](https://licanius.readthedocs.io/en/v0.20.0/docs/API/#reports-and-issues).
 
 ## Read JSON and Arrow
 
 | Input | Install with pip | Validate with the same model |
 | --- | --- | --- |
-| [UTF-8 JSON array as bytes](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/JSON/) | `"licanius[json]==0.19.0"` | `lc.json.read(data).validate(Order)` |
-| [PyArrow table or record batch](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/ARROW/) | `"licanius[arrow]==0.19.0"` | `lc.arrow.read(table).validate(Order)` |
+| [UTF-8 JSON array as bytes](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/JSON/) | `"licanius[json]==0.20.0"` | `lc.json.read(data).validate(Order)` |
+| [PyArrow table or record batch](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/) | `"licanius[arrow]==0.20.0"` | `lc.arrow.read(table).validate(Order)` |
 
-Install both extras with `python -m pip install --only-binary=:all: "licanius[arrow,json]==0.19.0"`. Keep all Licanius distributions on the same version.
+Install both extras with `python -m pip install --only-binary=:all: "licanius[arrow,json]==0.20.0"`. Keep all Licanius distributions on the same version.
 
-[Define nested models](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#nested-records) · [Share a compiled contract](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/CONTRACTS/) · [Report an issue](https://github.com/eddiethedean/licanius/issues)
+[Define nested models](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/QUICKSTART/#nested-records) · [Share a compiled contract](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/CONTRACTS/) · [Report an issue](https://github.com/eddiethedean/licanius/issues)

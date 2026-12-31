@@ -39,7 +39,7 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | `lc.arrow.BinaryView`, `lc.arrow.Utf8View` | Matching binary or UTF-8 view | Unsupported schema | Unsupported schema |
 | [LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion, DenseUnion](ARROW.md#collections-and-unions) | Strict validation and schema checks only | Unsupported schema | Unsupported schema |
 | [Dictionary or run-end storage on text, binary, exact types, containers or items, and chains](ARROW.md#composed-storage) | Strict validation and schema checks with matching layers and widths | Unsupported schema | Unsupported schema |
-| [Uuid, Bool8, Json, Opaque, FixedShapeTensor, VariableShapeTensor and TimestampWithOffset](ARROW.md#canonical-extensions) (0.20 development) | Strict CPU Arrow schema checks and validation only. Keep the extension marker on the declared field or item. | Unsupported schema | Unsupported schema |
+| [Uuid, Bool8, Json, Opaque, FixedShapeTensor, VariableShapeTensor and TimestampWithOffset](ARROW.md#canonical-extensions) (0.20) | Strict CPU Arrow schema checks and validation only. Keep the extension marker on the declared field or item. | Unsupported schema | Unsupported schema |
 | Unknown extensions, Variant, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
 Python records and columns [check support](../API.md#check_support) for the whole model. For example, `n: Annotated[lc.Int32, lc.arrow.Dictionary(lc.Int8)]` can appear alongside `sku: str` on both routes. Adding `items: list[str]` makes the model unsupported on both, even though the list itself is unencoded. The same restriction applies if `n` uses `lc.arrow.RunEndEncoded(lc.Int16)`.

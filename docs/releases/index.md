@@ -2,7 +2,7 @@
 
 | Release | Release record | Publication and artifacts |
 |---|---|---|
-| 0.20.0 preview | [Canonical Arrow extensions](0.20.0.md) | [Development status](0.20.0.md#publication) |
+| 0.20.0 candidate | [Canonical Arrow extensions](0.20.0.md) | [Publication status](0.20.0.md#publication) |
 | 0.19.0 | [Composable Arrow encodings](0.19.0.md) | [GitHub Release](https://github.com/eddiethedean/licanius/releases/tag/v0.19.0) · [Verified files and checksums](0.19.0.md#publication) |
 | 0.18.0 | [Arrow collections and unions](0.18.0.md) | [Publication status](0.18.0.md#publication) |
 | 0.17.0 | [Arrow scalar and byte layouts](0.17.0.md) | [Publication status](0.17.0.md#publication) |

@@ -46,7 +46,7 @@ Empty buffers may have no value pointer when the declared span is zero. Licanius
 
 ## Canonical extensions
 
-**Development build for 0.20.** Declare the extension on the field or item that carries its marker. Both schema checks and validation compare its name, physical storage and parameters. Use strict Arrow validation for these plans. Host records, JSON documents, conversion and normalization are unsupported.
+**New in 0.20.** Declare the extension on the field or item that carries its marker. Both schema checks and validation compare its name, physical storage and parameters. Use strict Arrow validation for these plans. Host records, JSON documents, conversion and normalization are unsupported.
 
 ```python
 from typing import Annotated
@@ -423,10 +423,10 @@ For example, if the list itself uses a dictionary, its items have room for at mo
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-Use the [matching Python packages](../releases/0.19.0.md#python).
+Use the [matching Python packages](../releases/0.20.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.19.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.20.0" "polars==1.39.3"
 ~~~
 
 ~~~python

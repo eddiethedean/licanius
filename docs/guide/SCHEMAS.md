@@ -146,7 +146,7 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` | Decimal128 (p ≤ 38) or Decimal256 | Exact finite `decimal.Decimal` with exponent `-s` |
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
-| [Canonical extensions](ARROW.md#canonical-extensions) (0.20 development) | `lc.arrow.Uuid`, `Bool8`, `Json`, `Opaque`, `FixedShapeTensor`, `VariableShapeTensor` and `TimestampWithOffset` require matching markers and storage | Strict CPU Arrow checks only |
+| [Canonical extensions](ARROW.md#canonical-extensions) (0.20) | `lc.arrow.Uuid`, `Bool8`, `Json`, `Opaque`, `FixedShapeTensor`, `VariableShapeTensor` and `TimestampWithOffset` require matching markers and storage | Strict CPU Arrow checks only |
 
 For large, fixed-size or view lists, maps and unions, use the [exact Arrow declarations](../API.md#arrow-collections). These seven layouts support strict Arrow validation and schema checks only.
 

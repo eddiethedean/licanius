@@ -2,7 +2,7 @@
 
 Export a compiled model as version 1 JSON bytes from either Python or Node.js. Load it in the other runtime without carrying application code. The contract preserves field order, aliases, constraints and exact type parameters. Reader support depends on the operation. [Install options](INSTALL.md) · [Supported declarations](../phases/portable-contract-v1.md)
 
-**0.20 development builds.** A v1 declaration with `kind: "extension"` requires a 0.20.0 or newer reader. [Upgrade receivers first](MIGRATIONS.md#prepare-for-020). A successful load establishes that the reader understands the declaration. Check [transport support](../releases/0.20.0.md#layout-support) separately. For example, Node can load a dictionary of extension values but needs buffer descriptors to distinguish the marker placement.
+**0.20.** A v1 declaration with `kind: "extension"` requires a 0.20.0 or newer reader. [Upgrade receivers first](MIGRATIONS.md#upgrade-to-020). A successful load establishes that the reader understands the declaration. Check [transport support](../releases/0.20.0.md#layout-support) separately. For example, Node can load a dictionary of extension values but needs buffer descriptors to distinguish the marker placement.
 
 Upgrade receivers to 0.19.0 before sending [composed storage](ARROW.md#composed-storage), including dictionary text or a storage marker on a list item. The contract stays at v1. A receiver must also support the physical layout on the intended route. [Upgrade checklist](MIGRATIONS.md#upgrade-to-019)
 

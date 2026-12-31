@@ -4,7 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
-| 0.19.0 to the development build | [Check extension placement and storage](#prepare-for-020). |
+| 0.19.0 to 0.20.0 | [Check extension placement and storage](#upgrade-to-020). |
 | 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
 | 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
@@ -26,7 +26,8 @@ Pin the installed version and compare reports on representative input before cha
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
 
-## Prepare for 0.20
+<a name="prepare-for-020"></a>
+## Upgrade to 0.20
 
 Upgrade both sides of [contract exchange](CONTRACTS.md) to at least 0.20.0 before sending the new `extension` type. The v1 envelope stays the same. Published 0.19 readers reject the new type. Existing plain declarations still reject tagged fields, even when storage types match.
 

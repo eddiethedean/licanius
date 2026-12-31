@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Python 0.19.0 and explicitly marked 0.20 development features. For JavaScript and TypeScript, see the [Node.js 0.19.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Python 0.20.0. For JavaScript and TypeScript, see the [Node.js 0.20.0 API](NODE_API.md). The base installation supports Python records and columns. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -14,7 +14,7 @@ This reference covers Python 0.19.0 and explicitly marked 0.20 development featu
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.19.0 release notes](releases/0.19.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-019) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.20.0 release notes](releases/0.20.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-020) for changes.
 
 ## Models and descriptors
 
@@ -42,7 +42,7 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `lc.arrow.LargeUtf8`, `lc.arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
 | `lc.arrow.Decimal32`–`lc.arrow.Decimal256` | Decimal with an explicit Arrow storage width |
 | `lc.arrow.Dictionary(index_type)`, `lc.arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end storage on a field or item |
-| [Canonical extensions](guide/ARROW.md#canonical-extensions) (0.20 development) | `lc.arrow.Uuid`, `Bool8`, `Json`, `Opaque`, `FixedShapeTensor`, `VariableShapeTensor` and `TimestampWithOffset` support strict CPU Arrow schema checks and validation only. `lc.arrow.Uuid` requires tagged 16-byte storage. `lc.Uuid()` checks text. |
+| [Canonical extensions](guide/ARROW.md#canonical-extensions) (0.20) | `lc.arrow.Uuid`, `Bool8`, `Json`, `Opaque`, `FixedShapeTensor`, `VariableShapeTensor` and `TimestampWithOffset` support strict CPU Arrow schema checks and validation only. `lc.arrow.Uuid` requires tagged 16-byte storage. `lc.Uuid()` checks text. |
 | `lc.arrow.EncodingChain(*layers)` | Declare 2–32 storage layers, outermost first, subject to the [physical depth limit](guide/ARROW.md#encoding-depth) |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
@@ -53,7 +53,7 @@ Install the [Arrow adapter directly](guide/INSTALL.md#use-a-direct-arrow-produce
 
 ### Arrow collections
 
-Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.19.0 interface and adapter packages.
+Declare these fields on `lc.arrow.Model`. Use strict validation or schema checks with a CPU C Array or C Stream producer. Use matching 0.20.0 interface and adapter packages.
 
 | Annotation | Required physical layout |
 |---|---|
@@ -635,4 +635,4 @@ assert lc.records.read_one({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.19.0 and the marked 0.20 preview. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.20.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

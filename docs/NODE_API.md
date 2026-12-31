@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. The latest release is [0.19.0](releases/0.19.0.md). Sections marked 0.20 describe development builds. Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers the [0.20.0 candidate](releases/0.20.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -69,7 +69,7 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 
 ## Arrow
 
-For 0.20 development builds, see the [IPC, table and buffer matrix](releases/0.20.0.md#layout-support). Use `plan.checkSupport` for the complete plan on each route. The following table lists IPC and Arrow JS choices for common layouts. Direct buffers also support strict checks of byte views, list views, dictionary chains and extension placement.
+See the [IPC, table and buffer matrix](releases/0.20.0.md#layout-support). Use `plan.checkSupport` for the complete plan on each route. The following table lists IPC and Arrow JS choices for common layouts. Direct buffers also support strict checks of byte views, list views, dictionary chains and extension placement.
 
 | Strict physical layout | IPC stream | Arrow JS table |
 |---|---|---|
