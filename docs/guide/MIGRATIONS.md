@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.19.0 to the development build | [Check extension placement and storage](#prepare-for-020). |
 | 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
 | 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
@@ -24,6 +25,14 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Prepare for 0.20
+
+Upgrade both sides of [contract exchange](CONTRACTS.md) before sending the new `extension` type. The v1 envelope stays the same. Published 0.19 readers reject the new type. Existing plain declarations still reject tagged fields, even when storage types match.
+
+1. Match the producer’s field name, [extension declaration](ARROW.md#canonical-extensions), storage and encoding order. Keep JSON text as text and UUIDs as 16 bytes. These declarations support strict Arrow checks only.
+2. Check support for the actual transport before acquiring input. Supply [Node buffer descriptors](../NODE_API.md#direct-buffers-020) when a dictionary and extension share a field. IPC cannot carry their relative placement. For adjacent dictionaries without that ambiguity, use a compatible JS table or buffer descriptors.
+3. Handle `invalid_json` and `invalid_tensor_shape` as data findings. A malformed parameter object or exhausted parser limit aborts the call. Check parser and descriptor space against the workspace budget before adopting the new declarations.
 
 ## Upgrade to 0.19
 

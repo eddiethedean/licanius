@@ -466,3 +466,70 @@ def test_extension_keys_cannot_inherit_storage_uniqueness(key):
     plans(arrow.Map[key, lc.Int32])
     with pytest.raises(lc.SchemaError, match="map uniqueness"):
         plans(Annotated[arrow.Map[key, lc.Int32], arrow.MapOptions(unique_keys=True)])
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_producer_error_after_bad_json_releases_batch_once(workers, track_arrow_stream):
+    first = batch("json", pa.string(), ["[1,]"])
+
+    def batches():
+        yield first
+        raise RuntimeError("failure after an invalid slot")
+
+    source = track_arrow_stream(
+        pa.RecordBatchReader.from_batches(first.schema, batches())
+    )
+    with pytest.raises(lc.ProducerError):
+        arrow.read(source, workers=workers).validate(plans(arrow.Json(lc.Utf8))[0])
+    assert source.stream_releases == 1 and source.batch_releases == (1,)
+
+
+def test_raw_schema_projection_and_duplicate_reserved_keys():
+    class Keep(arrow.Model, extra="ignore"):
+        x: arrow.Bool8
+
+    def check(metadata):
+        s = pa.schema(
+            [field("bool8", pa.int8()), pa.field("y", pa.string(), metadata=metadata)]
+        )
+        return arrow.read(None).check_schema(Keep, s)
+
+    assert check({NAME: b"arrow.json", PAYLOAD: b"\xff"}).valid
+    assert check({b"\xff": b"\xff"}).valid
+    for key in (NAME, PAYLOAD):
+        with pytest.raises(lc.UnsupportedInputError):
+            check(pa.KeyValueMetadata([(key, b""), (key, b"")]))
+
+
+def test_bool8_nullability_and_suppressed_children():
+    b = batch("bool8", pa.int8(), [None, 0, -1])
+    annotation = Annotated[arrow.Bool8, lc.Eq(True)]
+    for plan in plans(annotation):
+        assert results(arrow.read(b).validate(plan)) == [
+            (0, ("x",), "null_not_allowed"),
+            (1, ("x",), "not_equal"),
+        ]
+    for plan in plans(annotation | None):
+        assert results(arrow.read(b).validate(plan)) == [(1, ("x",), "not_equal")]
+    invalid = pa.array(["", ""])
+    value = pa.StructArray.from_arrays(
+        [invalid],
+        fields=[field("json", pa.string(), key="payload")],
+        mask=pa.array([True, False]),
+    )
+
+    class Inner(arrow.Model):
+        payload: arrow.Json(lc.Utf8)
+
+    for plan in plans(Inner | None):
+        assert results(arrow.read(pa.record_batch({"x": value})).validate(plan)) == [
+            (1, ("x", "payload"), "invalid_json")
+        ]
+
+
+@pytest.mark.parametrize("width", [15, 17])
+def test_uuid_storage_is_exact_even_without_rows(width):
+    for plan in plans(arrow.Uuid):
+        mismatch(plan, batch("uuid", pa.binary(width), []))
+        mismatch(plan, batch("uuid", pa.binary(16), [], b"{}"))
+        mismatch(plan, batch("variant", pa.binary(16), []))
