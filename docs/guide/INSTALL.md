@@ -1,8 +1,6 @@
 # Install Licanius
 
-Check [0.20.0 publication status](../releases/0.20.0.md#publication). Keep all Licanius packages in an environment on the same version.
-
-These commands target 0.20.0 after publication. Until then, use the [candidate build instructions](../releases/0.20.0.md#install) or the [published 0.19.0 packages](../releases/0.19.0.md#install).
+Check the [verified 0.20.0 downloads](../releases/0.20.0.md#publication). Keep all Licanius packages in an environment on the same version.
 
 ## Node.js
 

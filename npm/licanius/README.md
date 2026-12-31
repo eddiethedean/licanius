@@ -1,10 +1,10 @@
 # Licanius for Node.js
 
-Define a model in JavaScript or TypeScript and share it with Python. The 0.20.0 candidate adds [canonical Arrow extensions](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#canonical-extensions-020) and [direct buffer validation](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#direct-buffers-020). Use IPC for run-end encoding. The npm tarball bundles the Rust addon. [Arrow layouts and limits](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#arrow)
+Define a model in JavaScript or TypeScript and share it with Python. Version 0.20.0 adds [canonical Arrow extensions](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#canonical-extensions-020) and [direct buffer validation](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#direct-buffers-020). Use IPC for run-end encoding. The npm tarball bundles the Rust addon. [Arrow layouts and limits](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#arrow)
 
 ## Install
 
-Check [0.20.0 publication status](https://licanius.readthedocs.io/en/v0.20.0/docs/releases/0.20.0/#publication) and [upgrade notes](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/MIGRATIONS/#upgrade-to-020) before installing.
+Check [verified 0.20.0 downloads](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.20.0.md#publication) and [upgrade notes](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/MIGRATIONS/#upgrade-to-020) before installing.
 
 ```sh
 npm install licanius@0.20.0
