@@ -2,10 +2,10 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.19.0 release notes](../releases/0.19.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. The [0.20 candidate](../releases/0.20.0.md#install) also accepts direct buffers. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.20.0 release notes](../releases/0.20.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.19.0
+npm install licanius@0.20.0
 ```
 
 ## JavaScript
@@ -151,7 +151,7 @@ const stream = tableToIPC(table, 'stream');
 console.log(Inventory.validateIpc(stream).errorCount); // 1n
 ```
 
-If you already have IPC stream bytes, pass them directly to `validateIpc` without installing Arrow JS. For a table, allow for serialization and copying. See the [layout matrix](../NODE_API.md#arrow).
+If you already have IPC stream bytes, pass them directly to `validateIpc` without installing Arrow JS. Most tables require serialization and copying. In 0.20, tables with adjacent single-chunk dictionaries use direct buffer copies. Compare [IPC, table and buffer support](../releases/0.20.0.md#layout-support) before choosing a route.
 
 For an Arrow JS table, match the source column's offset width in `textSources`. Use `Utf8` for 32-bit offsets or `LargeUtf8` for 64-bit offsets. Keep the target field typed as an integer.
 

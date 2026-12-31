@@ -28,7 +28,7 @@ Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or v
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types and the relative order of declared columns must match. Names are case-sensitive and follow the model's alias policy. Missing and duplicate columns are rejected. Extra columns are rejected by default, and `extra="ignore"` permits extra top-level columns. Arrow validation and metadata checks support compatible capsule producers without PyArrow. PyArrow is required to return normalized tables. The declared field controls value nullability.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Declare [dictionary or run-end storage](#composed-storage) on the field or item that carries it. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with matching child layouts. GPU or device-only exports and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child marker must match its [extension declaration](#canonical-extensions). An unexpected marker gives a physical-type mismatch. Unrelated metadata payloads may be binary. The reader checks the exported schema before projecting columns or importing batches into PyArrow. An explicit metadata producer supplies that schema through `__arrow_c_schema__`. Declare [dictionary or run-end storage](#composed-storage) on the field or item that carries it. Text and binary support 32- and 64-bit offsets and [view layouts](#text-and-binary-columns). Binary also supports a fixed byte width. Nested schemas support `Struct`, standard 32-bit-offset `List` and [collections and unions](#collections-and-unions) with matching child layouts. GPU or device-only exports and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time. A C Array export transfers both its schema and array owners, including when the schema is rejected before validation. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
@@ -43,6 +43,39 @@ Licanius compares the original C format before borrowing exact fixed-width buffe
 | Decimal128 and Decimal256 | 16 bytes |
 
 Empty buffers may have no value pointer when the declared span is zero. Licanius checks counts, alignment, declared spans and child coverage before import. The producer guarantees accessible backing storage and keeps it stable through release. Unencoded temporal, interval and decimal buffers retain their addresses on import. See the [ledger example](#validate-timestamps-and-decimals) and the [producer and fixture matrix](../phases/0.8.md#4-ingestion-and-fixture-handoff).
+
+## Canonical extensions
+
+**New in 0.20.** Declare the extension on the field or item that carries its marker. Both schema checks and validation compare its name, physical storage and parameters. Use strict Arrow validation for these plans. Host records, JSON documents, conversion and normalization are unsupported.
+
+```python
+from typing import Annotated
+import pyarrow as pa
+import licanius.api as lc
+import licanius.arrow as arrow
+
+class Event(arrow.Model):
+    payload: arrow.Json(lc.Utf8)
+    enabled: Annotated[arrow.Bool8, lc.Eq(True)]
+
+batch = pa.record_batch([
+    pa.array(['{"x":1}', '[1,]'], type=pa.json_()),
+    pa.ExtensionArray.from_storage(pa.bool8(), pa.array([-7, 0], pa.int8())),
+], names=["payload", "enabled"])
+plan = Event.compile()
+assert arrow.read(None).check_schema(plan, batch.schema).valid
+report = arrow.read(batch).validate(plan)
+assert [(e.row, e.code) for e in report.errors] == [(1, "invalid_json"), (1, "not_equal")]
+```
+
+`arrow.Json` also accepts `arrow.LargeUtf8` and `arrow.Utf8View`. Each present slot must contain one JSON value. Malformed values produce `invalid_json` findings. Duplicate object names and large exponents are valid in these values. Exceeding a [per-value parser limit](../phases/0.20.md#json-values) aborts the call. Separate [schema metadata limits](#preflight-and-limits) apply before the first row. `arrow.Bool8` interprets every nonzero byte as true.
+
+- `arrow.Uuid` requires a tagged fixed-size binary field of exactly 16 bytes. All bit patterns are valid. Use `lc.Uuid()` to check UUID syntax in text.
+- `arrow.Opaque(lc.Binary, vendor_name="v", type_name="t")` checks the two names and recursively checks the declared storage. Licanius leaves vendor data uninterpreted.
+- `arrow.FixedShapeTensor(lc.Int32, shape=(2, 3))` requires a fixed list of six elements. `arrow.VariableShapeTensor(lc.Int32, rank=2, uniform_shape=(2, None))` checks each row’s physical dimensions against its data length. Null or negative dimensions and length mismatches produce one `invalid_tensor_shape` at the tensor. Element nullability is independent.
+- `arrow.TimestampWithOffset("us")` requires a UTC timestamp and Int16 `offset_minutes`, both declared non-nullable. Pass `offset_storage=arrow.Dictionary(lc.Int8)` or `offset_storage=arrow.RunEndEncoded(lc.Int16)` for encoded offsets. Offsets leave stored ticks unchanged.
+
+Use [C Data or C Stream](../phases/0.20.md#dictionary-and-extension-placement) to distinguish an extension on dictionary values from an extension on the dictionary field. The position of `Annotated` determines which one the contract requires.
 
 ## Validate timestamps and decimals
 
@@ -129,7 +162,7 @@ Licanius preflights nested array layouts before importing them. Malformed child 
 
 ## Collections and unions
 
-Use [Arrow-specific fields](../API.md#arrow-collections) for LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion and DenseUnion. All seven support strict validation and schema checks on CPU batches and streams. Conversion, normalized output and host readers do not support these layouts. Node accepts all seven via IPC and [five on Arrow JS tables](../NODE_API.md#arrow).
+Use [Arrow-specific fields](../API.md#arrow-collections) for LargeList, FixedSizeList, ListView, LargeListView, Map, SparseUnion and DenseUnion. All seven support strict validation and schema checks on CPU batches and streams. Conversion, normalized output and host readers do not support these layouts. Node accepts all seven via IPC and [five on Arrow JS tables](../NODE_API.md#arrow). The [0.20 buffer route](../NODE_API.md#direct-buffers-020) also accepts all seven.
 
 Here two orders share a zero quantity. The same physical value fails at two logical positions.
 
@@ -153,7 +186,9 @@ Each range consumes two [logical visits](RESOURCES.md#logical-visits). For maps,
 
 ## Preflight and limits
 
-Call `lc.arrow.read(table).check_schema(Model, table.schema)` when metadata is already available. It checks compatible names, order, and physical types without scanning values; it does not certify the data or consume a reader to obtain its metadata. Incompatible metadata returns an invalid report at the `metadata` stage with `scope="schema"` issues. `lc.arrow.read(source).validate` returns the same kind of report for incompatible data without scanning values.
+Call `lc.arrow.read(table).check_schema(Model, table.schema)` when metadata is already available. It checks compatible names, order, and physical types without scanning values; it does not certify the data or consume a reader to obtain its metadata. Readable mismatches return an invalid report at the `metadata` stage with `scope="schema"` issues. For example, `[]` is valid JSON but has the wrong parameter type for `arrow.json`, so it produces `physical_type`.
+
+In 0.20, both `check_schema` and `validate` can raise before returning any report, even for an empty stream. A malformed parameter object such as `{` or a duplicate decoded parameter name raises `UnsupportedInputError`. The [metadata parser](../phases/0.20.md#source-metadata-parser-limits) shares **1 MiB (1,048,576 bytes)** and **4,096 object members** across all selected JSON, Opaque and tensor fields, including nested and dictionary value fields. Count each occurrence once, including whitespace and unknown members. Each payload has its own depth limit of 32. Any excess raises `LimitExceededError`. Handle both exceptions separately from JSON value findings.
 
 A complete pass consumes to observed exhaustion. By default, validation has no batch ceiling and normalization allows up to 65,536 batches. `max_batches` counts batches, including empty ones; a C Array counts as one batch, even when empty. For a generic stream, reaching the limit can trigger one additional pull to determine exhaustion. An extra batch is released, not validated, and `LimitExceededError` is raised. No partial success report is returned. See [limits and memory](RESOURCES.md).
 
@@ -371,7 +406,7 @@ For strict Arrow validation, declare the encoding on the value that owns the sto
 
 Use `lc.arrow.EncodingChain(lc.arrow.RunEndEncoded(lc.Int16), lc.arrow.Dictionary(lc.Int8))` for runs of dictionary values. The outer layer comes first. Keep the original layout when exchanging data. Plain and encoded arrays require separate declarations. New compositions require the Arrow validation route. A null key or a referenced null follows the declared null policy. An unused value cannot produce a rule failure, but malformed storage can abort the scan.
 
-Try the [dictionary of lists example](../../README.md#validate-a-dictionary-of-lists) or the [Node IPC equivalent](NODE.md#encoded-lists). The two lists each contain two quantities. Three order rows spend six [logical visits](RESOURCES.md#logical-visits). For adjacent encodings, check the [transport limits](../releases/0.19.0.md#layout-support) before choosing a producer.
+Try the [dictionary of lists example](../../README.md#validate-a-dictionary-of-lists) or the [Node IPC equivalent](NODE.md#encoded-lists). The two lists each contain two quantities. Three order rows spend six [logical visits](RESOURCES.md#logical-visits). For adjacent encodings, check the [transport limits](../releases/0.20.0.md#layout-support) before choosing a producer.
 
 ### Encoding depth
 
@@ -382,16 +417,16 @@ Try the [dictionary of lists example](../../README.md#validate-a-dictionary-of-l
 | Top-level field | 3 (root, field wrapper, scalar) | 30 |
 | Item in a top-level standard list | 5 (root, field wrapper, list, item wrapper, scalar) | 28 |
 
-For example, if the list itself uses a dictionary, its items have room for at most 27 more layers. A 31-layer chain on a top-level scalar fails compilation even though the declaration fits the 32-layer limit. Storage leaves the [16-level logical container limit](SCHEMAS.md#arrow-storage) and diagnostic paths unchanged. [Transport restrictions](../releases/0.19.0.md#layout-support) apply separately.
+For example, if the list itself uses a dictionary, its items have room for at most 27 more layers. A 31-layer chain on a top-level scalar fails compilation even though the declaration fits the 32-layer limit. Storage leaves the [16-level logical container limit](SCHEMAS.md#arrow-storage) and diagnostic paths unchanged. [Transport restrictions](../releases/0.20.0.md#layout-support) apply separately.
 
 ## Validate a Polars DataFrame
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-Use the [matching Python packages](../releases/0.19.0.md#python).
+Use the [matching Python packages](../releases/0.20.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.19.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.20.0" "polars==1.39.3"
 ~~~
 
 ~~~python

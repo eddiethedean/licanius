@@ -13,7 +13,7 @@ import struct
 from types import GenericAlias
 from typing import Annotated, Any, TypedDict, cast, get_origin
 
-from . import _collections as layouts
+from . import _collections as layouts, _extensions as extensions
 from . import _dataset as ds, _exact as ex, _predicates as pred, _types as t
 from ._canonical import JsonFormat
 from ._compiled import NodeBinding, StructBinding, _Binder, _strip
@@ -249,10 +249,18 @@ class Encoder:
             kind = {"kind": scalar.__name__.lower()}
             if scalar is not primitive:
                 kind["annotation"] = cast(type, primitive).__name__
-        return kind, [
-            {"kind": "encoding_chain", "layers": [self.value(layer) for layer in rule.layers]}
-            if isinstance(rule, t.EncodingChain) else self.value(rule, scalar) for rule in rules
-        ]
+        def encode(rule: object) -> Any:
+            if isinstance(rule, t.EncodingChain):
+                return {"kind": "encoding_chain", "layers": [self.value(layer) for layer in rule.layers]}
+            return self.value(rule, scalar)
+        ext = next((r for r in rules if isinstance(r, extensions.Extension)), None)
+        if ext:
+            kind = {"kind": "extension", "name": ext.name,
+                    "parameters": {k: self.value(v) for k, v in ext.parameters},
+                    "storage": {"type": kind, "rules": [] if ext.storage is None else [encode(ext.storage)]}}
+            storage_index = ext.storage_index(rules)
+            rules = [r for i, r in enumerate(rules) if r is not ext and i != storage_index]
+        return kind, [encode(rule) for rule in rules]
 
     def struct(self, binding: StructBinding, *, root: bool = False) -> dict[str, Any]:
         active = []
@@ -299,7 +307,10 @@ def _count_layers(metadata: list[object], budget: Budget) -> None:
 
 
 def _preflight_node(node: NodeBinding, budget: Budget, depth: int) -> None:
-    _count_layers(_strip(node.annotation)[2], budget)
+    markers = _strip(node.annotation)[2]
+    if any(isinstance(rule, extensions.Extension) for rule in markers):
+        budget.node(depth)
+    _count_layers(markers, budget)
     if node.synthetic and node.struct is not None:
         # Entry pairs and union arms have logical edges, but no v1 field declarations.
         budget.node(depth + 1, 1 + len(node.struct.fields))
@@ -416,7 +427,32 @@ class Decoder:
                 raise SchemaError("collection parameter requires a tagged i64")
             return cast(int, self.value(raw))
 
-        if tag == "struct":
+        if tag == "extension":
+            self.budget.node(depth)
+            _keys(node, "kind", "name", "storage", "parameters")
+            storage = _keys(node["storage"], "type", "rules")
+            name = _text(node["name"])
+            if storage["type"]["kind"] == "extension" or (storage["rules"] and (
+                name != "arrow.opaque" or len(storage["rules"]) != 1 or
+                storage["rules"][0]["kind"] not in ("dictionary", "run_end", "encoding_chain")
+            )):
+                raise SchemaError("invalid extension storage")
+            params: dict[str, Any] = {}
+            for k, v in node["parameters"].items():
+                if k in ("shape", "permutation", "uniform_shape"):
+                    params[k] = tuple(None if x is None else integer(x) for x in _list(v))
+                elif k == "dim_names":
+                    params[k] = tuple(_text(x) for x in _list(v))
+                else:
+                    params[k] = _text(v)
+            if name in ("arrow.variable_shape_tensor", "arrow.timestamp_with_offset"):
+                if _list(storage["rules"]):
+                    raise SchemaError("invalid extension storage encoding")
+                stored: object = self.struct(storage["type"], depth + 1, generated_storage=True)
+            else:
+                stored = self.annotation(storage["type"], storage["rules"], False, depth, arrow_decimal=True)
+            primitive = extensions.decode(stored, storage["type"], name, params)
+        elif tag == "struct":
             primitive = self.struct(node, depth + 1)
         elif tag == "map":
             _keys(node, "kind", "key", "value", "keys_sorted", "unique_keys")
@@ -481,7 +517,10 @@ class Decoder:
                 raise SchemaError("unknown portable scalar type")
         return Annotated[(primitive, *metadata)] if metadata else primitive
 
-    def field(self, raw: object, depth: int, *, active: bool, typed_dict: bool = False) -> ResolvedField:
+    def field(
+        self, raw: object, depth: int, *, active: bool, typed_dict: bool = False,
+        generated_storage: bool = False,
+    ) -> ResolvedField:
         self.budget.field()
         self.budget.node(depth)
         entry = raw if type(raw) is dict else {}
@@ -515,12 +554,19 @@ class Decoder:
         inferred = _family_of(annotation)
         if (typed_dict or inferred is not None) and inferred != family:
             raise SchemaError("portable field family does not match its declaration")
+        if generated_storage:
+            # Anonymous storage fields have no user-selected adapter. Keep only
+            # the family required by their physical type and encoding.
+            if family not in (None, "arrow"):
+                raise SchemaError("invalid extension storage family")
+            family = inferred
         definition = FieldDef(annotation, alias, JsonFormat() if fmt else None, "format" in entry, family)
         policy = _extra(entry["if_present"]) if not active and entry["if_present"] is not None else None
         return ResolvedField(name, active, definition, policy)
 
     def struct(
         self, raw: object, depth: int, *, root: bool = False, family: str | None = None,
+        generated_storage: bool = False,
     ) -> type:
         self.budget.node(depth)
         entry = _mapping(raw)
@@ -532,7 +578,10 @@ class Decoder:
             family = _family(entry["family"])
         typed_dict = _flag(entry["typed_dict"]) if "typed_dict" in entry else False
         extra = _extra(entry["extra"])
-        active = [self.field(field, depth, active=True, typed_dict=typed_dict) for field in _list(entry["fields"])]
+        active = [
+            self.field(field, depth, active=True, typed_dict=typed_dict, generated_storage=generated_storage)
+            for field in _list(entry["fields"])
+        ]
         if not active:
             raise SchemaError("portable structs need an active field")
         declared = active.copy()

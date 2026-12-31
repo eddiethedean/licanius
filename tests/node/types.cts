@@ -193,3 +193,42 @@ lc.map(lc.float16(), lc.int32(), { uniqueKeys: true });
 lc.map(lc.binaryView(), lc.int32(), { uniqueKeys: true });
 // @ts-expect-error fixed-size binary keys do not support uniqueness
 lc.map(lc.fixedSizeBinary(3), lc.int32(), { uniqueKeys: true });
+
+const uuid = lc.arrowUuid();
+const extensions = lc.object({
+  id: uuid, flag: lc.bool8().eq(true), json: lc.arrowJson(lc.string()),
+  image: lc.variableShapeTensor(lc.int32(), {rank:2, uniformShape:[2,null] as const}),
+  at: lc.timestampWithOffset('us', {offsetStorage:['dictionary','int8'] as const}),
+});
+extensions.checkSupport('buffers');
+extensions.checkSchemaBuffers({fields: [{name:'flag',format:'c'}]});
+type CheckExtension<T extends true> = T;
+type RequiredId = CheckExtension<null extends licanius.lc.Infer<typeof uuid> ? false : true>;
+type Flag = CheckExtension<licanius.lc.Infer<typeof extensions>['flag'] extends boolean ? true : false>;
+// @ts-expect-error Bool8 uses logical booleans.
+lc.bool8().eq(1);
+// @ts-expect-error Run-end indices are signed.
+lc.timestampWithOffset('ms', {offsetStorage:['run_end','uint16']});
+
+const extensionItems = [
+  uuid, lc.opaque(lc.binary(), {vendorName:'v', typeName:'t'}),
+  lc.variableShapeTensor(lc.int32(), {rank:1}), lc.fixedShapeTensor(lc.int32(), {shape:[1]}),
+  lc.timestampWithOffset('ns'),
+] as const;
+for (const item of extensionItems) {
+  const optional = item.nullable();
+  const absent: licanius.lc.Infer<typeof optional> = null;
+  // @ts-expect-error Every required extension value excludes null.
+  const required: licanius.lc.Infer<typeof item> = null;
+  lc.map(item, lc.int32());
+  lc.denseUnion([[0, 'value', item]]);
+  lc.sparseUnion([[0, 'value', item]]);
+  // @ts-expect-error A nullable extension cannot be a key.
+  lc.map(optional, lc.int32());
+  // @ts-expect-error An immediate union variant must be required.
+  lc.denseUnion([[0, 'value', optional]]);
+  // @ts-expect-error An immediate union variant must be required.
+  lc.sparseUnion([[0, 'value', optional]]);
+}
+// @ts-expect-error JSON storage does not grant a uniqueness rule.
+lc.map(lc.arrowJson(lc.string()), lc.int32(), {uniqueKeys:true});

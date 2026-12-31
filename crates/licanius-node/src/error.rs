@@ -47,6 +47,7 @@ impl From<CoreError> for Failure {
             CoreError::MemoryBudget { .. } | CoreError::Reservation(_) => "memory_budget",
             CoreError::WorkspaceOverflow | CoreError::InvalidOption(_) => "invalid_options",
             CoreError::BatchSchema(_) | CoreError::PhysicalType(_) => "invalid_ipc",
+            CoreError::Limit(..) => "limit_exceeded",
             CoreError::CountOverflow(_) => "count_overflow",
             CoreError::Execution(_) => "execution",
         };

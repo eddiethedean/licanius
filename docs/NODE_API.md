@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [0.19.0](releases/0.19.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers the [0.20.0 candidate](releases/0.20.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -41,10 +41,12 @@ Direct validation methods take input followed by an optional options object and 
 | `validateRecords` | Dense array of records | Nested lists must be dense. Accessors and proxies are rejected by default. |
 | `validateColumns` | Plain mapping of dense arrays | Check lengths for every column, including ignored columns. |
 | `readRecords(source).validate()` | Synchronous iterable or factory | [Session ownership and cleanup](guide/NODE.md#one-pass-records). |
+| `checkSchemaBuffers` (0.20) | Independent [buffer schema](#direct-buffers-020) | No batches are read. |
+| `validateBuffers` (0.20) | Finite CPU buffer descriptors | No Arrow JS peer required. |
 | `checkSchemaIpc` | IPC stream bytes | Check schema compatibility without scanning values. |
 | `validateJson` | Well-formed string or UTF-8 byte view containing one array | Nullable binary accepts null. Other binary values give `type_mismatch`. Use integer tokens for integers and a fraction or exponent for floats. |
 | `validateIpc` | Fixed, unshared `Uint8Array` or `Buffer` | One uncompressed little-endian V5 IPC stream with an explicit end marker. |
-| `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked serialization to IPC within the call. |
+| `validateTable` | Apache Arrow JS 21.2.0 `Table` | Checked IPC serialization or [direct validation](releases/0.20.0.md#layout-support) for eligible 0.20 plans. |
 
 ### Normalize a batch
 
@@ -67,6 +69,8 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 
 ## Arrow
 
+See the [IPC, table and buffer matrix](releases/0.20.0.md#layout-support). Use `plan.checkSupport` for the complete plan on each route. The following table lists IPC and Arrow JS choices for common layouts. Direct buffers also support strict checks of byte views, list views, dictionary chains and extension placement.
+
 | Strict physical layout | IPC stream | Arrow JS table |
 |---|---|---|
 | Boolean, signed and unsigned 8–64-bit integers, Float32, Float64 | Yes | Yes |
@@ -80,12 +84,12 @@ Use `decimal32`, `decimal64`, `decimal128` or `decimal256` for an explicit width
 | Same numeric or Boolean dictionary alongside a list or dictionary text | Yes | Yes, with table-compatible fields |
 | Dictionary of Utf8, Binary or a supported container, or a dictionary item in a list | Yes | Yes, with table-compatible values |
 | Run-end encoding, including runs of dictionaries | Yes, when representable | Use IPC |
-| Two adjacent dictionaries on one field | Unsupported | Unsupported |
+| Two adjacent dictionaries on one field | Unsupported | Direct validation in 0.20 for single-chunk dictionary vectors |
 | Dates, times, timestamps, durations, intervals and decimals | Exact declared parameters | Use IPC |
 
-Apply `.dictionary('int8')` or `.runEnd('int16')` to a field or item. Index types are signed or unsigned integers of 8, 16, 32 or 64 bits. Run ends are signed 16-, 32- or 64-bit integers. Use `.encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` for adjacent layers, outermost first. New compositions support strict validation and IPC schema checks only. A chain accepts 2–32 layers. The [33-level physical depth limit](guide/ARROW.md#encoding-depth) leaves room for 30 layers on a top-level scalar or 28 on a scalar inside a plain standard list. [Encoded list example](guide/NODE.md#encoded-lists)
+Apply `.dictionary('int8')` or `.runEnd('int16')` to a field or item. Index types are signed or unsigned integers of 8, 16, 32 or 64 bits. Run ends are signed 16-, 32- or 64-bit integers. Use `.encodingChain([['run_end', 'int16'], ['dictionary', 'int8']])` for adjacent layers, outermost first. New compositions support strict validation and schema checks via IPC or, in 0.20, buffers. Tables support validation only. A chain accepts 2–32 layers. The [33-level physical depth limit](guide/ARROW.md#encoding-depth) leaves room for 30 layers on a top-level scalar or 28 on a scalar inside a plain standard list. [Encoded list example](guide/NODE.md#encoded-lists)
 
-For explicit text conversion, `validateTable` and `normalizeTable` accept both `Utf8` and `LargeUtf8` as source layouts. A strict `lc.largeString()` declaration still requires IPC. See [converting a table column](guide/NODE.md#arrow-tables-and-ipc).
+For explicit text conversion, `validateTable` and `normalizeTable` accept both `Utf8` and `LargeUtf8` as source layouts. For plain strict `lc.largeString()` use IPC or, in 0.20, buffers. See [converting a table column](guide/NODE.md#arrow-tables-and-ipc).
 
 The five builders marked 0.17 support strict Arrow validation, including struct and standard list children. Use `lc.nullType().nullable()` for an all-null column. Fixed binary width must be an integer between 0 and 2147483647. The five layouts are unsupported in records, columns, JSON and normalized output schemas. To convert text views to a supported target, use IPC and pass `{ coerce: true, textSources: { order_id: 'Utf8View' } }` to `validateIpc` or `normalizeIpc`. Arrow JS 21.2.0 loses referenced payloads on sliced view tables.
 
@@ -104,6 +108,43 @@ Check the complete model with `plan.checkSupport('table')`, `plan.checkSupport('
 
 The first two plans keep the flat scalar behavior. A dictionary of text or a list selects the composed validation path for the entire model. It accepts numeric dictionaries on tables when every field is table-compatible. These mixed plans support strict Arrow validation only.
 
+### Canonical extensions (0.20)
+
+Compile with `family: 'arrow'`. Use `lc.arrowJson(lc.string())` for one JSON value per present string, `lc.bool8().eq(true)` for logical equality over signed bytes and `lc.arrowUuid()` for 16 stored bytes. `lc.opaque(lc.binary(), {vendorName: 'v', typeName: 't'})` checks the named storage. The [tensor and timestamp builders](phases/0.20.md#declarations-and-exchange) preserve shape, dimension order, unit and offset storage. These declarations only support strict Arrow checks. Use `checkSupport` for each transport.
+
+IPC and JS tables cannot distinguish a dictionary of extension values from an extension on dictionary storage. Both return `ambiguous_extension_placement` before reading such input. IPC returns `adjacent_ipc_dictionaries` first for adjacent dictionary layers. For supported adjacent dictionaries, `validateTable` passes checked descriptors to the native buffer reader. Each dictionary vector must contain a single chunk. The reader keeps the supplied key widths and validity bit offsets. It reports zero `copiedIpcBytes` and accounts for array views and aligned copies as [direct buffers](#direct-buffers-020).
+
+### Direct buffers (0.20)
+
+Use plain records and dense arrays. Each `BufferField` has an Arrow C Data `format`, an optional `name`, `nullable` (default true), ordered `metadata` byte pairs, `children` and an optional `dictionary` field for the values. Use `keysSorted` on maps. Each array has a `length`, optional element `offset`, optional bitmap `validity` and bit `validityOffset` (defaults to `offset`), `buffers` in Arrow order **excluding validity**, `children` and an optional `dictionary` array. Supply fixed, attached, unshared typed arrays for data views. Use `Uint8Array` or `Buffer` for **each** metadata key and value and for the validity bitmap. Keep their backing storage stable until return.
+
+```js
+const { lc } = require('licanius');
+const plan = lc.object({ x: lc.arrowJson(lc.string()).dictionary('int8') }).compile();
+const metadata = [[Buffer.from('ARROW:extension:name'), Buffer.from('arrow.json')]];
+const schema = { fields: [{ name: 'x', format: 'c', dictionary: { format: 'u', metadata } }] };
+const dictionary = { length: 2, buffers: [Int32Array.of(0, 4, 8), Buffer.from('null[1,]')] };
+const columns = [{ length: 3, buffers: [Int8Array.of(0, 1, 1)], dictionary }];
+const check = plan.checkSchemaBuffers(schema);
+console.log(check.status, check.stage, check.rowsExamined); // valid metadata 0n
+check.raiseForErrors();
+const batches = [{ length: 3, columns }];
+const result = plan.validateBuffers({ schema, batches });
+console.log(result.errorCount); // 2n
+```
+
+The extension marker in this example belongs to the dictionary values. IPC cannot preserve that placement, so `checkSupport('ipc')` reports `ambiguous_extension_placement` for this plan. The three data views occupy 3 + 12 + 8 = 23 bytes. Setting `maxIpcBytes: 22` or `maxBatches: 0` throws `limit_exceeded` before scanning.
+
+Allow up to 4,096 field nodes, including dictionary values, and depth 32 for field and array trees. Lengths, offsets and validity offsets must be integers from 0 through 2,147,483,647. `maxIpcBytes` bounds the sum of array view byte lengths. Count each occurrence, including repeated views of the same backing storage and dictionaries in each batch. `borrowedBufferBytes` records that input span. `copiedBufferBytes` records copies into aligned native storage. The reader reserves descriptor and per-batch copy space under `memoryBudgetBytes`. For a supported plan, `estimateWorkspace('buffers')` returns `estimate: 'unknown'` and `requiredBytes: null` because the cost depends on the descriptors and views. Neither the direct table route nor the buffer route serializes IPC.
+
+| Invalid input | Exception | Code |
+|---|---|---|
+| Negative length, malformed descriptor, shared data view or invalid physical contents | `ArrowInputError` | `invalid_buffers` |
+| Resizable backing on a data view, or shared, resizable or detached backing on metadata bytes | `UnsupportedInputError` | `unsupported_backing` |
+| Metadata key or value supplied as a string or non-byte typed array | `UnsupportedInputError` | `unsupported_input` |
+
+The reader checks offsets and present text, including unused dictionary entries. It clears unspecified null-slot payloads in the private copy and leaves the original views unchanged.
+
 ## Trusted records
 
 Only `validateRecord` and `validateRecords` take `trusted: true`. Reserve it for stable objects and arrays you control throughout the entire tree. Use plain data with no hidden properties, symbols, accessors or proxies. Direct reads may run getters or proxy traps. Keep the default descriptor checks for external objects.
@@ -114,7 +155,7 @@ Trusted mode preserves strict value rules, extra-field detection and diagnostic 
 
 | `status` | `valid` | `stage` | `errorCount` | Action |
 |---|---|---|---|---|
-| `valid` | `true` | `metadata` | `0n` | `checkSchemaIpc` matched the schema and examined zero rows. Run `validateIpc` on the stream to check the data. |
+| `valid` | `true` | `metadata` | `0n` | Zero rows examined. Follow `checkSchemaIpc(input)` with `validateIpc(input)` or `checkSchemaBuffers(schema)` with `validateBuffers({schema, batches})`. |
 | `valid` | `true` | `data` | `0n` | Accept the batch. |
 | `invalid` | `false` | `metadata` or `data` | Exact BigInt | Check schema or findings. Metadata mismatches examine zero rows. |
 | `unsupported` | `false` | `null` | `null` | Inspect `unsupported.adapter`, `feature` and `path`. Choose a compatible route. No rows were scanned. |
@@ -137,8 +178,8 @@ Invalid declarations or options, malformed input encountered during a scan and e
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
 | JSON only | `maxJsonBytes: 536870912` |
-| Strict Arrow validation | [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits) defaults to 16,777,216 for the seven collection or union layouts added in 0.18 and new encoded plans containing lists, maps or unions. Repeated items count on every row. |
-| IPC and table | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
+| Strict Arrow validation | [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits) defaults to 16,777,216 for the seven collection or union layouts added in 0.18 and new encoded plans containing lists, maps or unions. In 0.20 any selected extension activates the same limit across all fields and batches. Include sibling lists, repeated references and both data items and dimensions of variable tensors. |
+| IPC, table and buffers (0.20) | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
 | Compilation and loading, inside `limits` | `maxArtifactBytes: 2097152`, `maxDepth: 128`, `maxFields: 4096`, `maxMetadataBytes: 8388608`, `maxWorkspaceBytes: 268435456` |
 
 Numeric options use nonnegative safe integers within the native range. Unknown options throw. Set `maxErrors: 0` for counts only. `managedBytes` covers managed scratch and bounded diagnostic work. Account separately for caller data, JavaScript allocations, returned objects, serialization and copying. Arrow reports expose `encodedIpcBytes`, `copiedIpcBytes`, `alignmentCopyUpperBoundBytes` and `decoderPeakUpperBoundBytes`. A private IPC message body copy for masked text or dictionary views counts toward the managed budget and decoder peak estimate. These figures do not measure process RSS.
@@ -149,13 +190,13 @@ Use `lc.largeList(item)`, `lc.fixedSizeList(item, width)`, `lc.listView(item)`, 
 
 Pass ordered triples to `lc.sparseUnion` or `lc.denseUnion`. For example, `lc.denseUnion([[7, 'qty', lc.int32()], [2, 'label', lc.string()]])` infers values with correlated `typeId`, `name` and `value` properties. Apply `.nullable()` to the union to accept null selections.
 
-Use `checkSchemaIpc` or `validateIpc` for all seven layouts. `validateTable` supports the five non-view layouts with Arrow JS 21.2.0. Both validation routes accept [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits). These declarations support strict validation only. A nullable or direct Null map key is invalid. See [map uniqueness workspace](guide/RESOURCES.md#map-uniqueness) and [dense offset ordering](guide/MIGRATIONS.md#upgrade-to-018).
+Use `checkSchemaIpc` or `validateIpc` for all seven layouts. In 0.20, `checkSchemaBuffers` and `validateBuffers` also support all seven. `validateTable` supports the five non-view layouts with Arrow JS 21.2.0. All three validation routes accept [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits). These declarations support strict validation only. A nullable or direct Null map key is invalid. See [map uniqueness workspace](guide/RESOURCES.md#map-uniqueness) and [dense offset ordering](guide/MIGRATIONS.md#upgrade-to-018).
 
 ### Estimate before reading
 
-Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC only). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
+Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'` or `'check_schema'` (IPC or buffers). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
 
-Pass a route (`record`, `records`, `columns`, `json`, `ipc` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
+Pass a route (`record`, `records`, `columns`, `json`, `ipc`, `buffers` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables, buffers and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
 
 The output ceiling is separate from managed scratch. For Arrow it covers the returned IPC encoding including framing. Successful IPC normalization snapshots the input twice, including a second pass to materialize output. Check `copiedIpcBytes` and `report.execution` for copy volume, requested and effective workers and SIMD backends. [Output accounting](phases/0.16.md#sessions-and-limits)
 

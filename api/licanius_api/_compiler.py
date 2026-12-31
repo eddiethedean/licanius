@@ -9,6 +9,7 @@ from datetime import date
 from typing import Annotated, Any, ClassVar, TypeGuard, cast, get_args, get_origin
 
 from . import _collections as layouts
+from ._extensions import Extension
 
 if typing.TYPE_CHECKING:
     from ._compiled import _WireFields
@@ -119,7 +120,7 @@ def _bound_items(
             raise SchemaError("FixedSizeList must annotate a list")
         elif type(item) is layouts.MapOptions and get_origin(annotation) is not layouts.Map:
             raise SchemaError("MapOptions must annotate an Arrow map")
-        elif type(item) not in (FixedSizeBinary, Component, *layouts.PARAMETERS) and not is_marker(item) and type(item) is not EncodingChain and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) not in (Extension, FixedSizeBinary, Component, *layouts.PARAMETERS) and not is_marker(item) and type(item) is not EncodingChain and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -376,7 +377,7 @@ def compile_model(
 
 
 def composed_storage(primitive: object, metadata: list[object]) -> bool:
-    return any(type(m) is EncodingChain for m in metadata) or (
+    return any(type(m) in (EncodingChain, Extension) for m in metadata) or (
         any(_is_arrow_storage(m) for m in metadata)
         and primitive not in (int, float, bool, Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64,
                               Float32, Float64, Bool)
@@ -576,6 +577,44 @@ class _NestedCompiler:
     ) -> NullableNode:
         origin = get_origin(primitive)
         args = get_args(primitive)
+        extensions = [m for m in metadata if isinstance(m, Extension)]
+        if extensions:
+            import json
+            if len(extensions) != 1:
+                raise SchemaError("nested extensions require distinct fields")
+            ext = extensions[0]
+            self.encoded = True
+            self._charge_node(parent_depth, count=1)
+            inner_rules = []
+            outer = []
+            equal = None
+            storage_index = ext.storage_index(metadata)
+            for i, m in enumerate(metadata):
+                if m is ext:
+                    continue
+                if (_is_arrow_storage(m) or isinstance(m, EncodingChain)) and i != storage_index:
+                    outer.append(m)
+                elif isinstance(m, Eq) and ext.name == "arrow.bool8" and type(m.value) is bool and equal is None:
+                    equal = m.value
+                elif i == storage_index or type(m) in (Nullable, FixedSizeBinary, *layouts.PARAMETERS) or is_marker(m):
+                    inner_rules.append(m)
+                else:
+                    raise SchemaError("invalid extension rule")
+            if len(outer) > 1:
+                raise SchemaError("expected one outer encoding")
+            enc = outer[0] if outer else None
+            layers = enc.layers if isinstance(enc, EncodingChain) else (() if enc is None else (enc,))
+            self._charge_node(parent_depth, count=len(layers))
+            encoded = tuple(_arrow_storage("nested", [layer]) for layer in layers)
+            inner = self.annotation_node(primitive, nullable, inner_rules, parent_depth)
+            if len(inner) == 4:
+                encoded += inner[3]
+            if len(encoded) > 32:
+                raise SchemaError("too many encoding layers")
+            parameters = dict(ext.parameters)
+            info = (ext.name, json.dumps(parameters, ensure_ascii=False), len(layers),
+                    parameters.get("uniform_shape", ()), equal)
+            return ("nullable", nullable, inner[2], encoded or None, info)
         storage = [m for m in metadata if _is_arrow_storage(m) or isinstance(m, EncodingChain)]
         if storage:
             if len(storage) != 1:
@@ -638,7 +677,7 @@ class _NestedCompiler:
                 options = typing.cast(layouts.MapOptions, params[0]) if params else layouts.MapOptions()
                 if optional or key_type is t.Null:
                     raise SchemaError("map keys must be non-nullable and cannot use Null")
-                if options.unique_keys and (any(isinstance(r, FixedSizeBinary) for r in key_rules) or key_type not in (
+                if options.unique_keys and (any(isinstance(r, (FixedSizeBinary, Extension)) for r in key_rules) or key_type not in (
                     int, str, bytes, t.Int8, t.Int16, t.Int32, t.Int64, t.UInt8, t.UInt16, t.UInt32, t.UInt64,
                     t.Binary, t.LargeBinary, t.Utf8, t.LargeUtf8,
                 )):

@@ -4,9 +4,12 @@
 <a name="start-with-licanius-0160"></a>
 <a name="start-with-licanius-0170"></a>
 <a name="start-with-licanius-0180"></a>
-# Start with Licanius 0.19.0
+<a name="start-with-licanius-0190"></a>
+# Start with Licanius 0.20.0
 
-See the [0.19.0 installation instructions](../releases/0.19.0.md#install).
+See the [0.20.0 installation instructions](../releases/0.20.0.md#install).
+
+For tagged Arrow fields, try the [Python extension example](ARROW.md#canonical-extensions) or [Node buffer example](../NODE_API.md#direct-buffers-020).
 
 ## JavaScript and TypeScript
 

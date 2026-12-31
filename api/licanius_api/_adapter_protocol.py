@@ -38,6 +38,7 @@ StructNode: TypeAlias = tuple[Literal["struct"], tuple[tuple[str, "NullableNode"
 NullableNode: TypeAlias = (
     tuple[Literal["nullable"], bool, ScalarNode | ListNode | StructNode]
     | tuple[Literal["nullable"], bool, ScalarNode | ListNode | StructNode, tuple[StorageDeclaration, ...]]
+    | tuple[Literal["nullable"], bool, ScalarNode | ListNode | StructNode, tuple[StorageDeclaration, ...] | None, tuple[str, str, int, tuple[int | None, ...], bool | None]]
 )
 JsonBinding: TypeAlias = tuple[
     bool, tuple[tuple[tuple[str, ...], str | None], ...], tuple[tuple[str, bool], ...]

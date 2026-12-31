@@ -2,6 +2,8 @@
 
 Compare caller-to-report time for the input you already have. The [0.18.0 collection measurements](releases/0.18.0.md#local-measurements) cover overlapping ListView ranges, map uniqueness, unions and inherited validation routes. The [0.17.0 candidate measurements](releases/0.17.0.md#local-measurements) cover Arrow views, offset controls, ignored columns and typed output. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
 
+For encoded Arrow data, see the [0.19.0 results](releases/0.19.0.md) and the [0.20 development measurements](phases/0.20.md#local-verification). The latter use `e6ee7c44` on macOS ARM64 and include the [workload definitions](phases/0.20.md#json-and-dictionary-controls), [tensor sizing](phases/0.20.md#tensor-benchmark-limits) and [raw samples](phases/fixtures/0.20-local.json). Compare managed workspace, bytes copied, producer storage and sampled RSS separately. Release measurements are pending.
+
 ## Node.js records and JSON
 
 These local measurements used an Apple M4 Pro, macOS ARM64 and Node 26.7.0. Each number is a median of process medians in milliseconds, including report extraction at a cap of 100. Lower is faster. The results describe the indicated builds and workloads.

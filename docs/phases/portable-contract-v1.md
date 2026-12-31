@@ -16,6 +16,7 @@ their array order. Optional members below may be omitted.
 
 | Object | Required members after `kind` | Optional members |
 |---|---|---|
+| `extension` (0.20) | `name`, `parameters` and `storage` containing `type` and `rules` | None |
 | `struct` | `extra`, `fields`, `excluded` | Nested structures may carry `family` or `typed_dict` |
 | `list` | `item`, containing a type, nullability and rules | None |
 | `largelist`, `listview`, `largelistview` (0.18) | `item` as for List | None |
@@ -38,6 +39,8 @@ An excluded field also gives its original zero-based `position` and its
 the struct's extra policy.
 
 The five [0.17 declarations](0.17.md#proposed-declarations-and-scope) require the Arrow family. A 0.16 reader rejects these tags when loading the contract. Selecting a text view as a conversion source leaves the exported target contract unchanged.
+
+The [seven canonical Arrow extensions](0.20.md#declarations-and-exchange) require the Arrow family. Keep field nullability, logical rules and outer encodings on the containing field or item. Only Opaque permits an encoding directly inside `storage.rules`. Store tensor dimensions as tagged `i64` values. Omit identity permutations and all-null uniform shapes. On generated variable tensor and timestamp storage fields, infer `family` from the field type and its encoding. For example, export `"family":"arrow"` on `shape` and on encoded `offset_minutes`. Omit redundant family labels on a plain `offset_minutes`. Reject incompatible declarations. See the [canonical Frame example](0.20.md#canonical-frame-contract).
 
 ## Literal objects
 

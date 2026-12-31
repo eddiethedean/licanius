@@ -229,6 +229,10 @@ function createBuilders({ bytes, LicaniusError, compile }) {
       const { kind, rules, nullable } = child;
       let type = { kind, ...child.parameters };
       if (child.arrow) arrow = true;
+      if (kind === 'extension') {
+        const storage = field(child.storage, depth);
+        type.storage = { type: storage.type, rules: storage.rules };
+      }
       if (kind === 'struct') type = structure(child.fields, depth + 1, 'forbid');
       if (child.item) type.item = field(child.item, depth + 1);
       if (kind === 'map') {
@@ -286,7 +290,10 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     const string = kind === 'utf8' || kind === 'largeutf8' || kind === 'utf8view';
     const binary = ['binary', 'largebinary', 'binaryview', 'fixedsizebinary'].includes(kind);
     const collection = !!state.item || kind === 'map';
-    const scalar = !collection && !state.variants && kind !== 'struct' && kind !== 'null';
+    if (kind === 'extension' && state.parameters.name === 'arrow.bool8') {
+      schema.eq = value => add({ kind: 'eq', value: literal('bool', value) });
+    }
+    const scalar = kind !== 'extension' && !collection && !state.variants && kind !== 'struct' && kind !== 'null';
     if (kind === 'struct' && !nullable && alias === null && !state.excluded && !state.format) {
       let cached;
       const encodeRoot = (...args) => encode(state, ...args);
@@ -294,7 +301,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         if (options !== undefined) return compile(encodeRoot, options);
         return cached ??= compile(encodeRoot);
       };
-      for (const key of ['normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
+      for (const key of ['validateBuffers', 'checkSchemaBuffers', 'normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
         schema[key] = (...args) => schema.compile()[key](...args);
       }
       schema.validateIpc = (input, options) => schema.compile().validateIpc(input, options);
@@ -368,7 +375,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     // JavaScript normally discards surplus arguments. Reject them on
     // schema methods so an unsupported constraint cannot vanish silently.
     for (const [key, method] of Object.entries(schema)) {
-      if (!['checkSchemaIpc', 'readRecords', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
+      if (!['checkSchemaBuffers', 'checkSchemaIpc', 'readRecords', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
     }
     nodes.set(schema, state);
     return Object.freeze(schema);
@@ -423,7 +430,73 @@ function createBuilders({ bytes, LicaniusError, compile }) {
   lc.largeString = () => build({ kind: 'largeutf8', arrow: true });
   lc.binary = () => build({ kind: 'binary' });
   lc.largeBinary = () => build({ kind: 'largebinary', arrow: true });
+  function options(source, keys) {
+    if (!source || typeof source !== 'object' || types.isProxy(source)
+      || ![null, Object.prototype].includes(Object.getPrototypeOf(source))) invalid('Invalid extension options');
+    const out = Object.create(null);
+    for (const key of Reflect.ownKeys(source)) {
+      if (!keys.includes(key)) invalid('Unknown extension option');
+      out[key] = read(source, key);
+    }
+    return out;
+  }
+
+  function extension(name, storage, parameters = {}) {
+    const child = itemNode(storage);
+    if (child.nullable || child.kind === 'extension' || child.rules.length > 1
+      || child.rules.some(rule => name !== 'arrow.opaque' ||
+        !['dictionary', 'run_end', 'encoding_chain'].includes(rule.kind))) invalid('Invalid extension storage');
+    return build({ kind: 'extension', storage: child, arrow: true, parameters: { name, parameters },
+      ruleBytes: Buffer.byteLength(JSON.stringify(parameters)) });
+  }
+
+  lc.arrowJson = storage => {
+    if (!['utf8', 'largeutf8', 'utf8view'].includes(node(storage).kind)) invalid('Expected UTF-8 storage');
+    return extension('arrow.json', storage);
+  };
+  lc.bool8 = () => extension('arrow.bool8', lc.int8());
+  lc.arrowUuid = () => extension('arrow.uuid', lc.fixedSizeBinary(16));
+  lc.opaque = (storage, config) => {
+    const o = options(config, ['vendorName', 'typeName']);
+    return extension('arrow.opaque', storage, { vendor_name: text(o.vendorName), type_name: text(o.typeName) });
+  };
+
+  function dimension(n) {
+    if (n > 0x7fffffff) invalid('Tensor dimension out of range');
+    return integer(n);
+  }
+
+  function tensor(item, config, fixed) {
+    const o = options(config, ['dimNames', 'permutation', ...(fixed ? ['shape'] : ['rank', 'uniformShape'])]);
+    const p = {};
+    if (fixed) p.shape = sequence(o.shape, 4096, dimension);
+    const rank = fixed ? p.shape.length : o.rank;
+    dimension(rank);
+    if (!rank) invalid('Expected a positive tensor rank');
+    if ('dimNames' in o) p.dim_names = sequence(o.dimNames, rank, text);
+    if ('permutation' in o) p.permutation = sequence(o.permutation, rank, dimension);
+    if ('uniformShape' in o) p.uniform_shape = sequence(o.uniformShape, rank, n => n === null ? null : dimension(n));
+    for (const values of Object.values(p)) if (values.length !== rank) invalid('Invalid tensor rank');
+    if (fixed) {
+      const width = p.shape.some(n => n.value === '0') ? 0 : p.shape.reduce((a, n) => a * Number(n.value), 1);
+      return extension('arrow.fixed_shape_tensor', lc.fixedSizeList(item, width), p);
+    }
+    return extension('arrow.variable_shape_tensor', object({ data: list(item), shape: lc.fixedSizeList(lc.int32(), rank) }), p);
+  }
+  lc.fixedShapeTensor = (item, config) => tensor(item, config, true);
+  lc.variableShapeTensor = (item, config) => tensor(item, config, false);
   for (const [key, factory] of Object.entries(lc)) lc[key] = checked(factory);
+  lc.timestampWithOffset = (...args) => {
+    if (!args.length || args.length > 2 || !['s', 'ms', 'us', 'ns'].includes(args[0])) invalid('Invalid timestamp unit');
+    const o = options(args.length === 2 ? args[1] : {}, ['offsetStorage']);
+    let offset = lc.int16();
+    if ('offsetStorage' in o) {
+      const [kind, width] = sequence(o.offsetStorage, 2, text);
+      if (!['dictionary', 'run_end'].includes(kind)) invalid('Invalid offset storage');
+      offset = kind === 'dictionary' ? offset.dictionary(width) : offset.runEnd(width);
+    }
+    return extension('arrow.timestamp_with_offset', object({ timestamp: lc.timestamp(args[0], 'UTC'), offset_minutes: offset }));
+  };
   lc.map = map;
   return Object.freeze(lc);
 }

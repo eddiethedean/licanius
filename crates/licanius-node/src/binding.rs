@@ -19,6 +19,7 @@ use crate::{
 };
 
 pub struct Binding<'a> {
+    metadata: std::cell::RefCell<licanius_core::extensions::MetadataBudget>,
     contract: &'a Contract,
     source: &'a [Arc<Field>],
     expected: Arc<Schema>,
@@ -35,6 +36,7 @@ impl<'a> Binding<'a> {
             |tree| tree.arrow_import_schema(),
         );
         let mut binding = Self {
+            metadata: Default::default(),
             contract,
             source,
             expected,
@@ -101,6 +103,7 @@ impl<'a> Binding<'a> {
                 .and_then(|n| n.checked_add(plan.required_bytes))
                 .ok_or(CoreError::WorkspaceOverflow)?;
             reserve(required, options.memory_budget)?;
+            self.metadata.replace(Default::default());
             Ok(compare_field_layouts(
                 self,
                 self.kept.len(),
@@ -264,6 +267,9 @@ impl<'a> SchemaFields<'a> for Binding<'a> {
                 Node::Struct { fields, .. } => Some(fields[index].node.as_ref()),
                 _ => None,
             });
+        if !extension_match(&self.metadata.borrow(), self.expected.field(index), field)? {
+            return Ok(false);
+        }
         Ok(matches(
             self.expected.field(index),
             field,
@@ -288,10 +294,65 @@ fn describe(field: &Field) -> BoundedText<128> {
     BoundedText::from_display(field.data_type())
 }
 
-fn matches(expected: &Field, actual: &Field, node: Option<&Node>, names: &[String]) -> bool {
-    if actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY) {
-        return false;
+fn extension_match(
+    budget: &licanius_core::extensions::MetadataBudget,
+    expected: &Field,
+    actual: &Field,
+) -> std::result::Result<bool, CoreError> {
+    use licanius_core::extensions::{PAYLOAD, dictionary_value, level, timestamp};
+    let at_level = level(actual) == 0;
+    let get = |key: &str| {
+        let text = actual.metadata().get(key).filter(|_| at_level)?;
+        let invalid = if key == PAYLOAD {
+            crate::buffers::INVALID_PAYLOAD
+        } else {
+            crate::buffers::INVALID_NAME
+        };
+        Some(if actual.metadata().contains_key(invalid) {
+            &[0xff][..]
+        } else {
+            text.as_bytes()
+        })
+    };
+    // A readable mismatch must not mask invalid or over-budget sibling metadata.
+    let mut matched = budget.matches(expected, get(EXTENSION_TYPE_NAME_KEY), get(PAYLOAD))?;
+    match (expected.data_type(), actual.data_type()) {
+        (DataType::Dictionary(_, e), DataType::Dictionary(_, a)) => {
+            matched &= extension_match(
+                budget,
+                &dictionary_value(expected, e),
+                &dictionary_value(actual, a),
+            )?;
+        }
+        (DataType::Struct(e), DataType::Struct(a)) => {
+            for (e, a) in e.iter().zip(a) {
+                matched &= !timestamp(expected) || !a.is_nullable();
+                matched &= extension_match(budget, e, a)?;
+            }
+        }
+        (DataType::Union(e, _), DataType::Union(a, _)) => {
+            for ((_, e), (_, a)) in e.iter().zip(a.iter()) {
+                matched &= extension_match(budget, e, a)?;
+            }
+        }
+        (DataType::RunEndEncoded(e, v), DataType::RunEndEncoded(a, w)) => {
+            matched &= extension_match(budget, e, a)?;
+            matched &= extension_match(budget, v, w)?;
+        }
+        (DataType::List(e), DataType::List(a))
+        | (DataType::LargeList(e), DataType::LargeList(a))
+        | (DataType::ListView(e), DataType::ListView(a))
+        | (DataType::LargeListView(e), DataType::LargeListView(a))
+        | (DataType::Map(e, _), DataType::Map(a, _))
+        | (DataType::FixedSizeList(e, _), DataType::FixedSizeList(a, _)) => {
+            matched &= extension_match(budget, e, a)?;
+        }
+        _ => {}
     }
+    Ok(matched)
+}
+
+fn matches(expected: &Field, actual: &Field, node: Option<&Node>, names: &[String]) -> bool {
     if let Some(format) = expected.metadata().get(FORMAT_METADATA) {
         return actual.metadata().get(FORMAT_METADATA) == Some(format)
             && expected.data_type() == actual.data_type();

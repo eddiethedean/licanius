@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.19.0 to 0.20.0 | [Check extension placement and storage](#upgrade-to-020). |
 | 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
 | 0.16.0 to 0.17.0 | [Check ignored Arrow columns and contract compatibility](#upgrade-to-017). |
@@ -24,6 +25,16 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+<a name="prepare-for-020"></a>
+## Upgrade to 0.20
+
+Upgrade both sides of [contract exchange](CONTRACTS.md) to at least 0.20.0 before sending the new `extension` type. The v1 envelope stays the same. Published 0.19 readers reject the new type. Existing plain declarations still reject tagged fields, even when storage types match.
+
+1. Match the producer’s field name, [extension declaration](ARROW.md#canonical-extensions), storage and encoding order. Keep JSON text as text and UUIDs as 16 bytes. These declarations support strict Arrow checks only.
+2. Check the [0.20 transport matrix](../releases/0.20.0.md#layout-support) before acquiring input. Supply [Node buffer descriptors](../NODE_API.md#direct-buffers-020) when a dictionary and extension share a field. IPC cannot carry their relative placement. For adjacent dictionaries without that ambiguity, use a compatible JS table or buffer descriptors.
+3. Handle `invalid_json` and `invalid_tensor_shape` as data findings. A malformed parameter object or exhausted parser limit aborts the call. Allow for the parser reservation even on small inputs. Plans with JSON, Opaque or either tensor type reserve 7,405,568 bytes of managed workspace for metadata and parsing, plus scan and report space. Check the [measured examples](../phases/0.20.md#local-verification) if you set a budget below the 64 MiB default.
+4. Size [logical visits](RESOURCES.md#logical-visits) across every selected field and batch. Any extension, even Bool8, activates the 16,777,216 default for sibling lists too. Include variable tensor data items and dimensions. Set `max_logical_visits` or `maxLogicalVisits` explicitly when needed. A larger workspace cannot raise the visit limit.
 
 ## Upgrade to 0.19
 

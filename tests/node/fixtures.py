@@ -21,6 +21,62 @@ import pyarrow as pa
 ARCHIVE_SHA256 = "81f986056717a12538c2bf3b45f5db3af46c92577ae2c6b6f9c039e7e4cf8463"
 
 
+def phase20(target: Path) -> None:
+    """Use plain physical arrays and raw Arrow 26.0.1 markers."""
+    expected = Path(__file__).resolve().parents[2] / "docs/phases/fixtures/0.20.0-frame.contract.json"
+    (target / "phase20-frame.json").write_bytes(expected.read_bytes())
+
+    def write(label, name, physical, values, payload=b"", column="x"):
+        schema = pa.schema([pa.field(column, physical, metadata={
+            b"ARROW:extension:name": b"arrow." + name.encode(),
+            b"ARROW:extension:metadata": payload,
+        })])
+        batch = pa.record_batch([pa.array(values, physical)], schema=schema)
+        with pa.ipc.new_stream(str(target / f"phase20-{label}.arrow"), schema) as writer:
+            split = 128 if name == "bool8" else 1
+            writer.write_batch(batch.slice(0, split))
+            writer.write_batch(batch.slice(split, 0))
+            writer.write_batch(batch.slice(split))
+
+    storage = pa.struct([("data", pa.list_(pa.int32())), ("shape", pa.list_(pa.int32(), 2))])
+    for label, n, width in [("pass", 4, 2), ("short", 3, 2), ("null", 4, None)]:
+        images = [([1, 2, 3, 4], [2, 2])] * 3
+        images[1] = (list(range(n)), [2, width])
+        write(label, "variable_shape_tensor", storage, images, b'{"uniform_shape":[2,null]}', "image")
+    write("bool8", "bool8", pa.int8(), list(range(-128, 128)))
+    for label, ty in [("text", pa.string()), ("large", pa.large_string()), ("view", pa.string_view())]:
+        write(label, "json", ty, ["null", "[1,]", None, "1e400", '{"x":1,"x":2}', ""], b'{"future":true}')
+    write("duplicate", "json", pa.string(), [], b'{"a":0,"\\u0061":1}')
+    def child(name, payload):
+        return pa.field(name, pa.string(), metadata={
+            b"ARROW:extension:name": b"arrow.json",
+            b"ARROW:extension:metadata": payload,
+        })
+
+    def empty(label, fields):
+        with pa.ipc.new_stream(str(target / f"phase20-{label}.arrow"), pa.schema(fields)):
+            pass
+
+    empty("renamed-bytes", [child("x", b"{}".ljust(600000)), ("z", pa.int32())])
+    members = json.dumps(dict.fromkeys(range(2049))).encode()
+    empty("renamed-members", [child("x", members), ("z", pa.int32())])
+    for label, payload in [("valid", b"{}"), ("bad", b"{")]:
+        item = child("item", payload)
+        empty("width-" + label, [("x", pa.list_(item, 3))])
+        empty("mode-" + label, [("x", pa.sparse_union([item]))])
+
+    for label, payload in [("fit", b"{}".ljust(1048574)), ("over", b"{}".ljust(1048575)), ("bad", b"{")]:
+        pair = pa.struct([child("a", b"[]"), child("b", payload)])
+        empty("sibling-" + label, [("x", pair)])
+
+    write("opaque", "opaque", pa.binary(), [b"abc"], b'{"type_name":"t","vendor_name":"v","future":2}')
+    write("uuid", "uuid", pa.binary(16), [bytes(16), b"\xff" * 16])
+    write("fixed", "fixed_shape_tensor", pa.list_(pa.int32(), 6), [list(range(6))], b'{"shape":[2,3]}')
+    stamp = pa.struct([pa.field("timestamp", pa.timestamp("us", tz="UTC"), nullable=False),
+                       pa.field("offset_minutes", pa.int16(), nullable=False)])
+    write("stamp", "timestamp_with_offset", stamp, [(0, -32768), (0, 32767), (0, None)])
+
+
 def phase19(target: Path) -> None:
     # The replay environment uses the released 0.14 compiler. Verify these
     # frozen contract bytes separately with the candidate Python package.
@@ -733,5 +789,6 @@ if __name__ == "__main__":
     phase17(args.out)
     phase18(args.out)
     phase19(args.out)
+    phase20(args.out)
     loader_cases(args.out)
     guide_examples(args.out)

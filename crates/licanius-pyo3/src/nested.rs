@@ -70,14 +70,14 @@ impl DescriptorParser {
             .to_str()
             .map_err(|_| schema_error("invalid nested schema tag"))?;
         if tag == "nullable" {
-            if !allow_nullable || !matches!(tuple.len(), 3 | 4) {
+            if !allow_nullable || !matches!(tuple.len(), 3..=5) {
                 return Err(schema_error("invalid nested nullable wrapper"));
             }
             let nullable = tuple
                 .get_item(1)?
                 .extract::<bool>()
                 .map_err(|_| schema_error("invalid nested nullability flag"))?;
-            let storage = if tuple.len() == 4 {
+            let storage = if tuple.len() >= 4 && !tuple.get_item(3)?.is_none() {
                 let raw = tuple.get_item(3)?;
                 let layers = raw.cast_exact::<PyTuple>()?;
                 if !(1..=32).contains(&layers.len()) {
@@ -94,7 +94,24 @@ impl DescriptorParser {
                 descriptor_depth + 1 + storage.len(),
                 false,
             )?;
+            let extension = if tuple.len() == 5 {
+                let (name, parameters, placement, uniform, equal) = tuple.get_item(4)?.extract()?;
+                if placement > storage.len() {
+                    return Err(schema_error("invalid extension placement"));
+                }
+                self.charge(1)?;
+                Some(Box::new(licanius_engine::nested::Extension {
+                    name,
+                    parameters,
+                    placement,
+                    uniform,
+                    equal,
+                }))
+            } else {
+                None
+            };
             return Ok(Arc::new(Node::Nullable {
+                extension,
                 nullable,
                 inner,
                 storage: storage.into_boxed_slice(),

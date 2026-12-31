@@ -512,8 +512,8 @@ pub fn compare_field_layouts<'a>(
         issues,
     };
 
-    // Identical ordered names imply uniqueness and matching ranks. Type-only
-    // mismatches use the same linear, allocation-free path for name matching.
+    // Decide name binding before checking any types. A later name mismatch
+    // must not cause a selected field to consume metadata limits twice.
     let mut ordered = source_len == fields.expected_len();
     if ordered {
         for index in 0..source_len {
@@ -522,14 +522,14 @@ pub fn compare_field_layouts<'a>(
                 ordered = false;
                 break;
             }
-            diagnostics.check_type(fields, index, index, actual)?;
         }
     }
     let scratch_bytes = if ordered {
+        for index in 0..source_len {
+            diagnostics.check_type(fields, index, index, fields.source(index)?)?;
+        }
         0
     } else {
-        diagnostics.count = 0;
-        diagnostics.issues.clear();
         compare_schema_names(
             fields,
             source_len,

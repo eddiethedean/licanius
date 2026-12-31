@@ -82,6 +82,7 @@ class DiagnosticCode(StrEnum):
     INVALID_UUID = "invalid_uuid"
     PREDICATE_FAILED = "predicate_failed"
     PREDICATE_NULL = "predicate_null"
+    INVALID_TENSOR_SHAPE = "invalid_tensor_shape"
     DUPLICATE_KEY = "duplicate_key"
     DUPLICATE_FIELD = "duplicate_field"
     FORBIDDEN_NAME = "forbidden_name"
@@ -157,6 +158,7 @@ DIAGNOSTIC_BITS: Final[dict[tuple[DiagnosticCode, str], int]] = {
     (DiagnosticCode.PREDICATE_FAILED, "unbound"): 62,
     (DiagnosticCode.PREDICATE_NULL, "field"): 28,
     (DiagnosticCode.PREDICATE_NULL, "unbound"): 63,
+    (DiagnosticCode.INVALID_TENSOR_SHAPE, "field"): 38,
     (DiagnosticCode.DUPLICATE_KEY, "field"): 37,
     (DiagnosticCode.DUPLICATE_FIELD, "field"): 29,
     (DiagnosticCode.DUPLICATE_FIELD, "unbound"): 58,
@@ -210,6 +212,7 @@ DIAGNOSTIC_USES: Final[dict[tuple[DiagnosticCode, DiagnosticScope, str], tuple[s
     (DiagnosticCode.PREDICATE_FAILED, DiagnosticScope.ROW, "unbound"): ('Predicate failed.', None),
     (DiagnosticCode.PREDICATE_NULL, DiagnosticScope.ITEM, "field"): ('Predicate result is unknown.', None),
     (DiagnosticCode.PREDICATE_NULL, DiagnosticScope.ROW, "unbound"): ('Predicate result is unknown.', None),
+    (DiagnosticCode.INVALID_TENSOR_SHAPE, DiagnosticScope.FIELD, "field"): ('Tensor shape does not match the declared dimensions or data length.', None),
     (DiagnosticCode.DUPLICATE_KEY, DiagnosticScope.FIELD, "field"): ('Map key occurs more than once.', None),
     (DiagnosticCode.DUPLICATE_FIELD, DiagnosticScope.FIELD, "field"): ('More than one key identifies this field.', None),
     (DiagnosticCode.DUPLICATE_FIELD, DiagnosticScope.SCHEMA, "field"): ('More than one column identifies this field.', None),

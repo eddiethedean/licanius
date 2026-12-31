@@ -24,6 +24,12 @@ pub(crate) fn map_schema_error(
 
 pub(crate) fn map_core_error(py: Python<'_>, error: CoreError, budget: usize) -> PyErr {
     match error {
+        CoreError::Limit(name, limit) => {
+            let err = NativeLimitExceededError::new_err(error.to_string());
+            let _ = err.value(py).setattr("limit", limit);
+            let _ = err.value(py).setattr("limit_name", name);
+            err
+        }
         CoreError::CountOverflow(message) => NativeCountOverflowError::new_err(message),
         CoreError::InvalidOption(message) => NativeInvalidOptionError::new_err(message),
         CoreError::BatchSchema(message) => NativeUnsupportedInputError::new_err(message),

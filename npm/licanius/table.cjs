@@ -29,7 +29,7 @@ const viewOffset = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Ar
 const viewLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength').get;
 const align8 = (size) => Math.ceil(size / 8) * 8;
 
-function validateTable(table, options, bytes, ErrorType, validateIpc) {
+function validateTable(table, options, bytes, ErrorType, validateIpc, direct) {
   const arrow = arrowFor(table, ErrorType);
   const { Type, Precision, IntervalUnit, UnionMode } = arrow;
   const malformed = () => new ErrorType('invalid_table', 'Malformed Apache Arrow JS table', 'ArrowInputError');
@@ -42,6 +42,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   // is charged for its UTF-8 bytes, offset, length, padding and terminator.
   let budget = 264;
   const charge = value => {
+    if (direct) return;
     budget += value;
     if (!Number.isSafeInteger(budget) || budget > options.maxIpcBytes) throw exceeds('maxIpcBytes');
   };
@@ -82,7 +83,12 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       default: return true;
     }
   };
-  const sameMetadata = (a, b) => a === b || (a.size === b.size && [...a].every(([key, value]) => b.get(key) === value));
+  const sameMetadata = (a, b) => {
+    if (a === b) return true;
+    if (a.size !== b.size) return false;
+    for (const [key, value] of a) if (b.get(key) !== value) return false;
+    return true;
+  };
   const sameField = (a, b) => a === b || (a.name === b.name && a.nullable === b.nullable
     && sameMetadata(a.metadata, b.metadata) && sameType(a.type, b.type));
 
@@ -92,7 +98,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       if (typeof key !== 'string' || typeof value !== 'string'
         || !key.isWellFormed() || !value.isWellFormed()) throw malformed();
       if (schema && (key === 'ARROW:extension:name' || key === 'ARROW:extension:metadata')) throw unsupported();
-      charge(96 + align8(Buffer.byteLength(key) + 5) + align8(Buffer.byteLength(value) + 5));
+      if (!direct) charge(96 + align8(Buffer.byteLength(key) + 5) + align8(Buffer.byteLength(value) + 5));
     }
   };
   let fieldCount = 0;
@@ -104,7 +110,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     if (!known.has(type.typeId) && !metadataOnly.has(type.typeId)) throw unsupported();
     let readable = known.has(type.typeId);
     if (type.typeId === Type.Dictionary) {
-      if (type.indices?.typeId !== Type.Int || type.dictionary?.typeId === Type.Dictionary) throw malformed();
+      if (type.indices?.typeId !== Type.Int || (!direct && type.dictionary?.typeId === Type.Dictionary)) throw malformed();
       readable = inspectField(new arrow.Field('', type.dictionary, true), depth + 1);
     }
     if (type.typeId === Type.Timestamp && type.timezone != null) {
@@ -119,7 +125,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       if (type.precision !== Precision.HALF) throw unsupported();
     }
     charge(256 + align8(Buffer.byteLength(field.name) + 5));
-    metadata(field.metadata);
+    metadata(field.metadata, false);
     if ([Type.List, Type.LargeList, Type.FixedSizeList, Type.Map].includes(type.typeId)
       && type.children.length !== 1) throw malformed();
     if (type.typeId === Type.FixedSizeList && !boundedInteger(type.listSize)) throw malformed();
@@ -134,7 +140,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
   if (table.batches.length > options.maxBatches) throw exceeds('maxBatches');
   metadata(table.schema.metadata);
   const supported = table.schema.fields.map(field => inspectField(field, 1));
-  const projection = supported.includes(false)
+  const projection = !direct && supported.includes(false)
     ? supported.flatMap((keep, index) => keep ? [index] : []) : null;
   const schemaBudget = budget;
 
@@ -293,7 +299,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
       // Arrow JS can retain a zero-length Vector in place of its Data.
       const chunks = batch.numRows === 0 && child instanceof arrow.Vector ? child.data : [child];
       for (const data of chunks) {
-        inspectData(data, field.type, batch.numRows, supported[index]);
+        inspectData(data, field.type, batch.numRows, !direct && supported[index]);
         // Empty batches never reach the writer but can carry live dictionary values.
         if (batch.numRows === 0 && supported[index]) checkDiscarded(data);
       }
@@ -470,6 +476,7 @@ function validateTable(table, options, bytes, ErrorType, validateIpc) {
     return output;
   }
 
+  if (direct) return direct({ arrow, unsupported });
   if (!projection) return validateIpc(write(table.schema, true, budget));
 
   // Bind the original schema first, preserving column indices, aliases,

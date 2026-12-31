@@ -176,6 +176,13 @@ def required_navigation(version, benchmark):
         pages["docs/guide/NODE/"].add("encoded-lists")
         pages["docs/guide/SCHEMAS/"].add("arrow-storage")
         pages["docs/guide/INPUTS/"] = {"supported-inputs-and-types"}
+    if tuple(map(int, version.split("."))) >= (0, 20, 0):
+        pages["docs/releases/0.20.0/"] = {"install", "layout-support", "limitations", "publication"}
+        pages[QUICKSTART].add("start-with-licanius-0190")
+        pages["docs/guide/MIGRATIONS/"].update({"prepare-for-020", "upgrade-to-020"})
+        pages["docs/guide/ARROW/"].update({"canonical-extensions", "preflight-and-limits"})
+        pages["docs/NODE_API/"].update({"canonical-extensions-020", "direct-buffers-020"})
+        pages["docs/phases/0.20/"] = {"source-metadata-parser-limits", "local-verification"}
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)

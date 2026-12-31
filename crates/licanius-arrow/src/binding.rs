@@ -255,7 +255,7 @@ impl ArrowPlan {
             }
             None => None,
         };
-        arrow::estimate::metadata_fields(py, self.nested.is_some(), max_errors, selection.as_ref())
+        arrow::estimate::metadata_fields(py, self.nested.as_ref(), max_errors, selection.as_ref())
     }
 
     fn estimate_arrow_text(
