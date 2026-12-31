@@ -207,7 +207,7 @@ The [0.19 storage declaration](guide/ARROW.md#composed-storage) binds storage to
 
 ### Planned canonical Arrow extensions (0.20)
 
-The [seven proposed declarations](phases/0.20.md#declarations-and-exchange) preserve extension identity and exact storage in Arrow-family contracts. Inspect the reserved keys at their declared field. Compare decoded parameters so equivalent producer serializations match. Keep the plain record root and explicit rejection of unsupported operations before acquisition.
+The [seven proposed declarations](phases/0.20.md#declarations-and-exchange) preserve extension identity and exact storage in Arrow-family contracts. Inspect the reserved keys at their declared field. Compare decoded parameters so equivalent producer serializations match. Preserve [dictionary and extension placement](phases/0.20.md#dictionary-and-extension-placement) in the contract. Reject ambiguous plans on IPC and JS tables before acquisition and require a lossless public input on both bindings. Keep the plain record root and explicit rejection of unsupported operations before acquisition.
 
 Apply the [failure boundaries](phases/0.20.md#failure-boundaries) to schema checks and strict scans. For example, a different declared tensor height fails at metadata with zero rows. A row with too few elements for its own shape contributes a data finding at its logical path. Check physical integrity independently of reachability. Preserve repeated findings and visit charges through encodings. [Arrow JSON](phases/0.20.md#json-values) checks syntax without invoking a model decoder.
 
