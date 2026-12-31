@@ -97,7 +97,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f"{github}/releases/tag/v{release}" in publication
         for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
             assert f"https://pypi.org/project/{project}/{release}/#files" in publication
-        if release in {"0.17.0", "0.18.0", "0.19.0"}:
+        if release in {"0.17.0", "0.18.0", "0.19.0", "0.20.0"}:
             assert f"{github}/blob/main/docs/releases/{release}.md#publication" in publication
             for asset in ("manifest.json", "npm-manifest.json", "digests.sha256", "public-files.sha256"):
                 assert f"{github}/releases/download/v{release}/{asset}" in publication
@@ -460,7 +460,7 @@ def test_reference_documents_all_public_names_and_report_fields():
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
 
 
-@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0"])
+@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0"])
 def test_release_navigation(version):
     release = ROOT / f"docs/releases/{version}.md"
     assert "## Publication" in release.read_text(encoding="utf-8")

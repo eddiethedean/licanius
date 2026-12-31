@@ -146,10 +146,11 @@ See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, so
 | `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` | Decimal128 (p ≤ 38) or Decimal256 | Exact finite `decimal.Decimal` with exponent `-s` |
 | Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
 | `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
+| [Canonical extensions](ARROW.md#canonical-extensions) (0.20 development) | `lc.arrow.Uuid`, `Bool8`, `Json`, `Opaque`, `FixedShapeTensor`, `VariableShapeTensor` and `TimestampWithOffset` require matching markers and storage | Strict CPU Arrow checks only |
 
 For large, fixed-size or view lists, maps and unions, use the [exact Arrow declarations](../API.md#arrow-collections). These seven layouts support strict Arrow validation and schema checks only.
 
-The five Arrow-only types above support strict checks on top-level fields, struct children and standard list items. They cannot appear in normalized output. See [layout examples](ARROW.md#text-and-binary-columns) and [conversion from UTF-8 views](ARROW.md#explicit-arrow-text-conversion).
+The five Arrow-only layouts introduced in 0.17 support strict checks on top-level fields, struct children and standard list items. They cannot appear in normalized output. See [layout examples](ARROW.md#text-and-binary-columns) and [conversion from UTF-8 views](ARROW.md#explicit-arrow-text-conversion).
 
 Arrow-specific declarations need a model derived from `lc.arrow.Model`. Install the Arrow adapter to read Arrow inputs. The base installation can validate compatible logical values in Python records. The [direct adapter installation](INSTALL.md#use-a-direct-arrow-producer) also provides these declarations. Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 
@@ -232,7 +233,7 @@ Compilation raises `SchemaError` for empty representable intervals, an `Eq` that
 | `StartsWith(s)`, `EndsWith(s)`, `Contains(s)` | Case-sensitive literal matching |
 | `Pattern(expr)`, `Pattern(expr, mode="full")` | Rust regex search anywhere, or a match covering the whole string |
 | `OneOf(*values)`, `OneOf.from_enum(MyEnum)` | Exact membership of any supported scalar in a declared set |
-| `Email()`, `Url()`, `Uuid()` | Offline checks of the supported ASCII syntax |
+| `Email()`, `Url()`, `Uuid()` | Offline checks of the supported ASCII syntax. `Uuid()` checks text. [`lc.arrow.Uuid`](ARROW.md#canonical-extensions) requires a tagged 16-byte field. |
 
 The string `"é"` has one code point and two UTF-8 bytes. The visually similar `"e\u0301"` has two code points and three bytes. Licanius keeps both representations as supplied. `NonEmptyStr` accepts a string containing only spaces. Add `NotBlank()` to require a non-whitespace code point.
 

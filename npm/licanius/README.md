@@ -69,7 +69,7 @@ console.log(Order.validateIpc(output).valid); // true
 
 For a conversion check alone, use `Order.validateIpc(input, options)`. Without `coerce: true`, the integer schema reports a physical type mismatch. For [explicit conversion from an Arrow JS table](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/NODE/#arrow-tables-and-ipc), choose `Utf8` or `LargeUtf8` in `textSources` to match the offset width.
 
-Arrow JS tables and IPC both support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. The two view types `lc.binaryView()` and `lc.stringView()` require IPC. These five declarations support strict Arrow validation and schema checks only. Normalized output schemas cannot contain them. List views also require IPC.
+Arrow JS tables and IPC both support `lc.nullType()`, `lc.float16()` and `lc.fixedSizeBinary(width)`. Use IPC for `lc.binaryView()`, `lc.stringView()` and list views in 0.19. The 0.20 development build also supports all four view layouts through direct buffers. These layouts support strict Arrow validation and schema checks only. Normalized output schemas cannot contain them.
 
 ## Choose an input
 
@@ -79,10 +79,13 @@ Arrow JS tables and IPC both support `lc.nullType()`, `lc.float16()` and `lc.fix
 | `validateColumns` | Object of equally long arrays | Even ignored columns must match the length. |
 | `readRecords(source).validate()` | Synchronous iterable or factory | Use a factory for a fresh iterator on each pass. |
 | `validateJson` | A string or UTF-8 bytes containing one array of records | Integer tokens retain full precision. Binary accepts only null on a nullable field. Other tokens give `type_mismatch`. |
+| `checkSchemaIpc` | One Arrow IPC stream | Inspect the schema before `validateIpc`. |
+| `checkSchemaBuffers` (0.20 development) | Independent field descriptors | Inspect the schema before `validateBuffers`. |
+| `validateBuffers` (0.20 development) | `{schema, batches}` with fixed CPU views | Preserve dictionary value metadata without the Arrow JS peer. |
 | `validateIpc` | One Arrow IPC stream | Use this for views, exact decimals, temporal and encoded layouts. |
 | `validateTable` | An Apache Arrow JS table | Use IPC for layouts outside the [table matrix](https://licanius.readthedocs.io/en/v0.19.0/docs/NODE_API/#arrow). |
 
-Accept a batch when `report.status === 'valid'` and `report.stage === 'data'`. A valid scan has `errorCount === 0n`. A successful `checkSchemaIpc` call reports `'metadata'` and examines zero rows. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
+Accept a batch when `report.status === 'valid'` and `report.stage === 'data'`. A valid scan has `errorCount === 0n`. A successful `checkSchemaIpc` or `checkSchemaBuffers` call reports `'metadata'` and examines zero rows. An invalid report contains an exact count and capped findings. Unsupported requests have null count and stage. Call `checkSupport('records')` before opening a source. Ordered dataset rules require strict Arrow. A supported JSON plan parses the document even with binary fields, so malformed input throws `invalid_json`.
 
 Use the matching `normalizeRecord`, `normalizeRecords`, `normalizeColumns`, `normalizeJson`, `normalizeIpc` or `normalizeTable` method for output. An invalid or unsupported report comes with null output. For `extra_field`, read the unexpected key from `sourceName`. The path identifies its parent.
 
@@ -183,7 +186,7 @@ const report = contract.validateIpc(readFileSync('invalid.arrow'), { maxErrors: 
 console.log(report.status, report.errorCount, report.errors);
 ```
 
-Use `contract.validateTable(table)` for an existing Apache Arrow JS table. Both methods are synchronous. Call them in a Node worker thread when validation needs to run off the calling thread. An IPC source must be a fixed, unshared `Uint8Array` or `Buffer` containing one little-endian uncompressed V5 IPC stream with an explicit end marker. The table route checks the layouts and serializes to IPC. The addon snapshots the exact input view.
+Use `contract.validateTable(table)` for an existing Apache Arrow JS table. Both methods are synchronous. Call them in a Node worker thread when validation needs to run off the calling thread. An IPC source must be a fixed, unshared `Uint8Array` or `Buffer` containing one little-endian uncompressed V5 IPC stream with an explicit end marker. Most tables serialize to IPC after layout checks. The addon snapshots the exact IPC input view. In the 0.20 development build, eligible tables with adjacent dictionaries use direct validation instead. Each dictionary vector must have one chunk. `copiedIpcBytes` is zero. `borrowedBufferBytes` counts every view occurrence and `copiedBufferBytes` counts aligned copies. IPC rejects adjacent dictionaries. For a dictionary and extension sharing a field, use `checkSchemaBuffers(schema)` and `validateBuffers({schema, batches})` to preserve placement.
 
 Arrow JS often dictionary-encodes strings in `tableFromArrays`. A dictionary or string view supplied for `lc.string()` produces a `physical_type` finding. To build a plain UTF-8 column, use `arrow.vectorFromArray(['a', 'b'], new arrow.Utf8())`. Readable extra columns produce `extra_field` by default. Compile with `{ extra: 'ignore' }` to skip field rules for extra columns. The reader still checks their storage. Malformed references can abort a scan.
 

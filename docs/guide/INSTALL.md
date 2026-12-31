@@ -2,6 +2,8 @@
 
 Check [0.19.0 publication status](../releases/0.19.0.md#publication). Keep all Licanius packages in an environment on the same version.
 
+The pins below install the published release. For `arrow.Json`, `lc.arrowJson` and `validateBuffers`, use matching [0.20 development builds](../releases/0.20.0.md#install).
+
 ## Node.js
 
 Use npm for JavaScript or TypeScript. See [tarball and binary verification](../releases/0.19.0.md#publication). Only the Arrow JS table route requires the optional peer.

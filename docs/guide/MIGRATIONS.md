@@ -28,11 +28,12 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Prepare for 0.20
 
-Upgrade both sides of [contract exchange](CONTRACTS.md) before sending the new `extension` type. The v1 envelope stays the same. Published 0.19 readers reject the new type. Existing plain declarations still reject tagged fields, even when storage types match.
+Upgrade both sides of [contract exchange](CONTRACTS.md) to at least 0.20.0 before sending the new `extension` type. The v1 envelope stays the same. Published 0.19 readers reject the new type. Existing plain declarations still reject tagged fields, even when storage types match.
 
 1. Match the producer’s field name, [extension declaration](ARROW.md#canonical-extensions), storage and encoding order. Keep JSON text as text and UUIDs as 16 bytes. These declarations support strict Arrow checks only.
-2. Check support for the actual transport before acquiring input. Supply [Node buffer descriptors](../NODE_API.md#direct-buffers-020) when a dictionary and extension share a field. IPC cannot carry their relative placement. For adjacent dictionaries without that ambiguity, use a compatible JS table or buffer descriptors.
+2. Check the [0.20 transport matrix](../releases/0.20.0.md#layout-support) before acquiring input. Supply [Node buffer descriptors](../NODE_API.md#direct-buffers-020) when a dictionary and extension share a field. IPC cannot carry their relative placement. For adjacent dictionaries without that ambiguity, use a compatible JS table or buffer descriptors.
 3. Handle `invalid_json` and `invalid_tensor_shape` as data findings. A malformed parameter object or exhausted parser limit aborts the call. Allow for the parser reservation even on small inputs. Plans with JSON, Opaque or either tensor type reserve 7,405,568 bytes of managed workspace for metadata and parsing, plus scan and report space. Check the [measured examples](../phases/0.20.md#local-verification) if you set a budget below the 64 MiB default.
+4. Size [logical visits](RESOURCES.md#logical-visits) across every selected field and batch. Any extension, even Bool8, activates the 16,777,216 default for sibling lists too. Include variable tensor data items and dimensions. Set `max_logical_visits` or `maxLogicalVisits` explicitly when needed. A larger workspace cannot raise the visit limit.
 
 ## Upgrade to 0.19
 

@@ -8,6 +8,9 @@
 
 See the [0.19.0 installation instructions](../releases/0.19.0.md#install).
 
+<a name="start-with-licanius-0200"></a>
+**Trying 0.20 features?** Follow the [development build instructions](../releases/0.20.0.md#install), then try the [Python extension example](ARROW.md#canonical-extensions) or [Node buffer example](../NODE_API.md#direct-buffers-020).
+
 ## JavaScript and TypeScript
 
 Start with [records](NODE.md#javascript), [TypeScript schemas](NODE.md#typescript), [columns and conversion](NODE.md#columns-and-conversion), [one-pass input](NODE.md#one-pass-records), [JSON](NODE.md#json) or [Arrow](NODE.md#arrow-tables-and-ipc). The [Node API](../NODE_API.md) validates strictly by default.

@@ -12,6 +12,8 @@
 
 Define a schema once and validate records, columns, UTF-8 JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
+**0.20 development preview** · The canonical Arrow extensions and Node buffer methods require a build from this checkout. The install commands below use the published release.
+
 **New in 0.19.0** · Validate [dictionary and run-end encoded Arrow data](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/ARROW/#composed-storage) in Python and Node.js. When two orders share a failing quantity, the report counts a failure on each row at the same item path.
 
 [Documentation](https://licanius.readthedocs.io/en/v0.19.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.19.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.19.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.19.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.19.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.19.0/docs/BENCHMARKS/)

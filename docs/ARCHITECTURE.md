@@ -49,7 +49,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 `npm/licanius` exposes ESM and CommonJS entry points. Builders snapshot field declarations, lower them to version 1 and cache the default plan. `crates/licanius-node` checks the artifact and resource limits, resolves bindings and compiles rules. Each Node environment owns its plans. This path does not import Python.
 
-- IPC validation snapshots the supplied byte view into native memory, decodes stream batches and runs the Rust Arrow plan. Table validation checks producer layouts and serializes to IPC first. Track encoding, copying and decoder allocations separately from managed scratch.
+- IPC validation snapshots the supplied byte view into native memory, decodes stream batches and runs the Rust Arrow plan. Most table scans check producer layouts and serialize to IPC first. In 0.20, [direct table validation](releases/0.20.0.md#layout-support) handles adjacent single-chunk dictionaries through the buffer reader. It reserves descriptor space and aligned copies per batch and reports zero IPC bytes. Track encoding, copying and decoder allocations separately from managed scratch.
 - Record validation checks descriptors by default. For [trusted records](NODE_API.md#trusted-records), eligible plans can generate JavaScript checks for the schema. The scanner can count failures after the detail cap and batch requests for native diagnostics. Unsupported optimizations use checked validation.
 - JSON validation reads UTF-8 bytes synchronously. Strings require a temporary encoding. The native parser checks decoded keys and numeric tokens before JavaScript number conversion.
 
