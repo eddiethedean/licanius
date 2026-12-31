@@ -232,3 +232,15 @@ for (const item of extensionItems) {
 }
 // @ts-expect-error JSON storage does not grant a uniqueness rule.
 lc.map(lc.arrowJson(lc.string()), lc.int32(), {uniqueKeys:true});
+
+const csvResult = sources.normalizeCsv(new Uint8Array(), { coerce: true });
+const csvId: bigint | undefined = csvResult.output?.[0]?.id;
+const csvCheck: Promise<licanius.ValidationReport> = sources.validateCsv({ path: 'orders.csv' });
+const csvStream = sources.openValidCsv(new Uint8Array());
+const skipped: bigint | null = csvStream.rowsSkipped;
+sources.estimateWorkspace('csv', { operation: 'filter', nullTokens: ['NA'] });
+// @ts-expect-error null tokens are a sequence of whole strings.
+sources.validateCsv(new Uint8Array(), { nullTokens: 'NA' });
+// @ts-expect-error bare strings are ambiguous.
+sources.validateCsv('orders.csv');
+void [csvId, csvCheck, skipped];

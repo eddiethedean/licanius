@@ -636,3 +636,9 @@ assert lc.records.read_one({
 ## Release scope
 
 Use the [input matrix](guide/INPUTS.md) for 0.20.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+
+## CSV in development for 0.21
+
+The candidate `licanius.csv` adapter adds `lc.csv.read(source, **settings)` for UTF-8 bytes, text paths and one-pass byte iterables. Files and exact bytes support another pass. The default header is the first logical record. Supply a sequence of names to treat the first record as data. Use `null_tokens` for exact unquoted matches. Conversion requires `coerce=True`.
+
+`CsvReader.validate` returns a report. `normalize` returns a report and owned dictionaries on success. With a source header, `open_valid_csv` returns a binary stream that keeps the original header and accepted record bytes. Read to EOF before using `report` and `rows_skipped`. A late `CsvDocumentError` includes the zero-based `byte_offset` and leaves the totals unavailable. Header mismatches raise `SchemaMismatchError` on the stream. Use `operation="filter"` on the reader's support and workspace methods before opening. See the [settings and limits](phases/csv-reader.md#settings-and-limits).

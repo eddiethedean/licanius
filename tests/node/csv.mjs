@@ -1,0 +1,151 @@
+// Installed ESM, including an installation without apache-arrow.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { lc, loadContract } from 'licanius';
+
+const order = lc.object({
+  order_id: lc.int64(), quantity: lc.int64().ge(1n), price_cents: lc.int64().ge(0n),
+});
+const plan = loadContract(order.exportContract());
+const header = 'order_id,quantity,price_cents\r\n';
+const data = Buffer.from(header + '1,"2",100\r\n2,0,-1\r\n3,1,0\r\n4,0,25');
+const accepted = Buffer.from(header + '1,"2",100\r\n3,1,0\r\n');
+const options = { coerce: true, summarize: true };
+const split = async function* (bytes, i) {
+  yield bytes.subarray(0, i);
+  yield Buffer.alloc(0);
+  yield bytes.subarray(i);
+};
+async function collect(stream) {
+  assert.equal(stream.report, null);
+  const result = [];
+  for await (const part of stream) result.push(part);
+  return Buffer.concat(result);
+}
+
+assert.equal(order.validateCsv(data).errorCount, 12n);
+assert.equal(order.normalizeCsv(data, options).output, null);
+const view = Buffer.concat([Buffer.from('!'), accepted, Buffer.from('!')]).subarray(1, -1);
+assert.deepEqual(plan.normalizeCsv(view, options).output.map(row => row.order_id), [1n, 3n]);
+for (const maxErrors of [0, 1, 3, 100]) {
+  const opts = { ...options, maxErrors };
+  const control = plan.validateRecords([
+    { order_id: '1', quantity: '2', price_cents: '100' }, { order_id: '2', quantity: '0', price_cents: '-1' },
+    { order_id: '3', quantity: '1', price_cents: '0' }, { order_id: '4', quantity: '0', price_cents: '25' },
+  ], opts);
+  for (let i = 0; i <= data.length; i++) {
+    const stream = plan.openValidCsv(split(data, i), opts);
+    assert.deepEqual(await collect(stream), accepted);
+    assert.equal(stream.rowsSkipped, 2n);
+    assert.equal(stream.report.rowsExamined, 4n);
+    assert.equal(stream.report.errorCount, 3n);
+    assert.equal(stream.report.truncated, maxErrors < 3);
+    assert.deepEqual(stream.report.errors, control.errors);
+    assert.deepEqual(stream.report.failureSummary, control.failureSummary);
+  }
+}
+const dir = await mkdtemp(join(tmpdir(), 'licanius-csv-'));
+try {
+  const path = join(dir, 'orders.csv');
+  await writeFile(path, data);
+  const opts = { ...options, chunkBytes: 1 };
+  assert.equal((await plan.validateCsv({ path }, opts)).errorCount, 3n);
+  assert.equal((await plan.normalizeCsv({ path }, opts)).output, null);
+  assert.deepEqual(await collect(plan.openValidCsv({ path }, opts)), accepted);
+} finally {
+  await rm(dir, { recursive: true });
+}
+
+const text = lc.object({ x: lc.string().nullable() });
+const nulls = text.normalizeCsv(Buffer.from('x\nN\nA\nNA\n"NA"\n'), { nullTokens: ['NA'] });
+assert.deepEqual(nulls.output.map(r => r.x), ['N', 'A', null, 'NA']);
+const pair = lc.object({ a: lc.string(), b: lc.string() });
+const quote = Buffer.from('a,b\n1,"é\n""b"\r\n');
+for (let i = 0; i <= quote.length; i++) {
+  assert.equal((await pair.normalizeCsv(split(quote, i))).output[0].b, 'é\n"b');
+}
+for (const [bytes, byteOffset] of [[Buffer.from('x\na"b\n'), 3], [Buffer.from('x\n"a'), 4],
+  [Buffer.from([120, 10, 255]), 2], [Buffer.from('\ufeffx'), 0], [Buffer.from('x\r'), 1]]) {
+  for (let i = 0; i <= bytes.length; i++) {
+    await assert.rejects(text.normalizeCsv(split(bytes, i)), { name: 'CsvDocumentError', byteOffset });
+  }
+}
+const badHeader = Buffer.from('a,"a",z\n"bad');
+assert.deepEqual(pair.validateCsv(badHeader).errors.map(e => e.code), ['duplicate_field', 'missing_field', 'extra_field']);
+await assert.rejects(collect(pair.openValidCsv(badHeader)), { name: 'SchemaMismatchError' });
+assert.deepEqual(pair.validateCsv(Buffer.from('b,a\nx\na,b,c,d')).errors.map(e => e.code), ['missing_field', 'extra_field']);
+assert.throws(() => text.validateCsv(Buffer.from('x\n"'), { maxRows: 0 }), { limitName: 'maxRows' });
+assert.throws(() => text.validateCsv(Buffer.from('x\n1,2'), { maxRecordBytes: 2, maxFields: 1 }), { limitName: 'maxFields' });
+assert.throws(() => text.normalizeCsv(Buffer.from('x\nabc'), { maxOutputBytes: 100 }), { name: 'LimitExceededError' });
+const nested = lc.object({ values: lc.list(lc.int64()).jsonFormat() });
+const stream = nested.openValidCsv(Buffer.from('values\n"[1,2]"\nBAD\n'));
+assert.equal((await collect(stream)).toString(), 'values\n"[1,2]"\n');
+assert.equal(stream.report.errors[0].code, 'invalid_json');
+assert.equal(stream.rowsSkipped, 1n);
+
+let pulls = 0, releases = 0;
+const producer = {
+  [Symbol.asyncIterator]() { return this; },
+  async next() { pulls++; return { value: data }; },
+  async return() { releases++; return { done: true }; },
+};
+const { requiredBytes } = plan.estimateWorkspace('csv', { operation: 'filter' });
+assert.throws(() => plan.openValidCsv(producer, { memoryBudgetBytes: requiredBytes - 1 }), { name: 'MemoryBudgetError' });
+assert.throws(() => plan.openValidCsv(producer, { nullTokens: 'NA' }), { name: 'InvalidOptionError' });
+assert.throws(() => plan.openValidCsv(producer, { header: ['x'] }), { name: 'UnsupportedOperationError' });
+await assert.rejects(plan.validateCsv(producer, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+assert.equal(pulls, 0);
+const early = plan.openValidCsv(producer, { memoryBudgetBytes: requiredBytes });
+await once(early, 'readable');
+assert.equal(pulls, 1);
+early.destroy();
+await once(early, 'close');
+assert.equal(early.report, null);
+assert.equal(releases, 1);
+const late = plan.openValidCsv(split(Buffer.concat([accepted, Buffer.from('4,"bad')]), accepted.length), options);
+await assert.rejects(collect(late), { name: 'CsvDocumentError' });
+assert.equal(late.report, null);
+assert.equal(late.rowsSkipped, null);
+const controller = new AbortController();
+const pending = Promise.withResolvers();
+producer.next = () => { pulls++; return pending.promise; };
+const aborted = plan.openValidCsv(producer, { signal: controller.signal });
+const drain = collect(aborted);
+await new Promise(resolve => setImmediate(resolve));
+controller.abort();
+pending.resolve({ value: data });
+await assert.rejects(drain, { name: 'AbortError' });
+assert.equal(aborted.report, null);
+assert.equal(releases, 2);
+assert.equal(pulls, 2);
+
+const entry = lc.object({
+  issued: lc.date32(), posted: lc.timestamp('ns', 'UTC'), amount: lc.decimal(18, 2),
+});
+const good = 'issued,posted,amount\n1969-12-31,1969-12-31T23:59:59.999999Z,90071992547409.93\n';
+const bad = '2025-02-29,1969-12-31T23:59:59.999999999Z,1.001';
+const [row] = entry.normalizeCsv(Buffer.from(good), options).output;
+assert.deepEqual([row.issued.days, row.posted.ticks, row.amount.coefficient], [-1n, -1000n, 9007199254740993n]);
+const failure = entry.normalizeCsv(Buffer.from(good + bad), options);
+assert.equal(failure.output, null);
+assert.deepEqual(failure.report.errors.map(e => e.code), ['invalid_token', 'precision_loss', 'precision_loss']);
+
+const excess = {
+  pulls: 0, closed: 0,
+  [Symbol.asyncIterator]() { return this; },
+  async next() { return { value: Buffer.from(['x\none\r', '\n', '', '"'][this.pulls++]) }; },
+  async return() { this.closed++; return { done: true }; },
+};
+await assert.rejects(text.validateCsv(excess, { maxRows: 1 }), { limitName: 'maxRows' });
+assert.equal(excess.pulls, 4);
+assert.equal(excess.closed, 1);
+const rejected = plan.openValidCsv(Buffer.from(header + '2,0,-1\n'.repeat(10000)), { ...options, maxErrors: 0 });
+assert.equal((await collect(rejected)).toString(), header);
+assert.equal(rejected.rowsSkipped, 10000n);
+assert.equal(rejected.report.errorCount, 20000n);
+assert.equal(plan.checkSupport('csv', { operation: 'filter', header: ['id'] }).reason.feature, 'filter_header');
+assert.throws(() => text.validateCsv(new Uint8Array(new SharedArrayBuffer(2))), { name: 'UnsupportedInputError' });
+await assert.rejects(text.validateCsv('x\none'), { name: 'UnsupportedInputError' });

@@ -45,6 +45,7 @@ const errorNames = {
   memory_budget: 'MemoryBudgetError',
   invalid_ipc: 'ArrowInputError',
   invalid_buffers: 'ArrowInputError',
+  invalid_csv: 'CsvDocumentError',
   invalid_json: 'JsonInputError',
   invalid_records: 'RecordInputError',
   unsupported_ipc_transport: 'UnsupportedInputError',
@@ -61,7 +62,10 @@ function invoke(operation) {
     if (error instanceof LicaniusError) throw error;
     const match = /^([a-z_]+):([^]*)$/.exec(error?.message ?? '');
     if (match && Object.hasOwn(errorNames, match[1])) {
-      throw new LicaniusError(match[1], match[2], errorNames[match[1]]);
+      const failure = new LicaniusError(match[1], match[2], errorNames[match[1]]);
+      if (match[1] === 'invalid_csv') failure.byteOffset = Number(match[2].split(' ').at(-1));
+      if (match[1] === 'limit_exceeded') failure.limitName = match[2].split(' ')[0].replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+      throw failure;
     }
     throw new LicaniusError('execution', 'Native validation could not complete', 'ExecutionError');
   }
@@ -81,9 +85,9 @@ function settings(value, defaultValues) {
     }
     const option = property.value;
     if (option === undefined) continue;
-    if (key === 'release' || key === 'textSources') { result[key] = option; continue; }
+    if (['release', 'textSources', 'delimiter', 'nullTokens', 'header', 'signal'].includes(key)) { result[key] = option; continue; }
     if (key === 'operation') {
-      if (!['validate', 'normalize', 'check_schema'].includes(option)) {
+      if (!['validate', 'normalize', 'check_schema'].includes(option) && !(option === 'filter' && 'header' in defaultValues)) {
         throw new LicaniusError('invalid_options', 'Unknown operation', 'InvalidOptionError');
       }
       result[key] = option;
@@ -295,7 +299,14 @@ function loadContract(input, configuration) {
     return freezeReport({ ...report, operation: 'check_schema', unsupported: report.unsupported
       && Object.freeze({ ...report.unsupported, operation: 'check_schema' }) });
   }
+  let csvAdapter;
+  function csv() {
+    return csvAdapter ??= require('./csv.cjs').csv({
+      reader, plan, invoke, immutable, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
+    });
+  }
   function support(route, configuration, estimate) {
+    if (route === 'csv') return csv().support(configuration, estimate);
     const record = route === 'records' || route === 'record' || route === 'columns';
     const json = route === 'json';
     if (!record && !json && route !== 'ipc' && route !== 'table' && route !== 'buffers') {
@@ -389,6 +400,9 @@ function loadContract(input, configuration) {
   }
   return Object.freeze({
     modelName: plan.modelName,
+    validateCsv: (source, config) => csv().run(source, config, 'validate'),
+    normalizeCsv: (source, config) => csv().run(source, config, 'normalize'),
+    openValidCsv: (source, config) => csv().run(source, config, 'filter'),
     readRecords: (source, config) => reader().readRecords(source, config),
     validateColumns: (input, config) => reader().validateColumns(input, config),
     normalizeColumns: (input, config) => reader().normalizeColumns(input, config),

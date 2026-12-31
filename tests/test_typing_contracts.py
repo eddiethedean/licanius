@@ -123,7 +123,7 @@ def test_public_reader_and_model_type_hints_resolve():
 
     common = {"model": type[lc.ValidationModel] | lc.CompiledSchema, "coerce": bool,
               "options": lc.ValidationOptions | None}
-    operation = lc.ValidationOperation | Literal["validate", "normalize", "check_schema"]
+    operation = lc.ValidationOperation | Literal["validate", "normalize", "check_schema"] | Literal["filter"]
     for reader in (lc.records.Reader, lc.records.SingleReader):
         assert get_type_hints(reader.validate) == {**common, "return": lc.ValidationReport}
         assert get_type_hints(reader.normalize) == {

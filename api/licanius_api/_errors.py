@@ -31,6 +31,18 @@ class LimitExceededError(LicaniusError):
         return type(self), (self.limit_name, self.limit), state
 
 
+class CsvDocumentError(LicaniusError, ValueError):
+    """Invalid UTF-8 or CSV framing at an absolute byte offset."""
+
+    def __init__(self, code: str, byte_offset: int):
+        self.code = code
+        self.byte_offset = byte_offset
+        super().__init__(f"{code} at byte {byte_offset}")
+
+    def __reduce__(self) -> tuple[type[object], tuple[str, int]]:
+        return type(self), (self.code, self.byte_offset)
+
+
 class JsonDocumentError(LicaniusError, ValueError):
     """A top-level JSON document is malformed or violates its framing contract."""
 

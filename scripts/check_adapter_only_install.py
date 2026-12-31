@@ -15,9 +15,9 @@ import licanius_api
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("adapter", choices=("records", "columns", "json", "arrow"))
+    parser.add_argument("adapter", choices=("records", "columns", "json", "arrow", "csv"))
     adapter = parser.parse_args().adapter
-    others = {"records", "columns", "json", "arrow"} - {adapter}
+    others = {"records", "columns", "json", "arrow", "csv"} - {adapter}
     for name in (*(f"licanius.{other}" for other in sorted(others)), "licanius", "pyarrow"):
         try:
             version(name)
@@ -41,6 +41,8 @@ def main() -> None:
         report = lc.records.read([{"order_id": 1, "quantity": 0}]).validate(plan)
     elif adapter == "columns":
         report = module.read({"order_id": [1], "quantity": [0]}).validate(plan)
+    elif adapter == "csv":
+        report = module.read(b"order_id,quantity\n1,0\n").validate(plan, coerce=True)
     elif adapter == "json":
         report = lc.json.read(b'[{"order_id":1,"quantity":0}]').validate(plan)
     else:

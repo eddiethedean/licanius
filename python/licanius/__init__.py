@@ -1,8 +1,8 @@
 """Licanius: strict, bounded validation for Python records, JSON and Arrow data.
 
 The facade re-exports the shared reader-first API from ``licanius_api``. The
-records and columns adapters are installed with it. Install ``licanius[json]`` or
-``licanius[arrow]`` for the other readers. Reader modules are always available. Operations
+records and columns adapters are installed with it. Install ``licanius[csv]``,
+``licanius[json]`` or ``licanius[arrow]`` for the other readers. Reader modules are always available. Operations
 load native adapters on demand.
 """
 
@@ -22,6 +22,7 @@ from licanius_api import (
     Bool as Bool,
     Coefficient as Coefficient,
     Compare as Compare,
+    CsvDocumentError as CsvDocumentError,
     ColumnLengthError as ColumnLengthError,
     CompiledSchema as CompiledSchema,
     ContractLimits as ContractLimits,
@@ -135,4 +136,4 @@ from licanius_api import (
 )
 from licanius_api import __all__ as __all__, __version__ as __version__
 
-from . import arrow as arrow, columns as columns, json as json, records as records
+from . import arrow as arrow, columns as columns, csv as csv, json as json, records as records

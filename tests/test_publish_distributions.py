@@ -52,6 +52,8 @@ def test_resume_uploads_only_missing_files_in_dependency_order(monkeypatch, tmp_
         "licanius-json-0.14.0.whl",
         "licanius-arrow-0.14.0.tar.gz",
         "licanius-arrow-0.14.0.whl",
+        "licanius-csv-0.14.0.tar.gz",
+        "licanius-csv-0.14.0.whl",
         "licanius-0.14.0.tar.gz",
         "licanius-0.14.0.whl",
     ]

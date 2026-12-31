@@ -120,14 +120,14 @@ def build(commit, output):
             python = environment(f"py-{minor}", minor)
             if minor == "3.11":
                 install(python, "pytest==9.1.1", "typing_extensions==4.15.0", "-r", "requirements-properties.txt")
-                install(python, *links, f"licanius[json]=={version}", f"licanius.arrow=={version}")
+                install(python, *links, f"licanius[json,csv]=={version}", f"licanius.arrow=={version}")
                 run(python, "-I", "-c", "import importlib.util; assert importlib.util.find_spec('pyarrow') is None")
                 test(python, "no-arrow.xml", "tests/test_phase_12_arrow.py", "tests/test_phase_12_records.py",
                      "tests/test_phase_12_json.py", "tests/test_phase_12_checker.py", "tests/test_phase_06.py",
                      "tests/test_phase_07_json.py")
                 test(python, "properties.xml", "tests/properties", "--ignore-glob=*arrow*.py")
             install(python, "-r", "requirements-test.txt")
-            install(python, *links, f"licanius[arrow,json]=={version}")
+            install(python, *links, f"licanius[arrow,json,csv]=={version}")
             run("uv", "pip", "check", "--python", python)
             run(python, "-I", "-c", "import licanius,sys; from pathlib import Path; "
                 "assert Path(licanius.__file__).is_relative_to(Path(sys.prefix)); print(licanius.__file__)")

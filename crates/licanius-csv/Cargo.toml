@@ -1,0 +1,23 @@
+[package]
+name = "licanius-csv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+license = "MIT"
+description = "Private Licanius adapter for exact CSV streams"
+publish = false
+
+[lib]
+name = "_csv_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+licanius-engine = { path = "../licanius-engine" }
+licanius-pyo3 = { path = "../licanius-pyo3" }
+records = { package = "licanius-records", path = "../licanius-records" }
+pyo3 = "=0.29.0"
+
+[build-dependencies]
+pyo3-build-config = { version = "=0.29.0", features = ["resolve-config"] }

@@ -211,3 +211,17 @@ The limits below apply to each record, including ignored fields. Exceeding one t
 | Depth | 32 levels, counting the record as level one and descending for every value | 32 open containers below the outer array |
 | String or key | Counts toward the combined payload | 256 KiB per encoded token, including quotes and escapes |
 | Number | Subject to the declared numeric type | 1,024 bytes per token, including sign, fraction and exponent |
+
+## CSV in development for 0.21
+
+Builders and loaded plans expose `validateCsv`, `normalizeCsv` and `openValidCsv`. Pass a fixed, unshared byte view for synchronous validation or normalization. With `{ path: 'orders.csv' }` or an async iterable of byte chunks, await the result. Keep input buffers stable until consumption finishes.
+
+```js
+const orders = lc.object({ id: lc.int64(), quantity: lc.int64().ge(1n) })
+const data = Buffer.from('id,quantity\n1,2\n2,0\n')
+const stream = orders.openValidCsv(data, { coerce: true })
+for await (const bytes of stream) process.stdout.write(bytes)
+console.log(stream.rowsSkipped, stream.report.errorCount)
+```
+
+The readable forwards the source header and accepted records in their original encoding. A malformed record raises `CsvDocumentError` with a zero-based `byteOffset`. Only a clean end publishes the report and skipped count. Use `checkSupport('csv', { operation: 'filter' })` and `estimateWorkspace` before opening. The [CSV plan](phases/csv-reader.md#settings-and-limits) lists the settings. Use camelCase on Node, including `nullTokens`, `chunkBytes`, `maxFields`, `maxRows` and `maxRecordBytes`. Pass `signal` for cancellation.

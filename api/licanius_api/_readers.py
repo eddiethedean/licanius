@@ -39,7 +39,7 @@ JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=Json
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
 _RecordInput = Mapping[str, object]
-Operation = ValidationOperation | _routes.OperationText
+Operation = ValidationOperation | _routes.OperationText | Literal["filter"]
 
 _INSTALL = threading.Lock()
 _STATE = "_licanius_reader_state"
@@ -370,12 +370,23 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
             return cast("tuple[ValidationReport, OutputT | None]", _routes.unsupported_result(req, prepared, self._workers()))
         return cast("tuple[ValidationReport, OutputT | None]", self._pass(prepared))
 
+    def _inspect(
+        self, model: ModelArg, operation: Operation, coerce: bool, options: ValidationOptions | None,
+    ) -> _routes.Prepared | UnsupportedReason:
+        if type(operation) is str and operation == "filter":
+            req = _routes.validation_request(coerce, options)
+            return self._prepare_filter(model, req)
+        return self._prepare(model, _routes.request(operation, coerce, options))
+
+    def _prepare_filter(self, model: ModelArg, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
+        _routes.resolve_model(model)
+        return UnsupportedReason(self._adapter, req.operation, "filter_unavailable")
+
     def check_support(
         self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> SupportResult:
-        req = _routes.request(operation, coerce, options)
-        prepared = self._prepare(model, req)
+        prepared = self._inspect(model, operation, coerce, options)
         if isinstance(prepared, UnsupportedReason):
             return SupportResult(prepared)
         return SupportResult()
@@ -384,8 +395,7 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
         self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> WorkspaceEstimate | UnsupportedReason:
-        req = _routes.request(operation, coerce, options)
-        prepared = self._prepare(model, req)
+        prepared = self._inspect(model, operation, coerce, options)
         if isinstance(prepared, UnsupportedReason):
             return prepared
         return prepared.estimate()

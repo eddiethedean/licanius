@@ -14,7 +14,7 @@ def test_default_ci_and_release_inventories():
     ci = {job["name"] for job in release_artifacts.wheel_matrix(matrix)}
     assert len(ci) == 6 and not any(name.startswith("macos-") for name in ci)
     assert adapter_release.ADAPTER_TARGETS == ci | {"macos-aarch64"}
-    assert len(apple_silicon.inventory("0.15.0")) == 8  # four wheels plus provenance
+    assert len(apple_silicon.inventory("0.15.0")) == 10  # five wheels plus provenance
     platforms = package_node.TARGETS - {"darwin-arm64"}
     package_node.check_targets(platforms, local=False, ci_only=True)
     for invalid, ci_only in ((platforms, False), (platforms - {"win32-x64"}, True),

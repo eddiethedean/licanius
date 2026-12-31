@@ -183,7 +183,7 @@ class Diagnostics(Protocol):
 def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     # Looking for an acceleration hook never imports or validates a format provider.
     hook = None
-    for provider in ("licanius_records._provider", "licanius_columns._provider", "licanius_json._provider", "licanius_arrow._provider"):
+    for provider in ("licanius_records._provider", "licanius_columns._provider", "licanius_csv._provider", "licanius_json._provider", "licanius_arrow._provider"):
         hook = getattr(modules.get(provider), name, None)
         if hook is not None:
             break
@@ -226,7 +226,7 @@ diagnostics: Diagnostics = _Diagnostics()
 def prepare_settings(
     adapter: AdapterName | None, fields: list[FieldDeclaration], scalar_rules: list[_ScalarRules | None],
 ) -> _NativeSettingsPlan:
-    candidates: tuple[AdapterName, ...] = ("records", "columns", "json", "arrow") if adapter is None else (adapter,)
+    candidates: tuple[AdapterName, ...] = ("records", "columns", "json", "arrow", "csv") if adapter is None else (adapter,)
     missing: ImportError | None = None
     for name in candidates:
         try:
@@ -250,7 +250,7 @@ def _schema_description_checker() -> Callable[..., object]:
     """
     missing: ImportError | None = None
     incompatible: ImportError | None = None
-    for name in ("records", "columns", "json", "arrow"):
+    for name in ("records", "columns", "json", "arrow", "csv"):
         try:
             module = _provider_module(name)
         except _IncompatibleAdapter as error:

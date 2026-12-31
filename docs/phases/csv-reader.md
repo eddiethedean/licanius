@@ -7,7 +7,7 @@ search:
 
 # Phase 0.21 — CSV reader
 
-**Scheduled for [0.21.0](../../ROADMAP.md#0210--native-csv-ingestion).** The [revised schedule](../DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) retains the [V6 performance targets](#approved-performance-targets) approved on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. Implementation and release approval are pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
+**Scheduled for [0.21.0](../../ROADMAP.md#0210--native-csv-ingestion).** The [revised schedule](../DECISIONS.md#adr-059--2026-12-24--dedicate-016-to-portable-parity) retains the [V6 performance targets](#approved-performance-targets) approved on December 21, 2026. CSV uses the reader and adapter contracts introduced in 0.13 and qualifies supported portable models against the 0.14 contract artifacts. Arrow and pandas serve as comparison and integration paths. A development implementation is available for local qualification. Release approval is pending. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
 [First workflow](#first-workflow) · [Proposed settings](#settings-and-limits) · [Conversion matrix](#types-and-conversion) · [Node operations](#nodejs-acceptance) · [V1–V7](#implementation-milestones) · [V6 files](#million-row-fixtures)
 
@@ -17,7 +17,7 @@ search:
 
 ## First workflow
 
-**Proposed API.** Reuse the [four orders](#reuse-checks) with a quoted quantity and a rejected final record without a terminator. Use the same bytes on both bindings. The first error fills the sample.
+**Candidate API.** Reuse the [four orders](#reuse-checks) with a quoted quantity and a rejected final record without a terminator. Use the same bytes on both bindings. The first error fills the sample.
 
 ```python
 from typing import Annotated
@@ -56,11 +56,11 @@ Append `b'4,"unfinished'` to `accepted`. Normalization must raise a document err
 
 ### Records controls
 
-On macOS ARM64, CPython 3.11.15 and Node 26.7.0, the installed [0.20.0 packages](../releases/0.20.0.md#publication) reproduced the strict count, converted findings, atomic failure and successful typed rows above. Repeat with `csv.DictReader` over UTF-8 text opened with `newline=""` and `strict=True` into `lc.records.read`. On Node use the [parser control](#node-parser-control) with three `lc.int64()` fields and bounds `.ge(1n)` and `.ge(0n)` on quantity and price. Pass decoded strings to `validateRecords` and `normalizeRecords`. Check summaries and prefixes at caps 0, 1, 3 and 100. Both records routes also reproduced the [Entry conversion cases](#types-and-conversion). CSV scanner and stream checks remain pending.
+On macOS ARM64, CPython 3.11.15 and Node 26.7.0, the installed [0.20.0 packages](../releases/0.20.0.md#publication) reproduced the strict count, converted findings, atomic failure and successful typed rows above. Repeat with `csv.DictReader` over UTF-8 text opened with `newline=""` and `strict=True` into `lc.records.read`. On Node use the [parser control](#node-parser-control) with three `lc.int64()` fields and bounds `.ge(1n)` and `.ge(0n)` on quantity and price. Pass decoded strings to `validateRecords` and `normalizeRecords`. Check summaries and prefixes at caps 0, 1, 3 and 100. Both records routes also reproduced the [Entry conversion cases](#types-and-conversion). The installed-package checks in `tests/test_phase_21.py` and `tests/node/csv.mjs` exercise the scanner and streams.
 
 ## API
 
-The proposed signatures below describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
+The candidate signatures below describe the Python binding. JavaScript and TypeScript use the [Node.js operations](#nodejs-acceptance) over the same scanner and settings.
 
 | Call | Behavior |
 |---|---|
@@ -201,6 +201,10 @@ Replay [Entry](0.16.md#exact-temporal-and-decimal-output) as CSV. Require day �
 
 Reserve the bounded input window, quote-decoding space, field offsets, and diagnostic scratch before the first read or pull. Include the read chunk and record-boundary lookahead in the file window. Account for one row of conversion staging during normalization and a bounded forwarding buffer during filtering. For each route, report managed scratch separately from source bytes, normalized output or consumer-held bytes, pandas memory, and process RSS. The filter's managed reservation must stay fixed as file size grows with the schema, options and chunk limits held fixed.
 
+### Local qualification
+
+Run `python benchmarks/check_phase_21.py /tmp/csv-check` with the installed wheels. Copy `benchmarks/check_phase_21.cjs` alongside the installed npm package and run `node check_phase_21.cjs /tmp/csv-check`. These checks share an exported contract, assert the two frozen accepted-byte hashes and compare managed reservations across 100K, 1M and 5M rows. The scale files start with an invalid row to suppress normalized output. The checks measure neither RSS nor relative speed. V6 still requires the separate matched comparisons below.
+
 ## Prototype evidence
 
 The isolated research prototype and reproduction commands are in `benchmarks/csv_validation/README.md`. It established the streaming, normalization, and filtering workflows on macOS ARM64. Its CSV dialect and some header, blank-record, and arity behavior differ from this proposal. Match the release contract in qualification.
@@ -211,7 +215,7 @@ The isolated research prototype and reproduction commands are in `benchmarks/csv
 
 ## Node.js acceptance
 
-Propose these methods on root builders and compiled plans, including loaded contracts. Use the existing npm package without Python, pandas or Arrow JS. Keep [record output typing](../NODE_API.md#normalize-a-batch) for declared and alias names. Use camelCase for CSV settings and the existing `memoryBudgetBytes`, `maxErrors` and `maxOutputBytes` options.
+The development package exposes these methods on root builders and compiled plans, including loaded contracts. Use the existing npm package without Python, pandas or Arrow JS. Keep [record output typing](../NODE_API.md#normalize-a-batch) for declared and alias names. Use camelCase for CSV settings and the existing `memoryBudgetBytes`, `maxErrors` and `maxOutputBytes` options.
 
 | Proposed operation | Fixed, unshared `Uint8Array` or `Buffer` | Path object `{ path: string }` or `AsyncIterable<Uint8Array>` |
 |---|---|---|

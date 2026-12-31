@@ -27,6 +27,29 @@ export interface RowValidationOptions {
   summarize?: boolean;
 }
 
+export interface CsvOptions extends RowValidationOptions {
+  header?: true | readonly string[];
+  delimiter?: string;
+  nullTokens?: readonly string[];
+  maxRecordBytes?: number;
+  maxFields?: number;
+  chunkBytes?: number;
+  signal?: AbortSignal;
+}
+export type CsvSource = { path: string } | AsyncIterable<Uint8Array>;
+export interface ValidCsv extends AsyncIterable<Uint8Array> {
+  readonly report: ValidationReport | null;
+  readonly rowsSkipped: bigint | null;
+  readonly destroyed: boolean;
+  read(size?: number): Uint8Array | null;
+  pause(): this;
+  resume(): this;
+  destroy(error?: Error): this;
+  on(event: string, listener: (...args: any[]) => void): this;
+  once(event: string, listener: (...args: any[]) => void): this;
+  pipe<T>(destination: T, options?: { end?: boolean }): T;
+}
+
 export interface RecordValidationOptions extends RowValidationOptions {
   /** Only for stable, plain data. Direct reads may execute getters or proxy traps. */
   trusted?: boolean;
@@ -62,7 +85,7 @@ export interface FailureCount {
 }
 
 export interface UnsupportedReason {
-  readonly adapter: 'arrow' | 'records' | 'columns' | 'json';
+  readonly adapter: 'arrow' | 'records' | 'columns' | 'csv' | 'json';
   readonly operation: 'validate' | 'normalize' | 'check_schema';
   readonly feature: string;
   readonly path: DiagnosticPath;
@@ -123,15 +146,17 @@ export interface BufferInput {
   readonly schema: BufferSchema;
   readonly batches: readonly { readonly length: number; readonly columns: readonly BufferColumn[] }[];
 }
-export type Route = 'record' | 'records' | 'columns' | 'json' | 'ipc' | 'table' | 'buffers';
+export type Route = 'record' | 'records' | 'columns' | 'csv' | 'json' | 'ipc' | 'table' | 'buffers';
 type RouteOptions<R extends Route> =
   R extends 'record' | 'records' ? RecordValidationOptions :
+  R extends 'csv' ? CsvOptions :
   R extends 'columns' ? RowValidationOptions :
   R extends 'json' ? JsonValidationOptions : ValidationOptions;
-type InspectionKeys = keyof (RecordValidationOptions & JsonValidationOptions & ValidationOptions);
+type InspectionKeys = keyof (CsvOptions & RecordValidationOptions & JsonValidationOptions & ValidationOptions);
 // Keep keyof outside the route conditional so union routes share only common options.
 type OptionsForRoute<R extends Route> = RouteOptions<R> &
   { [K in Exclude<InspectionKeys, keyof RouteOptions<R>>]?: never } & (
+  | ([R] extends ['csv'] ? { operation: 'filter'; names?: never; maxOutputBytes?: never } : never)
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
   | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
 );
@@ -165,6 +190,15 @@ export interface RecordReader<T, A> {
   normalize(options?: NormalizeOptions): Normalized<T[] | A[]>;
 }
 interface Operations<T,A> {
+  validateCsv(input: Uint8Array, options?: CsvOptions): ValidationReport;
+  validateCsv(input: CsvSource, options?: CsvOptions): Promise<ValidationReport>;
+  normalizeCsv(input: Uint8Array, options: CsvOptions & NormalizeOptions & { names: 'alias' }): Normalized<A[]>;
+  normalizeCsv(input: Uint8Array, options?: CsvOptions & NormalizeOptions & { names?: 'declared' }): Normalized<T[]>;
+  normalizeCsv(input: Uint8Array, options?: CsvOptions & NormalizeOptions): Normalized<T[] | A[]>;
+  normalizeCsv(input: CsvSource, options: CsvOptions & NormalizeOptions & { names: 'alias' }): Promise<Normalized<A[]>>;
+  normalizeCsv(input: CsvSource, options?: CsvOptions & NormalizeOptions & { names?: 'declared' }): Promise<Normalized<T[]>>;
+  normalizeCsv(input: CsvSource, options?: CsvOptions & NormalizeOptions): Promise<Normalized<T[] | A[]>>;
+  openValidCsv(input: Uint8Array | CsvSource, options?: CsvOptions): ValidCsv;
   readRecords<S extends Iterable<unknown>>(source: S | (() => S), config?: {
     reusable?: boolean; reopenable?: boolean; release?: (source: S) => void;
   }): RecordReader<T,A>;
@@ -203,6 +237,8 @@ export interface CompiledContract<T = unknown, A = unknown> extends Operations<T
 }
 
 export class LicaniusError extends Error {
+  readonly byteOffset?: number;
+  readonly limitName?: string;
   readonly code: string;
   constructor(code: string, message: string, name?: string);
 }
@@ -210,7 +246,7 @@ export class LicaniusError extends Error {
 export function loadContract(bytes: Uint8Array, options?: { limits?: ContractLimits }): CompiledContract;
 
 export interface CompileOptions {
-  family?: 'base' | 'records' | 'columns' | 'json' | 'arrow';
+  family?: 'base' | 'records' | 'columns' | 'csv' | 'json' | 'arrow';
   predicates?: readonly object[];
   datasetRules?: readonly object[];
   name?: string;

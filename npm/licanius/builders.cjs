@@ -301,7 +301,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         if (options !== undefined) return compile(encodeRoot, options);
         return cached ??= compile(encodeRoot);
       };
-      for (const key of ['validateBuffers', 'checkSchemaBuffers', 'normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
+      for (const key of ['validateBuffers', 'checkSchemaBuffers', 'normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'normalizeCsv', 'validateCsv', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
         schema[key] = (...args) => schema.compile()[key](...args);
       }
       schema.validateIpc = (input, options) => schema.compile().validateIpc(input, options);
@@ -375,7 +375,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     // JavaScript normally discards surplus arguments. Reject them on
     // schema methods so an unsupported constraint cannot vanish silently.
     for (const [key, method] of Object.entries(schema)) {
-      if (!['checkSchemaBuffers', 'checkSchemaIpc', 'readRecords', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
+      if (!['checkSchemaBuffers', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
     }
     nodes.set(schema, state);
     return Object.freeze(schema);

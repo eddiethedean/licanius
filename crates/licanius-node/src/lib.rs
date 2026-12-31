@@ -5,6 +5,7 @@
 mod binding;
 mod buffers;
 mod contract;
+mod csv;
 mod declaration;
 mod error;
 mod extensions;

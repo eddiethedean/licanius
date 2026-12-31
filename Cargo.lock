@@ -503,6 +503,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "licanius-csv"
+version = "0.20.0"
+dependencies = [
+ "licanius-engine",
+ "licanius-pyo3",
+ "licanius-records",
+ "pyo3",
+ "pyo3-build-config",
+]
+
+[[package]]
 name = "licanius-engine"
 version = "0.20.0"
 dependencies = [

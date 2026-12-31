@@ -167,6 +167,54 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     return null;
   }
 
+  function bindColumns(keys, columns, validation, duplicates = []) {
+    const errors = [], bindings = [], known = new Set(), groups = [];
+    let count = 0n;
+    function clip(name) {
+      if (name === null) return null;
+      let end = 0, size = 0;
+      for (const c of name) {
+        size += Buffer.byteLength(c);
+        if (size > 256) break;
+        end += c.length;
+      }
+      return name.slice(0, end);
+    }
+    function issue(fieldIndex, field, code, sourceName, sourceIndex = null) {
+      count++;
+      if (errors.length < validation.maxErrors) {
+        const clipped = clip(field);
+        errors.push({ fieldIndex, field: clipped, scope: 'schema', code,
+          path: field === null ? [] : [clipped], pathTruncated: clipped !== field, sourceIndex, sourceName: clip(sourceName) });
+      }
+      if (validation.summarize) {
+        if (field === null && groups.at(-1)?.field === null && groups.at(-1).code === code) groups.at(-1).count++;
+        else groups.push({ fieldIndex, field: clip(field), code, count: 1n });
+      }
+    }
+    for (const [name, index] of duplicates) issue(null, null, 'duplicate_field', name, index);
+    for (const [index, field] of root.fields.entries()) {
+      const aliases = field.alias ? [field.alias, ...field.accept] : [];
+      const forbidden = field.alias && !field.allow_name;
+      if (!forbidden) aliases.push(field.name);
+      for (const key of aliases) known.add(key);
+      known.add(field.name);
+      const matches = aliases.filter(key => columns.has(key));
+      if (forbidden && columns.has(field.name)) issue(index, field.name, 'forbidden_name', field.name);
+      else if (!matches.length) issue(index, field.name, 'missing_field', null);
+      else if (matches.length > 1) issue(index, field.name, 'duplicate_field', matches[1]);
+      else bindings.push([matches[0], columns.get(matches[0])]);
+    }
+    const excluded = new Map();
+    for (const field of root.excluded) {
+      for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);
+    }
+    const extras = keys.filter(key => !known.has(key) && (excluded.get(key) ?? root.extra) === 'forbid');
+    extras.sort((a,b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    for (const key of extras) issue(null, null, 'extra_field', key);
+    return { errors, count, groups, bindings };
+  }
+
   function columns(input, config, normalize) {
     const { validation, names, maxOutputBytes } = optionsFor(config, recordDefaults, normalize);
     const bindingBytes = columnWorkspace();
@@ -194,49 +242,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     }
     length ??= 0;
     if (length > validation.maxRows) limit('maxRows');
-    const errors = [], bindings = [], known = new Set(), groups = [];
-    let count = 0n;
-    function clip(name) {
-      if (name === null) return null;
-      let end = 0, size = 0;
-      for (const c of name) {
-        size += Buffer.byteLength(c);
-        if (size > 256) break;
-        end += c.length;
-      }
-      return name.slice(0, end);
-    }
-    function issue(fieldIndex, field, code, sourceName) {
-      count++;
-      if (errors.length < validation.maxErrors) {
-        const clipped = clip(field);
-        errors.push({ fieldIndex, field: clipped, scope: 'schema', code,
-          path: field === null ? [] : [clipped], pathTruncated: clipped !== field, sourceName: clip(sourceName) });
-      }
-      if (validation.summarize) {
-        if (field === null && groups.at(-1)?.field === null) groups.at(-1).count++;
-        else groups.push({ fieldIndex, field: clip(field), code, count: 1n });
-      }
-    }
-    for (const [index, field] of root.fields.entries()) {
-      const aliases = field.alias ? [field.alias, ...field.accept] : [];
-      const forbidden = field.alias && !field.allow_name;
-      if (!forbidden) aliases.push(field.name);
-      for (const key of aliases) known.add(key);
-      known.add(field.name);
-      const matches = aliases.filter(key => columns.has(key));
-      if (forbidden && columns.has(field.name)) issue(index, field.name, 'forbidden_name', field.name);
-      else if (!matches.length) issue(index, field.name, 'missing_field', null);
-      else if (matches.length > 1) issue(index, field.name, 'duplicate_field', matches[1]);
-      else bindings.push([matches[0], columns.get(matches[0])]);
-    }
-    const excluded = new Map();
-    for (const field of root.excluded) {
-      for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);
-    }
-    const extras = keys.filter(key => !known.has(key) && (excluded.get(key) ?? root.extra) === 'forbid');
-    extras.sort((a,b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-    for (const key of extras) issue(null, null, 'extra_field', key);
+    const { errors, count, groups, bindings } = bindColumns(keys, columns, validation);
     if (count) {
       const report = withBinding(immutable({ ...records([], validation, false), errors, stage: 'metadata', errorCount: count,
         failureSummary: validation.summarize ? groups : null }, 0, 'columns'));
@@ -360,7 +366,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
   }
 
   return {
-    readRecords, normalized,
+    readRecords, normalized, projector, root, bindColumns,
     validateColumns: (input, config) => columns(input, config, false),
     normalizeColumns: (input, config) => columns(input, config, true),
     normalizeRecord: (input, config) => normalizeRows(input, config, 'record'),

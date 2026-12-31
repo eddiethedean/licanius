@@ -27,7 +27,7 @@ import licanius_api as legacy
 assert pathlib.Path(lc.__file__).is_relative_to(facade)
 assert pathlib.Path(shared.__file__).is_relative_to(api)
 assert lc.ValidationModel is shared.ValidationModel is legacy.ValidationModel
-for adapter in ("records", "columns", "json", "arrow"):
+for adapter in ("records", "columns", "json", "arrow", "csv"):
     module = importlib.import_module(f"licanius.{adapter}")
     assert pathlib.Path(module.__file__).is_relative_to(api)
     assert module.read is getattr(legacy, adapter).read
@@ -64,7 +64,7 @@ def main() -> None:
     root = "licanius/__init__.py"
     if owners.get(root) != "licanius":
         raise SystemExit(f"{root} must be owned by the facade")
-    for module in ("api", "records", "columns", "json", "arrow"):
+    for module in ("api", "records", "columns", "json", "arrow", "csv"):
         for name in ("__init__.py", "py.typed"):
             filename = f"licanius/{module}/{name}"
             if owners.get(filename) != "licanius-api":
