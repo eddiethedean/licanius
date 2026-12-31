@@ -5,13 +5,16 @@ from __future__ import annotations
 import io
 import os
 from collections.abc import Generator, Iterable, Sequence
+from contextlib import closing
 from typing import Annotated, Any, ClassVar, Generic, Literal, TypeVar, cast
 
 from . import _providers, _routes
+from ._adapter_protocol import ListNode, ScalarNode, StructNode
 from ._errors import (
     CountOverflowError, CsvDocumentError, InvalidOptionError, LimitExceededError,
     MemoryBudgetError, ProducerError, ReaderExhaustedError, ReaderStateError, UnsupportedInputError,
 )
+from ._exact import DayTimeInterval, MonthDayNanoInterval, YearMonthInterval
 from ._execution import Translator, data_header
 from ._generated import DiagnosticCode as Code, DiagnosticScope as Scope, ValidationOperation as Op
 from ._output import LIST_BASE, LIST_ITEM, OutputBudget
@@ -116,6 +119,8 @@ def _chunks(source: Source, cursor: Any, chunk: int) -> Generator[bytes, None, N
             with open(path, "rb", buffering=0) as handle:
                 while block := handle.read(1 if cursor.at_limit else chunk):
                     yield block
+                    # Both producer and consumer release the window before read().
+                    del block
         elif type(source) is bytes:
             if source:
                 yield source
@@ -178,51 +183,58 @@ class _Execution:
             if isinstance(binding, ValidationReport):
                 return binding, None, 0
             cursor.bind(binding, len(settings.header))
-        chunks = _chunks(source, cursor, settings.chunk_bytes)
         # A filtered pass is claimed immediately, before the first read.
         want = (yield b"") if self.filtering else settings.chunk_bytes
         nested = _EmbeddedRows(self) if embedded else None
         try:
-            while True:
-                block = next(chunks, b"")
-                eof = not block
-                start = 0
+            with closing(_chunks(source, cursor, settings.chunk_bytes)) as chunks:
                 while True:
-                    start, out, header, row, extra = _feed(
-                        cursor, block, start, eof, min(want, settings.chunk_bytes),
-                    )
-                    if header is not None:
-                        binding = _header(header, self.schema, req, self.usage)
-                        if isinstance(binding, ValidationReport):
-                            if self.filtering:
-                                raise SchemaMismatchError(binding)
-                            return binding, None, 0
-                        cursor.bind(binding, len(header))
-                    elif row is not None:
-                        assert nested is not None
-                        if not nested.check(row, extra):
-                            out = b""
-                    if out:
-                        want = yield out
-                    if start == len(block):
+                    block = next(chunks, b"")
+                    eof = not block
+                    start = 0
+                    while True:
+                        start, out, header, row, extra = _feed(
+                            cursor, block, start, eof, min(want, settings.chunk_bytes),
+                        )
+                        if header is not None:
+                            binding = _header(header, self.schema, req, self.usage)
+                            if isinstance(binding, ValidationReport):
+                                if self.filtering:
+                                    raise SchemaMismatchError(binding)
+                                return binding, None, 0
+                            cursor.bind(binding, len(header))
+                        elif row is not None:
+                            assert nested is not None
+                            if not nested.check(row, extra):
+                                out = b""
+                        if out:
+                            want = yield out
+                        if start == len(block):
+                            break
+                    del block
+                    if eof:
                         break
-                if eof:
-                    break
-        finally:
-            chunks.close()
-        if nested:
-            return nested.finish()
-        rows, skipped, count, details, groups = cursor.totals()
-        errors = []
-        for row, index, code, rule in details:
-            name = self.schema.fields[index] if index is not None else None
-            errors.append(self.translator._make(
-                Scope.FIELD if name is not None else Scope.ROW, Code(code), row, name, index,
-                (name,) if name is not None else (), False, rule_id=rule,
-            ))
-        summary = tuple(FailureCount(i, self.schema.fields[i] if i is not None else None, Code(code), n)
-                        for i, code, n in groups) if req.summarize else None
-        return self.report(rows, count, errors, summary), cursor.output(), skipped
+            if nested:
+                return nested.finish()
+            rows, skipped, count, details, groups = cursor.totals()
+            errors = []
+            for row, index, code, rule in details:
+                name = self.schema.fields[index] if index is not None else None
+                errors.append(self.translator._make(
+                    Scope.FIELD if name is not None else Scope.ROW, Code(code), row, name, index,
+                    (name,) if name is not None else (), False, rule_id=rule,
+                ))
+            summary = tuple(FailureCount(i, self.schema.fields[i] if i is not None else None, Code(code), n)
+                            for i, code, n in groups) if req.summarize else None
+            return self.report(rows, count, errors, summary), cursor.output(), skipped
+        except BaseException:
+            # A retained traceback can keep the cursor and embedded decoder
+            # alive. Detach provisional rows even when closing the source failed.
+            if self.normalize:
+                cursor.output()
+                if nested is not None:
+                    nested.output = None
+            raise
 
     def report(self, rows: int, count: int, errors: list[ValidationIssue],
                summary: tuple[FailureCount, ...] | None) -> ValidationReport:
@@ -295,6 +307,19 @@ class _EmbeddedRows:
         return self.execution.report(self.rows, self.count, self.errors, None), self.output, self.skipped
 
 
+def _leaf_path(node: StructNode | ListNode | ScalarNode, index: int) -> tuple[str, ...] | None:
+    """Resolve a scalar slot through canonical names, including list items."""
+    if node[0] == "scalar":
+        return () if node[1] == index else None
+    if node[0] == "list":
+        return _leaf_path(node[3][2], index)
+    for name, child in node[1]:
+        path = _leaf_path(child[2], index)
+        if path is not None:
+            return (name, *path)
+    return None
+
+
 def _prepare_csv(schema: CompiledSchema, settings: CsvSettings, req: _routes.Request,
                  filtering: bool) -> _routes.Prepared | UnsupportedReason:
     from dataclasses import replace
@@ -320,10 +345,12 @@ def _prepare_csv(schema: CompiledSchema, settings: CsvSettings, req: _routes.Req
     wire = schema._wire("canonical")
     if any(wire.description.storage) or _routes._arrow_only_path(root):
         return reject("csv_storage")
-    plan = provider._plan(wire.description, None)
+    plan = provider._plan(wire.description, (YearMonthInterval, DayTimeInterval, MonthDayNanoInterval))
     blocked = provider._native.unsupported(plan)
     if blocked is not None:
-        return reject("csv_target", wire.description.fields[blocked][0])
+        tree = wire.description.nested_tree
+        path = _leaf_path(tree, blocked) if tree else (root.active[blocked].name,)
+        return _routes._reason("csv", req.operation, "csv_target", path)
     normalize = req.operation is Op.NORMALIZE
     limit = settings.max_rows
     if limit is None and normalize:

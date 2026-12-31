@@ -233,6 +233,8 @@ for (const item of extensionItems) {
 // @ts-expect-error JSON storage does not grant a uniqueness rule.
 lc.map(lc.arrowJson(lc.string()), lc.int32(), {uniqueKeys:true});
 
+// @ts-expect-error CSV is a reader route, not a portable model family.
+sources.compile({ family: 'csv' });
 const csvResult = sources.normalizeCsv(new Uint8Array(), { coerce: true });
 const csvId: bigint | undefined = csvResult.output?.[0]?.id;
 const csvCheck: Promise<licanius.ValidationReport> = sources.validateCsv({ path: 'orders.csv' });

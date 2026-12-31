@@ -303,3 +303,141 @@ def test_owned_file_probe_and_early_close(monkeypatch):
     with reader.open_valid_csv(Text) as stream:
         assert stream.read(1) == b"x"
     assert sizes == [6, 1, 6] and handles[1].closed
+
+
+@pytest.mark.parametrize("nullable", [False, True])
+def test_predicate_null_parity_with_records(nullable):
+    class Bounds(lc.ValidationModel):
+        a: int | None if nullable else int
+        b: int
+
+    rule = lc.RowPredicate("ordered", lc.Compare(lc.FieldRef("a"), "<=", lc.FieldRef("b")), on_null="fail")
+    plan = Bounds.compile(predicates=(rule,))
+    opts = lc.ValidationOptions(max_errors=1, summarize=True)
+    control = lc.records.read([{"a": None, "b": 2}]).validate(plan, options=opts)
+    reader = lc.csv.read(b"a,b\nNA,2\n", null_tokens=["NA"])
+    with reader.open_valid_csv(plan, coerce=True, options=opts) as stream:
+        assert stream.read() == b"a,b\n"
+        assert stream.rows_skipped == 1
+        report = stream.report
+    assert report.error_count == 1 and not report.truncated
+    assert report.errors[0].code == ("predicate_null" if nullable else "null_not_allowed")
+    assert report.errors == control.errors
+    assert report.failure_summary == control.failure_summary
+
+
+def test_multiple_file_windows_at_exact_budget(tmp_path):
+    import tracemalloc
+
+    size = 4 * 1024**2
+    path = tmp_path / "windows.csv"
+    path.write_bytes(b"x\n" + b"abc\n" * (size // 4 + 2))
+    reader = lc.csv.read(path, chunk_bytes=size, max_record_bytes=4, max_fields=1)
+    required = reader.estimate_workspace(Text).required_bytes
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.validate(Text, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
+
+    # Trace Python allocations separately from the native reservation. Leave
+    # room for report creation but catch overlap of two entire file windows.
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        report = reader.validate(Text, options=lc.ValidationOptions(max_workspace_bytes=required))
+        if not tracing:
+            assert tracemalloc.get_traced_memory()[1] < size * 3 // 2
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+    assert report.valid and report.rows_examined == size // 4 + 2
+    assert report.workspace.managed_bytes == required
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.parametrize("cleanup_failure", [False, True])
+def test_retained_exception_releases_provisional_rows(embedded, cleanup_failure, monkeypatch):
+    import tracemalloc
+    import licanius_api.csv as adapter
+
+    class Nested(lc.ValidationModel):
+        x: list[str]
+
+    class Source(BytesIO):
+        def close(self):
+            super().close()
+            if cleanup_failure:
+                raise OSError("close failed")
+
+    row = b"a" * (16 * 1024)
+    if embedded:
+        row = b'"[""' + row + b'""]"'
+    data = b"x\n" + (row + b"\n") * 64
+    if not cleanup_failure:
+        data += b'"unfinished'
+    monkeypatch.setattr(adapter, "open", lambda *args, **kwargs: Source(data), raising=False)
+    model = Nested if embedded else Text
+    settings = {"formats": {"x": lc.json.JsonFormat()}} if embedded else {}
+    assert lc.csv.read(b"x\n" + row, **settings).normalize(model)[0].valid
+    reader = lc.csv.read("input.csv", **settings)
+    expected = lc.ProducerError if cleanup_failure else lc.CsvDocumentError
+
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        with pytest.raises(expected) as caught:
+            reader.normalize(model)
+        # Retain the complete traceback. A leaked list would keep at least
+        # one MiB of decoded text alive, independently of dictionary overhead.
+        assert caught.value.__traceback__ is not None
+        assert tracemalloc.get_traced_memory()[0] - before < 512 * 1024
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+
+@pytest.mark.parametrize("interval", [lc.YearMonthInterval, lc.DayTimeInterval, lc.MonthDayNanoInterval])
+def test_interval_unsupported_before_acquisition(interval):
+    class Interval(lc.ValidationModel):
+        value: interval
+
+    def bomb():
+        pytest.fail("unsupported interval acquired input")
+        yield b""
+
+    reader = lc.csv.read(bomb())
+    reason = reader.check_support(Interval).reason
+    assert reason.feature == "csv_target" and reason.path == ("value",)
+    assert reader.estimate_workspace(Interval) == reason
+    assert reader.validate(Interval).unsupported == reason
+    report, rows = reader.normalize(Interval)
+    assert rows is None and report.unsupported == reader.check_support(Interval, operation="normalize").reason
+    with pytest.raises(lc.UnsupportedOperationError) as exc:
+        reader.open_valid_csv(Interval)
+    assert exc.value.report.unsupported == reason
+
+
+@pytest.mark.parametrize("collection", [False, True])
+def test_unsupported_nested_leaf_path(collection):
+    class Child(lc.ValidationModel):
+        a: int
+        b: Annotated[bytes, lc.Alias("binary")]
+
+    class Container(lc.ValidationModel):
+        v: list[Child] if collection else Child
+        after: int
+
+    reader = lc.csv.read(b"v,after\n", formats={"v": lc.json.JsonFormat()})
+    for plan in (Container, lc.load_contract(lc.export_contract(Container.compile()))):
+        for operation in ("validate", "normalize", "filter"):
+            reason = reader.check_support(plan, operation=operation).reason
+            assert reason.feature == "csv_target" and reason.path == ("v", "b")
+            assert reader.estimate_workspace(plan, operation=operation) == reason
+        assert reader.validate(plan).unsupported.path == ("v", "b")
+
+
+def test_unsupported_path_is_bounded():
+    name = "x" * 1000
+    model = lc.compile_schema((lc.RuntimeField(name, lc.Binary()),))
+    assert lc.csv.read(b"").check_support(model).reason.path == ("x" * 249,)

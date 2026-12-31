@@ -2,10 +2,12 @@
 //! synchronous step. Async file and stream ownership lives in csv.cjs.
 use crate::{
     NativeContract,
+    contract::Unsupported,
     error::{fail, reserve},
     report::{Issue, Report, summary},
     size, view,
 };
+use licanius_core::nested::Node;
 use licanius_engine::{
     csv::{Error, Limits, Pass, Scanner},
     text_conversion::supports_rich,
@@ -66,6 +68,7 @@ pub struct CsvCursor {
 #[napi(object, object_from_js = false)]
 pub struct CsvStep {
     pub consumed: f64,
+    pub failure: Option<String>,
     pub header: Option<Vec<String>>,
     pub records: Vec<Vec<Option<String>>>,
     pub accepted: Option<Buffer>,
@@ -74,11 +77,36 @@ pub struct CsvStep {
     pub at_limit: bool,
 }
 
+// Schema leaves can be shared by several paths. Walk the host tree in
+// declaration order and report the first actual use of the rejected leaf.
+fn leaf_path(node: &Node, target: usize, names: &[String]) -> Option<Vec<String>> {
+    match node {
+        Node::Nullable { inner, .. } => leaf_path(inner, target, names),
+        Node::List { item, .. } => leaf_path(item, target, names),
+        Node::Struct { fields, .. } => fields.iter().find_map(|field| {
+            let mut path = leaf_path(&field.node, target, names)?;
+            path.push(names[field.name_id as usize].clone());
+            Some(path)
+        }),
+        Node::Scalar { index } => (*index == target).then(Vec::new),
+    }
+}
+
 #[napi]
 impl NativeContract {
     #[napi]
-    pub fn csv_blocked(&self) -> Option<u32> {
-        self.0
+    pub fn csv_blocked(&self, unbound: Option<String>) -> Option<Report> {
+        let reject = |path| {
+            Report::unsupported(&Unsupported {
+                feature: "csv_target",
+                path,
+            })
+        };
+        if let Some(name) = unbound {
+            return Some(reject(vec![name]));
+        }
+        let blocked = self
+            .0
             .schema
             .fields()
             .iter()
@@ -90,8 +118,11 @@ impl NativeContract {
                     f.primitive != licanius_core::PrimitiveType::Utf8
                         && !f.primitive.supports_text_conversion()
                 }
-            })
-            .map(|i| i as u32)
+            })?;
+        let host = &self.0.host;
+        let mut path = leaf_path(&host.tree, blocked, &host.names).unwrap_or_default();
+        path.reverse();
+        Some(reject(path))
     }
     #[napi]
     pub fn estimate_csv(&self, opts: CsvOptions) -> napi::Result<f64> {
@@ -178,7 +209,19 @@ impl CsvCursor {
                 .try_reserve_exact(self.limits.chunk + self.limits.record)
                 .map_err(|_| error(Error::Memory))?;
         }
-        while pass.advance(&mut input, eof).map_err(error)? {
+        let mut failure = None;
+        loop {
+            match pass.advance(&mut input, eof) {
+                Ok(false) => break,
+                Ok(true) => {}
+                // Project and charge earlier rows before reporting a later
+                // framing or limit error, regardless of the input window.
+                Err(e) if !records.is_empty() => {
+                    failure = Some(error(e).reason);
+                    break;
+                }
+                Err(e) => return Err(error(e)),
+            }
             if pass.needs_header() {
                 header = Some(
                     (0..pass.scan.width())
@@ -226,6 +269,7 @@ impl CsvCursor {
             }
         }
         Ok(CsvStep {
+            failure,
             consumed: (initial - input.len()) as f64,
             header,
             records,

@@ -60,15 +60,19 @@ function invoke(operation) {
     return operation();
   } catch (error) {
     if (error instanceof LicaniusError) throw error;
-    const match = /^([a-z_]+):([^]*)$/.exec(error?.message ?? '');
-    if (match && Object.hasOwn(errorNames, match[1])) {
-      const failure = new LicaniusError(match[1], match[2], errorNames[match[1]]);
-      if (match[1] === 'invalid_csv') failure.byteOffset = Number(match[2].split(' ').at(-1));
-      if (match[1] === 'limit_exceeded') failure.limitName = match[2].split(' ')[0].replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-      throw failure;
-    }
-    throw new LicaniusError('execution', 'Native validation could not complete', 'ExecutionError');
+    throw nativeFailure(error?.message ?? '');
   }
+}
+
+function nativeFailure(message) {
+  const match = /^([a-z_]+):([^]*)$/.exec(message);
+  if (match && Object.hasOwn(errorNames, match[1])) {
+    const failure = new LicaniusError(match[1], match[2], errorNames[match[1]]);
+    if (match[1] === 'invalid_csv') failure.byteOffset = Number(match[2].split(' ').at(-1));
+    if (match[1] === 'limit_exceeded') failure.limitName = match[2].split(' ')[0].replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    return failure;
+  }
+  return new LicaniusError('execution', 'Native validation could not complete', 'ExecutionError');
 }
 
 function settings(value, defaultValues) {
@@ -302,7 +306,7 @@ function loadContract(input, configuration) {
   let csvAdapter;
   function csv() {
     return csvAdapter ??= require('./csv.cjs').csv({
-      reader, plan, invoke, immutable, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
+      reader, plan, invoke, nativeFailure, immutable, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
     });
   }
   function support(route, configuration, estimate) {

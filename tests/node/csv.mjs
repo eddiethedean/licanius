@@ -149,3 +149,51 @@ assert.equal(rejected.report.errorCount, 20000n);
 assert.equal(plan.checkSupport('csv', { operation: 'filter', header: ['id'] }).reason.feature, 'filter_header');
 assert.throws(() => text.validateCsv(new Uint8Array(new SharedArrayBuffer(2))), { name: 'UnsupportedInputError' });
 await assert.rejects(text.validateCsv('x\none'), { name: 'UnsupportedInputError' });
+
+for (const nullable of [false, true]) {
+  const rule = {
+    kind: 'row', rule_id: 'ordered', on_null: 'fail',
+    expression: { kind: 'compare', op: '<=', left: { kind: 'field', path: ['a'] }, right: { kind: 'field', path: ['b'] } },
+  };
+  const model = lc.object({ a: nullable ? lc.int64().nullable() : lc.int64(), b: lc.int64() })
+    .compile({ predicates: [rule] });
+  const opts = { ...options, maxErrors: 1, nullTokens: ['NA'] };
+  const report = model.validateCsv(Buffer.from('a,b\nNA,2\n'), opts);
+  assert.equal(report.errorCount, 1n);
+  assert.equal(report.errors[0].code, nullable ? 'predicate_null' : 'null_not_allowed');
+  assert.equal(report.truncated, false);
+}
+
+const malformed = Buffer.from('x\na\na"\n');
+for (const chunkBytes of [1, 2, 3, 4, 65536]) {
+  const opts = { maxOutputBytes: 100, chunkBytes };
+  assert.throws(() => text.normalizeCsv(malformed, opts), { name: 'LimitExceededError' });
+  assert.throws(() => text.normalizeCsv(malformed, { chunkBytes }), { name: 'CsvDocumentError', byteOffset: 5 });
+  for (let i = 0; i <= malformed.length; i++) {
+    await assert.rejects(text.normalizeCsv(split(malformed, i), opts), { name: 'LimitExceededError' });
+    await assert.rejects(text.normalizeCsv(split(malformed, i), { chunkBytes }), { name: 'CsvDocumentError', byteOffset: 5 });
+  }
+}
+assert.throws(() => text.normalizeCsv(malformed, { maxRows: 1 }), { limitName: 'maxRows' });
+assert.throws(() => text.normalizeCsv(malformed, { maxRows: 1, maxOutputBytes: 100 }), { name: 'LimitExceededError', message: /maxOutputBytes/ });
+
+const child = lc.object({ a: lc.int64(), b: lc.binary() });
+for (const v of [child.jsonFormat(), lc.list(child).jsonFormat()]) {
+  const model = lc.object({ v, after: lc.int64() }).compile();
+  for (const operation of ['validate', 'normalize', 'filter']) {
+    const reason = model.checkSupport('csv', { operation }).reason;
+    assert.equal(reason.feature, 'csv_target');
+    assert.deepEqual(reason.path, ['v', 'b']);
+    assert.equal(reason.pathTruncated, false);
+    assert.deepEqual(model.estimateWorkspace('csv', { operation }).reason, reason);
+  }
+  assert.deepEqual(model.validateCsv(Buffer.alloc(0)).unsupported.path, ['v', 'b']);
+  assert.deepEqual(model.normalizeCsv(Buffer.alloc(0)).report.unsupported.path, ['v', 'b']);
+  assert.throws(() => model.openValidCsv(producer), { name: 'UnsupportedOperationError' });
+}
+for (const type of [lc.binary(), lc.list(lc.int64())]) {
+  const longName = 'x'.repeat(1000);
+  const reason = lc.object({ [longName]: type }).checkSupport('csv').reason;
+  assert.equal(reason.pathTruncated, true);
+  assert.deepEqual(reason.path, [longName.slice(0, 249)]);
+}

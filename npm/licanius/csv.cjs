@@ -4,7 +4,7 @@ const { types } = require('node:util');
 const { Readable } = require('node:stream');
 const { open } = require('node:fs/promises');
 
-function csv({ reader, plan, invoke, immutable, bytes, settings, ErrorType, inspect, records, recordDefaults }) {
+function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, ErrorType, inspect, records, recordDefaults }) {
   const { root, bindColumns, projector, normalized } = reader();
   const embedded = plan.embedded();
   const dataset = inspect().dataset_rules?.length;
@@ -42,18 +42,16 @@ function csv({ reader, plan, invoke, immutable, bytes, settings, ErrorType, insp
       if (!opts.header.length || opts.header.length > opts.maxFields) invalid();
     }
     opts.nullTokens = snapshot(opts.nullTokens);
-    const blocked = plan.csvBlocked();
     const unbound = root.fields.find(f => ['struct', 'list'].includes(f.type.kind) && f.format !== 'json');
     const reason = invoke(() => plan.preflightRows(opts, false));
+    const blocked = invoke(() => plan.csvBlocked(unbound?.name));
     let feature;
     if (operation === 'check_schema') feature = 'schema_check_route';
     else if (dataset) feature = opts.filter ? 'filter_dataset_rules' : 'ordered_dataset';
     else if (opts.filter && opts.header !== true) feature = 'filter_header';
-    else if (unbound || blocked != null) feature = 'csv_target';
-    if (feature || reason) {
-      const path = unbound ? [unbound.name] : blocked != null && root.fields[blocked] ? [root.fields[blocked].name] : [];
+    if (feature || blocked || reason) {
       const raw = feature ? { rowsExamined: 0n, managedBytes: 0, effectiveWorkers: 0, errors: [],
-        unsupported: { feature, path, pathTruncated: false } } : reason;
+        unsupported: { feature, path: [], pathTruncated: false } } : blocked ?? reason;
       return { opts, unsupported: immutable(raw, 0, 'csv') };
     }
     return { opts };
@@ -158,6 +156,7 @@ function csv({ reader, plan, invoke, immutable, bytes, settings, ErrorType, insp
             output.push(p.object(root, field => p.fieldValue(field, values[embedded ? bindings[i++][1] : i++])));
           }
         }
+        if (step.failure) throw nativeFailure(step.failure);
         if (step.invalid || !valid) output = null;
         if (valid && step.accepted) yield step.accepted;
         if (eof) break;

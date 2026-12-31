@@ -246,7 +246,7 @@ export class LicaniusError extends Error {
 export function loadContract(bytes: Uint8Array, options?: { limits?: ContractLimits }): CompiledContract;
 
 export interface CompileOptions {
-  family?: 'base' | 'records' | 'columns' | 'csv' | 'json' | 'arrow';
+  family?: 'base' | 'records' | 'columns' | 'json' | 'arrow';
   predicates?: readonly object[];
   datasetRules?: readonly object[];
   name?: string;

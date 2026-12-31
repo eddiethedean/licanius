@@ -382,11 +382,10 @@ impl Pass {
                         Err(code) => (Operand::Unavailable, Some(code)),
                     }
                 }
+            } else if f.spec().nullable {
+                (Operand::Null, None)
             } else {
-                (
-                    Operand::Null,
-                    (!f.spec().nullable).then_some(ErrorCode::NullNotAllowed),
-                )
+                (Operand::Unavailable, Some(ErrorCode::NullNotAllowed))
             };
             self.slots.push(Slot { value, code });
         }
@@ -470,6 +469,61 @@ mod tests {
                 (Some(2), ErrorCode::LowerBound, 1),
             ]
         );
+    }
+
+    #[test]
+    fn predicate_null_requires_a_nullable_field() {
+        for nullable in [false, true] {
+            let mut fields = orders().fields()[..2].to_vec();
+            fields[0].nullable = nullable;
+            let model = ScalarSchema::compile(fields, vec![None, None]).unwrap();
+            let predicates = crate::predicate::Plan::compile(
+                None,
+                |name| {
+                    model
+                        .field_index(name)
+                        .map(|i| (i, model.fields()[i].nullable))
+                },
+                |_, _, _| Ok(()),
+                vec![(
+                    "ordered",
+                    vec![],
+                    true,
+                    vec![(3, 0, vec!["order_id"], vec!["quantity"])],
+                )],
+            )
+            .unwrap();
+            let limits = Limits {
+                chunk: 8,
+                record: 8,
+                fields: 2,
+                rows: None,
+                cap: 1,
+                summary: true,
+                filter: true,
+            };
+            let scanner = Scanner::new(limits, b',', vec!["NA".into()]).unwrap();
+            let mut pass = Pass::new(scanner, 2, 0, true).unwrap();
+            pass.bind(vec![0, 1], 2).unwrap();
+            assert!(pass.advance(&mut &b"NA,2\n"[..], false).unwrap());
+            assert!(
+                !pass
+                    .validate(|i| model.field(i), |_| None, Some(predicates.row()))
+                    .unwrap()
+            );
+            assert_eq!((pass.totals.count, pass.totals.skipped), (1, 1));
+            let expected = if nullable {
+                (None, ErrorCode::PredicateNull)
+            } else {
+                (Some(0), ErrorCode::NullNotAllowed)
+            };
+            let detail = &pass.totals.details[0];
+            assert_eq!((detail.field, detail.code), expected);
+            assert_eq!(
+                pass.totals.summary().collect::<Vec<_>>(),
+                [(expected.0, expected.1, 1)]
+            );
+        }
     }
 
     #[test]
