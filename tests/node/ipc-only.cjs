@@ -1657,16 +1657,41 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
   const pair = lc.object({ x: text, y: text }).compile({family:'arrow'});
   const field = (name, payload) => ({ name, format:'u', metadata:marker('json', payload) });
   const members = n => JSON.stringify(Object.fromEntries(Array.from({length:n}, (_, i) => ['k'+i, i])));
+  function emptyChecks(plan, ipc, schema) {
+    return [
+      [() => plan.checkSchemaIpc(ipc), 'invalid_ipc'],
+      [() => plan.validateIpc(ipc), 'invalid_ipc'],
+      [() => plan.checkSchemaBuffers(schema), 'invalid_buffers'],
+      [() => plan.validateBuffers({schema, batches:[]}), 'invalid_buffers'],
+    ];
+  }
+  const renamed = lc.object({x:text, y:lc.int32()}).compile({family:'arrow'});
+  for (const [label, payload] of [['bytes', '{}'.padEnd(600000)], ['members', members(2049)]]) {
+    const ipc = read('renamed-' + label);
+    const s = {fields:[field('x', payload), {name:'z', format:'i'}]};
+    for (const [check] of emptyChecks(renamed, ipc, s)) {
+      assert.deepEqual(check().errors.map(e => e.code), ['missing_field', 'extra_field']);
+    }
+  }
+  for (const [kind, format, type] of [
+    ['width', '+w:3', lc.fixedSizeList(text, 2)],
+    ['mode', '+us:0', lc.denseUnion([[0, 'item', text]])],
+  ]) {
+    const plan = schema(type);
+    for (const [label, payload] of [['valid', '{}'], ['bad', '{']]) {
+      const ipc = read(kind + '-' + label);
+      const s = {fields:[{name:'x', format, children:[field('item', payload)]}]};
+      for (const [check, code] of emptyChecks(plan, ipc, s)) {
+        if (label === 'valid') assert.deepEqual(check().errors.map(e => e.code), ['physical_type']);
+        else assert.throws(check, {code});
+      }
+    }
+  }
   const nested = schema(lc.object({a:text, b:text}));
   for (const [label, payload] of [['fit', '{}'.padEnd(1048574)], ['over', '{}'.padEnd(1048575)], ['bad', '{']]) {
     const ipc = read('sibling-' + label);
     const s = {fields:[{name:'x', format:'+s', children:[field('a','[]'), field('b',payload)]}]};
-    for (const [check, invalid] of [
-      [() => nested.checkSchemaIpc(ipc), 'invalid_ipc'],
-      [() => nested.validateIpc(ipc), 'invalid_ipc'],
-      [() => nested.checkSchemaBuffers(s), 'invalid_buffers'],
-      [() => nested.validateBuffers({schema:s, batches:[]}), 'invalid_buffers'],
-    ]) {
+    for (const [check, invalid] of emptyChecks(nested, ipc, s)) {
       if (label === 'fit') assert.deepEqual(check().errors.map(e => e.code), ['physical_type']);
       else assert.throws(check, {code:label === 'bad' ? invalid : 'limit_exceeded'});
     }

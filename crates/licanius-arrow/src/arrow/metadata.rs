@@ -279,20 +279,21 @@ impl<'a> SchemaView<'a> {
             | DataType::ListView(item)
             | DataType::LargeListView(item)
             | DataType::FixedSizeList(item, _) => {
-                let same = match expected {
+                let same_kind = match expected {
                     DataType::List(_) => self.format == "+l",
                     DataType::LargeList(_) => self.format == "+L",
                     DataType::ListView(_) => self.format == "+vl",
                     DataType::LargeListView(_) => self.format == "+vL",
                     DataType::FixedSizeList(_, width) => {
-                        self.format
-                            .strip_prefix("+w:")
-                            .and_then(|n| n.parse::<i32>().ok())
-                            == Some(*width)
+                        let Some(actual) = self.format.strip_prefix("+w:") else {
+                            return Ok(false);
+                        };
+                        matched &= actual.parse::<i32>().ok() == Some(*width);
+                        true
                     }
                     _ => false,
                 };
-                if !same {
+                if !same_kind {
                     return Ok(false);
                 }
                 matched &= Self::new(self.child(0)?)?.nested_matches(budget, item)?;
@@ -314,14 +315,14 @@ impl<'a> SchemaView<'a> {
                 Ok(matched)
             }
             DataType::Union(fields, mode) => {
-                let prefix = if *mode == arrow_schema::UnionMode::Dense {
-                    "+ud:"
+                let (actual_mode, ids) = if let Some(ids) = self.format.strip_prefix("+ud:") {
+                    (arrow_schema::UnionMode::Dense, ids)
+                } else if let Some(ids) = self.format.strip_prefix("+us:") {
+                    (arrow_schema::UnionMode::Sparse, ids)
                 } else {
-                    "+us:"
-                };
-                let Some(ids) = self.format.strip_prefix(prefix) else {
                     return Ok(false);
                 };
+                matched &= actual_mode == *mode;
                 matched &= self.children.len() == fields.len();
                 for (index, ((id, field), raw)) in fields
                     .iter()

@@ -260,6 +260,44 @@ def test_schema_metadata_parser_and_workspace():
     )
 
 
+def test_renamed_column_charges_selected_metadata_once():
+    class Pair(arrow.Model):
+        x: arrow.Json(lc.Utf8)
+        y: lc.Int32
+
+    for payload in (b"{}".ljust(600000), json.dumps(dict.fromkeys(range(2049))).encode()):
+        schema = pa.schema([field("json", pa.string(), payload), ("z", pa.int32())])
+        table = pa.Table.from_batches([], schema=schema)
+        for report in (
+            arrow.read(None).check_schema(Pair, schema),
+            arrow.read(table).validate(Pair),
+        ):
+            assert [e.code for e in report.errors] == ["missing_field", "extra_field"]
+
+
+def test_container_parameters_do_not_hide_child_metadata():
+    text = arrow.Json(lc.Utf8)
+    for annotation, container in (
+        (Annotated[list[text], arrow.FixedSizeList(2)], lambda f: pa.list_(f, 3)),
+        (
+            arrow.DenseUnion[Annotated[text, arrow.Variant(0, "item")]],
+            lambda f: pa.sparse_union([f]),
+        ),
+    ):
+        for plan in plans(annotation):
+            for payload in (b"{}", b"{"):
+                child = field("json", pa.string(), payload, "item")
+                schema = pa.schema([("x", container(child))])
+                table = pa.Table.from_batches([], schema=schema)
+                if payload == b"{}":
+                    mismatch(plan, table)
+                    continue
+                with pytest.raises(lc.UnsupportedInputError):
+                    arrow.read(None).check_schema(plan, schema)
+                with pytest.raises(lc.UnsupportedInputError):
+                    arrow.read(table).validate(plan)
+
+
 def test_mismatch_does_not_hide_selected_sibling_metadata():
     class Pair(arrow.Model):
         a: arrow.Json(lc.Utf8)

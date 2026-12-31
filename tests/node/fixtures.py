@@ -53,10 +53,21 @@ def phase20(target: Path) -> None:
             b"ARROW:extension:metadata": payload,
         })
 
+    def empty(label, fields):
+        with pa.ipc.new_stream(str(target / f"phase20-{label}.arrow"), pa.schema(fields)):
+            pass
+
+    empty("renamed-bytes", [child("x", b"{}".ljust(600000)), ("z", pa.int32())])
+    members = json.dumps(dict.fromkeys(range(2049))).encode()
+    empty("renamed-members", [child("x", members), ("z", pa.int32())])
+    for label, payload in [("valid", b"{}"), ("bad", b"{")]:
+        item = child("item", payload)
+        empty("width-" + label, [("x", pa.list_(item, 3))])
+        empty("mode-" + label, [("x", pa.sparse_union([item]))])
+
     for label, payload in [("fit", b"{}".ljust(1048574)), ("over", b"{}".ljust(1048575)), ("bad", b"{")]:
         pair = pa.struct([child("a", b"[]"), child("b", payload)])
-        with pa.ipc.new_stream(str(target / f"phase20-sibling-{label}.arrow"), pa.schema([("x", pair)])):
-            pass
+        empty("sibling-" + label, [("x", pair)])
 
     write("opaque", "opaque", pa.binary(), [b"abc"], b'{"type_name":"t","vendor_name":"v","future":2}')
     write("uuid", "uuid", pa.binary(16), [bytes(16), b"\xff" * 16])
