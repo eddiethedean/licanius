@@ -121,6 +121,13 @@ jobs:
       - name: Python integration tests
         timeout-minutes: 15
         run: python -m pytest -q tests
+      - name: Run CSV guide examples with optional consumers and disposable PostgreSQL
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
+        env:
+          LICANIUS_TEST_POSTGRES: "1"
+        run: |
+          python -m pip install --only-binary=:all: polars==1.39.3 duckdb==2.0.1 fsspec==2026.9.0 'psycopg[binary]==3.3.11'
+          pg_virtualenv -v 16 python -m pytest -q tests/test_prepare_docs.py::test_csv_consumer_example tests/test_prepare_docs.py::test_csv_psycopg_example
       - name: Deep property tests on installed Linux wheels
         if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
         timeout-minutes: 5

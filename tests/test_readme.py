@@ -23,8 +23,8 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
+        ("3 1", False),  # Native CSV filter
         ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
-        ("", False),  # Native CSV filter
         ("1 1 quantity", False),  # Custom records reader
         (
             "\n".join(
@@ -68,11 +68,27 @@ def test_python_package_readme_examples(capsys):
 
 
 @pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow", "csv"))
-def test_adapter_readme_example(adapter):
+def test_adapter_readme_example(adapter, tmp_path):
     root = Path(__file__).resolve().parents[1]
     readme = root / "crates" / f"licanius-{adapter}" / "README.md"
-    example, = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
+    examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
+    assert examples
+    namespace = {"__name__": "__main__"}
+    for number, example in enumerate(examples, start=1):
+        exec(compile(example, f"{readme} example {number}", "exec"), namespace)
+
+    if adapter == "csv":
+        source = tmp_path / "orders.csv"
+        destination = tmp_path / "accepted.csv"
+        source.write_bytes(namespace["data"])
+        assert namespace["filter_orders"](source, destination) == 2
+        assert destination.read_bytes() == namespace["accepted"]
+
+        # A malformed final record must leave the previous export intact.
+        source.write_bytes(namespace["data"] + b'\r\n5,2,100\r\n6,"unfinished')
+        with pytest.raises(namespace["lc"].CsvDocumentError):
+            namespace["filter_orders"](source, destination)
+        assert destination.read_bytes() == namespace["accepted"]
 
 
 def test_python_reader_comparison_matches_installed_wheel_samples():

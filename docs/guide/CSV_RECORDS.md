@@ -50,9 +50,21 @@ Replace `data` with a path such as `"orders.csv"` to reopen the file on each pas
 
 Read to EOF, including any rejected tail. A completed report describes **all** input records, so it can be invalid even when the filtered file contains only valid records. For atomic file delivery, write to a temporary destination and publish it only after successful completion.
 
-## Read with pandas
+## Use the accepted records
 
-Install pandas separately. With the `Order` and `data` above, this reads only the two accepted records. Use the same delimiter and quoting rules as the reader. pandas chooses the DataFrame types independently of validation.
+Run [Check four orders](#check-four-orders) first to define `Order` and `data`. Each example opens a fresh stream and reads orders 1 and 3. Install only the consumer you need.
+
+| Goal | Consumer | Install |
+|---|---|---|
+| Build a DataFrame or iterate over chunks | [pandas](#read-with-pandas) | `python -m pip install pandas` |
+| Process one record batch at a time | [PyArrow](#stream-batches-with-pyarrow) | `python -m pip install pyarrow` |
+| Build a Polars DataFrame | [Polars](#read-with-polars) | `python -m pip install polars` |
+| Query the accepted orders with SQL | [DuckDB](#query-with-duckdb) | `python -m pip install duckdb fsspec` |
+| Load a PostgreSQL table in blocks | [Psycopg 3](#copy-into-postgresql-with-psycopg) | `python -m pip install "psycopg[binary]"` |
+
+The stream contains the original CSV bytes. Each consumer parses them again and chooses its own types. Match the source delimiter, quoting and null conventions. Direct reads with Polars and DuckDB can buffer the entire filtered CSV. For incremental processing, use PyArrow batches or Psycopg blocks.
+
+### Read with pandas
 
 ~~~python
 import pandas as pd
@@ -64,6 +76,86 @@ with lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
 ~~~
 
 For large files, pass `chunksize=10000` and consume every chunk within the context manager. Avoid an unbounded `read()` when you need bounded output memory. A consumer that stops early cannot rely on final totals.
+
+### Stream batches with PyArrow
+
+Use [`open_csv`](https://arrow.apache.org/docs/python/generated/pyarrow.csv.open_csv.html) to total the quantity without collecting a table. Specify the column types up front and allow quoted fields to span lines.
+
+~~~python
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.csv as pacsv
+
+types = {name: pa.int64() for name in ("order_id", "quantity", "price_cents")}
+with lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
+    batches = pacsv.open_csv(
+        source,
+        parse_options=pacsv.ParseOptions(newlines_in_values=True),
+        convert_options=pacsv.ConvertOptions(column_types=types),
+    )
+    orders = units = 0
+    for batch in batches:
+        orders += batch.num_rows
+        units += pc.sum(batch.column("quantity")).as_py()
+    assert (orders, units) == (2, 3)
+    assert source.rows_skipped == 2
+~~~
+
+### Read with Polars
+
+Pass the stream directly to [`read_csv`](https://docs.pola.rs/api/python/stable/reference/api/polars.read_csv.html). The quoted quantity in order 1 becomes an integer in the DataFrame.
+
+~~~python
+import polars as pl
+
+with lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
+    frame = pl.read_csv(source)
+    assert frame.select("order_id", "quantity").rows() == [(1, 2), (3, 1)]
+    assert source.rows_skipped == 2
+~~~
+
+### Query with DuckDB
+
+DuckDB uses `fsspec` for file-like input. Fetch the query result while the stream is open. Both accepted orders contribute to the count, including the one with a zero price.
+
+~~~python
+import duckdb
+
+with duckdb.connect() as db, lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
+    db.read_csv(source, header=True).create_view("orders")
+    result = db.sql("SELECT count(*), sum(quantity * price_cents) FROM orders").fetchall()
+    assert result == [(2, 200)]
+    assert source.rows_skipped == 2
+~~~
+
+### Copy into PostgreSQL with Psycopg
+
+Configure `PGHOST`, `PGDATABASE` and `PGUSER` for a PostgreSQL 16 test database where you can create temporary tables. Psycopg uses your PostgreSQL connection settings. The table disappears when the connection closes.
+
+Licanius binds fields by name and preserves source order. PostgreSQL loads fields by position, so [`HEADER MATCH`](https://www.postgresql.org/docs/16/sql-copy.html) checks the names and order before inserting. Use [`Copy.write()`](https://www.psycopg.org/psycopg3/docs/basic/copy.html#copying-block-by-block) to send the original bytes in blocks. A block can end in the middle of a record.
+
+~~~python
+import psycopg
+
+
+def copy_orders(conn, data):
+    with conn.transaction(), conn.cursor() as cur:
+        with lc.csv.read(data).open_valid_csv(Order, coerce=True) as source:
+            with cur.copy("COPY orders FROM STDIN WITH (FORMAT CSV, HEADER MATCH)") as copy:
+                while block := source.read(64 * 1024):
+                    copy.write(block)
+            return source.rows_skipped
+
+
+with psycopg.connect() as conn:
+    conn.execute("CREATE TEMP TABLE orders (order_id bigint, quantity bigint, price_cents bigint)")
+    skipped = copy_orders(conn, data)
+    rows = conn.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
+    assert rows == [(1, 2, 100), (3, 1, 0)]
+    assert skipped == 2
+~~~
+
+The two rejected orders never reach PostgreSQL. If a later record has malformed CSV or the database rejects a value, let the exception leave the transaction block so PostgreSQL rolls back the load.
 
 ## Dialect and limits
 

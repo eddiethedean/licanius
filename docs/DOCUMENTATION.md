@@ -30,7 +30,9 @@ Staging uses the root README's versioned Documentation link to select the previe
 - For a coordinated release, stage the READMEs and guides against the intended site tag. The local checker validates the root, Python package, npm, standalone adapter and Rust READMEs against that site. Package metadata stays on its own version until the release bump.
 - For an npm-only release, update the root README's Documentation link and badge to the site tag. Keep Python and Rust install pins, Python package README links and Python metadata on their own release.
 
-The public checker uses the root README's site tag for the homepage, `pyproject.toml` for the Python package README and metadata, and `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the CSV quickstart, dialect, pandas and failure sections, the contract example, and compatibility and release links. The Node example test compares the CSV bytes on stdout and diagnostic counts on stderr separately.
+The public checker uses the root README's site tag for the homepage, `pyproject.toml` for the Python package README and metadata, and `npm/licanius/package.json` for the npm homepage and README. The rendered check covers both language guides, their API references, the CSV quickstart, dialect, consumer examples and failure sections, the contract example, and compatibility and release links. The Node example test compares the CSV bytes on stdout and diagnostic counts on stderr separately.
+
+The [CSV consumer examples](guide/CSV_RECORDS.md#use-the-accepted-records) reuse the four-order setup. Run `python -m pytest -q -rs tests/test_prepare_docs.py -k csv` against installed wheels. Missing optional consumers are skipped. For the Psycopg example, point the PostgreSQL connection settings at a disposable PostgreSQL 16 database and set `LICANIUS_TEST_POSTGRES=1`. Linux CI uses `pg_virtualenv` to create and remove the test database.
 
 ## Visual design
 

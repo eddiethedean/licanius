@@ -190,7 +190,9 @@ def required_navigation(version, benchmark):
         pages["docs/guide/INSTALL/"].add("native-csv")
         pages["docs/guide/MIGRATIONS/"].add("upgrade-to-021")
         pages["docs/guide/CSV_RECORDS/"] = {
-            "check-four-orders", "dialect-and-limits", "types-and-conversion", "read-with-pandas", "handle-failures",
+            "check-four-orders", "dialect-and-limits", "types-and-conversion", "handle-failures",
+            "use-the-accepted-records", "read-with-pandas", "stream-batches-with-pyarrow",
+            "read-with-polars", "query-with-duckdb", "copy-into-postgresql-with-psycopg",
         }
         pages["docs/guide/RESOURCES/"].add("csv-streams")
         pages["docs/API/"].add("csv-reader")

@@ -12,7 +12,7 @@
 
 Define a schema once and validate records, columns, UTF-8 CSV, JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
-**0.21.0** · [Read CSV in Python](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/) or [Node.js](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#csv). Validate a file, return typed rows, or stream the original header and accepted records with their quotes and line endings intact.
+**0.21.0** · [Validate CSV as you read it](#validate-csv-as-you-read-it) in Python and Node.js. Pass accepted records straight to a DataFrame, SQL query or database import.
 
 [Documentation](https://licanius.readthedocs.io/en/v0.21.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.21.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.21.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/)
 
@@ -31,6 +31,41 @@ python -m pip install --only-binary=:all: "licanius==0.21.0"
 ```
 
 Use standard CPython 3.11–3.14. The base install includes the native records and columns adapters, including on native Windows ARM64. Add `licanius[csv]` for CSV, `licanius[json]` for raw JSON and `licanius[arrow]` for PyArrow, and keep every Licanius Python distribution on the same version. [Python records quickstart](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/QUICKSTART/#python-records) · [Install options](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/) · [Platform matrix](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#tested-compatibility)
+
+## <a name="filter-a-csv-file"></a>Validate CSV as you read it
+
+Give your CSV consumer a stream that checks each record against your schema as it reads. Licanius forwards the original header and every passing record, so you can skip invalid rows without building a DataFrame or writing an intermediate file.
+
+Run `python -m pip install "licanius[csv]==0.21.0"` for this example. For CSV alone, install the [standalone `licanius.csv` adapter](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#standalone-adapters). [Node.js](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#csv) includes CSV support.
+
+```python
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    order_id: int
+    quantity: lc.PositiveInt
+
+
+orders = lc.csv.read(b'order_id,quantity\n1,"2"\n2,0\n3,5\n')
+with orders.open_valid_csv(Order, coerce=True) as accepted:
+    filtered = accepted.read()
+    print(accepted.report.rows_examined, accepted.rows_skipped)  # 3 1
+
+assert filtered == b'order_id,quantity\n1,"2"\n3,5\n'
+```
+
+CSV cells start as text. With `coerce=True`, Licanius checks `"2"` as an integer and preserves its quotes in the stream. Order 2 drops out because its quantity is zero. The final report covers all three orders.
+
+| Goal | Python | Node.js |
+|---|---|---|
+| Count failures and inspect a sample | `validate` | `validateCsv` |
+| Get typed rows only if every row passes | `normalize` | `normalizeCsv` |
+| Stream the original bytes of accepted rows | `open_valid_csv` | `openValidCsv` |
+
+For a UTF-8 file, use `lc.csv.read("orders.csv")` and pass `accepted` directly to a consumer inside the `with` block. Read to the end before checking totals. A malformed record can interrupt the stream after earlier bytes have reached the consumer.
+
+[Read with pandas](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#read-with-pandas) · [Stream PyArrow batches](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#stream-batches-with-pyarrow) · [Read with Polars](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#read-with-polars) · [Query with DuckDB](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#query-with-duckdb) · [Load PostgreSQL with Psycopg](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#copy-into-postgresql-with-psycopg) · [CSV settings and limits](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#dialect-and-limits)
 
 ## Validate JavaScript records
 
@@ -89,26 +124,6 @@ print(normalized)  # [{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity'
 ```
 
 An aliased field accepts only its alias, so a row keyed `order_id` would report `forbidden_name`. [Readers and sessions](https://licanius.readthedocs.io/en/v0.21.0/docs/API/#readers) · [Coercion guide](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/COERCION/)
-
-## Filter a CSV file
-
-Install `python -m pip install "licanius[csv]==0.21.0"`. Each cell starts as text. Opt into conversion to decide which rows pass the integer check. The stream forwards the original bytes, even for quoted integers.
-
-```python
-import licanius as lc
-
-
-class Order(lc.ValidationModel):
-    quantity: lc.PositiveInt
-
-
-source = lc.csv.read(b'quantity\n"2"\n0\n')
-with source.open_valid_csv(Order, coerce=True) as accepted:
-    assert accepted.read() == b'quantity\n"2"\n'
-    assert accepted.rows_skipped == 1
-```
-
-Drain the stream before using the report. A late error can follow bytes already delivered. Use `normalize` when you need typed rows only if the whole file passes. [CSV settings and errors](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#dialect-and-limits) · [Stream to pandas](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#read-with-pandas)
 
 ## Validate columns and reuse a contract
 
@@ -190,10 +205,10 @@ except lc.ValidationError as exc:
     print(exc.report is report)  # True
 ```
 
-- **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for a schema check on Arrow or a column-name failure on columns, `data` for a completed scan and `None` for an unsupported request.
+- **Status.** `status` is `valid`, `invalid` or `unsupported`. The `stage` is `metadata` for an Arrow schema check, a column-name failure or a CSV header mismatch, `data` for a completed scan and `None` for an unsupported request.
 - **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked. An unsupported request examines zero rows and has `error_count=None`.
 - **Samples.** `errors` keeps the first `max_errors` issues in a fixed order, and `truncated` tells you more were found. Each issue has a `row`, `field`, `path`, `code` and `message`, and `render_path()` prints nested paths such as `products[1].quantity`.
-- **Summaries.** Pass `options=lc.ValidationOptions(summarize=True)` for exact counts by field and code in `failure_summary`, even with `max_errors=0`. This works on Arrow, records, columns and standalone JSON. Embedded JSON decoders still return an unsupported report for summaries.
+- **Summaries.** Pass `options=lc.ValidationOptions(summarize=True)` for exact counts by field and code in `failure_summary`, even with `max_errors=0`. This works on Arrow, records, columns, CSV and standalone JSON. Embedded JSON decoders still return an unsupported report for summaries.
 - **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
 - **Errors.** `raise_for_errors()` raises `ValidationError` for invalid data, its subclass `SchemaMismatchError` for invalid metadata, or `UnsupportedOperationError` for a capability gap. Each exception carries the report.
 

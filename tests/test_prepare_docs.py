@@ -3,6 +3,7 @@ import hashlib
 import html
 import inspect
 import json
+import os
 import re
 import sys
 import tomllib
@@ -310,13 +311,47 @@ def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
             assert actual == expected.strip()
 
 
-def test_csv_pandas_example():
-    pytest.importorskip("pandas")
+def _run_csv_example(heading):
     guide = ROOT / "docs/guide/CSV_RECORDS.md"
     markdown = guide.read_text(encoding="utf-8")
     setup = markdown.split("```python\n", 1)[1].split("```", 1)[0]
-    example, = re.findall(r"~~~python\n(.*?)\n~~~", markdown, re.S)
-    exec(compile(setup + "\n" + example, str(guide), "exec"), {"__name__": "__main__"})
+    section = markdown.split(f"### {heading}\n", 1)[1].split("\n##", 1)[0]
+    example, = re.findall(r"~~~python\n(.*?)\n~~~", section, re.S)
+    namespace = {"__name__": "__main__"}
+    exec(compile(setup + "\n" + example, f"{guide} ({heading})", "exec"), namespace)
+    return namespace
+
+
+@pytest.mark.parametrize(("package", "heading"), [
+    ("pandas", "Read with pandas"),
+    ("pyarrow", "Stream batches with PyArrow"),
+    ("polars", "Read with Polars"),
+    ("duckdb", "Query with DuckDB"),
+])
+def test_csv_consumer_example(package, heading):
+    pytest.importorskip(package)
+    if package == "duckdb":
+        pytest.importorskip("fsspec")
+    example = _run_csv_example(heading)
+    report = example["source"].report
+    assert (report.rows_examined, report.error_count) == (4, 3)
+
+
+def test_csv_psycopg_example():
+    if os.environ.get("LICANIUS_TEST_POSTGRES") != "1":
+        pytest.skip("Set LICANIUS_TEST_POSTGRES=1 with a disposable PostgreSQL database")
+    import psycopg
+
+    example = _run_csv_example("Copy into PostgreSQL with Psycopg")
+    with psycopg.connect() as conn:
+        conn.execute("CREATE TEMP TABLE orders (order_id bigint, quantity bigint, price_cents bigint)")
+        # Both valid rows have been forwarded before the unterminated record fails.
+        with pytest.raises(lc.CsvDocumentError):
+            example["copy_orders"](conn, [example["accepted"], b'4,"unfinished'])
+        # Valid by name for Licanius, but unsafe to load by position.
+        with pytest.raises(psycopg.errors.BadCopyFileFormat):
+            example["copy_orders"](conn, b"quantity,order_id,price_cents\n2,1,100\n")
+        assert conn.execute("SELECT count(*) FROM orders").fetchone() == (0,)
 
 
 def test_flat_json_guide():
