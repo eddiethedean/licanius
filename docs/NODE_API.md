@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers the [0.20.0 candidate](releases/0.20.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [Licanius 0.20.0](releases/0.20.0.md). Calls are synchronous and validation is strict by default. For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 

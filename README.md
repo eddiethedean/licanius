@@ -12,13 +12,13 @@
 
 Define a schema once and validate records, columns, UTF-8 JSON or CPU Arrow data. Get an exact failure count and an ordered sample of issues. Python and Node.js can both export and load the same contract, check conversions and return normalized data. Validation is strict by default.
 
-**0.20.0 release candidate** · Validate [seven canonical Arrow extensions](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions) in Python and Node.js. Check JSON values, tensor dimensions and storage identity. [Node buffer inputs](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#direct-buffers-020) preserve dictionary layouts that IPC cannot represent.
+**0.20.0** · Validate [seven canonical Arrow extensions](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions) in Python and Node.js. Check JSON values, tensor dimensions and storage identity. [Node buffer inputs](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/#direct-buffers-020) preserve dictionary layouts that IPC cannot represent.
 
 [Documentation](https://licanius.readthedocs.io/en/v0.20.0/) · [Start with Node.js](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/NODE/) · [Start with Python records](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/QUICKSTART/#python-records) · [Start with Arrow](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/QUICKSTART/#arrow-tables) · [API reference](https://licanius.readthedocs.io/en/v0.20.0/docs/API/) · [Node API](https://licanius.readthedocs.io/en/v0.20.0/docs/NODE_API/) · [Release notes](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.20.0.md) · [Benchmarks](https://licanius.readthedocs.io/en/v0.20.0/docs/BENCHMARKS/)
 
 ## Install
 
-**After publication** · [Publication status](https://licanius.readthedocs.io/en/v0.20.0/docs/releases/0.20.0/#publication) · [Upgrade from 0.19](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/MIGRATIONS/#upgrade-to-020)
+[Verified downloads](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.20.0.md#publication) · [Upgrade from 0.19](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/MIGRATIONS/#upgrade-to-020)
 
 ```sh
 npm install licanius@0.20.0

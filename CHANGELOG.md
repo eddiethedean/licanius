@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.20.0 release candidate](docs/releases/0.20.0.md)
+## [0.20.0](docs/releases/0.20.0.md) — Canonical Arrow extensions
 
 - Validate [seven canonical Arrow extensions](docs/guide/ARROW.md#canonical-extensions) on Python and Node.js. Check field identity and storage before scanning JSON values, Bool8 equality and variable tensor dimensions.
 - Use [Node buffer inputs](docs/NODE_API.md#direct-buffers-020) to distinguish a dictionary of extension values from an extension on dictionary storage. Arrow JS tables can now retain adjacent dictionary layers.

@@ -1,49 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" role="img" aria-labelledby="title desc">
-<title id="title">One million valid variable-shape tensors</title>
-<desc id="desc">Median time in milliseconds and observed minimum to maximum for fifteen calls on a development build. Each tensor has two rows of Int32 values.</desc>
-<rect width="880" height="430" rx="12" fill="#f6f9fa"/>
-<g font-family="system-ui,sans-serif" fill="#16344b" font-size="15">
-<text x="26" y="38" font-size="23" font-weight="700">One million valid tensors</text>
-<text x="26" y="65">Development build e6ee7c44  ·  Apple M4 Pro  ·  one worker  ·  milliseconds per call</text>
-<text x="26" y="103" font-weight="600">Shape</text>
-<text x="120" y="103" font-weight="600">Input</text>
-<text x="820" y="103" text-anchor="end" font-weight="600">Median</text>
-<path d="M270 115v273" stroke="#cfdae1"/><text x="270" y="103" text-anchor="middle">0</text>
-<path d="M390 115v273" stroke="#cfdae1"/><text x="390" y="103" text-anchor="middle">200</text>
-<path d="M510 115v273" stroke="#cfdae1"/><text x="510" y="103" text-anchor="middle">400</text>
-<path d="M630 115v273" stroke="#cfdae1"/><text x="630" y="103" text-anchor="middle">600</text>
-<path d="M750 115v273" stroke="#cfdae1"/><text x="750" y="103" text-anchor="middle">800</text>
-<text x="26" y="161" font-size="17" font-weight="600">2 × 2</text>
-<g><title>Python stream, 2 × 2, 78.5 to 82.9 ms</title>
-<text x="120" y="145">Python stream</text>
-<rect x="270" y="130" width="48.32" height="20" rx="3" fill="#167e7b"/>
-<path d="M317.11 134v12m0 -6H319.72m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="145" text-anchor="end" font-weight="600">80.5</text></g>
-<g><title>Node IPC, 2 × 2, 80.1 to 85.4 ms</title>
-<text x="120" y="178">Node IPC</text>
-<rect x="270" y="163" width="49.41" height="20" rx="3" fill="#4266a9"/>
-<path d="M318.05 167v12m0 -6H321.26m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="178" text-anchor="end" font-weight="600">82.4</text></g>
-<text x="26" y="257" font-size="17" font-weight="600">2 × 8</text>
-<g><title>Python stream, 2 × 8, 210.3 to 221.3 ms</title>
-<text x="120" y="241">Python stream</text>
-<rect x="270" y="226" width="127.57" height="20" rx="3" fill="#167e7b"/>
-<path d="M396.18 230v12m0 -6H402.80m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="241" text-anchor="end" font-weight="600">212.6</text></g>
-<g><title>Node IPC, 2 × 8, 213.7 to 223.6 ms</title>
-<text x="120" y="274">Node IPC</text>
-<rect x="270" y="259" width="131.02" height="20" rx="3" fill="#4266a9"/>
-<path d="M398.20 263v12m0 -6H404.16m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="274" text-anchor="end" font-weight="600">218.4</text></g>
-<text x="26" y="353" font-size="17" font-weight="600">2 × 32</text>
-<g><title>Python stream, 2 × 32, 717.9 to 729.6 ms</title>
-<text x="120" y="337">Python stream</text>
-<rect x="270" y="322" width="436.00" height="20" rx="3" fill="#167e7b"/>
-<path d="M700.72 326v12m0 -6H707.77m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="337" text-anchor="end" font-weight="600">726.7</text></g>
-<g><title>Node IPC, 2 × 32, 734.7 to 749.7 ms</title>
-<text x="120" y="370">Node IPC</text>
-<rect x="270" y="355" width="446.21" height="20" rx="3" fill="#4266a9"/>
-<path d="M710.84 359v12m0 -6H719.83m0 -6v12" stroke="#102333" stroke-width="1.5"/>
-<text x="820" y="370" text-anchor="end" font-weight="600">743.7</text></g>
-<text x="26" y="410" font-size="14">Whiskers show the minimum and maximum of 15 timed calls per input and shape.</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="408" viewBox="0 0 850 408" role="img" aria-labelledby="title desc">
+<title id="title">Median validation time for one million valid tensor rows</title>
+<desc id="desc">Bars show pooled medians and whiskers show the full range. Python consumes an Arrow stream, Node consumes IPC. Independent routes on Apple M4 Pro.</desc>
+<rect width="850" height="408" fill="#f8fafc"/>
+<g font-family="system-ui,sans-serif" fill="#162d42">
+<text x="26" y="34" font-size="23" font-weight="650">One million valid tensors</text>
+<text x="26" y="58" font-size="14" font-weight="400">Median validation time in milliseconds   ·   15 calls per route   ·   Whiskers show the observed range</text>
+<text x="26" y="101" font-size="14" font-weight="600">2 × 2</text>
+<text x="94" y="101" font-size="14" font-weight="400">Python stream</text>
+<rect x="218" y="86" width="42.80" height="20" rx="2" fill="#156482"/><path d="M259.42 96H261.88 M259.42 90v12 M261.88 90v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="101" font-size="14" font-weight="650">82.89 ms</text>
+<text x="26" y="140" font-size="14" font-weight="600">2 × 2</text>
+<text x="94" y="140" font-size="14" font-weight="400">Node IPC</text>
+<rect x="218" y="125" width="42.70" height="20" rx="2" fill="#ab4a25"/><path d="M260.07 135H263.82 M260.07 129v12 M263.82 129v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="140" font-size="14" font-weight="650">82.70 ms</text>
+<text x="26" y="191" font-size="14" font-weight="600">2 × 8</text>
+<text x="94" y="191" font-size="14" font-weight="400">Python stream</text>
+<rect x="218" y="176" width="126.94" height="20" rx="2" fill="#156482"/><path d="M343.96 186H347.14 M343.96 180v12 M347.14 180v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="191" font-size="14" font-weight="650">245.88 ms</text>
+<text x="26" y="230" font-size="14" font-weight="600">2 × 8</text>
+<text x="94" y="230" font-size="14" font-weight="400">Node IPC</text>
+<rect x="218" y="215" width="112.34" height="20" rx="2" fill="#ab4a25"/><path d="M329.43 225H332.90 M329.43 219v12 M332.90 219v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="230" font-size="14" font-weight="650">217.59 ms</text>
+<text x="26" y="281" font-size="14" font-weight="600">2 × 32</text>
+<text x="94" y="281" font-size="14" font-weight="400">Python stream</text>
+<rect x="218" y="266" width="471.82" height="20" rx="2" fill="#156482"/><path d="M687.88 276H698.0 M687.88 270v12 M698.0 270v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="281" font-size="14" font-weight="650">913.88 ms</text>
+<text x="26" y="320" font-size="14" font-weight="600">2 × 32</text>
+<text x="94" y="320" font-size="14" font-weight="400">Node IPC</text>
+<rect x="218" y="305" width="383.07" height="20" rx="2" fill="#ab4a25"/><path d="M598.58 315H612.22 M598.58 309v12 M612.22 309v12" stroke="#102638" stroke-width="2"/>
+<text x="718" y="320" font-size="14" font-weight="650">741.98 ms</text>
+<text x="26" y="364" font-size="13" font-weight="400">Licanius 0.20.0   ·   3a132220   ·   Apple M4 Pro   ·   50,000 rows per batch   ·   One worker</text>
+<text x="26" y="387" font-size="13" font-weight="400">Routes use different input representations. These local results do not establish a cross-runtime speedup.</text>
+</g></svg>

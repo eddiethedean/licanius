@@ -2,7 +2,7 @@
 
 Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. The [0.20 candidate](../releases/0.20.0.md#install) also accepts direct buffers. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.20.0 release notes](../releases/0.20.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. [Licanius 0.20.0](../releases/0.20.0.md#install) also accepts direct buffers. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.20.0 release notes](../releases/0.20.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
 npm install licanius@0.20.0

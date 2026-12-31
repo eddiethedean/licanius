@@ -4,7 +4,7 @@ Validate a batch of records, columns, JSON or Arrow data against one Python mode
 
 [Quickstart](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/QUICKSTART/#python-records) · [Python API](https://licanius.readthedocs.io/en/v0.20.0/docs/API/) · [Changelog](https://licanius.readthedocs.io/en/v0.20.0/CHANGELOG/)
 
-The [0.20.0 candidate](https://licanius.readthedocs.io/en/v0.20.0/docs/releases/0.20.0/#publication) adds strict [Arrow extension checks](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions). Check publication status before using the registry commands below.
+[Licanius 0.20.0](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.20.0.md#publication) adds strict [Arrow extension checks](https://licanius.readthedocs.io/en/v0.20.0/docs/guide/ARROW/#canonical-extensions).
 
 ## Install
 

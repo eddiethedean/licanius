@@ -7,9 +7,7 @@ search:
 
 # Licanius release roadmap
 
-**Current release · [0.19.0](docs/releases/0.19.0.md)** supports strict validation of dictionary and run-end encoded Arrow data. [Verified downloads](docs/releases/0.19.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
-
-**In development · [0.20 · Arrow extensions](#0200--canonical-arrow-extensions).** Both bindings check canonical extension metadata. Node can validate adjacent dictionaries through direct table and buffer inputs. [See the current evidence](#next-work).
+**Current release · [0.20.0](docs/releases/0.20.0.md)** validates seven canonical Arrow extensions in Python and Node.js. Node also supports adjacent dictionaries via direct tables and buffers. [Verified downloads](docs/releases/0.20.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
 
 [Release sequence](#release-sequence) · [Shared reader example](#one-order-feed-across-five-readers) · [Evidence and benchmarks](#planning-and-evidence-for-remaining-phases) · [Path to 1.0](#full-arrow-type-coverage-before-10) · [Unscheduled proposals](#reader-api-follow-ups) · [Earlier plans](#earlier-phase-plans)
 
@@ -19,7 +17,6 @@ The versions below describe planned scope. Implementation and publication requir
 
 | Release and gates | What a developer can do | Decision to resolve before implementation |
 |---|---|---|
-| [0.20 · 20A–B](#0200--canonical-arrow-extensions) | Validate seven canonical extensions and preserve adjacent dictionary layers on Node. | Qualify the [extension declarations](docs/phases/0.20.md#declarations-and-exchange) across installed builds and verify native ownership. |
 | [0.21 · V1–V7](#0210--native-csv-ingestion) | Stream CSV to a report, typed rows or original accepted bytes. | Pin the [dialect, limits, supported conversions](docs/phases/csv-reader.md#implementation-milestones) and Node performance targets. |
 | [0.22 · J1–J7](#0220--native-ndjson-ingestion) | Recover after a malformed JSON line and keep the original bytes of accepted lines. | Freeze [error precedence](docs/phases/ndjson-reader.md#error-precedence), byte limits and stream cancellation behavior across bindings. |
 | [0.23 · 23A–E](#0230--parquet-reader) | Check a Parquet footer, consume accepted batches and validate all three Variant forms. | Establish [exact column selection](docs/phases/parquet-reader.md#23c--footer-and-batch-input) and independent fixtures for each Variant form. |
@@ -30,22 +27,22 @@ The versions below describe planned scope. Implementation and publication requir
 
 ## Next work
 
-The [0.19 public replay](docs/releases/0.19.0.md#candidate-qualification) passed 16,819 cases per binding on macOS ARM64. The [publication record](docs/releases/0.19.0.md#publication) confirms all 40 distribution hashes. Track the remaining checks separately from those results.
+The [0.20 public replay](docs/releases/0.20.0.md#candidate-qualification) passed 490 extension cases and 16,819 inherited cases per binding on macOS ARM64. The [publication record](docs/releases/0.20.0.md#publication) confirms all 40 distribution hashes. The table below preserves the original producer controls and follow-up questions.
 
-| Question | Evidence available | Next check |
+| Question | Evidence available | Follow-up at planning time |
 |---|---|---|
 | Which 0.19 compositions can be carried forward? | [C Data, IPC and JS observations](docs/phases/0.19.md#transport-observations) and [installed layout support](docs/releases/0.19.0.md#layout-support) | Reconcile adjacent runs, independent C Data fixtures and producer coverage. Attach the outstanding malformed-input, work-bound and performance evidence to [19B](docs/phases/0.19.md#19b--installed-evidence). |
 | Can Node retain adjacent dictionaries? | The [JS table probe](docs/phases/0.20.md#adjacent-dictionaries-on-node) preserved both widths, offsets and nulls. Installed Python 0.19 returned both expected findings. Node rejected the plan on both routes. | Trace buffer ownership through the proposed direct native route. Require the Python fixture’s ordered findings and retain explicit IPC rejection. |
 | Which metadata survives producer re-export? | [All seven names survived](docs/phases/0.20.md#extension-metadata). PyArrow rewrote JSON and Opaque payloads. The installed 0.19 Node table route rejected the tagged JSON column. | Compare decoded parameters and [dictionary placement](docs/phases/0.20.md#dictionary-and-extension-placement). IPC loses the distinction between Opaque on a dictionary and Opaque on its values. |
 | Can the validator distinguish valid storage from an invalid tensor? | [All three image batches](docs/phases/0.20.md#first-workflow) passed physical producer checks. One has a short image and another has a null width. | Compare both exports with the [Frame fixture](docs/phases/0.20.md#canonical-frame-contract). Verify one finding per failing batch even at cap zero. Check incorrect declarations and exact workspace limits. |
 
-The table records the original producer controls. The development branch implements [strict extension checks](docs/guide/ARROW.md#canonical-extensions) and [direct Node buffers](docs/NODE_API.md#direct-buffers-020). Both 0.20 release gates remain open pending qualification.
+For the shipped behavior, see [strict extension checks](docs/guide/ARROW.md#canonical-extensions) and [direct Node buffers](docs/NODE_API.md#direct-buffers-020).
 
 ## 0.20.0 — canonical Arrow extensions
 
 > **User story** As an Arrow consumer, I want to catch a malformed extension declaration or a tensor whose dimensions disagree with its values before downstream processing.
 
-See the [0.20.0 candidate transport matrix](docs/releases/0.20.0.md#layout-support). Follow the [0.20 phase plan](docs/phases/0.20.md) and verify inherited nested and encoded storage on every designated route, including the [0.18 collections and unions](docs/releases/0.18.0.md#publication). Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.23](#0230--parquet-reader).
+See the [0.20.0 transport matrix](docs/releases/0.20.0.md#layout-support). Follow the [0.20 phase plan](docs/phases/0.20.md) and verify inherited nested and encoded storage on every designated route, including the [0.18 collections and unions](docs/releases/0.18.0.md#publication). Cover JSON, UUID, Bool8, Opaque, fixed-shape tensors, variable-shape tensors and Timestamp With Offset. Check extension identity and metadata before interpreting storage. Reject unsupported extensions explicitly, including Parquet Variant until [0.23](#0230--parquet-reader).
 
 - **Node.js acceptance.** Declare and round-trip all seven extension identities and their storage parameters. Require the [native buffer input](docs/phases/0.20.md#dictionary-and-extension-placement) with `checkSchemaBuffers` and `validateBuffers` for placements that IPC and JS tables cannot distinguish. Verify [required and nullable TypeScript declarations](docs/phases/0.20.md#typescript-nullability) inside maps and unions. Apply the [metadata and value outcomes](docs/phases/0.20.md#failure-boundaries) to both bindings. Keep Arrow JSON syntax separate from embedded model decoding.
 - **Adjacent dictionaries on Node.** Provide a lossless public route for the [0.19 deferral](docs/phases/0.19.md#transport-observations). Preserve both key widths, nulls, references and the original field structure. Replay the Python C Data fixtures and compare ordered findings.
