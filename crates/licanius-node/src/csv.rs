@@ -7,7 +7,7 @@ use crate::{
     report::{Issue, Report, summary},
     size, view,
 };
-use licanius_core::nested::Node;
+use licanius_core::{ArrowStorage, nested::Node};
 use licanius_engine::{
     csv::{Error, Limits, Pass, Scanner},
     text_conversion::supports_rich,
@@ -105,6 +105,17 @@ impl NativeContract {
         };
         if let Some(name) = unbound {
             return Some(reject(vec![name]));
+        }
+        // Flat encodings live on the scalar schema. Nested encodings,
+        // extensions and Arrow-specific collection layouts live on the tree.
+        let schema = &self.0.schema;
+        if self.0.host.tree.has_collections()
+            || (0..schema.fields().len()).any(|i| schema.arrow_storage(i) != ArrowStorage::Flat)
+        {
+            return Some(Report::unsupported(&Unsupported {
+                feature: "csv_storage",
+                path: Vec::new(),
+            }));
         }
         let blocked = self
             .0

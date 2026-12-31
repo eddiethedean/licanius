@@ -398,6 +398,7 @@ function loadContract(input, configuration) {
   function reader() {
     return extensions ??= require('./readers.cjs').readers({
       root: inspect().root, columnWorkspace,
+      metadataIssue: (index, code) => invoke(() => plan.metadataIssue(index, code)),
       minimum: options => invoke(() => plan.estimateRows(options, false)), exactValue: (index, token) => invoke(() => plan.exactValue(index, token)), settings, records, validateJson, support, bytes, ErrorType: LicaniusError,
       immutable, freezeReport, recordDefaults, jsonDefaults,
     });

@@ -102,9 +102,6 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
       }
       const result = bindColumns([...columns.keys()], columns, opts, duplicates);
       if (result.count) {
-        // Report details start with physical duplicates. Summary groups put
-        // all unbound findings last, matching the other column readers.
-        if (duplicates.length && opts.summarize) result.groups.push(result.groups.shift());
         metadata = immutable({ ...cursor.report(plan), stage: 'metadata', errors: result.errors,
           errorCount: result.count, failureSummary: opts.summarize ? result.groups : null }, 0, 'csv');
         if (filter) metadata.raiseForErrors();
@@ -179,6 +176,7 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
       return finish();
     }
     let stream, result;
+    const totals = { report: null, rowsSkipped: null };
     function active() {
       signal?.throwIfAborted();
       return !stream?.destroyed;
@@ -198,25 +196,38 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
         yield* feed(empty, true);
       }
       result = finish();
+      if (filter) {
+        totals.report = result;
+        totals.rowsSkipped = embedded ? nested.skipped : cursor.skipped();
+      }
     }
     if (!filter) return (async () => {
       for await (const _ of scan()) { /* drain validation */ }
       return result;
     })();
-    let report = null, skipped = null;
-    stream = Readable.from(scan(), { objectMode: false, highWaterMark: 1, signal });
-    Object.defineProperties(stream, {
-      report: { get: () => report }, rowsSkipped: { get: () => skipped },
-    });
-    stream.once('end', () => {
-      if (result && !stream.destroyed) {
-        report = result;
-        skipped = embedded ? nested.skipped : cursor.skipped();
-      }
-    });
+    stream = filteredStream(scan(), signal, totals);
     return stream;
   }
   return { support, run };
+}
+
+// Readable.from retains its iterator after close. Detach the entire scan,
+// including an unstarted generator whose finally block would never run.
+function filteredStream(iterator, signal, totals) {
+  const stream = Readable.from({
+    [Symbol.asyncIterator]() { return this; },
+    next() { return iterator.next(); },
+    return() { return iterator.return(); },
+    throw(error) { return iterator.throw(error); },
+  }, { objectMode: false, highWaterMark: 1, signal });
+  stream.once('close', () => { iterator = null; });
+  let complete = false;
+  stream.once('end', () => { complete = !stream.destroyed; });
+  Object.defineProperties(stream, {
+    report: { get: () => complete ? totals.report : null },
+    rowsSkipped: { get: () => complete ? totals.rowsSkipped : null },
+  });
+  return stream;
 }
 
 async function* chunks(source, size, atLimit, active, ErrorType) {

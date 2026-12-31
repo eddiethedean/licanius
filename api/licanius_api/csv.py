@@ -103,7 +103,12 @@ def _header(names: Sequence[str], schema: CompiledSchema, req: _routes.Request,
     elif not count:
         return [cast(tuple[int], value)[0] for value in result[1]]
     if req.summarize and repeated:
-        groups.append(FailureCount(None, None, Code.DUPLICATE_FIELD, repeated))
+        # Columns puts its unbound extra_field count last. Physical
+        # duplicates precede it in code order, after all declared fields.
+        position = len(groups)
+        if groups and groups[-1].field_index is None:
+            position -= 1
+        groups.insert(position, FailureCount(None, None, Code.DUPLICATE_FIELD, repeated))
     return ValidationReport._metadata(
         req.operation, count, tuple(duplicates), tuple(groups) if req.summarize else None,
         max_errors=req.cap, summarize=req.summarize, requested_workers=1, workspace=usage,
@@ -208,6 +213,7 @@ class _Execution:
                                 out = b""
                         if out:
                             want = yield out
+                            del out  # Release the forwarded window before the next feed.
                         # Drain any saved failure before pulling another block,
                         # including when the offending byte ended this one.
                         if start == len(block) and not pending_failure:
@@ -440,7 +446,8 @@ class ValidCsv(io.RawIOBase):
                 raise
         n = min(len(target), len(self._pending))
         target[:n] = self._pending[:n]
-        self._pending = self._pending[n:]
+        # Even an empty slice would keep the previous bytes alive during refill.
+        self._pending = self._pending[n:] if n < len(self._pending) else memoryview(b"")
         return n
 
     def close(self) -> None:

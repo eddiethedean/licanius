@@ -142,6 +142,22 @@ def test_supplied_header_is_bound_before_acquisition(operation):
     assert opens == [True]
 
 
+@pytest.mark.parametrize("cap", [0, 1])
+def test_header_summary_orders_unbound_codes_after_fields(cap):
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    for model, source, bound in (
+        (Text, b"x,x,z\n", []),
+        (Pair, b"a,a,a,z,y\n", [("b", "missing_field", 1)]),
+    ):
+        report = lc.csv.read(source).validate(model, options=options)
+        n = 1 if model is Text else 2
+        assert report.error_count == 2 * n + len(bound)
+        assert [(e.code, e.source_index) for e in report.errors] == [("duplicate_field", 1)][:cap]
+        assert [(g.field, g.code, g.count) for g in report.failure_summary] == [
+            *bound, (None, "duplicate_field", n), (None, "extra_field", n),
+        ]
+
+
 def test_header_and_arity():
     source = b'a,"a",z\n"bad'
     report = lc.csv.read(source).validate(Pair, options=lc.ValidationOptions(summarize=True))
@@ -357,30 +373,44 @@ def test_predicate_null_parity_with_records(nullable):
     assert report.failure_summary == control.failure_summary
 
 
-def test_multiple_file_windows_at_exact_budget(tmp_path):
+@pytest.mark.parametrize("operation", ["validate", "filter"])
+def test_multiple_file_windows_at_exact_budget(tmp_path, operation):
     import tracemalloc
 
     size = 4 * 1024**2
     path = tmp_path / "windows.csv"
-    path.write_bytes(b"x\n" + b"abc\n" * (size // 4 + 2))
+    rows = (3 if operation == "filter" else 1) * size // 4 + 2
+    path.write_bytes(b"x\n" + b"abc\n" * rows)
     reader = lc.csv.read(path, chunk_bytes=size, max_record_bytes=4, max_fields=1)
-    required = reader.estimate_workspace(Text).required_bytes
+    required = reader.estimate_workspace(Text, operation=operation).required_bytes
+    run = reader.open_valid_csv if operation == "filter" else reader.validate
     with pytest.raises(lc.MemoryBudgetError):
-        reader.validate(Text, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
+        run(Text, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
 
-    # Trace Python allocations separately from the native reservation. Leave
-    # room for report creation but catch overlap of two entire file windows.
+    # Exclude the consumer buffer. Python owns one input window plus at
+    # most one forwarded window. The native forwarding vector is separate.
+    target = bytearray(size) if operation == "filter" else None
     tracing = tracemalloc.is_tracing()
     if not tracing:
         tracemalloc.start()
     try:
-        report = reader.validate(Text, options=lc.ValidationOptions(max_workspace_bytes=required))
+        options = lc.ValidationOptions(max_workspace_bytes=required)
+        if target is None:
+            report = reader.validate(Text, options=options)
+        else:
+            with reader.open_valid_csv(Text, options=options) as stream:
+                total = 0
+                while n := stream.readinto(target):
+                    total += n
+                assert total == 2 + 4 * rows
+                report = stream.report
         if not tracing:
-            assert tracemalloc.get_traced_memory()[1] < size * 3 // 2
+            windows = 1 if target is None else 2
+            assert tracemalloc.get_traced_memory()[1] < windows * size + size // 2
     finally:
         if not tracing:
             tracemalloc.stop()
-    assert report.valid and report.rows_examined == size // 4 + 2
+    assert report.valid and report.rows_examined == rows
     assert report.workspace.managed_bytes == required
 
 

@@ -153,6 +153,14 @@ pub fn load_native(
 #[napi]
 impl NativeContract {
     #[napi]
+    pub fn metadata_issue(&self, index: Option<u32>, code: String) -> napi::Result<report::Issue> {
+        if index.is_some_and(|i| i as usize >= self.0.bindings.fields.len()) {
+            return Err(input("invalid metadata field index").into());
+        }
+        Ok(report::Issue::new(&self.0, None, index, &code, "schema"))
+    }
+
+    #[napi]
     pub fn export_contract(&self) -> napi::bindgen_prelude::Buffer {
         self.0.artifact.clone().into()
     }

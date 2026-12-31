@@ -2,7 +2,7 @@
 
 const { types } = require('node:util');
 
-function readers({ root, columnWorkspace, minimum, exactValue, settings, records, validateJson, support, bytes, ErrorType, immutable, freezeReport,
+function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, settings, records, validateJson, support, bytes, ErrorType, immutable, freezeReport,
   recordDefaults, jsonDefaults }) {
   const { exactTokens } = require('./records.cjs');
   let leaf = 0;
@@ -183,9 +183,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     function issue(fieldIndex, field, code, sourceName, sourceIndex = null) {
       count++;
       if (errors.length < validation.maxErrors) {
-        const clipped = clip(field);
-        errors.push({ fieldIndex, field: clipped, scope: 'schema', code,
-          path: field === null ? [] : [clipped], pathTruncated: clipped !== field, sourceIndex, sourceName: clip(sourceName) });
+        errors.push({ ...metadataIssue(fieldIndex, code), sourceIndex, sourceName: clip(sourceName) });
       }
       if (validation.summarize) {
         if (field === null && groups.at(-1)?.field === null && groups.at(-1).code === code) groups.at(-1).count++;
@@ -205,6 +203,9 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
       else if (matches.length > 1) issue(index, field.name, 'duplicate_field', matches[1]);
       else bindings.push([matches[0], columns.get(matches[0])]);
     }
+    // Physical duplicates lead the details, but their unbound summary
+    // follows declared fields and precedes extra_field in code order.
+    if (duplicates.length && validation.summarize) groups.push(groups.shift());
     const excluded = new Map();
     for (const field of root.excluded) {
       for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);

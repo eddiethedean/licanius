@@ -75,6 +75,33 @@ for (const [bytes, byteOffset] of [[Buffer.from('x\na"b\n'), 3], [Buffer.from('x
 }
 const badHeader = Buffer.from('a,"a",z\n"bad');
 assert.deepEqual(pair.validateCsv(badHeader).errors.map(e => e.code), ['duplicate_field', 'missing_field', 'extra_field']);
+for (const maxErrors of [0, 1]) {
+  for (const [model, source, bound, count] of [
+    [text, 'x,x,z\n', [], 1n],
+    [pair, 'a,a,a,z,y\n', [['b', 'missing_field', 1n]], 2n],
+  ]) {
+    const report = model.validateCsv(Buffer.from(source), { summarize: true, maxErrors });
+    assert.equal(report.errorCount, 2n * count + BigInt(bound.length));
+    assert.deepEqual(report.errors.map(e => [e.code, e.sourceIndex]), [['duplicate_field', 1]].slice(0, maxErrors));
+    assert.deepEqual(report.failureSummary.map(g => [g.field, g.code, g.count]), [
+      ...bound, [null, 'duplicate_field', count], [null, 'extra_field', count],
+    ]);
+  }
+}
+for (const [name, prefix] of [
+  ['\n'.repeat(255), '\n'.repeat(124)],
+  ['\x01'.repeat(100), '\x01'.repeat(41)],
+  ['a'.repeat(256), 'a'.repeat(256)],
+]) {
+  const model = lc.object({ [name]: lc.string() }).compile();
+  for (const report of [model.validateCsv(Buffer.from('z\n')), model.validateColumns({ z: [] })]) {
+    const [issue] = report.errors;
+    assert.equal(issue.code, 'missing_field');
+    assert.equal(issue.field, name);
+    assert.deepEqual(issue.path, [prefix]);
+    assert.equal(issue.pathTruncated, prefix !== name);
+  }
+}
 await assert.rejects(collect(pair.openValidCsv(badHeader)), { name: 'SchemaMismatchError' });
 assert.deepEqual(pair.validateCsv(Buffer.from('b,a\nx\na,b,c,d')).errors.map(e => e.code), ['missing_field', 'extra_field']);
 assert.throws(() => text.validateCsv(Buffer.from('x\n"'), { maxRows: 0 }), { limitName: 'maxRows' });
@@ -93,6 +120,27 @@ const producer = {
   async return() { releases++; return { done: true }; },
 };
 const { requiredBytes } = plan.estimateWorkspace('csv', { operation: 'filter' });
+for (const type of [lc.int32().dictionary('int8'), lc.int32().runEnd('int16')]) {
+  const model = lc.object({ x: type }).compile();
+  let pulls = 0;
+  async function* source() {
+    pulls++;
+    yield Buffer.from('x\n12\n');
+  }
+  for (const operation of ['validate', 'normalize', 'filter']) {
+    const opts = { operation, coerce: true };
+    const support = model.checkSupport('csv', opts);
+    assert.equal(support.supported, false);
+    assert.equal(support.reason.feature, 'csv_storage');
+    assert.deepEqual(model.estimateWorkspace('csv', opts).reason, support.reason);
+  }
+  assert.equal((await model.validateCsv(source(), options)).unsupported.feature, 'csv_storage');
+  const normalized = await model.normalizeCsv(source(), options);
+  assert.equal(normalized.report.unsupported.feature, 'csv_storage');
+  assert.equal(normalized.output, null);
+  assert.throws(() => model.openValidCsv(source(), options), { name: 'UnsupportedOperationError' });
+  assert.equal(pulls, 0);
+}
 assert.throws(() => plan.openValidCsv(producer, { memoryBudgetBytes: requiredBytes - 1 }), { name: 'MemoryBudgetError' });
 assert.throws(() => plan.openValidCsv(producer, { nullTokens: 'NA' }), { name: 'InvalidOptionError' });
 assert.throws(() => plan.openValidCsv(producer, { header: ['x'] }), { name: 'UnsupportedOperationError' });
@@ -237,3 +285,35 @@ assert.equal((await collect(small)).toString(),
   'x\n' + Array.from({ length: 1024 }, (_, i) => String(i).padStart(4, '0') + '\n').join(''));
 const embeddedBytes = Buffer.from('values\n' + '[1]\n[2]\n'.repeat(512));
 assert.deepEqual(await collect(nested.openValidCsv(embeddedBytes)), embeddedBytes);
+
+// A consumer can retain the stream for its report long after the source
+// should be collectible. Exercise each exit with a view into a larger buffer.
+if (global.gc) {
+  async function closedStream(exit) {
+    const buffer = Buffer.alloc(1024 * 1024);
+    const view = buffer.subarray(100, 106);
+    view.write(exit === 'failure' ? 'x\n"abc' : 'x\nabc\n');
+    const stream = text.openValidCsv(view);
+    const closed = new Promise(resolve => stream.once('close', resolve));
+    if (exit === 'end') await collect(stream);
+    else if (exit === 'failure') await assert.rejects(collect(stream), { name: 'CsvDocumentError' });
+    else {
+      if (exit === 'partial') await once(stream, 'readable');
+      stream.destroy();
+    }
+    await closed;
+    return { stream, input: new WeakRef(view), backing: new WeakRef(buffer.buffer) };
+  }
+  for (const exit of ['end', 'failure', 'partial', 'unread']) {
+    const { stream, input, backing } = await closedStream(exit);
+    for (let i = 0; i < 8; i++) {
+      await new Promise(resolve => setImmediate(resolve));
+      global.gc();
+      if (!input.deref() && !backing.deref()) break;
+    }
+    assert.ok(!input.deref(), exit + ' retained the input view');
+    assert.ok(!backing.deref(), exit + ' retained the backing allocation');
+    assert.equal(stream.report?.valid ?? null, exit === 'end' ? true : null);
+    assert.equal(stream.rowsSkipped, exit === 'end' ? 0n : null);
+  }
+}
