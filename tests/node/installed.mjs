@@ -1067,6 +1067,21 @@ for (const width of [2, 4, 8]) {
     const type = new arrow.Dictionary(values.type, width);
     return arrow.makeVector(arrow.makeData({ type, data, dictionary: values, nullBitmap, nullCount: nullBitmap ? 1 : 0 })).slice(1);
   }
+  const payload = Uint8Array.of(110,117,108,108,255);
+  const masked = arrow.makeVector(arrow.makeData({ type:new arrow.Utf8(), length:2,
+    valueOffsets:Int32Array.of(0,4,5), data:payload, nullBitmap:Uint8Array.of(1), nullCount:1 }));
+  const inside = dictionary(masked, new arrow.Int16(), Int16Array.of(0,0,1));
+  const outside = dictionary(inside, new arrow.Int8(), Int8Array.of(0,0,1));
+  const nested = new arrow.Table({x:outside});
+  const nullable = lc.object({x:lc.string().encodingChain([
+    ['dictionary','int8'], ['dictionary','int16'],
+  ]).nullable()});
+  const checked = nullable.validateTable(nested);
+  assert.deepEqual([checked.valid,checked.rowsExamined,checked.copiedIpcBytes], [true,2n,0]);
+  assert.equal(payload[4], 255);
+  payload[0] = 255;
+  assert.throws(() => nullable.validateTable(nested), {code:'invalid_buffers'});
+
   for (const width of [8, 16]) {
     const inner = dictionary(text, width === 8 ? new arrow.Int8() : new arrow.Int16(),
       width === 8 ? Int8Array.of(0, 1, 0) : Int16Array.of(0, 1, 0));
@@ -1084,7 +1099,7 @@ for (const width of [2, 4, 8]) {
     assert.throws(() => plan.validateTable(adjacent, {maxIpcBytes:n-1}), {code:'limit_exceeded'});
     assert.deepEqual(Array.from(keys), [1,0,0,1]);
     keys[3] = 2;
-    assert.throws(() => plan.validateTable(adjacent, {maxErrors:0}), {code:'invalid_ipc'});
+    assert.throws(() => plan.validateTable(adjacent, {maxErrors:0}), {code:'invalid_buffers'});
     assert.deepEqual(Array.from(keys), [1,0,0,2]);
   }
 }

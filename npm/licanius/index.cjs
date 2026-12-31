@@ -44,6 +44,7 @@ const errorNames = {
   limit_exceeded: 'LimitExceededError',
   memory_budget: 'MemoryBudgetError',
   invalid_ipc: 'ArrowInputError',
+  invalid_buffers: 'ArrowInputError',
   invalid_json: 'JsonInputError',
   invalid_records: 'RecordInputError',
   unsupported_ipc_transport: 'UnsupportedInputError',

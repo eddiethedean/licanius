@@ -344,8 +344,14 @@ impl NativeContract {
             });
             Ok::<_, error::Failure>(report)
         }))
-        .map_err(|_| input("invalid buffer descriptor"))?
-        .map_err(Into::into)
+        .unwrap_or_else(|_| Err(input("invalid buffer descriptor")))
+        .map_err(|mut error| {
+            // Schema and storage checks are shared with the IPC decoder.
+            if error.code == "invalid_ipc" {
+                error.code = "invalid_buffers";
+            }
+            napi::Error::from(error)
+        })
     }
 
     #[napi]

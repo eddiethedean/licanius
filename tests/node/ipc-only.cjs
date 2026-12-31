@@ -1534,6 +1534,62 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
     [Buffer.from('ARROW:extension:name'), Buffer.from('arrow.' + name)],
     [Buffer.from('ARROW:extension:metadata'), Buffer.from(payload)],
   ];
+  // Generated storage has one canonical spelling regardless of redundant
+  // family labels or omitted labels implied by a layout or encoding.
+  for (const generated of [frame, schema(lc.variableShapeTensor(lc.largeString(), {rank:2})),
+    schema(lc.timestampWithOffset('ms')), schema(lc.timestampWithOffset('ms', {offsetStorage:['dictionary','int8']}))]) {
+    const canonical = generated.exportContract();
+    const doc = JSON.parse(canonical);
+    const fields = doc.root.fields[0].type.storage.type.fields;
+    for (const f of fields) {
+      if (f.family === 'arrow') delete f.family;
+      else f.family = 'arrow';
+    }
+    const load = () => loadContract(Buffer.from(JSON.stringify(doc)));
+    assert.deepEqual(load().exportContract(), canonical);
+    fields[1].family = 'records';
+    assert.throws(load, {code:'invalid_contract'});
+  }
+  // A null slot can have a nonempty, unspecified payload. Slicing and the
+  // validity bitmap have independent offsets. Never modify caller buffers.
+  for (const [format, builder, offsets] of [
+    ['u', lc.string(), Int32Array.of(0,4,5)],
+    ['U', lc.largeString(), BigInt64Array.of(0n,0n,4n,5n)],
+  ]) {
+    for (const tagged of [false, true]) {
+      const values = Buffer.from([110,117,108,108,255]);
+      const model = schema((tagged ? lc.arrowJson(builder) : builder).nullable());
+      const validity = Uint8Array.of(1);
+      const column = { length:2, offset:offsets.length-3, validityOffset:0, validity, buffers:[offsets,values] };
+      const source = { schema:{ fields:[{name:'x',format,metadata:tagged ? marker('json','') : []}] },
+        batches:[{length:2,columns:[column]}] };
+      const report = model.validateBuffers(source);
+      assert.deepEqual([report.valid,report.rowsExamined], [true,2n]);
+      assert.equal(values[4], 255);
+      validity[0] = 3;
+      assert.throws(() => model.validateBuffers(source), {name:'ArrowInputError',code:'invalid_buffers'});
+    }
+  }
+  const slots = Buffer.alloc(32, 255);
+  slots.fill(0, 0, 16);
+  slots.writeInt32LE(4);
+  slots.write('null',4);
+  const view = schema(lc.arrowJson(lc.stringView()).nullable());
+  const viewSource = {schema:{fields:[{name:'x',format:'vu',metadata:marker('json','')}]},
+    batches:[{length:2, columns:[{length:2,validity:Uint8Array.of(1),buffers:[slots]}]}]};
+  assert.equal(view.validateBuffers(viewSource).valid, true);
+  assert.equal(slots[16], 255);
+
+  const union = schema(lc.denseUnion([[0,'n',lc.int32()]]));
+  const dense = {schema:{fields:[{name:'x',format:'+ud:0',children:[{name:'n',format:'i'}]}]},
+    batches:[{length:1,columns:[{length:1,buffers:[Int8Array.of(0),new Uint8Array(5)],
+      children:[{length:1,buffers:[Int32Array.of(7)]}]}]}]};
+  assert.throws(() => union.validateBuffers(dense), {
+    name:'ArrowInputError', code:'invalid_buffers', message:'partial Arrow buffer element',
+  });
+  dense.batches[0].columns[0].buffers[1] = Int32Array.of(0);
+  assert.equal(union.validateBuffers(dense).valid, true);
+
   const meta = marker('opaque', '{"type_name":"t","vendor_name":"v"}');
   const keys = Int8Array.of(0, 1, 0, 1, 2);
   const columns = [{ length: 5, buffers: [keys], validity: Uint8Array.of(27),
@@ -1561,7 +1617,7 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
         assert.throws(() => model.validateBuffers(input, {memoryBudgetBytes:r.managedBytes-1}), {code:'memory_budget'});
         assert.equal(model.validateBuffers(input, {memoryBudgetBytes:r.managedBytes}).valid, true);
         keys[4] = 4;
-        assert.throws(() => model.validateBuffers(input, {maxErrors:0}), {code:'invalid_ipc'});
+        assert.throws(() => model.validateBuffers(input, {maxErrors:0}), {code:'invalid_buffers'});
         keys[4] = 2;
       }
     }
@@ -1617,19 +1673,20 @@ for (const name of ['view', 'largeview', 'large', 'fixed', 'map', 'dense', 'spar
     }
   }
   for (const bad of ['{"a":1,"\\u0061":2}', Buffer.of(255), '{"x":[1,]}']) {
-    assert.throws(() => pair.checkSchemaBuffers(metadataCase('',bad)), {code:'invalid_ipc'});
+    assert.throws(() => pair.checkSchemaBuffers(metadataCase('',bad)), {code:'invalid_buffers'});
     const keep = lc.object({x:text}).compile({family:'arrow', extra:'ignore'});
     assert.equal(keep.checkSchemaBuffers(metadataCase('',bad)).valid,true);
     const duplicate = metadataCase('',bad);
     duplicate.fields[1].metadata.push(duplicate.fields[1].metadata[0]);
-    assert.throws(() => keep.checkSchemaBuffers(duplicate), {code:'invalid_ipc'});
+    assert.throws(() => keep.checkSchemaBuffers(duplicate), {code:'invalid_buffers'});
   }
   const model = schema(text);
   const one = { fields:[field('x','')] };
   const batch = value => ({ length:1, columns:[{length:1, buffers:[Int32Array.of(0,value.length),Buffer.from(value)]}] });
   for (const [exact, excess] of [
     ['0'.padEnd(1048576), '0'.padEnd(1048577)],
-    ['"'+ 'x'.repeat(262144)+'"', '"'+ 'x'.repeat(262145)+'"'],
+    ['"'+ 'x'.repeat(262142)+'"', '"'+ 'x'.repeat(262143)+'"'],
+    ['{"' + '\\n'.repeat(131071) + '":0}', '{"' + '\\n'.repeat(131071) + 'x":0}'],
     ['1'.repeat(1024), '1'.repeat(1025)],
     ['['.repeat(32)+']'.repeat(32), '['.repeat(33)+']'.repeat(33)],
     ['{'+'"k":0,'.repeat(4095)+'"k":0}', '{'+'"k":0,'.repeat(4096)+'"k":0}'],

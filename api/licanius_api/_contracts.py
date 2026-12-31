@@ -444,7 +444,12 @@ class Decoder:
                     params[k] = tuple(_text(x) for x in _list(v))
                 else:
                     params[k] = _text(v)
-            stored = self.annotation(storage["type"], storage["rules"], False, depth, arrow_decimal=True)
+            if name in ("arrow.variable_shape_tensor", "arrow.timestamp_with_offset"):
+                if _list(storage["rules"]):
+                    raise SchemaError("invalid extension storage encoding")
+                stored: object = self.struct(storage["type"], depth + 1, generated_storage=True)
+            else:
+                stored = self.annotation(storage["type"], storage["rules"], False, depth, arrow_decimal=True)
             primitive = extensions.decode(stored, storage["type"], name, params)
         elif tag == "struct":
             primitive = self.struct(node, depth + 1)
@@ -511,7 +516,10 @@ class Decoder:
                 raise SchemaError("unknown portable scalar type")
         return Annotated[(primitive, *metadata)] if metadata else primitive
 
-    def field(self, raw: object, depth: int, *, active: bool, typed_dict: bool = False) -> ResolvedField:
+    def field(
+        self, raw: object, depth: int, *, active: bool, typed_dict: bool = False,
+        generated_storage: bool = False,
+    ) -> ResolvedField:
         self.budget.field()
         self.budget.node(depth)
         entry = raw if type(raw) is dict else {}
@@ -545,12 +553,19 @@ class Decoder:
         inferred = _family_of(annotation)
         if (typed_dict or inferred is not None) and inferred != family:
             raise SchemaError("portable field family does not match its declaration")
+        if generated_storage:
+            # Anonymous storage fields have no user-selected adapter. Keep only
+            # the family required by their physical type and encoding.
+            if family not in (None, "arrow"):
+                raise SchemaError("invalid extension storage family")
+            family = inferred
         definition = FieldDef(annotation, alias, JsonFormat() if fmt else None, "format" in entry, family)
         policy = _extra(entry["if_present"]) if not active and entry["if_present"] is not None else None
         return ResolvedField(name, active, definition, policy)
 
     def struct(
         self, raw: object, depth: int, *, root: bool = False, family: str | None = None,
+        generated_storage: bool = False,
     ) -> type:
         self.budget.node(depth)
         entry = _mapping(raw)
@@ -562,7 +577,10 @@ class Decoder:
             family = _family(entry["family"])
         typed_dict = _flag(entry["typed_dict"]) if "typed_dict" in entry else False
         extra = _extra(entry["extra"])
-        active = [self.field(field, depth, active=True, typed_dict=typed_dict) for field in _list(entry["fields"])]
+        active = [
+            self.field(field, depth, active=True, typed_dict=typed_dict, generated_storage=generated_storage)
+            for field in _list(entry["fields"])
+        ]
         if not active:
             raise SchemaError("portable structs need an active field")
         declared = active.copy()

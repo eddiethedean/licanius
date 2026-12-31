@@ -192,10 +192,9 @@ def _children(
                 "run_end",
             ):
                 raise SchemaError("invalid offset storage")
-            expected.update(rules=f["rules"], family="arrow")
-        if name == "shape" or (name == "data" and f.get("family") == "arrow"):
-            expected["family"] = "arrow"
-        if f != expected:
+            expected["rules"] = f["rules"]
+        # The contract decoder already checked and inferred the field family.
+        if {k: v for k, v in f.items() if k != "family"} != expected:
             raise SchemaError("invalid extension storage fields")
     return fields[0]["type"], fields[1]["type"]
 

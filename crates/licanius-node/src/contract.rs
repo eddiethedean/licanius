@@ -138,7 +138,7 @@ pub fn load(input: &[u8], limits: &ContractLimits) -> Result<Contract> {
     if tag(root)? != "struct" {
         return Err(schema("contract root must be a struct"));
     }
-    canonicalize_families(&mut parsed["root"], &root_family, false, 1)?;
+    canonicalize_families(&mut parsed["root"], &root_family, false, 1, false)?;
     let envelope = object(&parsed)?;
     let model_name = text(&envelope["model_name"])?;
     let root = object(&envelope["root"])?;
@@ -323,6 +323,7 @@ fn canonicalize_families(
     context: &str,
     in_json: bool,
     depth: usize,
+    generated_storage: bool,
 ) -> Result<()> {
     if depth > 16 {
         return Err(schema("contract exceeds the expanded schema limit"));
@@ -396,11 +397,13 @@ fn canonicalize_families(
                 for _ in depth + 1..levels {
                     nested = &mut nested["item"]["type"];
                 }
-                canonicalize_families(nested, &context, in_json, levels)?;
+                canonicalize_families(nested, &context, in_json, levels, false)?;
             }
             if inferred_arrow {
                 field.insert("family".into(), Value::from("arrow"));
-            } else if field.get("family").and_then(Value::as_str) == Some("base") {
+            } else if generated_storage
+                || field.get("family").and_then(Value::as_str) == Some("base")
+            {
                 field.remove("family");
             }
         }
@@ -415,7 +418,16 @@ fn collection_families(entry: &mut Value, depth: usize) -> Result<()> {
     match tag(object(entry)?)? {
         "extension" => {
             crate::extensions::canonicalize(entry)?;
-            collection_families(&mut entry["storage"]["type"], depth)?;
+            // Only generated storage structs omit redundant field families.
+            // Opaque can contain an explicitly authored struct.
+            if matches!(
+                entry["name"].as_str(),
+                Some("arrow.variable_shape_tensor" | "arrow.timestamp_with_offset")
+            ) {
+                canonicalize_families(&mut entry["storage"]["type"], "arrow", false, depth, true)?;
+            } else {
+                collection_families(&mut entry["storage"]["type"], depth)?;
+            }
         }
         "struct" => {
             let family = entry
@@ -426,7 +438,7 @@ fn collection_families(entry: &mut Value, depth: usize) -> Result<()> {
             if !matches!(family, "base" | "arrow") {
                 return Err(schema("invalid collection child family"));
             }
-            canonicalize_families(entry, "arrow", false, depth)?;
+            canonicalize_families(entry, "arrow", false, depth, false)?;
         }
         "map" => {
             for key in ["key", "value"] {

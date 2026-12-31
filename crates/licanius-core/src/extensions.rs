@@ -184,39 +184,36 @@ impl Reader<'_> {
         self.ws();
         self.pos == self.data.len()
     }
+    fn string_byte(&mut self, start: usize) -> Parsed<u8> {
+        let byte = *self.data.get(self.pos).ok_or(Syntax)?;
+        self.pos += 1;
+        if !self.metadata && self.pos - start > STRING {
+            return Err(Limit("json_string_bytes", STRING));
+        }
+        Ok(byte)
+    }
     fn string(&mut self) -> Parsed<()> {
+        // Measure the original encoded token, including both quotes and escapes.
+        let start = self.pos;
         if !self.take(b'"') {
             return Err(Syntax);
         }
-        let start = self.pos;
         loop {
-            if self.take(b'"') {
-                return Ok(());
-            }
-            match self.peek() {
+            match self.string_byte(start)? {
+                b'"' => return Ok(()),
                 0..=31 => return Err(Syntax),
-                b'\\' => {
-                    self.pos += 1;
-                    if self.take(b'u') {
+                b'\\' => match self.string_byte(start)? {
+                    b'u' => {
                         for _ in 0..4 {
-                            if !self.peek().is_ascii_hexdigit() {
+                            if !self.string_byte(start)?.is_ascii_hexdigit() {
                                 return Err(Syntax);
                             }
-                            self.pos += 1;
                         }
-                    } else if matches!(
-                        self.peek(),
-                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't'
-                    ) {
-                        self.pos += 1;
-                    } else {
-                        return Err(Syntax);
                     }
-                }
-                _ => self.pos += 1,
-            }
-            if !self.metadata && self.pos - start > STRING {
-                return Err(Limit("json_string_bytes", STRING));
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
+                    _ => return Err(Syntax),
+                },
+                _ => {}
             }
         }
     }

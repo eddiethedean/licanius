@@ -129,6 +129,8 @@ console.log(result.errorCount); // 2n
 
 `maxIpcBytes` bounds the sum of array view lengths, including repeated views and dictionaries in each batch. `borrowedBufferBytes` records that input span. `copiedBufferBytes` records copies into aligned native storage. The reader reserves descriptor and per-batch copy space under `memoryBudgetBytes`. The estimate is input-dependent. Neither the direct table route nor the buffer route serializes IPC.
 
+Malformed direct buffer descriptors and invalid physical contents raise `ArrowInputError` with code `invalid_buffers`. The reader checks offsets and present text, including unused dictionary entries. It clears unspecified null-slot payloads in the private copy and leaves the original views unchanged.
+
 ## Trusted records
 
 Only `validateRecord` and `validateRecords` take `trusted: true`. Reserve it for stable objects and arrays you control throughout the entire tree. Use plain data with no hidden properties, symbols, accessors or proxies. Direct reads may run getters or proxy traps. Keep the default descriptor checks for external objects.

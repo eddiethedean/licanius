@@ -7,7 +7,7 @@ use crate::{
 };
 use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
-use arrow_data::ArrayData;
+use arrow_data::{ArrayData, BufferSpec, layout};
 use arrow_schema::{DataType as D, Field, Schema, UnionFields, UnionMode};
 use licanius_core::{
     byte_views::ImportedBatch,
@@ -292,6 +292,45 @@ impl Direct {
     }
 }
 
+// Arrow validates text and view descriptors even for null slots. Clear only
+// the unspecified spans in our aligned copy. The original views may be shared.
+fn clear_masked(ty: &D, buffers: &mut [Buffer], offset: usize, nulls: &NullBuffer) -> Result<()> {
+    let (target, offsets) = match (ty, buffers) {
+        (D::Utf8 | D::LargeUtf8, [offsets, values]) => (values, Some(offsets)),
+        (D::Utf8View | D::BinaryView, [slots, ..]) => (slots, None),
+        _ => return Ok(()),
+    };
+    let mut data = std::mem::take(target)
+        .into_mutable()
+        .map_err(|_| input("expected owned buffer"))?;
+    let position = |i: usize| -> Result<usize> {
+        let i = offset + i;
+        match offsets.as_deref() {
+            Some(b) if matches!(ty, D::Utf8) => b.typed_data::<i32>().get(i).map(|&n| n as usize),
+            Some(b) => b.typed_data::<i64>().get(i).map(|&n| n as usize),
+            None => i.checked_mul(16),
+        }
+        .ok_or_else(|| input("short Arrow offset buffer"))
+    };
+    // Keep clearing work linear even before Arrow validates every offset.
+    let mut previous_end = 0;
+    for i in 0..nulls.len() {
+        if nulls.is_null(i) {
+            let start = position(i)?;
+            if start < previous_end {
+                return Err(input("non-monotonic Arrow offsets"));
+            }
+            previous_end = position(i + 1)?;
+            data.as_slice_mut()
+                .get_mut(start..previous_end)
+                .ok_or_else(|| input("invalid masked Arrow span"))?
+                .fill(0);
+        }
+    }
+    *target = data.into();
+    Ok(())
+}
+
 fn array(v: &Value, ty: &D, copy: &mut impl FnMut(&Value) -> Result<Buffer>) -> Result<ArrayData> {
     let len = index(&v["length"])?;
     let offset = index(&v["offset"])?;
@@ -334,10 +373,24 @@ fn array(v: &Value, ty: &D, copy: &mut impl FnMut(&Value) -> Result<Buffer>) -> 
         }
         Some(NullBuffer::new(BooleanBuffer::new(bits, bit, len)))
     };
-    let buffers = list(&v["buffers"])?
+    let mut buffers = list(&v["buffers"])?
         .iter()
         .map(copy)
         .collect::<Result<Vec<_>>>()?;
+    // Arrow's typed_data requires complete elements, even for trailing
+    // bytes outside the logical slice. FixedSizeBinary is byte-addressed.
+    if !matches!(ty, D::FixedSizeBinary(_)) {
+        for (spec, buffer) in layout(ty).buffers.iter().zip(&buffers) {
+            if let BufferSpec::FixedWidth { byte_width, .. } = spec
+                && !buffer.len().is_multiple_of(*byte_width)
+            {
+                return Err(input("partial Arrow buffer element"));
+            }
+        }
+    }
+    if let Some(mask) = nulls.as_ref().filter(|n| n.null_count() != 0) {
+        clear_masked(ty, &mut buffers, offset, mask)?;
+    }
     let data = ArrayData::builder(ty.clone())
         .len(len)
         .offset(offset)

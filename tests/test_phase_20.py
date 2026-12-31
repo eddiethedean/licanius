@@ -192,12 +192,13 @@ def test_json_slots_and_logical_references(ty, annotation):
     "valid,over",
     [
         ("0" + " " * (2**20 - 1), "0" + " " * 2**20),
-        ('"' + "s" * 262144 + '"', '"' + "s" * 262145 + '"'),
+        ('"' + "s" * 262142 + '"', '"' + "s" * 262143 + '"'),
+        ('{"' + r"\n" * 131071 + '":0}', '{"' + r"\n" * 131071 + 'x":0}'),
         ("1" * 1024, "1" * 1025),
         ("[" * 32 + "]" * 32, "[" * 33 + "]" * 33),
         ("{" + '"k":0,' * 4095 + '"k":0}', "{" + '"k":0,' * 4096 + '"k":0}'),
     ],
-    ids=["bytes", "string", "number", "depth", "members"],
+    ids=["bytes", "string", "escaped-key", "number", "depth", "members"],
 )
 def test_json_slot_limits_are_fatal(valid, over):
     plan = plans(arrow.Json(lc.Utf8))[0]
@@ -533,3 +534,26 @@ def test_uuid_storage_is_exact_even_without_rows(width):
         mismatch(plan, batch("uuid", pa.binary(width), []))
         mismatch(plan, batch("uuid", pa.binary(16), [], b"{}"))
         mismatch(plan, batch("variant", pa.binary(16), []))
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        arrow.VariableShapeTensor(lc.Int32, rank=2),
+        arrow.VariableShapeTensor(arrow.LargeUtf8, rank=2),
+        arrow.TimestampWithOffset("ms"),
+        arrow.TimestampWithOffset("ms", offset_storage=D),
+    ],
+)
+def test_generated_storage_families_are_inferred(annotation):
+    canonical = lc.export_contract(plans(annotation)[0])
+    doc = json.loads(canonical)
+    fields = doc["root"]["fields"][0]["type"]["storage"]["type"]["fields"]
+    for field in fields:
+        required = field.pop("family", None) == "arrow"
+        if not required:
+            field["family"] = "arrow"
+    assert lc.export_contract(lc.load_contract(json.dumps(doc).encode())) == canonical
+    fields[1]["family"] = "records"
+    with pytest.raises(lc.SchemaError):
+        lc.load_contract(json.dumps(doc).encode())
