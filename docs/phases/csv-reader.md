@@ -523,11 +523,15 @@ For filtering use `info: true` and groups of up to 100 rows on the two stride fi
 
 **V6 remains open.** Repeat the CSV and shared workloads on the designated host with frozen release artifacts and obtain approval for the Node targets. The [Node slow-consumer investigation](#node-slow-consumer-investigation) reproduced large timing swings on identical binaries. Keep this control in the reference-host run. The local machine was shared and the file cache was left warm.
 
-The [Python](../../benchmarks/run_phase_21.py) and [Node](../../benchmarks/run_phase_21_node.py) suites ran serially on 31 December 2026 local time (1 January 2027 UTC) on an Apple M4 Pro with 24 GiB of RAM, macOS 26.7.3 ARM64 and AC power. The rerun used the installed release-profile builds from the [focused validation run](../benchmark-results/phase-0.21-dense.json). Source and artifact hashes matched the latest implementation on base `0f8f6d3f` with Rust 1.96.0. Development package metadata still reads 0.20.0.
+The [Python](../../benchmarks/run_phase_21.py) and [Node](../../benchmarks/run_phase_21_node.py) suites ran serially on 31 December 2026 local time (1 January 2027 UTC) on an Apple M4 Pro with 24 GiB of RAM, macOS 26.7.3 ARM64 and AC power. The rerun used the installed release-profile builds from the [focused validation run](../benchmark-results/phase-0.21-dense.json). Source and artifact hashes matched the working tree at the time of the run, on base `0f8f6d3f` with Rust 1.96.0. The measured packages carried 0.20.0 metadata.
+
+**The measured build predates the 0.21.0 candidate.** Later edits changed the Python reader options and the Node binding, including `api/licanius_api/csv.py`, `crates/licanius-node/src/csv.rs` and `npm/licanius/csv.cjs`. In this section, “latest build” means the measured build. Rerun every suite on the final candidate before closing V6.
 
 The [full rerun evidence](../benchmark-results/phase-0.21-v6.json) includes the commands, hashes, checks, warmups, individual samples, ranges and p90s for both runtimes. The [first local run](../benchmark-results/phase-0.21-local.json), [import run](../benchmark-results/phase-0.21-import.json) and [preceding full run](../benchmark-results/phase-0.21-performance.json) preserve the earlier measurements, including the paired positional read comparison.
 
 Each primary synthetic file has one million orders. With the schema prepared, timing starts before file open and includes the final report and requested output. Each method ran once to warm up and five times under measurement in each of three fresh processes. Tables show median seconds over 15 calls. Speedups use the median of paired control times divided by native times. Peak RSS pairs show native then control in MiB, each the median of three separate fresh processes sampled externally about every millisecond. Sampling can miss short peaks. The raw record also gives baselines, deltas and OS high-water marks.
+
+Some supplementary results came from one-off scripts that are hashed in the evidence but not in the repository: `alternate.py`, `plain_repeat.py`, `tail.cjs`, `repeat_bytes.py`, `inspect_pauses.py` and `inspect_pauses.cjs`. The committed suites cannot reproduce those repeats, tail checks and pause diagnostics.
 
 ### Dense validation follow-up
 

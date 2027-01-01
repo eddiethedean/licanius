@@ -120,7 +120,8 @@ Pass the open stream directly to a CSV consumer inside the `with` block. Each co
 ## Input and limits
 
 - Pass a file path or `bytes` for repeated scans. An iterable of `bytes` chunks supports one pass. Chunks can split records or UTF-8 characters.
-- Use UTF-8 without a BOM and LF or CRLF line endings. Filtering requires a header. For headerless input, supply column names with `header=` when validating or normalizing.
+- By default, input is UTF-8 without a BOM and records end in LF or CRLF. Pass `allow_utf8_bom=True` to ignore one leading BOM and `allow_bare_cr=True` to accept a lone CR as a record ending.
+- For headerless input, supply column names with `header=` to validate, normalize or stream typed rows, events, rejected rows and batches. The byte streams `open_valid_csv` and `open_invalid_csv` require a header in the source.
 - Set `delimiter=";"` for semicolon-separated files. With `null_tokens=("", "NA")`, an unquoted `NA` becomes null and `"NA"` remains text.
 - The default limits are 65,536 bytes per record including its terminator and 4,096 fields per record. Both apply to the header. Normalization also defaults to 1,000,000 data rows.
 
