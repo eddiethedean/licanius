@@ -644,8 +644,16 @@ pub struct CsvStrings {
 #[napi]
 impl CsvStrings {
     #[napi(constructor)]
-    pub fn new(opts: CsvOptions<'_>, header: bool) -> napi::Result<Self> {
-        let managed = opts.limits()?.workspace(1, 0).map_err(error)?;
+    pub fn new(opts: CsvOptions<'_>, header: bool, path: bool) -> napi::Result<Self> {
+        let limits = opts.limits()?;
+        // A path source reads into its own window before the copy to scratch.
+        let managed = limits
+            .workspace(1, 0)
+            .and_then(|n| {
+                n.checked_add(if path { limits.chunk } else { 0 })
+                    .ok_or(Error::Overflow)
+            })
+            .map_err(error)?;
         reserve(managed, size(opts.memory_budget_bytes)?)?;
         Ok(Self {
             pass: opts.pass(1, 0, Some(header))?,

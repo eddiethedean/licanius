@@ -380,6 +380,10 @@ function filteredStream(iterator, signal, totals) {
   return stream;
 }
 
+function isPath(source) {
+  return Boolean(source) && !source[Symbol.asyncIterator] && Object.hasOwn(source, 'path') && typeof source.path === 'string';
+}
+
 async function* chunks(source, size, atLimit, active, ErrorType, signal) {
   let file, iterator, done = false, failed = false, producerFailure;
   function producerError(cause) {
@@ -388,7 +392,7 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal) {
     return error;
   }
   try {
-    if (source && !source[Symbol.asyncIterator] && Object.hasOwn(source, 'path') && typeof source.path === 'string') {
+    if (isPath(source)) {
       file = await open(source.path, 'r');
       const block = Buffer.alloc(size);
       while (active()) {
@@ -488,4 +492,4 @@ function batches(rows, opts, ErrorType) {
   return iterator;
 }
 
-module.exports = { csv, chunks, typedRows };
+module.exports = { csv, chunks, isPath, typedRows };

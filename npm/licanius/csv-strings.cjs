@@ -2,7 +2,7 @@
 
 const { types } = require('node:util');
 const { configure, lexical, progress } = require('./csv-options.cjs');
-const { chunks, typedRows } = require('./csv.cjs');
+const { chunks, isPath, typedRows } = require('./csv.cjs');
 
 module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }) {
   const invalid = () => { throw new ErrorType('invalid_options', 'Invalid CSV settings', 'InvalidOptionError'); };
@@ -30,7 +30,7 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
   function strings(source, opts) {
     const { signal } = opts;
     signal?.throwIfAborted();
-    let cursor = invoke(() => new (native().CsvStrings)(opts, opts.header));
+    let cursor = invoke(() => new (native().CsvStrings)(opts, opts.header, isPath(source)));
     const state = {
       snapshot: () => progress(cursor),
       cancelled: false,

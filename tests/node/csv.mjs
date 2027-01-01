@@ -851,6 +851,28 @@ for (const [maxErrors, maxRowErrors] of [[0, 1], [1, 0], [100, 100], [1, 5]]) {
     assert.deepEqual(rows.location, { rowIndex: 0n, start: 4n, end: BigInt(first.length) });
     assert.deepEqual(row.value, ['é\n\0', '']);
   }
+  const dir = await mkdtemp(join(tmpdir(), 'licanius-strings-'));
+  try {
+    const path = join(dir, 'rows.csv');
+    await writeFile(path, 'a\nb\n');
+    const config = { chunkBytes: 8 * 1024 ** 2, maxRecordBytes: 4, maxFields: 1 };
+    const minimum = source => {
+      let low = 1, high = 64 * 1024 ** 2;
+      while (low < high) {
+        const memoryBudgetBytes = Math.floor((low + high) / 2);
+        try { lc.csv.openRows(source, { ...config, memoryBudgetBytes }); high = memoryBudgetBytes; }
+        catch (error) { assert.equal(error.code, 'memory_budget'); low = memoryBudgetBytes + 1; }
+      }
+      return low;
+    };
+    // The file window is live alongside the scratch copy.
+    const memoryBudgetBytes = minimum({ path });
+    assert.equal(memoryBudgetBytes - minimum(Buffer.from('a\nb\n')), config.chunkBytes);
+    assert.deepEqual(await drainImport(lc.csv.openRows({ path }, { ...config, memoryBudgetBytes })), [['a'], ['b']]);
+    assert.deepEqual((await lc.csv.preview({ path }, { ...config, rows: 2, memoryBudgetBytes })).rows, [['a'], ['b']]);
+    await assert.rejects(lc.csv.preview({ path }, { ...config, rows: 2, memoryBudgetBytes: memoryBudgetBytes - 1 }),
+      { code: 'memory_budget' });
+  } finally { await rm(dir, { recursive: true }); }
   const earlyRows = lc.csv.openRows(Buffer.from('a,b\rx\n'), { allowBareCR: true });
   assert.deepEqual((await earlyRows.next()).value, ['a', 'b']);
   await earlyRows.return();
