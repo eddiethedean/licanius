@@ -219,7 +219,9 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
         if (step.invalid || !valid) output = null;
         if (step.accepted && (step.header || !embedded || valid !== opts.reject)) yield step.accepted;
         if (step.failure) throw nativeFailure(step.failure);
-        if (eof) break;
+        // A header completed by EOF pauses for binding. Resume the flush
+        // so the scanner can enforce any required post-header rows.
+        if (eof && !step.header) break;
       }
       if (primitiveRow && bindings) atLimit = cursor.atLimit();
     }
@@ -255,14 +257,10 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
     async function* scan() {
       if (!active()) return;
       if (!metadata) {
-        if (sync) {
-          for (const piece of pieces(source, false)) yield piece;
-        } else {
-          for await (const block of chunks(source, opts.chunkBytes, () => atLimit, active, ErrorType, signal)) {
-            if (!active()) return;
-            for (const piece of pieces(block, false)) yield piece;
-            if (metadata || !active()) break;
-          }
+        for await (const block of chunks(source, opts, () => atLimit, active, ErrorType, bytes)) {
+          if (!active()) return;
+          for (const piece of pieces(block, false)) yield piece;
+          if (metadata || !active()) break;
         }
         if (!active()) return;
         for (const piece of pieces(empty, true)) yield piece;
@@ -380,7 +378,29 @@ function filteredStream(iterator, signal, totals) {
   return stream;
 }
 
-async function* chunks(source, size, atLimit, active, ErrorType, signal, pathSource) {
+// An arbitrarily large producer chunk may yield no rows or bytes. Bound the
+// work between event-loop turns even when the consumer has nothing to drain.
+async function* chunks(source, { chunkBytes, signal }, atLimit, active, ErrorType, bytes, pathSource) {
+  // Yield after at most 256 scanner windows or 256 KiB, whichever comes first.
+  const turnBytes = Math.min(256 * chunkBytes, 256 * 1024);
+  let remaining = turnBytes;
+  async function* windows([offset, length, buffer]) {
+    for (let used = 0; used < length;) {
+      if (!remaining) {
+        await nextTurn();
+        if (!active()) return;
+        remaining = turnBytes;
+      }
+      const size = Math.min(length - used, remaining);
+      remaining -= size;
+      yield new Uint8Array(buffer, offset + used, size);
+      used += size;
+    }
+  }
+  if (types.isUint8Array(source)) {
+    yield* windows(bytes(source));
+    return;
+  }
   let file, iterator, done = false, failed = false, producerFailure;
   function producerError(cause) {
     const error = new ErrorType('producer', 'CSV source failed', 'ProducerError');
@@ -393,11 +413,14 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal, pathSou
     const path = usePath ? source.path : undefined;
     if (typeof path === 'string') {
       file = await open(path, 'r');
-      const block = Buffer.alloc(size);
+      const block = Buffer.alloc(chunkBytes);
       while (active()) {
-        const { bytesRead } = await file.read(block, 0, atLimit() ? 1 : size, null);
+        const { bytesRead } = await file.read(block, 0, atLimit() ? 1 : chunkBytes, null);
         if (!bytesRead || !active()) break;
-        yield block.subarray(0, bytesRead);
+        // The file read already yielded to the event loop.
+        remaining = turnBytes;
+        if (bytesRead <= remaining) yield block.subarray(0, bytesRead);
+        else yield* windows([block.byteOffset, bytesRead, block.buffer]);
       }
     } else {
       if (!iterate) throw new ErrorType('unsupported_input', 'Expected CSV bytes, path object or async iterable', 'UnsupportedInputError');
@@ -406,10 +429,11 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal, pathSou
       while (active()) {
         // Resolved producer promises can keep the scan in the microtask queue.
         // Let timer-driven aborts run before requesting another bounded group.
-        if (pulls && pulls % 256 === 0) {
+        if (!remaining || (pulls && pulls % 256 === 0)) {
           if (timer && pulls % 512 === 0) await timer;
           else await nextTurn();
           if (!active()) break;
+          remaining = turnBytes;
         }
         const next = await iterator.next();
         pulls++;
@@ -418,7 +442,13 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal, pathSou
         // setImmediate can run several times before a zero-delay timer is
         // due. Overlap the timer with processing this group of chunks.
         if (signal && pulls % 512 === 1) timer = timerTurn(0);
-        yield next.value;
+        const block = next.value;
+        const view = bytes(block);
+        if (view[1] > remaining) yield* windows(view);
+        else if (view[1]) {
+          remaining -= view[1];
+          yield block;
+        }
       }
     }
   } catch (error) {

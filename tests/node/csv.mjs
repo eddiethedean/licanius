@@ -302,6 +302,53 @@ assert.equal(aborted.report, null);
 assert.equal(releases, 2);
 assert.equal(pulls, 2);
 
+// A single producer chunk can contain many windows with no deliverable rows.
+// Schedule cancellation on the next turn instead of relying on wall-clock time.
+{
+  const model = lc.object({ x: lc.int32() });
+  const input = Buffer.from('x\n' + '!\n'.repeat(500_000));
+  for (const method of ['openValidCsvRows', 'validateCsv', 'normalizeCsv', 'openValidCsv']) {
+    const controller = new AbortController();
+    let pulls = 0, returns = 0;
+    const source = {
+      [Symbol.asyncIterator]() { return this; },
+      async next() {
+        if (++pulls > 1) return { done: true };
+        setImmediate(() => controller.abort());
+        return { value: input };
+      },
+      async return() { returns++; return { done: true }; },
+    };
+    const result = model[method](source, { signal: controller.signal, coerce: true, chunkBytes: 1024 });
+    const drain = method === 'openValidCsv' ? collect(result)
+      : method === 'openValidCsvRows' ? result.next() : result;
+    await assert.rejects(drain, { name: 'AbortError' });
+    assert.equal(pulls, 1);
+    assert.equal(returns, 1);
+    if (method.startsWith('open')) {
+      assert.equal(result.report, null);
+      assert.equal(result.rowsSkipped, null);
+      assert.ok(result.progress.rowsExamined < 500_000n);
+    }
+  }
+}
+
+// Splitting a nonzero-offset view inside a UTF-8 character must preserve the
+// original bytes, decoded values and absolute positions across producer pulls.
+{
+  const value = 'a'.repeat(253) + 'é';
+  const input = Buffer.from('!x\n' + value + '\r\nlast!').subarray(1, -1);
+  const config = { chunkBytes: 1 };
+  assert.deepEqual(await collect(text.openValidCsv(split(input, 17), config)), input);
+  const rows = text.openValidCsvRows(input, { ...config, includeSourcePosition: true });
+  const events = await drainImport(rows);
+  assert.deepEqual(events.map(e => [e.row.x, e.start, e.end]), [[value, 2n, 259n], ['last', 259n, 263n]]);
+  assert.equal(rows.report.rowsExamined, 2n);
+  const preview = await lc.csv.preview(input, { ...config, header: true, rows: 3 });
+  assert.deepEqual(preview.rows, [[value], ['last']]);
+  assert.ok(preview.eof);
+}
+
 // An immediately resolving producer must leave time for timer-based aborts.
 for (const operation of ['validateCsv', 'normalizeCsv', 'openValidCsv']) {
   const controller = new AbortController();
@@ -933,6 +980,23 @@ for (const [maxErrors, maxRowErrors] of [[0, 1], [1, 0], [100, 100], [1, 5]]) {
 
 {
   const model = lc.object({ x: lc.int64() });
+  const skip = { skipRowsAfterHeader: 1, chunkBytes: 1 };
+  for (const header of ['x', 'x\n', '"x"', 'x\r\n']) {
+    const input = Buffer.from(header);
+    const expected = { code: 'invalid_csv', byteOffset: input.length, message: /short_preamble/ };
+    assert.throws(() => model.validateCsv(input, skip), expected);
+    await assert.rejects(model.normalizeCsv(split(input, 1), skip), expected);
+    for (const method of ['openValidCsv', 'openCsvEvents', 'openValidCsvRows']) {
+      const stream = model[method](input, skip);
+      await assert.rejects(drainImport(stream), expected);
+      assert.equal(stream.report, null);
+      assert.equal(stream.rowsSkipped, null);
+    }
+    await assert.rejects(lc.csv.preview(input, { ...skip, header: true, rows: 1 }), expected);
+  }
+  assert.equal(model.validateCsv(Buffer.from('wrong'), skip).stage, 'metadata');
+  assert.ok(model.validateCsv(Buffer.from('x\nunits'), skip).valid);
+  assert.ok(model.validateCsv(Buffer.from('x')).valid);
   const file = Buffer.from('\ufeff#\nx\n7\n');
   assert.throws(() => lc.csv.sniff(Buffer.from([97, 255])), { code: 'invalid_csv' });
   for (let n = 0; n < 5; n++) {

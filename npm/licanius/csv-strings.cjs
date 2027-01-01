@@ -79,7 +79,8 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
             location = undefined;
             yield fields;
           }
-        } while (remaining);
+          // A header completed by EOF still needs a post-header skip check.
+        } while (remaining || size === 0);
         used += size;
       } while (used < length);
     }
@@ -87,13 +88,9 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
     async function* windows() {
       const scratch = Buffer.alloc((opts.maxFields + 1) * 8 + opts.maxRecordBytes + opts.chunkBytes);
       const words = new Float64Array(scratch.buffer, 0, opts.maxFields + 1);
-      if (view) {
-        if (bytes(source)[1]) yield feed(source, scratch, words);
-      } else {
-        for await (const block of chunks(source, opts.chunkBytes, () => cursor.atLimit(), active, ErrorType, signal, file)) {
-          if (!active()) return;
-          if (bytes(block)[1]) yield feed(block, scratch, words);
-        }
+      for await (const block of chunks(source, opts, () => cursor.atLimit(), active, ErrorType, bytes, file)) {
+        if (!active()) return;
+        yield feed(block, scratch, words);
       }
       if (active()) yield feed(Buffer.alloc(0), scratch, words);
     }

@@ -266,6 +266,25 @@ def test_nested_and_late_failure():
         assert it.report is None
 
 
+@pytest.mark.parametrize("header", [b"x", b"x\n", b'"x"', b"x\r\n"])
+def test_missing_post_header_row_at_eof(header):
+    reader = lc.csv.read(header, skip_rows_after_header=1, chunk_bytes=1)
+    for operation in (reader.validate, reader.normalize):
+        with pytest.raises(lc.CsvDocumentError) as exc:
+            operation(Number)
+        assert (exc.value.code, exc.value.byte_offset) == ("short_preamble", len(header))
+    for operation in (reader.open_valid_csv, reader.open_csv_events, reader.open_valid_rows):
+        with operation(Number) as stream, pytest.raises(lc.CsvDocumentError, match="short_preamble"):
+            list(stream)
+        assert stream.report is stream.rows_skipped is None
+
+
+def test_post_header_skip_preserves_header_precedence():
+    assert lc.csv.read(b"wrong", skip_rows_after_header=1).validate(Number).stage == "metadata"
+    assert lc.csv.read(b"x\nunits", skip_rows_after_header=1).validate(Number).valid
+    assert lc.csv.read(b"x").validate(Number).valid
+
+
 def test_import_boundaries_and_drain():
     with pytest.raises(lc.CsvDocumentError):
         lc.csv.sniff(b"x,y\n1,\xff\n")

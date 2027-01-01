@@ -335,7 +335,9 @@ class _Execution:
                             del out  # Release the forwarded window before the next feed.
                         # Drain any saved failure before pulling another block,
                         # including when the offending byte ended this one.
-                        if start == len(block) and not pending_failure:
+                        # A header completed by EOF stops the cursor for binding.
+                        # Resume once bound to check any required post-header rows.
+                        if start == len(block) and not pending_failure and not (eof and header is not None):
                             break
                     del block
                     if eof:
