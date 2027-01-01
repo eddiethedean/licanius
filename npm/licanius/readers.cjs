@@ -2,6 +2,17 @@
 
 const { types } = require('node:util');
 
+// Both readers supply well-formed names. Compare Unicode scalars directly
+// to preserve UTF-8 order without encoding arbitrarily long supplied headers.
+function compareNames(a, b) {
+  for (let i = 0; i < a.length && i < b.length;) {
+    const left = a.codePointAt(i), right = b.codePointAt(i);
+    if (left !== right) return left - right;
+    i += left > 0xffff ? 2 : 1;
+  }
+  return a.length - b.length;
+}
+
 function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, settings, records, validateJson, support, bytes, ErrorType, immutable, freezeReport,
   recordDefaults, jsonDefaults }) {
   const { exactTokens } = require('./records.cjs');
@@ -246,7 +257,7 @@ function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, se
       for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);
     }
     const extras = keys.filter(key => !known.has(key) && (excluded.get(key) ?? root.extra) === 'forbid');
-    extras.sort((a,b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    if (errors.length < validation.maxErrors) extras.sort(compareNames);
     for (const key of extras) issue(null, null, 'extra_field', key);
     return { errors, count, groups, bindings };
   }

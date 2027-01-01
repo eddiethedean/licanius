@@ -218,6 +218,14 @@ function freezeReport(report) {
   return Object.freeze(report);
 }
 
+function immutableIssue(issue) {
+  return Object.freeze({
+    row: null, fieldIndex: null, field: null, component: null, ruleId: null,
+    sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
+    ...issue, path: Object.freeze(issue.path),
+  });
+}
+
 function immutable(report, encodedIpcBytes = 0, adapter = 'arrow', workers = 1) {
   const { simdBackends = report.execution?.simdBackends ?? [], ...fields } = report;
   report = fields;
@@ -228,11 +236,7 @@ function immutable(report, encodedIpcBytes = 0, adapter = 'arrow', workers = 1) 
     errors = expandIssues(report.errors, issueRefs);
     report = rest;
   } else {
-    errors = report.errors.map(issue => Object.freeze({
-      row: null, fieldIndex: null, field: null, component: null, ruleId: null,
-      sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
-      ...issue, path: Object.freeze(issue.path),
-    }));
+    errors = report.errors.map(immutableIssue);
   }
   const groups = failureSummary?.map(entry => Object.freeze({ fieldIndex: null, field: null, ...entry }));
   const status = errorCount === null ? 'unsupported' : errorCount === 0n ? 'valid' : 'invalid';
@@ -306,7 +310,7 @@ function loadContract(input, configuration) {
   let csvAdapter;
   function csv() {
     return csvAdapter ??= require('./csv.cjs').csv({
-      reader, plan, invoke, nativeFailure, immutable, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
+      reader, plan, invoke, nativeFailure, immutable, immutableIssue, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
     });
   }
   function support(route, configuration, estimate) {

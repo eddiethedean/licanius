@@ -163,6 +163,40 @@ for (const [bytes, byteOffset] of [[Buffer.from('x\na"b\n'), 3], [Buffer.from('x
 }
 const badHeader = Buffer.from('a,"a",z\n"bad');
 assert.deepEqual(pair.validateCsv(badHeader).errors.map(e => e.code), ['duplicate_field', 'missing_field', 'extra_field']);
+// Supplied names can be much longer than a record. Detect full UTF-8 copies
+// directly, independently of the allocator and process RSS.
+{
+  const header = ['x', 'b'.repeat(1_000_000), 'a'.repeat(1_000_000)];
+  const input = Buffer.alloc(0);
+  for (const maxErrors of [0, 1]) {
+    const opts = { header, maxErrors, maxFields: 3, maxRecordBytes: 2, chunkBytes: 1 };
+    const { requiredBytes } = text.estimateWorkspace('csv', opts);
+    assert.throws(() => text.validateCsv(input, { ...opts, memoryBudgetBytes: requiredBytes - 1 }),
+      { name: 'MemoryBudgetError' });
+    const from = Buffer.from;
+    let copies = 0, report;
+    try {
+      Buffer.from = function (value, ...args) {
+        if (value === header[1] || value === header[2]) copies++;
+        return from(value, ...args);
+      };
+      report = text.validateCsv(input, { ...opts, memoryBudgetBytes: requiredBytes });
+    } finally {
+      Buffer.from = from;
+    }
+    assert.equal(copies, 0, 'copied a complete supplied header name');
+    assert.equal(report.managedBytes, requiredBytes);
+    assert.equal(report.errorCount, 2n);
+    assert.deepEqual(report.errors.map(e => e.sourceName), ['a'.repeat(256)].slice(0, maxErrors));
+  }
+  // Supplementary characters sort after BMP characters in Unicode scalar order.
+  const names = ['🍎', '🍎z', '🍎\uE000', '🍎𐀀'];
+  const keys = ['x', ...names.toReversed()];
+  const columns = Object.fromEntries(keys.map(key => [key, []]));
+  for (const report of [text.validateCsv(input, { header: keys }), text.validateColumns(columns)]) {
+    assert.deepEqual(report.errors.map(e => e.sourceName), names);
+  }
+}
 for (const maxErrors of [0, 1]) {
   for (const [model, source, bound, count] of [
     [text, 'x,x,z\n', [], 1n],
@@ -970,6 +1004,23 @@ for (const [maxErrors, maxRowErrors] of [[0, 1], [1, 0], [100, 100], [1, 5]]) {
   assert.ok(rejected.errors.length);
   assert.equal(Buffer.from(rejected.rawBytes).toString(), 'bad\n');
   assert.equal((await collect(nested.openInvalidCsv(nestedInput))).toString(), 'values\nbad\n');
+  const wide = Buffer.from('values\n[1]\n[2],extra\n');
+  const expected = {
+    row: 1n, code: 'extra_field', scope: 'row', path: [], pathTruncated: false,
+    fieldIndex: null, field: null, component: null, ruleId: null,
+    sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
+  };
+  for (const maxErrors of [0, 1]) {
+    for (const method of ['openCsvEvents', 'openInvalidCsvRows']) {
+      const stream = nested[method](wide, { maxErrors });
+      const rejection = (await drainImport(stream)).at(-1);
+      assert.equal(rejection.kind, 'rejected');
+      assert.deepEqual(rejection.errors, [expected]);
+      assert.ok(Object.isFrozen(rejection.errors[0]) && Object.isFrozen(rejection.errors[0].path));
+      assert.equal(stream.report.errorCount, 1n);
+      assert.deepEqual(stream.report.errors, [expected].slice(0, maxErrors));
+    }
+  }
   for (const [source, settings] of [[Buffer.from('x\n1\n"'), {}], [Buffer.from([35, 255, 10]), { comment: '#' }],
     [Buffer.from('"bad'), { skipRows: 1 }], [Buffer.from('x\n'), { skipRows: 2 }]]) {
     const it = text.openCsvEvents(source, settings);

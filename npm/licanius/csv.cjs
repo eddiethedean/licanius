@@ -6,7 +6,7 @@ const { Readable } = require('node:stream');
 const { open } = require('node:fs/promises');
 const { setImmediate: nextTurn, setTimeout: timerTurn } = require('node:timers/promises');
 
-function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, ErrorType, inspect, records, recordDefaults }) {
+function csv({ reader, plan, invoke, nativeFailure, immutable, immutableIssue, bytes, settings, ErrorType, inspect, records, recordDefaults }) {
   const { root, bindColumns, projector, normalized } = reader();
   const embedded = plan.embedded();
   const dataset = inspect().dataset_rules?.length;
@@ -148,8 +148,8 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, bytes, settings, 
       nested.local.errorCount = report.errorCount + BigInt(extra);
       nested.errorCount += nested.local.errorCount;
       const issues = report.errors.map(issue => Object.freeze({ ...issue, row: index }));
-      if (extra && BigInt(issues.length) === report.errorCount) issues.push(Object.freeze({
-        row: index, code: 'extra_field', scope: 'row', path: Object.freeze([]), pathTruncated: false,
+      if (extra && BigInt(issues.length) === report.errorCount) issues.push(immutableIssue({
+        row: index, code: 'extra_field', scope: 'row', path: [], pathTruncated: false,
       }));
       for (const issue of issues) {
         if (nested.errors.length < opts.maxErrors) nested.errors.push(issue);
