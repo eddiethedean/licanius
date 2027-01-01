@@ -16,6 +16,7 @@ Run `node -p "[process.version, process.platform, process.arch]"` and `npm ls li
 - **Header mismatch.** Check duplicate, missing and unexpected names. Validation and normalization report zero rows. Handle errors around the first filter read as well as creation.
 - **Malformed document.** Use Python `byte_offset` or Node `byteOffset` on `invalid_csv` to inspect the original bytes. A byte offset can differ from both a character index and a physical line number.
 - **Missing totals.** Drain to clean EOF. On failure or early close, discard incomplete results. For Node, handle stream errors and await the consumer. [Failure handling](CSV_RECORDS.md#handle-failures)
+- **Uneven Node throughput.** Time a full drain into a counting sink, then repeat with your destination using the same input and settings. Include the rejected tail and compare final counts and byte totals. A timer in a consumer loop can vary the drain time even on identical input. Use [writable backpressure](NODE.md#send-csv-to-a-slow-destination) to wait for capacity.
 
 ## pip reports no matching distribution
 

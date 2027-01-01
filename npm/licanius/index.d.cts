@@ -27,19 +27,103 @@ export interface RowValidationOptions {
   summarize?: boolean;
 }
 
-export interface CsvOptions extends RowValidationOptions {
-  header?: true | readonly string[];
+interface CsvLexicalOptions {
+  comment?: string;
+  skipRows?: number;
+  skipRowsAfterHeader?: number;
+  maxPreambleBytes?: number;
+  trim?: 'none' | 'left' | 'right' | 'both';
   delimiter?: string;
-  nullTokens?: readonly string[];
+  quoteChar?: string | null;
+  escapeChar?: string | null;
+  doubleQuote?: boolean;
+  skipInitialSpace?: boolean;
+  allowBareCR?: boolean;
+  allowUtf8Bom?: boolean;
+  skipBlankLines?: boolean;
+  maxFieldBytes?: number;
   maxRecordBytes?: number;
   maxFields?: number;
   chunkBytes?: number;
   signal?: AbortSignal;
 }
+export type CsvColumnFormat =
+  | { trueValues: readonly string[]; falseValues: readonly string[] }
+  | { decimalPoint?: '.' | ','; thousands?: '.' | ',' | "'" | ' ' | '_' }
+  | { pattern: string };
+export interface CsvOptions extends RowValidationOptions, CsvLexicalOptions {
+  header?: true | readonly string[];
+  headerTrim?: boolean;
+  headerMap?: Readonly<Record<string, string>>;
+  nullTokens?: readonly string[];
+  columnNullTokens?: Readonly<Record<string, readonly string[]>>;
+  columnFormats?: Readonly<Record<string, CsvColumnFormat>>;
+}
+export interface CsvStringOptions extends CsvLexicalOptions {
+  header?: boolean;
+  memoryBudgetBytes?: number;
+  maxRows?: number;
+}
+export interface CsvProgress {
+  readonly bytesProcessed: bigint;
+  readonly rowsExamined: bigint;
+  readonly rowsAccepted: bigint;
+  readonly rowsRejected: bigint;
+  readonly commentsSkipped: bigint;
+  readonly rowsSkippedAfterHeader: bigint;
+  readonly blankRowsSkipped: bigint;
+}
+export interface CsvLocation {
+  readonly rowIndex: bigint;
+  readonly start: bigint;
+  readonly end: bigint;
+}
+export interface CsvAccepted<T> extends CsvLocation {
+  readonly kind: 'accepted';
+  readonly row: T;
+  readonly rawBytes?: Uint8Array;
+}
+export interface CsvRejected extends CsvLocation {
+  readonly kind: 'rejected';
+  readonly errorCount: bigint;
+  readonly errors: readonly ValidationIssue[];
+  readonly truncated: boolean;
+  readonly rawBytes?: Uint8Array;
+}
+export type CsvEvent<T> = CsvAccepted<T> | CsvRejected;
+export interface CsvStringRows extends AsyncIterableIterator<string[]> {
+  readonly progress: CsvProgress;
+  readonly header: string[] | null;
+  readonly location: CsvLocation | null;
+  return(): Promise<IteratorResult<string[]>>;
+}
+export interface CsvRejectionOptions extends CsvOptions {
+  includeRaw?: boolean;
+  maxRowErrors?: number;
+}
+export interface CsvBatchOptions extends CsvRowOptions {
+  batchRows: number;
+  maxBatchOutputBytes?: number;
+}
 export type CsvSource = { path: string } | AsyncIterable<Uint8Array>;
-export interface ValidCsv extends AsyncIterable<Uint8Array> {
+export interface CsvRowOptions extends CsvOptions {
+  names?: 'declared' | 'alias';
+  maxRowOutputBytes?: number;
+}
+interface CsvTotals {
+  readonly progress: CsvProgress;
+  readonly rowsAccepted: bigint | null;
+  readonly rowsRejected: bigint | null;
+  readonly commentsSkipped: bigint | null;
+  readonly rowsSkippedAfterHeader: bigint | null;
   readonly report: ValidationReport | null;
   readonly rowsSkipped: bigint | null;
+  readonly blankRowsSkipped: bigint | null;
+}
+export interface ValidCsvRows<T> extends AsyncIterableIterator<T>, CsvTotals {
+  return(): Promise<IteratorResult<T>>;
+}
+export interface ValidCsv extends AsyncIterable<Uint8Array>, CsvTotals {
   readonly destroyed: boolean;
   read(size?: number): Uint8Array | null;
   pause(): this;
@@ -156,7 +240,11 @@ type InspectionKeys = keyof (CsvOptions & RecordValidationOptions & JsonValidati
 // Keep keyof outside the route conditional so union routes share only common options.
 type OptionsForRoute<R extends Route> = RouteOptions<R> &
   { [K in Exclude<InspectionKeys, keyof RouteOptions<R>>]?: never } & (
-  | ([R] extends ['csv'] ? { operation: 'filter'; names?: never; maxOutputBytes?: never } : never)
+  | ([R] extends ['csv'] ? { operation: 'filter_rows'; includeSourcePosition?: boolean; names?: 'declared' | 'alias'; maxRowOutputBytes?: number; maxOutputBytes?: never } : never)
+  | ([R] extends ['csv'] ? { operation: 'filter' | 'invalid_csv'; names?: never; maxOutputBytes?: never } : never)
+  | ([R] extends ['csv'] ? { operation: 'events' } & CsvRowOptions & CsvRejectionOptions : never)
+  | ([R] extends ['csv'] ? { operation: 'invalid_rows' } & CsvRejectionOptions : never)
+  | ([R] extends ['csv'] ? { operation: 'batches' } & Partial<CsvBatchOptions> : never)
   | { operation?: 'validate' | 'check_schema'; names?: never; maxOutputBytes?: never }
   | { operation: 'normalize'; trusted?: never; names?: 'declared' | 'alias'; maxOutputBytes?: number }
 );
@@ -198,6 +286,20 @@ interface Operations<T,A> {
   normalizeCsv(input: CsvSource, options: CsvOptions & NormalizeOptions & { names: 'alias' }): Promise<Normalized<A[]>>;
   normalizeCsv(input: CsvSource, options?: CsvOptions & NormalizeOptions & { names?: 'declared' }): Promise<Normalized<T[]>>;
   normalizeCsv(input: CsvSource, options?: CsvOptions & NormalizeOptions): Promise<Normalized<T[] | A[]>>;
+  openInvalidCsv(input: Uint8Array | CsvSource, options?: CsvOptions): ValidCsv;
+  openInvalidCsvRows(input: Uint8Array | CsvSource, options?: CsvRejectionOptions): ValidCsvRows<CsvRejected>;
+  openCsvEvents(input: Uint8Array | CsvSource, options: CsvRowOptions & CsvRejectionOptions & { names: 'alias' }): ValidCsvRows<CsvEvent<A>>;
+  openCsvEvents(input: Uint8Array | CsvSource, options?: CsvRowOptions & CsvRejectionOptions & { names?: 'declared' }): ValidCsvRows<CsvEvent<T>>;
+  openCsvEvents(input: Uint8Array | CsvSource, options?: CsvRowOptions & CsvRejectionOptions): ValidCsvRows<CsvEvent<T | A>>;
+  openValidCsvBatches(input: Uint8Array | CsvSource, options: CsvBatchOptions & { names: 'alias' }): ValidCsvRows<A[]>;
+  openValidCsvBatches(input: Uint8Array | CsvSource, options: CsvBatchOptions & { names?: 'declared' }): ValidCsvRows<T[]>;
+  openValidCsvBatches(input: Uint8Array | CsvSource, options: CsvBatchOptions): ValidCsvRows<(T | A)[]>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options: CsvRowOptions & { includeSourcePosition: true; names: 'alias' }): ValidCsvRows<CsvAccepted<A>>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options: CsvRowOptions & { includeSourcePosition: true; names?: 'declared' }): ValidCsvRows<CsvAccepted<T>>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options: CsvRowOptions & { includeSourcePosition: true }): ValidCsvRows<CsvAccepted<T | A>>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options: CsvRowOptions & { includeSourcePosition?: false; names: 'alias' }): ValidCsvRows<A>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options?: CsvRowOptions & { includeSourcePosition?: false; names?: 'declared' }): ValidCsvRows<T>;
+  openValidCsvRows(input: Uint8Array | CsvSource, options?: CsvRowOptions & { includeSourcePosition?: false }): ValidCsvRows<T | A>;
   openValidCsv(input: Uint8Array | CsvSource, options?: CsvOptions): ValidCsv;
   readRecords<S extends Iterable<unknown>>(source: S | (() => S), config?: {
     reusable?: boolean; reopenable?: boolean; release?: (source: S) => void;
@@ -263,6 +365,15 @@ declare const uniqueKey: unique symbol;
 declare const aliased: unique symbol;
 
 export namespace lc {
+  namespace csv {
+    const CSV: Readonly<{delimiter: ','}>;
+    const TSV: Readonly<{delimiter: '\t'}>;
+    function openRows(source: Uint8Array | CsvSource, options?: CsvStringOptions): CsvStringRows;
+    function preview(source: Uint8Array | CsvSource, options: CsvStringOptions & {rows: number; maxOutputBytes?: number}):
+      Promise<{header: string[] | null; rows: string[][]; locations: CsvLocation[]; eof: boolean}>;
+    function sniff(sample: Uint8Array): Readonly<{inconclusive: boolean; records: number; candidates: readonly string[];
+      delimiter: string | null; quoteChar: string | null; escapeChar: string | null}>;
+  }
   interface Nullable { readonly [nullable]: true }
   interface Aliased<K extends string = string> { readonly [aliased]: K }
   interface Formatted { readonly [formatted]: true }

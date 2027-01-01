@@ -107,12 +107,17 @@ pub fn parse_text_value(text: &str, primitive: ScalarType) -> Result<ScalarValue
     if !primitive.supports_text_conversion() {
         return Err(ErrorCode::TypeMismatch);
     }
-    if text.chars().count() > MAX_TEXT_TOKEN_CHARS {
+    if text.len() > MAX_TEXT_TOKEN_CHARS && text.chars().count() > MAX_TEXT_TOKEN_CHARS {
         return Err(ErrorCode::InvalidToken);
     }
     // All successful grammar/parser paths consume ASCII only, including bool matching.
-    let token = text
-        .trim_matches(|character| matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+    let token = match text.as_bytes() {
+        [first, .., last] if *first > b' ' && *last > b' ' => text,
+        [only] if *only > b' ' => text,
+        _ => text.trim_matches(|character| {
+            matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+        }),
+    };
     if token.is_empty() {
         return Err(ErrorCode::InvalidToken);
     }

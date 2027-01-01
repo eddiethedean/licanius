@@ -366,6 +366,54 @@ def test_unknown_scratch_and_atomic_embedded_output():
     assert rows is None and report.error_count == 1
 
 
+@pytest.mark.parametrize("operation", ["validate", "normalize", "filter"])
+def test_embedded_budget_errors_include_csv_workspace(operation):
+    class Container(lc.ValidationModel):
+        values: list[int]
+
+    def run(budget):
+        reader = lc.csv.read(b"values\n[1]\n", formats={"values": lc.json.JsonFormat()})
+        options = lc.ValidationOptions(max_workspace_bytes=budget)
+        if operation == "filter":
+            with reader.open_valid_csv(Container, options=options) as stream:
+                assert stream.read() == b"values\n[1]\n"
+                return stream.report
+        result = getattr(reader, operation)(Container, options=options)
+        return result[0] if operation == "normalize" else result
+
+    required = run(64 * 1024 ** 2).workspace.managed_bytes
+    assert run(required).valid
+    with pytest.raises(lc.MemoryBudgetError) as caught:
+        run(required - 1)
+    assert (caught.value.required_bytes, caught.value.budget_bytes) == (required, required - 1)
+
+
+def test_embedded_preflight_budget_error_includes_csv_workspace():
+    class Container(lc.ValidationModel):
+        values: list[int]
+
+    reader = lc.csv.read(b"values\n", formats={"values": lc.json.JsonFormat()})
+    csv_bytes = reader.validate(Container).workspace.managed_bytes
+    with pytest.raises(lc.MemoryBudgetError) as caught:
+        reader.validate(Container, options=lc.ValidationOptions(max_workspace_bytes=csv_bytes))
+    assert caught.value.required_bytes > csv_bytes
+    assert caught.value.budget_bytes == csv_bytes
+
+
+def test_custom_csv_reader_inherits_standard_settings():
+    from contextlib import contextmanager
+
+    class Reader(lc.csv.Reader):
+        @contextmanager
+        def open_source(self):
+            yield b"x\nok\n"
+
+    reader = Reader()
+    assert reader.settings is lc.csv.Reader.settings
+    assert reader.validate(Text).valid
+    assert reader.exhausted
+
+
 def test_preflight_and_one_pass_state():
     class Binary(lc.ValidationModel):
         x: bytes
@@ -629,3 +677,283 @@ def test_automatic_filter_source_sees_completion_failure_or_cancellation():
     assert len(exits) == 3 and isinstance(exits[-1], GeneratorExit)
     assert stream.report is stream.rows_skipped is None
     assert not reader.is_open
+
+    reader = Reader(b'x\nok\nbad"quote\n')
+    with reader.open_valid_rows(Text) as rows:
+        assert next(rows) == {"x": "ok"}
+        with pytest.raises(lc.CsvDocumentError) as caught:
+            next(rows)
+        assert exits[-1] is caught.value
+        assert rows.report is None
+        assert next(rows, None) is None
+    assert len(exits) == 4 and not reader.is_open
+
+    reader = Reader(b"x\none\ntwo\n")
+    with reader.open_valid_rows(Text) as rows:
+        assert next(rows) == {"x": "one"}
+        rows.close()
+        assert next(rows, None) is None
+    assert len(exits) == 5 and isinstance(exits[-1], GeneratorExit)
+    assert rows.report is None and not reader.is_open
+
+
+def test_dialect_and_original_bytes_across_windows():
+    from codecs import BOM_UTF8
+
+    opts = dict(allow_utf8_bom=True, allow_bare_cr=True, skipinitialspace=True,
+                quotechar="'", escapechar="\\", doublequote=False, skip_blank_lines=True)
+    header = BOM_UTF8 + b"'a', b\r"
+    good = "  'd\\'été',x\\,y\r\n'one\ntwo',\\東京\n".encode()
+    data = header + b"\r\n" + good + b"bad\r"
+    expected = [{"a": "d'été", "b": "x,y"}, {"a": "one\ntwo", "b": "東京"}]
+    for parts in splits(data):
+        with lc.csv.read(parts, **opts).open_valid_csv(Pair) as stream:
+            assert stream.read() == header + good
+            assert stream.blank_rows_skipped == stream.rows_skipped == 1
+            assert stream.report.rows_examined == 4
+            assert stream.report.errors[0].row == 3
+    for parts in splits(header + good):
+        assert lc.csv.read(parts, **opts).normalize(Pair)[1] == expected
+    raw = b"x\none\\\r\ntwo\n\"q\"\n"
+    for parts in splits(raw):
+        assert lc.csv.read(parts, quotechar=None, escapechar="\\").normalize(Text)[1] == [
+            {"x": "one\r\ntwo"}, {"x": '"q"'}]
+    assert lc.csv.read(b"x\n NA\n 'NA'\n", quotechar="'", skipinitialspace=True,
+                       null_tokens=("NA",)).normalize(Text)[1] == [{"x": None}, {"x": "NA"}]
+
+
+@pytest.mark.parametrize("delimiter,quotechar", [("|", "'"), ('"', None)])
+def test_custom_controls_between_plain_records(delimiter, quotechar):
+    dialect = dict(delimiter=delimiter, quotechar=quotechar, escapechar="\\", doublequote=False)
+    quoting = csv.QUOTE_NONE if quotechar is None else csv.QUOTE_MINIMAL
+    wire = StringIO(newline="")
+    csv.writer(wire, quoting=quoting, **dialect).writerows([
+        ("a", "b"), ("plain", "one"), ('a"b', "it's"), ("x|y", "x\\y"),
+        ("next", "two"), ("東京", "line\r\nbreak"), ("final", "three"),
+    ])
+    data = wire.getvalue().encode()
+    wire.seek(0)
+    expected = list(csv.DictReader(wire, strict=True, quoting=quoting, **dialect))
+    for parts in splits(data):
+        assert lc.csv.read(parts, **dialect).normalize(Pair)[1] == expected
+    with lc.csv.read(data, **dialect).open_valid_csv(Pair) as stream:
+        assert stream.read() == data
+
+
+def test_dialect_rejections_and_boundaries():
+    for kw in (dict(quotechar=","), dict(delimiter=None), dict(escapechar='"'), dict(escapechar="é"),
+               dict(quotechar=""), dict(doublequote=1), dict(max_field_bytes=0),
+               dict(skipinitialspace=True, delimiter=" ")):
+        with pytest.raises(lc.InvalidOptionError):
+            lc.csv.read(b"", **kw)
+    for blob, offset in [(b"x\na\\", 3), (b'x\n"a""b"', 5), (b"x\n\\\xff", 3)]:
+        for parts in splits(blob):
+            with pytest.raises(lc.CsvDocumentError) as exc:
+                lc.csv.read(parts, escapechar="\\", doublequote=False).validate(Text)
+            assert exc.value.byte_offset == offset
+    opts = dict(header=["x"], allow_utf8_bom=True, allow_bare_cr=True)
+    bom = b"\xef\xbb\xbf"
+    for parts in splits(bom):
+        assert lc.csv.read(parts, max_rows=0, **opts).validate(Text).rows_examined == 0
+    for parts in splits(bom + b"'x'\r"):
+        assert lc.csv.read(parts, quotechar="'", max_record_bytes=7, max_field_bytes=3, **opts).validate(Text).valid
+    for parts in splits(bom + b"'x'\r!"):
+        with pytest.raises(lc.LimitExceededError, match="max_rows"):
+            lc.csv.read(parts, max_record_bytes=7, max_rows=1, **opts).validate(Text)
+    for capacity, name in [(5, "max_record_bytes"), (6, "max_field_bytes")]:
+        with pytest.raises(lc.LimitExceededError, match=name):
+            lc.csv.read(bom + b'"x"', max_field_bytes=2, max_record_bytes=capacity, **opts).validate(Text)
+
+
+def test_typed_csv_delivery_and_file_ownership():
+    class Upload:
+        def __init__(self):
+            self.source = BytesIO(DATA[len(HEADER):])
+            self.reads = []
+
+        def read(self, size):
+            self.reads.append(size)
+            return self.source.read(min(size, 3))
+
+    handle = Upload()
+    reader = lc.csv.read_file(handle, header=Order.compile().fields, chunk_bytes=5)
+    assert reader.check_support(Order, operation="filter_rows", coerce=True).supported
+    assert not reader.check_support(Order, operation="filter").supported
+    required = reader.estimate_workspace(
+        Order, operation="filter_rows", coerce=True, options=lc.ValidationOptions(max_errors=0, summarize=True),
+    ).required_bytes
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.open_valid_rows(Order, coerce=True, options=lc.ValidationOptions(
+            max_errors=0, summarize=True, max_workspace_bytes=required - 1))
+    assert not handle.reads
+    opts = lc.ValidationOptions(max_workspace_bytes=required, max_errors=0, summarize=True)
+    with reader.open_valid_rows(Order, coerce=True, options=opts) as rows:
+        first = next(rows)
+        assert rows.report is None and handle.source.tell() < len(DATA) - len(HEADER)
+        assert [r["order_id"] for r in rows] == [3]
+    assert first == {"order_id": 1, "quantity": 2, "price_cents": 100}
+    assert rows.report.error_count == 3 and rows.report.errors == ()
+    assert rows.rows_skipped == 2 and rows.blank_rows_skipped == 0
+    assert rows.report.rows_examined == 4 and rows.report.workspace.managed_bytes == required
+    assert max(handle.reads) == 5 and not handle.source.closed
+    with pytest.raises(lc.ReaderExhaustedError):
+        reader.validate(Order)
+    with pytest.raises(lc.UnsupportedInputError):
+        lc.csv.read_file(StringIO("x\n1")).validate(Text)
+    with pytest.raises(lc.SchemaMismatchError):
+        lc.csv.read_file(handle, header=["wrong"]).open_valid_rows(Text)
+
+
+@pytest.mark.parametrize("supplied", [False, True])
+def test_typed_window_stops_before_next_row_and_preserves_offsets(supplied):
+    events = []
+
+    def chunks():
+        events.append("first")
+        yield (b"" if supplied else b"x\n") + b"one\ntwo\r\n"
+        events.append("second")
+        yield b'"three"\nfour\nbad"quote\n'
+
+    def stream():
+        return lc.csv.read(chunks(), header=["x"] if supplied else True).open_valid_rows(Text)
+
+    with stream() as rows:
+        first = next(rows)
+        assert next(rows) == {"x": "two"}
+        assert events == ["first"]
+    assert rows.report is None and events == ["first"]
+    assert first == {"x": "one"}
+
+    with stream() as rows:
+        assert [next(rows)["x"] for _ in range(4)] == ["one", "two", "three", "four"]
+        with pytest.raises(lc.CsvDocumentError) as caught:
+            next(rows)
+        assert caught.value.byte_offset == len(b'one\ntwo\r\n"three"\nfour\nbad') + (0 if supplied else 2)
+    assert rows.report is rows.rows_skipped is None
+
+
+@pytest.mark.parametrize("window", [1, 31, 65536])
+def test_typed_wide_rows_are_independent_and_charged_before_delivery(window):
+    class Mixed(lc.ValidationModel):
+        ident: Annotated[lc.UInt64, lc.Alias("id")]
+        qty: lc.UInt8
+        price: float
+        paid: bool
+        memo: str
+        note: str | None
+
+    data = ('qty,id,price,paid,memo,note\r\n'
+            '\v1\v,18446744073709551615,-0.0,TRUE,plain,NA\r\n'
+            '2,7,1.01,0,"東京,\r\nx","NA"\n'
+            '3,8,1.02,false,final,NA').encode()
+    expected = {"id": 2**64 - 1, "qty": 1, "price": -0.0, "paid": True, "memo": "plain", "note": None}
+    base = 64 + sum(48 + len(k.encode()) for k in expected)
+    limit = base + 5 * 32 + 64 + len(b"plain")
+    reader = lc.csv.read(data, null_tokens=("NA",), chunk_bytes=window)
+    required = reader.estimate_workspace(Mixed, operation="filter_rows", coerce=True).required_bytes
+    with pytest.raises(lc.MemoryBudgetError):
+        reader.open_valid_rows(Mixed, coerce=True, options=lc.ValidationOptions(max_workspace_bytes=required - 1))
+    opts = lc.ValidationOptions(max_workspace_bytes=required)
+    with reader.open_valid_rows(Mixed, coerce=True, names="alias", options=opts) as rows:
+        assert isinstance(rows, lc.csv.ValidRows) and iter(rows) is rows
+        first = next(rows)
+        assert first == expected and list(first) == list(expected)
+        assert math.copysign(1, first["price"]) == -1
+        first.clear()
+        second, third = rows
+        assert second["memo"] == "東京,\r\nx" and second["note"] == "NA"
+        assert third["memo"] == "final" and third["note"] is None
+        assert list(second) == list(third) == list(expected)
+        assert rows.report.workspace.managed_bytes == required
+    with reader.open_valid_rows(Mixed, coerce=True, names="alias", max_row_output_bytes=limit) as rows:
+        first = next(rows)
+        with pytest.raises(lc.LimitExceededError, match="max_row_output_bytes"):
+            next(rows)
+        assert rows.report is None and first == expected
+
+
+def test_typed_csv_per_row_budget_and_late_failure():
+    class Number(lc.ValidationModel):
+        x: Annotated[int, lc.Ge(1)]
+
+    data = b"x\n1\n\n0\n2\n"
+    for parts in splits(data):
+        with lc.csv.read(parts, skip_blank_lines=True).open_valid_rows(
+            Number, coerce=True, max_row_output_bytes=145
+        ) as rows:
+            assert list(rows) == [{"x": 1}, {"x": 2}]
+            assert rows.report.rows_examined == 4 and rows.report.errors[0].row == 2
+            assert rows.rows_skipped == rows.blank_rows_skipped == 1
+    with pytest.raises(lc.LimitExceededError, match="max_row_output_bytes"):
+        with lc.csv.read(data).open_valid_rows(Number, coerce=True, max_row_output_bytes=144) as rows:
+            next(rows)
+    assert rows.report is None
+    with lc.csv.read(data + b'"bad').open_valid_rows(Number, coerce=True) as rows:
+        assert next(rows)["x"] == 1 and next(rows)["x"] == 2
+        with pytest.raises(lc.CsvDocumentError):
+            next(rows)
+    assert rows.report is rows.rows_skipped is None
+    with lc.csv.read(data).open_valid_rows(Number, coerce=True) as rows:
+        assert next(rows)["x"] == 1
+    assert rows.report is rows.rows_skipped is None
+
+
+def test_typed_csv_embedded_after_invalid_and_blank():
+    class Container(lc.ValidationModel):
+        values: Annotated[list[int], lc.Alias("items")]
+
+    reader = lc.csv.read(b"items\n[1]\n\nBAD\n[2]\n", skip_blank_lines=True, formats={"values": lc.json.JsonFormat()})
+    with reader.open_valid_rows(Container, names="alias", max_row_output_bytes=300) as rows:
+        assert list(rows) == [{"items": [1]}, {"items": [2]}]
+    assert rows.report.rows_examined == 4 and rows.report.errors[0].row == 2
+    assert rows.blank_rows_skipped == rows.rows_skipped == 1
+    assert reader.normalize(Container)[1] is None
+
+
+def test_typed_embedded_output_charged_only_on_delivery():
+    class Container(lc.ValidationModel):
+        x: list[int]
+
+    def scan(data):
+        return lc.csv.read(data, formats={"x": lc.json.JsonFormat()}).open_valid_rows(
+            Container, max_row_output_bytes=0)
+
+    with scan(b"x\nbad\n") as rows:
+        assert list(rows) == [] and rows.rows_skipped == 1
+    with scan(b"x\n[1]\n") as rows:
+        with pytest.raises(lc.LimitExceededError, match="max_row_output_bytes"):
+            next(rows)
+        assert rows.report is None
+
+
+def test_field_ceiling_in_headers_and_ignored_columns():
+    class Keep(lc.ValidationModel, extra="ignore"):
+        x: str
+
+    for data in (b"x,long\n1,y\n", b"x,z\n1, abc", b"x,z\n1,'ab'", b"x,z\n1,a\\,b"):
+        for parts in splits(data):
+            with pytest.raises(lc.LimitExceededError, match="max_field_bytes"):
+                lc.csv.read(parts, quotechar="'", escapechar="\\", skipinitialspace=True,
+                            max_field_bytes=3).validate(Keep)
+
+
+def test_borrowed_binary_probe_failure_and_oversized_block():
+    class Source:
+        def __init__(self):
+            self.sizes = []
+
+        def read(self, size):
+            self.sizes.append(size)
+            if len(self.sizes) == 1:
+                return b"x\n1\n"
+            raise OSError("probe")
+
+    upload = Source()
+    with lc.csv.read_file(upload, chunk_bytes=4, max_rows=1).open_valid_rows(Text) as rows:
+        assert next(rows) == {"x": "1"}
+        with pytest.raises(lc.ProducerError):
+            next(rows)
+        assert rows.report is rows.blank_rows_skipped is None
+    assert upload.sizes == [4, 1]
+    with pytest.raises(lc.UnsupportedInputError):
+        lc.csv.read_file(Source(), chunk_bytes=3).validate(Text)

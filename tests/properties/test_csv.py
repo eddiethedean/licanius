@@ -91,6 +91,9 @@ def test_text_roundtrip_and_exact_output_budget(rows, delimiter, ending, cuts, w
     assert report.valid and report.rows_examined == len(rows)
     assert output == expected
     assert all(list(row) == ["left", "right"] for row in output)
+    with csv_reader.read(chunks(raw, cuts), **settings).open_valid_rows(Labels) as typed:
+        assert list(typed) == expected
+        assert typed.report.valid and typed.report.rows_examined == len(rows)
     with pytest.raises(lc.LimitExceededError) as caught:
         csv_reader.read(raw, **settings).normalize(Labels, max_output_bytes=budget - 1)
     assert caught.value.limit_name == "max_output_bytes"
@@ -198,10 +201,14 @@ def test_stock_reports_and_filtering(rows, coerce, cuts, window, sizes, cap):
         with reader().open_valid_csv(Stock, coerce=coerce, options=options) as stream:
             assert drain(stream, sizes) == expected
             assert stream.rows_skipped == len(rows) - len(accepted)
+        with reader().open_valid_rows(Stock, coerce=coerce, options=options) as typed:
+            assert list(typed) == normalized
+            assert typed.rows_skipped == len(rows) - len(accepted)
         for report, operation in (
             (validation, "validate"),
             (normalization, "normalize"),
             (stream.report, "validate"),
+            (typed.report, "validate"),
         ):
             check_paths(report, findings, len(rows), limit, summarize=True, operation=operation)
             check_summary(report, buckets)

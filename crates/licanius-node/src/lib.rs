@@ -6,6 +6,7 @@ mod binding;
 mod buffers;
 mod contract;
 mod csv;
+pub use csv::{CsvGuess, sniff_csv};
 mod declaration;
 mod error;
 mod extensions;
@@ -26,7 +27,10 @@ use napi::{
     bindgen_prelude::{ArrayBuffer, FnArgs, Function, Unknown},
 };
 use napi_derive::napi;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
+};
 
 use binding::Binding;
 use contract::Contract;
@@ -128,7 +132,7 @@ fn view(buffer: &[u8], offset: f64, length: f64) -> Result<&[u8]> {
 }
 
 #[napi]
-pub struct NativeContract(Contract);
+pub struct NativeContract(Arc<Contract>);
 
 #[napi]
 pub fn load_native(
@@ -144,10 +148,10 @@ pub fn load_native(
         metadata: size(options.max_metadata_bytes)?,
         workspace: size(options.max_workspace_bytes)?,
     };
-    Ok(NativeContract(contract::load(
+    Ok(NativeContract(Arc::new(contract::load(
         view(&buffer, offset, length)?,
         &limits,
-    )?))
+    )?)))
 }
 
 #[napi]

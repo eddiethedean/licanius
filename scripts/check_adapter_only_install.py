@@ -42,7 +42,20 @@ def main() -> None:
     elif adapter == "columns":
         report = module.read({"order_id": [1], "quantity": [0]}).validate(plan)
     elif adapter == "csv":
-        report = module.read(b"order_id,quantity\n1,0\n").validate(plan, coerce=True)
+        from io import BytesIO
+        upload = BytesIO(b"1,0\r'2',3\r")
+        reader = module.read_file(upload, header=["order_id", "quantity"], quotechar="'", allow_bare_cr=True)
+        with reader.open_valid_rows(plan, coerce=True) as rows:
+            assert list(rows) == [{"order_id": 2, "quantity": 3}]
+            assert rows.rows_skipped == 1
+            report = rows.report
+        assert not upload.closed
+        assert module.sniff(b"a,b\n1,2\n").delimiter == ","
+        assert module.preview(b"a\tb\n", rows=1, **module.TSV).rows == [["a", "b"]]
+        with module.read(b"order_id,quantity\n1,0\n").open_csv_events(plan, coerce=True) as events:
+            rejected, = events
+            assert rejected.kind == "rejected" and rejected.error_count == 1
+        assert module.read(b"order_id,quantity\n1,0\n").validate(plan, coerce=True).errors == report.errors
     elif adapter == "json":
         report = lc.json.read(b'[{"order_id":1,"quantity":0}]').validate(plan)
     else:

@@ -160,6 +160,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
                  "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",
+                 "benchmarks/run_phase_21_import.cjs", "benchmarks/run_phase_21_shared.cjs",
                  "benchmarks/run_invalid_rows.py", "benchmarks/README.md"):
         assert (destination / path).is_file()
     assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
@@ -315,11 +316,31 @@ def _run_csv_example(heading):
     guide = ROOT / "docs/guide/CSV_RECORDS.md"
     markdown = guide.read_text(encoding="utf-8")
     setup = markdown.split("```python\n", 1)[1].split("```", 1)[0]
-    section = markdown.split(f"### {heading}\n", 1)[1].split("\n##", 1)[0]
+    section = re.split(rf"^#{{2,3}} {re.escape(heading)}\n", markdown, maxsplit=1, flags=re.M)[1].split("\n##", 1)[0]
     example, = re.findall(r"~~~python\n(.*?)\n~~~", section, re.S)
     namespace = {"__name__": "__main__"}
     exec(compile(setup + "\n" + example, f"{guide} ({heading})", "exec"), namespace)
     return namespace
+
+
+def test_csv_typed_upload_example():
+    example = _run_csv_example("Stream typed orders")
+    assert example["upload"].closed
+
+
+def test_csv_reader_signatures_match_installed_adapter():
+    reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    section = reference.split("### CSV reader\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+    signatures = " ".join(section.split()).replace('"', "'")
+    for name in ("check_support", "estimate_workspace", "open_valid_csv", "open_invalid_csv",
+                 "open_valid_rows", "open_invalid_rows", "open_csv_events", "open_valid_batches"):
+        method = getattr(lc.csv.Reader, name)
+        parameters = [
+            p.replace(annotation=inspect.Parameter.empty)
+            for p in inspect.signature(method).parameters.values() if p.name != "self"
+        ]
+        expected = f"reader.{name}{inspect.Signature(parameters)}"
+        assert expected in signatures, name
 
 
 @pytest.mark.parametrize(("package", "heading"), [

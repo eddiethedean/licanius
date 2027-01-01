@@ -267,14 +267,42 @@ All five reader modules are importable in the base installation. CSV operations 
 ### CSV reader
 
 ```text
-lc.csv.read(source, *, header=True, delimiter=",", null_tokens=(), max_rows=None,
-            max_record_bytes=65536, max_fields=4096, chunk_bytes=65536, formats=None)
+lc.csv.read(source, *, header=True, delimiter=",", quotechar='"', escapechar=None,
+            doublequote=True, skipinitialspace=False, allow_bare_cr=False, allow_utf8_bom=False,
+            skip_blank_lines=False, max_field_bytes=None, null_tokens=(), max_rows=None,
+            max_record_bytes=65536, max_fields=4096, chunk_bytes=65536, formats=None,
+            comment=None, skip_rows=0, skip_rows_after_header=0, max_preamble_bytes=1048576,
+            trim="none", header_trim=False, header_map=None, column_null_tokens=None,
+            column_formats=None)
+lc.csv.read_file(handle, **settings)
+reader.check_support(model, *, operation="validate", coerce=False, options=None,
+                     max_row_errors=None) -> SupportResult
+reader.estimate_workspace(model, *, operation="validate", coerce=False, options=None,
+                          max_row_errors=None) -> WorkspaceEstimate | UnsupportedReason
 reader.open_valid_csv(model, *, coerce=False, options=None) -> ValidCsv
+reader.open_valid_rows(model, *, coerce=False, names="python", options=None,
+                       max_row_output_bytes=268435456, include_source_position=False) -> ValidRows | RowStream[CsvEvent]
+reader.open_invalid_csv(model, *, coerce=False, options=None) -> ValidCsv
+reader.open_invalid_rows(model, *, coerce=False, options=None, include_raw=False,
+                         max_row_errors=1) -> RowStream[CsvEvent]
+reader.open_csv_events(model, *, coerce=False, options=None, include_raw=False, max_row_errors=1,
+                       names="python", max_row_output_bytes=268435456) -> RowStream[CsvEvent]
+reader.open_valid_batches(model, *, batch_rows, coerce=False, options=None, names="python",
+                          max_row_output_bytes=268435456, max_batch_output_bytes=268435456)
+lc.csv.sniff(sample) -> Suggestion
+lc.csv.open_rows(source, *, header=False, max_workspace_bytes=67108864, **lexical_settings)
+lc.csv.preview(source, *, rows, max_output_bytes=268435456, **lexical_settings) -> Preview
 ```
 
 [Install the adapter](guide/INSTALL.md#native-csv). `lc.csv.read` returns a `CsvReader[CsvSettings]`. Exact `bytes` and text paths (`str` or `os.PathLike[str]`) support repeat passes. An iterable of exact `bytes` chunks supports one pass. The first logical record supplies names unless you pass a sequence of names. Supplied names bind before automatic acquisition. Check the [dialect, limits and types](guide/CSV_RECORDS.md#dialect-and-limits) before using a custom delimiter, null tokens or embedded formats.
 
-`validate` and `normalize` report header mismatches at the metadata stage. `open_valid_csv` requires `header=True` and raises `UnsupportedOperationError` for unsupported plans before opening the source. It returns a forward-only binary stream. Read inside a context manager to handle `SchemaMismatchError` before the first output and `CsvDocumentError` even after earlier bytes were delivered.
+[Choose an output](guide/CSV_RECORDS.md#choose-the-output) before opening a one-pass source. Use `open_csv_events` to [route both outcomes](guide/CSV_RECORDS.md#route-accepted-and-rejected-orders) in one pass. Use `open_invalid_rows` for individual rejections with diagnostics or `open_invalid_csv` to [copy rejected records](guide/CSV_RECORDS.md#save-the-rejected-records). For a preview or positional strings, see [inspect a file](guide/CSV_RECORDS.md#inspect-a-file). All checked operations use the same [import settings](guide/CSV_RECORDS.md#dialect-and-limits).
+
+[`read_file` and `open_valid_rows`](guide/CSV_RECORDS.md#stream-typed-orders) support one-pass binary uploads and incremental typed output. `read_file` borrows a handle with `read(size)` and leaves it open. With either header mode, `open_valid_rows` yields owned dictionaries by default. With [`include_source_position=True`](guide/CSV_RECORDS.md#poll-progress-and-stop-early), each item is an accepted `CsvEvent`. Access the dictionary through `event.row` and its location through `event.row_index`, `event.start` and `event.end`. Both modes apply the output budget per row and publish final totals only after clean exhaustion.
+
+`lc.csv.sniff` takes only an exact `bytes` sample of at most 65,536 bytes. [`open_rows` and `preview`](guide/CSV_RECORDS.md#inspect-a-file) take a source and lexical settings. They default to `header=False` and keep the first record in the data. Set `header=True` to separate it.
+
+`validate` and `normalize` report header mismatches at the metadata stage. Each original-byte filter requires `header=True` and raises `UnsupportedOperationError` for unsupported plans before opening the source. It returns a forward-only binary stream. Read inside a context manager to handle `SchemaMismatchError` before the first output and `CsvDocumentError` even after earlier bytes were delivered.
 
 ```python
 source = lc.csv.read(b"value\n2\n0\n")
@@ -285,7 +313,7 @@ with source.open_valid_csv(Reading, coerce=True) as stream:
     assert stream.report.operation == "validate"
 ```
 
-Use `read(size)` or `readinto(buffer)` for bounded consumption. Reads may split a record or UTF-8 sequence. The stream preserves the header and accepted bytes. Only clean EOF after draining publishes `report` and `rows_skipped`. Both stay `None` after early close or failure. [Complete example](guide/CSV_RECORDS.md#check-four-orders)
+Use `read(size)` or `readinto(buffer)` for bounded consumption. Reads may split a record or UTF-8 sequence. Both byte filters preserve the header and the original bytes of the selected records. Only clean EOF after draining publishes `report`, `rows_accepted` and `rows_rejected`. They stay `None` after early close or failure. On either byte filter, `rows_skipped` counts validation rejections, including when those records are the ones delivered. [Complete example](guide/CSV_RECORDS.md#check-four-orders)
 
 ### Column inputs
 
@@ -345,7 +373,7 @@ assert report.valid and row == {"value": 3}
 reader.check_support(model, *, operation="validate", coerce=False, options=None) -> SupportResult
 ```
 
-**Inputs** Pass `"validate"`, `"normalize"` or `"check_schema"` as a string or a `ValidationOperation` member. You can reuse `report.operation`. Only Arrow supports `"check_schema"`. For CSV, pass the string `"filter"` to either inspection method before `open_valid_csv`. It is an inspection option only. The final report uses `"validate"`.
+**Inputs** Pass `"validate"`, `"normalize"` or `"check_schema"` as a string or a `ValidationOperation` member. You can reuse `report.operation`. Only Arrow supports `"check_schema"`. For CSV, inspect `open_valid_csv` with `"filter"` or `open_valid_rows` with `"filter_rows"`. For `open_invalid_csv`, `open_invalid_rows`, `open_csv_events` and `open_valid_batches`, use `"invalid_csv"`, `"invalid_rows"`, `"events"` and `"batches"` respectively. The [CSV signature](#csv-reader) also accepts `max_row_errors=None`. Match the stream's cap when inspecting rejections or events. These operation strings apply only to inspection. The final report uses `"validate"`.
 
 **Returns** A frozen `SupportResult`. `supported` is true when `reason` is `None`. An unsupported request carries a bounded `UnsupportedReason`. The source is not touched.
 
@@ -362,6 +390,8 @@ reader.estimate_workspace(model, *, operation="validate", coerce=False, options=
 ```
 
 **Inputs** The same operation, coercion and options you plan to use. The source is not touched, so streams are never probed.
+
+The [CSV signature](#csv-reader) also accepts `max_row_errors=None`. Only `operation="events"` and `operation="invalid_rows"` accept an integer cap. On both inspection methods, `None` uses the stream default of one detail per rejection. Match this cap and the global `options.max_errors` when [setting an exact workspace budget](guide/CSV_RECORDS.md#budget-for-rejection-details).
 
 **Returns** A `WorkspaceEstimate` for a supported plan or an `UnsupportedReason` for an unavailable operation. For input-dependent workspace such as embedded JSON, the estimate is `"unknown"` and `required_bytes` is `None`. Normalized output has a separate budget.
 

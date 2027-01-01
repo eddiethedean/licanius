@@ -27,6 +27,19 @@ try {
   assert.deepEqual(result.stdout, Buffer.from('id,quantity\n1,2\n'));
   assert.equal(result.stderr.toString().trim(), '1n 1n');
 
+  const routing = api.split('\n## CSV\n')[1].split('\n## ')[0].matchAll(/^```js\n(.*?)^```/msg);
+  const routeFile = join(scratch, 'route.mjs');
+  writeFileSync(routeFile, [...routing][1][1]);
+  const routed = spawnSync(process.execPath, [routeFile], { cwd: fixtures });
+  assert.equal(routed.status, 0, routed.stderr?.toString());
+  assert.equal(routed.stdout.toString().trim(), '1n\n1n 1n');
+  assert.match(routed.stderr.toString(), /^1n 16n 20n /);
+  const gzip = readFileSync('docs/guide/CSV_RECORDS.md', 'utf8').replaceAll('\r\n', '\n')
+    .split('\n## Read gzip input\n')[1].match(/^```js\n(.*?)^```/ms);
+  const gzipFile = join(scratch, 'gzip.mjs');
+  writeFileSync(gzipFile, gzip[1]);
+  assert.equal(execFileSync(process.execPath, [gzipFile], { cwd: fixtures, encoding: 'utf8' }).trim(), '1n');
+
   const examples = [];
   const typescript = [];
   for (const [path, cwd] of sources) {
@@ -59,7 +72,7 @@ try {
       assert.deepEqual(output ? output.split(/\r?\n/) : [], expected, name);
     }
   }
-  console.log('Verified %d installed documentation examples', examples.length + 1);
+  console.log('Verified %d installed documentation examples', examples.length + 3);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

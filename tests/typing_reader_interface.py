@@ -730,3 +730,21 @@ def check_arrow_normalization_boundaries(source: object, metadata: object) -> No
     if isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None:
         options = lc.ValidationOptions(max_workspace_bytes=estimate.required_bytes)
         assert_type(reader.validate(ProjectedCount, options=options).workspace.managed_bytes, int)
+
+
+def csv_stream_types() -> None:
+    reader = lc.csv.read(b"x,name\n1,one\n", trim="both")
+    assert_type(reader.check_support(Entry, operation="events", max_row_errors=2), lc.SupportResult)
+    with reader.open_csv_events(Entry, coerce=True, include_raw=True) as events:
+        assert_type(events.progress.rows_examined, int)
+        assert_type(events.rows_rejected, int | None)
+        for event in events:
+            assert_type(event.start, int)
+            assert_type(event.raw_bytes, bytes | None)
+            assert_type(event.row, dict[str, object] | None)
+    with reader.open_valid_rows(Entry, include_source_position=True) as located:
+        assert_type(next(located).row_index, int)
+    with reader.open_valid_batches(Entry, batch_rows=2) as batches:
+        assert_type(next(batches), list[dict[str, object]])
+    assert_type(lc.csv.preview(b"1\n", rows=1).rows, list[list[str]])
+    assert_type(lc.csv.sniff(b"x,y\n1,2\n").delimiter, str | None)

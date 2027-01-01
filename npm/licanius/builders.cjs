@@ -2,7 +2,7 @@
 
 const { types } = require('node:util');
 
-function createBuilders({ bytes, LicaniusError, compile }) {
+function createBuilders({ bytes, LicaniusError, compile, csv }) {
   // Only schemas created here can enter the tree. No user object or buffer
   // is retained, and private nodes shared between branches are never edited.
   const nodes = new WeakMap();
@@ -301,7 +301,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
         if (options !== undefined) return compile(encodeRoot, options);
         return cached ??= compile(encodeRoot);
       };
-      for (const key of ['validateBuffers', 'checkSchemaBuffers', 'normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'normalizeCsv', 'validateCsv', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
+      for (const key of ['validateBuffers', 'checkSchemaBuffers', 'normalizeIpc', 'normalizeTable', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'openValidCsvRows', 'openInvalidCsv', 'openInvalidCsvRows', 'openCsvEvents', 'openValidCsvBatches', 'normalizeCsv', 'validateCsv', 'validateColumns', 'normalizeColumns', 'normalizeRecord', 'normalizeRecords', 'normalizeJson', 'exportContract', 'inspect', 'outputKeys', 'checkSupport', 'estimateWorkspace']) {
         schema[key] = (...args) => schema.compile()[key](...args);
       }
       schema.validateIpc = (input, options) => schema.compile().validateIpc(input, options);
@@ -375,7 +375,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     // JavaScript normally discards surplus arguments. Reject them on
     // schema methods so an unsupported constraint cannot vanish silently.
     for (const [key, method] of Object.entries(schema)) {
-      if (!['checkSchemaBuffers', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
+      if (!['checkSchemaBuffers', 'checkSchemaIpc', 'readRecords', 'openValidCsv', 'openValidCsvRows', 'openInvalidCsv', 'openInvalidCsvRows', 'openCsvEvents', 'openValidCsvBatches', 'compile', 'alias', 'exclude', 'outputKeys', 'checkSupport', 'estimateWorkspace'].includes(key) && !key.startsWith('validate') && !key.startsWith('normalize')) schema[key] = checked(method);
     }
     nodes.set(schema, state);
     return Object.freeze(schema);
@@ -498,6 +498,7 @@ function createBuilders({ bytes, LicaniusError, compile }) {
     return extension('arrow.timestamp_with_offset', object({ timestamp: lc.timestamp(args[0], 'UTC'), offset_minutes: offset }));
   };
   lc.map = map;
+  lc.csv = csv;
   return Object.freeze(lc);
 }
 

@@ -1019,9 +1019,10 @@ def prepare_records(
 
         return Prepared(run_columns, estimate, preflight_columns)
 
-    preflight = _preflight(
-        req, native_estimate, DICT_BASE if single else LIST_BASE, additional_workspace=parser_bytes,
-    )
+    # A streaming projection owns its budget. It can finish without ever
+    # allocating a dictionary when every input record is rejected.
+    minimum = 0 if single_output is not None else (DICT_BASE if single else LIST_BASE)
+    preflight = _preflight(req, native_estimate, minimum, additional_workspace=parser_bytes)
     return Prepared(run, estimate, preflight)
 
 

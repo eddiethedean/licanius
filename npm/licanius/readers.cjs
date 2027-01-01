@@ -39,9 +39,9 @@ function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, se
 
   // Projection runs only on checked values. The native scan decides token
   // grammar, range, representability, rule failures and diagnostic order.
-  function projector(names, remaining) {
+  function projector(names, remaining, ceiling = 'maxOutputBytes') {
     function charge(size) {
-      if (size > remaining) limit('maxOutputBytes');
+      if (size > remaining) limit(ceiling);
       remaining -= size;
     }
     const outputKey = f => names === 'alias' ? f.alias ?? f.name : f.name;
@@ -110,7 +110,42 @@ function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, se
       }
       return value(field.type, input);
     }
-    return { charge, object, value, fieldValue };
+    // See write_row in the Node adapter. The private buffer stores one
+    // row of tagged values, its UTF-8 bytes and one bounded input window.
+    function primitiveRows(type, opts) {
+      const keys = type.fields.map(outputKey);
+      const budget = keys.reduce((n, key) => n - 48 - Buffer.byteLength(key) - 32, remaining - 64);
+      const words = 1 + keys.length * 2;
+      const scratch = Buffer.alloc(words * 8 + opts.maxRecordBytes + opts.chunkBytes);
+      const numbers = new Float64Array(scratch.buffer, 0, words);
+      const signed = new BigInt64Array(scratch.buffer, 0, words);
+      const unsigned = new BigUint64Array(scratch.buffer, 0, words);
+      function read() {
+        if (numbers[0] > budget) limit(ceiling);
+        const row = Object.create(null);
+        let pos = words * 8;
+        for (let i = 0, j = 2; i < keys.length; i++, j += 2) {
+          let value;
+          switch (numbers[j - 1]) {
+            case 0: value = null; break;
+            case 1: value = numbers[j]; break;
+            case 2: value = signed[j]; break;
+            case 3: value = unsigned[j]; break;
+            case 4: value = Boolean(numbers[j]); break;
+            case 5: {
+              const end = pos + numbers[j];
+              value = scratch.toString('utf8', pos, end);
+              pos = end;
+              break;
+            }
+          }
+          row[keys[i]] = value;
+        }
+        return row;
+      }
+      return { scratch, read };
+    }
+    return { charge, object, value, fieldValue, primitiveRows, remaining: () => remaining };
   }
 
   // The native parser has already validated the whole document including

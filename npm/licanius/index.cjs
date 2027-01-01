@@ -89,9 +89,9 @@ function settings(value, defaultValues) {
     }
     const option = property.value;
     if (option === undefined) continue;
-    if (['release', 'textSources', 'delimiter', 'nullTokens', 'header', 'signal'].includes(key)) { result[key] = option; continue; }
+    if (['release', 'textSources', 'delimiter', 'quoteChar', 'escapeChar', 'nullTokens', 'header', 'signal', 'comment', 'trim', 'headerMap', 'columnFormats', 'columnNullTokens'].includes(key)) { result[key] = option; continue; }
     if (key === 'operation') {
-      if (!['validate', 'normalize', 'check_schema'].includes(option) && !(option === 'filter' && 'header' in defaultValues)) {
+      if (!['validate', 'normalize', 'check_schema'].includes(option) && !(['filter', 'filter_rows', 'invalid_csv', 'invalid_rows', 'events', 'batches'].includes(option) && 'header' in defaultValues)) {
         throw new LicaniusError('invalid_options', 'Unknown operation', 'InvalidOptionError');
       }
       result[key] = option;
@@ -407,6 +407,11 @@ function loadContract(input, configuration) {
     modelName: plan.modelName,
     validateCsv: (source, config) => csv().run(source, config, 'validate'),
     normalizeCsv: (source, config) => csv().run(source, config, 'normalize'),
+    openInvalidCsv: (source, config) => csv().run(source, config, 'invalid_csv'),
+    openInvalidCsvRows: (source, config) => csv().run(source, config, 'invalid_rows'),
+    openCsvEvents: (source, config) => csv().run(source, config, 'events'),
+    openValidCsvBatches: (source, config) => csv().run(source, config, 'batches'),
+    openValidCsvRows: (source, config) => csv().run(source, config, 'filter_rows'),
     openValidCsv: (source, config) => csv().run(source, config, 'filter'),
     readRecords: (source, config) => reader().readRecords(source, config),
     validateColumns: (input, config) => reader().validateColumns(input, config),
@@ -500,6 +505,7 @@ function declarations(input, limits) {
 
 const lc = require('./builders.cjs').createBuilders({
   bytes, LicaniusError,
+  csv: require('./csv-strings.cjs')({ native, invoke, bytes, settings, ErrorType: LicaniusError }),
   compile(encode, configuration) {
     const options = settings(configuration, { name: 'Model', limits: contractDefaults, extra: 'forbid', family: undefined, predicates: [], datasetRules: [] });
     const limits = settings(options.limits, contractDefaults);

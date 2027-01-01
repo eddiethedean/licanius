@@ -32,6 +32,14 @@ HASHES = {
 }
 
 
+class DigestWriter:
+    def __init__(self):
+        self.hash = hashlib.sha256()
+
+    def write(self, text):
+        self.hash.update(text.encode())
+
+
 def fixtures(directory):
     # Only the frozen model and fixture definitions are shared with the research workload.
     for stride, (original, accepted) in HASHES.items():
@@ -39,13 +47,19 @@ def fixtures(directory):
         with path.open("w", encoding="utf-8", newline="") as out:
             writer = csv.writer(out)
             writer.writerow(FIELDS)
+            sink = DigestWriter()
+            rejects = csv.writer(sink)
+            rejects.writerow(FIELDS)
             for i in range(1, 1_000_001):
-                writer.writerow((
+                row = (
                     "oops" if i % stride == 0 else i % 20 + 1, i, f"{i % 491}.{i % 100:02}",
                     "true" if i % 3 else "false", 'priority, "west"\r\n東京' if i % 7 == 0 else "shipment",
                     "" if i % 5 else f"batch-{i % 13}",
-                ))
-        yield path, 1_000_000, 1_000_000 // stride, original, accepted
+                )
+                writer.writerow(row)
+                if i % stride == 0:
+                    rejects.writerow(row)
+        yield path, 1_000_000, 1_000_000 // stride, original, accepted, sink.hash.hexdigest()
 
     header = (",".join(FIELDS) + "\r\n").encode()
     row = b"1,1,1.01,true,shipment,\r\n"
@@ -53,12 +67,13 @@ def fixtures(directory):
         path = directory / f"scale-{count}.csv"
         expected = hashlib.sha256(header)
         with path.open("wb") as out:
-            out.write(header + b"oops,1,1.01,true,shipment,\r\n")
+            rejected = header + b"oops,1,1.01,true,shipment,\r\n"
+            out.write(rejected)
             for start in range(1, count, 10000):
                 block = row * min(10000, count - start)
                 out.write(block)
                 expected.update(block)
-        yield path, count, 1, None, expected.hexdigest()
+        yield path, count, 1, None, expected.hexdigest(), hashlib.sha256(rejected).hexdigest()
 
 
 def main(directory):
@@ -68,7 +83,7 @@ def main(directory):
     opts = lc.ValidationOptions(summarize=True)
     sizes = {}
     manifest = []
-    for path, count, skipped, original, accepted in fixtures(directory):
+    for path, count, skipped, original, accepted, rejected in fixtures(directory):
         with path.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         assert original is None or digest == original
@@ -80,13 +95,42 @@ def main(directory):
             assert hashlib.file_digest(source, "sha256").hexdigest() == accepted
             assert source.rows_skipped == skipped
             filtered = source.report
-        for op, result in zip(("validate", "normalize", "filter"), (report, normalized, filtered), strict=True):
+        with reader.open_valid_rows(plan, coerce=True, options=opts) as typed:
+            delivered = 0
+            for row in typed:
+                delivered += 1
+                if original is None:
+                    assert row["quantity"] == row["order_id"] == 1
+            assert delivered == count - skipped and typed.rows_skipped == skipped
+            assert typed.blank_rows_skipped == 0
+        with reader.open_invalid_csv(plan, coerce=True, options=opts) as invalid:
+            assert hashlib.file_digest(invalid, "sha256").hexdigest() == rejected
+        with reader.open_invalid_rows(plan, coerce=True, options=opts, include_raw=True) as errors:
+            h = hashlib.sha256((",".join(FIELDS) + "\r\n").encode())
+            for event in errors:
+                assert event.error_count == 1 and event.errors[0].row == event.row_index
+                h.update(event.raw_bytes)
+            assert h.hexdigest() == rejected
+        with reader.open_csv_events(plan, coerce=True, options=opts) as events:
+            for i, event in enumerate(events):
+                assert event.row_index == i
+                if i % 4096 == 0:
+                    assert events.progress.rows_examined == i + 1
+            assert events.rows_rejected == skipped and events.rows_accepted == count - skipped
+            assert events.progress.bytes_processed == path.stat().st_size
+        with reader.open_valid_batches(plan, coerce=True, options=opts, batch_rows=512) as batches:
+            assert sum(map(len, batches)) == count - skipped
+        with lc.csv.open_rows(path, header=True) as strings:
+            assert sum(1 for _ in strings) == count
+        for op, result in (("validate", report), ("normalize", normalized), ("filter", filtered),
+                           ("filter_rows", typed.report), ("invalid_csv", invalid.report),
+                           ("invalid_rows", errors.report), ("events", events.report), ("batches", batches.report)):
             assert result.rows_examined == count and result.error_count == skipped
             assert result.errors == report.errors and result.failure_summary == report.failure_summary
             assert all(e.field == "quantity" and e.code == "invalid_token" for e in result.errors)
             size = result.workspace.managed_bytes
             assert sizes.setdefault(op, size) == size
-        manifest.append(dict(name=path.name, count=count, skipped=skipped, digest=digest, accepted=accepted))
+        manifest.append(dict(name=path.name, count=count, skipped=skipped, digest=digest, accepted=accepted, rejected=rejected))
         print(path.name, sizes, flush=True)
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2))
 

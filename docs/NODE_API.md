@@ -1,6 +1,6 @@
 # Node.js API
 
-Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [Licanius 0.21.0](releases/0.21.0.md). Validation is strict by default. Calls are synchronous except for [CSV file and stream operations](#csv). For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
+Import `lc`, `loadContract` and `LicaniusError` from `licanius` using ESM or CommonJS. This reference covers [Licanius 0.21.0](releases/0.21.0.md). Validation is strict by default. Calls are synchronous except for [CSV file, stream and preview operations](#csv). For installation and runnable JavaScript and TypeScript examples, see the [Node guide](guide/NODE.md).
 
 ## Schemas and compilation
 
@@ -171,14 +171,16 @@ Invalid declarations or options, malformed input encountered during a scan and e
 
 | Scope | Defaults |
 |---|---|
-| Every call | `maxErrors: 100`, `summarize: false`, `memoryBudgetBytes: 67108864` |
+| Model checks | `maxErrors: 100`, `summarize: false`, `memoryBudgetBytes: 67108864` |
 | Record, column and JSON validation | `maxRows: 4294967295` |
 | Record, column and JSON normalization | `maxRows: 1000000` |
 | All normalization | `maxOutputBytes: 268435456`, `names: 'declared'` |
 | Arrow | `workers: 1` (1–64), optional `textSources` with `Utf8` or `LargeUtf8` on tables and IPC. IPC also accepts `Utf8View`. |
 | Validation and normalization | `coerce: false` |
 | Records only | `trusted: false` |
-| CSV | `header: true`, `delimiter: ","`, `nullTokens: []`, `chunkBytes: 65536`, `maxRecordBytes: 65536`, `maxFields: 4096`. `maxRows` defaults to 1,000,000 for normalization and `Number.MAX_SAFE_INTEGER` otherwise. |
+| CSV model operations | `header: true`, `nullTokens: []`. `maxRows` defaults to 1,000,000 for normalization and `Number.MAX_SAFE_INTEGER` otherwise. |
+| CSV `openRows` and `preview` | `header: false`, `maxRows: Number.MAX_SAFE_INTEGER`, `memoryBudgetBytes: 67108864`. Preview requires `rows` and defaults to `maxOutputBytes: 268435456`. |
+| Both CSV modes | `delimiter: ","`, `chunkBytes: 65536`, `maxRecordBytes: 65536`, `maxFields: 4096`. |
 | JSON only | `maxJsonBytes: 536870912` |
 | Strict Arrow validation | [`maxLogicalVisits`](guide/RESOURCES.md#logical-visits) defaults to 16,777,216 for the seven collection or union layouts added in 0.18 and new encoded plans containing lists, maps or unions. In 0.20 any selected extension activates the same limit across all fields and batches. Include sibling lists, repeated references and both data items and dimensions of variable tensors. |
 | IPC, table and buffers (0.20) | `maxIpcBytes: 536870912`, `maxBatches: 65536` |
@@ -196,7 +198,7 @@ Use `checkSchemaIpc` or `validateIpc` for all seven layouts. In 0.20, `checkSche
 
 ### Estimate before reading
 
-Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'`, `'check_schema'` (IPC or buffers) or `'filter'` (CSV). Supply `names` and `maxOutputBytes` only for normalization. Omit `operation` when calling the execution method.
+Pass `operation` to `checkSupport` and `estimateWorkspace` to inspect the intended operation. Choose `'validate'` (default), `'normalize'`, `'check_schema'` (IPC or buffers) or the [CSV stream operation](#csv). Use `maxOutputBytes` for normalization. CSV streams that yield typed rows can also set `names` and `maxRowOutputBytes`. Omit `operation` when calling the execution method.
 
 Pass a route (`record`, `records`, `columns`, `csv`, `json`, `ipc`, `buffers` or `table`) and its validation options to `checkSupport` or `estimateWorkspace`. Check `supported` first. A rejection includes a reason and path. For supported calls, an exact estimate gives `requiredBytes` and categories. IPC, tables, buffers and embedded JSON can return `estimate: 'unknown'` with null bytes because costs depend on input. Embedded decoders cannot provide grouped summaries.
 
@@ -216,15 +218,22 @@ The limits below apply to each record, including ignored fields. Exceeding one t
 
 ## CSV
 
-Builders and compiled contracts expose all three operations. A byte view must be a fixed, unshared `Uint8Array` or `Buffer`. Use `{ path: 'orders.csv' }` for a file or `AsyncIterable<Uint8Array>` for chunks. Keep the source stable until completion.
+Builders and compiled contracts expose the same checked CSV operations. A byte view must be a fixed, unshared `Uint8Array` or `Buffer`. Use `{ path: 'orders.csv' }` for a file or `AsyncIterable<Uint8Array>` for chunks. Keep the source stable until completion.
 
-| Method | Byte view | Path or async iterable |
-|---|---|---|
-| `validateCsv(source, options?)` | Report | Promise for a report |
-| `normalizeCsv(source, options?)` | Report and typed array, with null output on failure | Promise for the same result |
-| `openValidCsv(source, options?)` | Binary readable | Binary readable |
+| Method | Byte view | Path or async iterable | Inspection operation |
+|---|---|---|---|
+| `validateCsv(source, options?)` | Report | Promise for a report | `'validate'` |
+| `normalizeCsv(source, options?)` | Report and typed array, with null output on failure | Promise for the same result | `'normalize'` |
+| `openValidCsv(source, options?)` | Binary readable | Binary readable | `'filter'` |
+| `openValidCsvRows(source, options?)` | Async iterator of typed rows | Async iterator of typed rows | `'filter_rows'` |
+| `openInvalidCsv(source, options?)` | Binary readable of rejected records | Same | `'invalid_csv'` |
+| `openInvalidCsvRows(source, options?)` | Async iterator of rejections | Same | `'invalid_rows'` |
+| `openCsvEvents(source, options?)` | Async iterator of accepted or rejected events | Same | `'events'` |
+| `openValidCsvBatches(source, options)` | Async iterator of arrays of typed rows | Same | `'batches'` |
 
-Use `plan.checkSupport('csv', { operation: 'filter' })` and `plan.estimateWorkspace('csv', { operation: 'filter' })` with the same settings as the stream. Unsupported filters and insufficient known workspace throw synchronously. A filter needs the original header. Pass `signal` for cancellation. [CSV settings](guide/CSV_RECORDS.md#dialect-and-limits) · [Types and conversion](guide/CSV_RECORDS.md#types-and-conversion)
+Use the inspection operation in `plan.checkSupport('csv', options)` and `plan.estimateWorkspace('csv', options)`. For example, inspect accepted bytes with `{ operation: 'filter', coerce: true }` before calling `plan.openValidCsv(source, { coerce: true })`. Match the dialect, limits and diagnostic caps. Unsupported filters and insufficient known workspace throw synchronously.
+
+Both byte streams require the original header. [Typed rows](guide/NODE.md#csv) support either header mode. Set `names: 'alias'` for alias keys and `maxRowOutputBytes` for an output budget per row (default 256 MiB). Consume iterators with `for await` or call `return()` to close early. Pass `signal` for cancellation. [CSV settings](guide/CSV_RECORDS.md#dialect-and-limits) · [Types and conversion](guide/CSV_RECORDS.md#types-and-conversion)
 
 The following ES module writes only CSV to standard output. It waits for a slow destination and sends the counts to standard error.
 
@@ -242,3 +251,28 @@ console.error(stream.rowsSkipped, stream.report.errorCount)
 ```
 
 The stream forwards original bytes even with conversion enabled. Header mismatches surface through the stream before output. A malformed document produces a `LicaniusError` with `name === 'CsvDocumentError'`, `code === 'invalid_csv'` and a zero-based `byteOffset`. Handle errors around consumption as well as creation. An error cannot recall bytes already delivered. Only clean `end` publishes `report` and `rowsSkipped` (BigInt). Both remain null on failure, cancellation or early destruction.
+
+Set `maxRowErrors` on rejections and events (default 1), including when [estimating workspace](guide/NODE.md#budget-for-rejection-details). This per-rejection cap is independent of `maxErrors` on the final report. Request `includeRaw: true` on either of those iterators to copy original bytes into `rawBytes`. All checked streams count skipped blanks separately in `blankRowsSkipped`. Final counts describe the entire pass, including rejections after the last accepted record. [Pipeline example](guide/NODE.md#send-csv-to-a-slow-destination)
+
+```js
+import { lc } from 'licanius'
+
+const orders = lc.object({ id: lc.int64(), quantity: lc.int64().ge(1n) })
+const data = Buffer.from('id,quantity\n1,2\n2,0\n')
+const events = orders.openCsvEvents(data, { coerce: true, maxErrors: 0 })
+for await (const event of events) {
+  if (event.kind === 'accepted') console.log(event.row.id)
+  else console.error(event.rowIndex, event.start, event.end, event.errors)
+}
+console.log(events.rowsAccepted, events.rowsRejected)
+```
+
+Set `includeSourcePosition: true` on `openValidCsvRows` to receive accepted events. Read the typed object from `event.row` and its location from `event.rowIndex`, `event.start` and `event.end`. Batches require positive `batchRows` and honor `maxBatchOutputBytes` in addition to the per-row ceiling. Both default byte ceilings are 256 MiB. Poll `stream.progress` for a frozen snapshot with BigInt counts. [Progress and cancellation](guide/NODE.md#poll-progress-and-stop-early) · [Routing contract](guide/CSV_RECORDS.md#route-accepted-and-rejected-orders)
+
+### Inspect CSV without a model
+
+- `lc.csv.sniff(sample)` takes only a fixed, unshared `Uint8Array` or `Buffer` of at most 65,536 bytes. It returns a suggestion synchronously. It accepts no options, path or stream.
+- `lc.csv.openRows(source, options?)` returns an async iterator of string arrays. `lc.csv.preview(source, { rows, ...options })` always returns a promise, even for a buffer.
+- Both positional helpers include the first record as data by default. Set `header: true` to expose it separately as `header`. Both accept lexical settings, `maxRows`, `memoryBudgetBytes` and `signal`. Only preview accepts `maxOutputBytes`. Omit model settings such as `nullTokens`, `coerce` and `maxErrors`.
+
+[Inspect a sample](guide/NODE.md#inspect-a-csv-prefix) · [Import a vendor export](guide/NODE.md#import-a-vendor-export)

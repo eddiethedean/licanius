@@ -25,6 +25,9 @@ pub struct Totals {
     groups: Option<FailureCounts>,
     pub(crate) width: usize,
     cap: usize,
+    local_cap: usize,
+    pub local: Vec<Detail>,
+    pub last_count: u64,
 }
 impl Totals {
     pub fn new(width: usize, cap: usize, summarize: bool) -> Result<Self> {
@@ -39,6 +42,9 @@ impl Totals {
         Ok(Self {
             width,
             cap,
+            local_cap: 0,
+            local: Vec::new(),
+            last_count: 0,
             rows: 0,
             skipped: 0,
             count: 0,
@@ -46,6 +52,14 @@ impl Totals {
             groups,
         })
     }
+    pub fn capture_rows(&mut self, cap: usize) -> Result<()> {
+        self.local
+            .try_reserve_exact(cap)
+            .map_err(|_| StreamError::Memory)?;
+        self.local_cap = cap;
+        Ok(())
+    }
+    #[inline]
     pub fn finding(
         &mut self,
         field: Option<usize>,
@@ -58,6 +72,14 @@ impl Totals {
                 .add(field, code, 1)
                 .map_err(|_| StreamError::Overflow)?;
         }
+        if self.local.len() < self.local_cap {
+            self.local.push(Detail {
+                row: self.rows,
+                field,
+                code,
+                rule,
+            });
+        }
         if self.details.len() < self.cap {
             self.details.push(Detail {
                 row: self.rows,
@@ -68,8 +90,10 @@ impl Totals {
         }
         Ok(())
     }
+    #[inline]
     pub fn commit(&mut self, previous: u64) -> Result<bool> {
         self.rows = self.rows.checked_add(1).ok_or(StreamError::Overflow)?;
+        self.last_count = self.count - previous;
         let valid = self.count == previous;
         if !valid {
             self.skipped += 1;

@@ -3,6 +3,7 @@
 from functools import partial
 
 from licanius_api import _record_provider
+from licanius_api.csv import ValidRows
 
 from . import _csv_native as _native
 
@@ -23,3 +24,9 @@ decode_embedded_json = partial(_record_provider.decode_embedded_json, _native)
 open_rows = partial(_record_provider.open_rows, _native)
 
 ADAPTER = _record_provider.RecordProvider("csv", _native)
+
+
+class _ValidRows(_native.RowIterator, ValidRows):
+    def close(self) -> None:
+        self._clear_window()
+        super().close()

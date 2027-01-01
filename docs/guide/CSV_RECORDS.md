@@ -3,6 +3,29 @@
 
 [Install the CSV extra](INSTALL.md#native-csv) for `import licanius as lc`. For a [standalone install](INSTALL.md#standalone-adapters), import `licanius.api as lc` and `licanius.csv as csv_reader` and call `csv_reader.read`. The [Node.js example](NODE.md#csv) uses the same input and checks.
 
+## Choose the output
+
+| What you need | Python | Node.js |
+|---|---|---|
+| [Suggest a dialect or preview a prefix](#inspect-a-file) | `lc.csv.sniff`, `lc.csv.preview` | `lc.csv.sniff`, `lc.csv.preview` |
+| Decoded strings in file order, including uneven rows | `lc.csv.open_rows` | `lc.csv.openRows` |
+| [Count findings without building output rows](#check-four-orders) | `validate` | `validateCsv` |
+| All typed rows, only if the whole file passes | `normalize` | `normalizeCsv` |
+| [Accepted typed rows](#stream-typed-orders), individually or in batches | `open_valid_rows`, `open_valid_batches` | `openValidCsvRows`, `openValidCsvBatches` |
+| [One decision per checked record](#route-accepted-and-rejected-orders) | `open_csv_events` | `openCsvEvents` |
+| Rejections with locations and diagnostics | `open_invalid_rows` | `openInvalidCsvRows` |
+| [Original CSV bytes](#use-the-accepted-records) for one outcome | `open_valid_csv`, `open_invalid_csv` | `openValidCsv`, `openInvalidCsv` |
+
+The first two rows need no model and perform no schema validation. For the remaining rows, call the method on a Python reader or a Node model or compiled plan. Use events if you need both outcomes from a one-pass upload. Opening two filters would require reading the source twice.
+
+[Migrate from Python csv or csv-parse](MIGRATIONS.md#switch-csv-parsers) · [Import a vendor export](#import-a-vendor-export) · [Poll progress and stop early](#poll-progress-and-stop-early) · [Budget for rejection details](#budget-for-rejection-details)
+
+### Compare performance for the same output
+
+Time the work your application needs. For a report, include validation and final counts. For a DataFrame, include parsing the forwarded bytes and building the frame. For a stream, measure both first delivery and the time to drain the entire input through your destination.
+
+The [local million-row benchmarks](../phases/csv-reader.md#local-benchmark-results) separate these costs. For example, with 500,000 rejections, [draining rejected bytes](../phases/csv-reader.md#import-and-routing-measurements) took 136 ms in Python and 140 ms in Node. Iterating rejections with diagnostics, locations and original bytes took 1.725 s and 2.273 s respectively. These development-build measurements exclude disk writes. A [slow destination](NODE.md#send-csv-to-a-slow-destination) can change elapsed time substantially.
+
 ## Check four orders
 
 Two orders fail. The second has both a quantity and a price problem, and the fourth has a quantity problem. Strict validation flags all 12 integer cells because they arrive as text. With conversion enabled, a sample of one still gives **three findings and two skipped records**. The stream keeps the quotes around the first quantity and the original CRLF endings.
@@ -42,13 +65,240 @@ assert [tuple(row.values()) for row in rows] == [(1, 2, 100), (3, 1, 0)]
 
 Replace `data` with a path such as `"orders.csv"` to reopen the file on each pass. Exact `bytes` also support repeated passes. An iterable of exact `bytes` chunks is single-use. Recreate it for a second operation. Keep caller-owned file handles open during consumption and close them yourself.
 
-| Goal | Method | Failure behavior |
-|---|---|---|
-| Count problems without building rows | `validate` | Inspect the report even if `max_errors=0`. |
-| Get typed rows in model order | `normalize` | An invalid or unsupported request returns no output. Exceptions discard provisional rows. |
-| Give a consumer the original accepted bytes | `open_valid_csv` | Requires a source header. A late failure can follow earlier output. Final totals stay unavailable. |
+Read to EOF, including any rejected tail. A completed report describes **all** input records, so it can be invalid even when the filtered file contains only valid records. A detail cap of zero still gives exact counts. For atomic file delivery, write to a temporary destination and publish it only after successful completion.
 
-Read to EOF, including any rejected tail. A completed report describes **all** input records, so it can be invalid even when the filtered file contains only valid records. For atomic file delivery, write to a temporary destination and publish it only after successful completion.
+## Stream typed orders
+
+Use the four orders above without their header. Pass the names in source order. `read_file` starts at the current position of a binary file or upload, makes bounded `read(size)` calls and leaves the handle open.
+
+~~~python
+from io import BytesIO
+
+with BytesIO(b"".join(records)) as upload:
+    orders = lc.csv.read_file(upload, header=["order_id", "quantity", "price_cents"])
+    with orders.open_valid_rows(Order, coerce=True) as rows:
+        units = sum(row["quantity"] for row in rows)
+        assert units == 3
+        assert rows.report.error_count == 3
+        assert rows.rows_skipped == 2
+    assert not upload.closed
+~~~
+
+Each dictionary belongs to the caller. For alias keys use `names="alias"`. The per-row output budget resets for each accepted record. Inspect support and workspace with `operation="filter_rows"`. If downstream work needs all rows to succeed before it starts, use `normalize`.
+
+### Poll progress and stop early
+
+By default `open_valid_rows` yields dictionaries. With `include_source_position=True` it yields accepted `CsvEvent` objects. Use `event.row` for the dictionary. The example checks progress at each delivery and stops when it notices a rejection. For a large file, poll less frequently.
+
+```python
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    id: int
+
+
+data = b"id\n1\noops\n3\n4\n"
+with lc.csv.read(data).open_valid_rows(
+    Order, coerce=True, include_source_position=True
+) as rows:
+    for event in rows:
+        progress = rows.progress
+        if progress.rows_rejected:
+            assert event.row["id"] == 3 and event.row_index == 2
+            assert data[event.start:event.end] == b"3\n"
+            assert progress.rows_examined == 3
+            break
+
+assert rows.report is None and rows.rows_rejected is None
+```
+
+The bad ID produces no accepted row, so this loop sees the rejection when ID 3 arrives. Use [events](#route-accepted-and-rejected-orders) to react to the rejection itself. Leaving the `with` block closes the stream. Outside a context manager, call `rows.close()` in `finally`. The snapshot remains provisional and the last delivered row stays usable. [Node cancellation](NODE.md#poll-progress-and-stop-early)
+
+## Route accepted and rejected orders
+
+Use events when the source can only be read once. This example keeps order IDs and the locations of rejected records. In a larger import, send each event to its destination before requesting the next one.
+
+```python
+from typing import Annotated
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    id: int
+    quantity: Annotated[int, lc.Ge(1)]
+
+
+data = b"id,quantity\n1,2\n2,0\n"
+accepted, rejected = [], []
+with lc.csv.read(data).open_csv_events(Order, coerce=True) as events:
+    for event in events:
+        if event.kind == "accepted":
+            accepted.append(event.row["id"])
+        else:
+            rejected.append((event.row_index, event.start, event.end, event.errors[0].field))
+    assert events.rows_accepted == events.rows_rejected == 1
+
+assert accepted == [1]
+assert rejected == [(1, 16, 20, "quantity")]
+```
+
+For just the accepted rows and their locations, pass `include_source_position=True` to `open_valid_rows` or `includeSourcePosition: true` to `openValidCsvRows`. Row streams accept supplied names. Set `names="alias"` or `names: 'alias'` for alias keys.
+
+An accepted event wraps the typed object in `row`. Each rejection has an exact `error_count` / `errorCount`, sampled `errors` and a `truncated` flag. Set `max_row_errors` / `maxRowErrors` to change the per-rejection sample (default 1, zero for counts alone). The global report cap is independent. Only events and rejection iterators accept `include_raw=True` / `includeRaw: true`. This adds an owned copy in `raw_bytes` / `rawBytes` which may contain sensitive input.
+
+`row_index` / `rowIndex` counts data records from zero. Byte offsets `[start, end)` include the terminator and exclude the leading BOM. Skipped input still contributes to offsets. Node returns BigInt positions and counts. Poll `progress` for immutable provisional counts through the last complete record, including `bytes_processed` / `bytesProcessed` and `rows_examined` / `rowsExamined`. Read to exhaustion for final `report`, `rows_accepted` / `rowsAccepted` and `rows_rejected` / `rowsRejected`. The existing `rows_skipped` / `rowsSkipped` counts validation rejections. Syntax, encoding, header, producer and budget failures terminate the pass. Closing early leaves the report unavailable.
+
+A batch is an owned list or array. The reader flushes at `batch_rows` / `batchRows` accepted records or before exceeding `max_batch_output_bytes` / `maxBatchOutputBytes` (default 256 MiB). A single row must fit its own budget and an empty batch. Allow for a pending row while consuming the previous batch. Discard uncommitted work on late failure when your destination needs atomicity.
+
+### Budget for rejection details
+
+This pass keeps two details per rejection and zero details in the final report. Pass the same caps to inspection and execution. Raising the local cap after estimating can cause a `MemoryBudgetError` before the first read.
+
+```python
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    quantity: lc.PositiveInt
+    price: lc.NonNegativeInt
+
+
+reader = lc.csv.read(b"quantity,price\n0,-1\n")
+settings = dict(coerce=True, max_row_errors=2)
+options = lc.ValidationOptions(max_errors=0)
+estimate = reader.estimate_workspace(Order, operation="events", options=options, **settings)
+assert isinstance(estimate, lc.WorkspaceEstimate) and estimate.required_bytes is not None
+budget = lc.ValidationOptions(max_errors=0, max_workspace_bytes=estimate.required_bytes)
+with reader.open_csv_events(Order, options=budget, **settings) as events:
+    rejection, = events
+    assert len(rejection.errors) == 2
+    assert events.report.error_count == 2 and not events.report.errors
+    assert events.report.workspace.managed_bytes == estimate.required_bytes
+```
+
+Use `operation="invalid_rows"` for `open_invalid_rows`. An embedded JSON decoder can make the estimate unknown. Budget separately for retained rows and downstream buffers. [Node example](NODE.md#budget-for-rejection-details) · [Managed workspace](RESOURCES.md#csv-streams)
+
+### Save the rejected records
+
+For a quarantine file, the rejected byte stream avoids building a diagnostic object for each failed row. Both byte filters require a source header and preserve its original spelling, allowed BOM, quotes and record endings. Neither forwards skipped comments, preambles or skipped blank records. A block can split a record or even a UTF-8 character. Copy blocks as bytes.
+
+```python
+from io import BytesIO
+from shutil import copyfileobj
+import licanius as lc
+
+
+class Reading(lc.ValidationModel):
+    percent: lc.UInt8
+
+
+source = lc.csv.read(b'percent\r\n42\r\n"256"\r\n7\r\noops')
+destination = BytesIO()
+with source.open_invalid_csv(Reading, coerce=True) as rejected:
+    copyfileobj(rejected, destination, length=64 * 1024)
+    assert rejected.rows_rejected == 2
+    assert rejected.report.rows_examined == 4
+
+assert destination.getvalue() == b'percent\r\n"256"\r\noops'
+```
+
+The example keeps a tiny result in memory. For a large file, pass an open binary destination instead. On Node use a [pipeline with backpressure](NODE.md#send-csv-to-a-slow-destination). A failed write or a later CSV error can leave partial bytes at the destination.
+
+## Inspect a file
+
+```python
+import licanius as lc
+
+data = b"code\tunits\n001\t2\n002\t\n"
+suggestion = lc.csv.sniff(data[:65536])
+assert not suggestion.inconclusive and suggestion.delimiter == "\t"
+assert lc.csv.preview(data, rows=1, **lc.csv.TSV).rows == [["code", "units"]]
+prefix = lc.csv.preview(data, rows=1, header=True, **lc.csv.TSV)
+assert prefix.header == ["code", "units"] and prefix.rows == [["001", "2"]]
+with lc.csv.open_rows(data, header=True, **lc.csv.TSV) as rows:
+    assert list(rows) == [["001", "2"], ["002", ""]]
+```
+
+Both bindings expose immutable `lc.csv.CSV` and `lc.csv.TSV` settings. `sniff(sample)` accepts only a UTF-8 byte sample of at most 64 KiB. Pass exact `bytes` in Python or a fixed, unshared `Buffer` or `Uint8Array` in [Node](NODE.md#inspect-a-csv-prefix). Read the sample yourself. The function takes no path, stream or settings.
+
+It compares comma, tab, semicolon and pipe using at least two complete, terminated records of consistent multi-field width. Tied delimiters or insufficient evidence are inconclusive. A trailing fragment is ignored. The suggestion includes `records` and candidate delimiters. An unknown quote character (`None` or `null`) can mean several conventions fit. Passing that value as a setting would disable quoting. Select settings explicitly. The suggestion never chooses a header or infers types.
+
+Positional reads include the first row by default and keep uneven widths. Set `header=True` / `header: true` to separate names. Use lexical settings only. The iterator exposes its latest `location`, and preview returns `locations` for all returned rows. Python uses tuples of index, start and end. Node uses objects. Preview stops at the requested count without probing for excess. Its `eof` flag means exhaustion was observed. A zero-row preview reads nothing. Preview consumes the source, including possible buffered lookahead. Reopen or replay the input for validation. The preview output ceiling defaults to 256 MiB. An explicit row ceiling must cover the requested count and still counts skipped data records.
+
+## Import a vendor export
+
+This supplier uses a semicolon delimiter, a comment before the header, a units row and a comma decimal point. Trim the header before mapping `Total EUR` to `amount`. Apply null tokens only to `note` so the unquoted `NA` becomes null and the quoted `"NA"` stays text. [Same file in Node](NODE.md#import-a-vendor-export)
+
+```python
+from decimal import Decimal
+from typing import Annotated
+import licanius as lc
+
+
+class Sale(lc.ValidationModel):
+    active: bool
+    amount: Annotated[Decimal, lc.Decimal(precision=10, scale=2)]
+    note: str | None
+
+
+data = (
+    b"# weekly sales\nactive; Total EUR ;note\nflag;EUR;text\n"
+    b"Y;1.234,50; NA \n"
+    b'N;9,00;"NA"\n'
+)
+reader = lc.csv.read(
+    data, delimiter=";", comment="#", skip_rows_after_header=1,
+    header_trim=True, header_map={"Total EUR": "amount"}, trim="both",
+    column_null_tokens={"note": ["NA"]},
+    column_formats={
+        "active": {"true_values": ["Y"], "false_values": ["N"]},
+        "amount": {"decimal_point": ",", "thousands": "."},
+    },
+)
+report, sales = reader.normalize(Sale, coerce=True)
+report.raise_for_errors()
+assert sales == [
+    {"active": True, "amount": Decimal("1234.50"), "note": None},
+    {"active": False, "amount": Decimal("9.00"), "note": "NA"},
+]
+assert report.rows_examined == 3
+```
+
+The units row counts toward the three examined records. The comment before the header does not. Normalization returns two sales. Byte filters would preserve the supplier's original header and selected record spellings.
+
+## Read gzip input
+
+Decompress before reading. Locations refer to the decompressed UTF-8 bytes. Python leaves binary handles open for the caller.
+
+```python
+import gzip
+from io import BytesIO
+import licanius as lc
+
+
+class Item(lc.ValidationModel):
+    id: int
+
+
+compressed = gzip.compress(b"id\n1\n")
+with gzip.open(BytesIO(compressed), "rb") as handle:
+    with lc.csv.read_file(handle).open_valid_batches(Item, coerce=True, batch_rows=10) as batches:
+        assert list(batches) == [[{"id": 1}]]
+```
+
+```js
+import { Readable } from 'node:stream'
+import { gzipSync, createGunzip } from 'node:zlib'
+import { lc } from 'licanius'
+
+const compressed = gzipSync('id\n1\n')
+const input = Readable.from([compressed]).pipe(createGunzip())
+const item = lc.object({ id: lc.int64() })
+for await (const batch of item.openValidCsvBatches(input, { coerce: true, batchRows: 10 })) {
+  console.log(batch[0].id)
+}
+```
 
 ## Use the accepted records
 
@@ -161,15 +411,43 @@ The two rejected orders never reach PostgreSQL. If a later record has malformed 
 
 | Python setting | Node option | Default and meaning |
 |---|---|---|
-| `header` | `header` | Read names from the first record. Alternatively supply a nonempty sequence of names (an array on Node) and treat the first record as data for validation or normalization. |
-| `delimiter` | `delimiter` | Comma. Choose one ASCII character other than double quote, CR or LF. |
-| `null_tokens` | `nullTokens` | No tokens. Supply a sequence of strings. Only unquoted data cells match exactly, before trimming. |
+| `header` | `header` | Read names from the first record. Alternatively supply a nonempty sequence of names (an array on Node) for validation, normalization or checked row streams. Both byte filters need a source header. |
+| `delimiter` | `delimiter` | Comma. Choose one ASCII character. |
+| `quotechar` | `quoteChar` | Double quote. Set `None` or `null` to read quotes as data. |
+| `escapechar` | `escapeChar` | Disabled. An escape makes the next character literal inside or outside quotes, including a CRLF pair. |
+| `doublequote` | `doubleQuote` | Enabled. Double a quote to include it inside a quoted cell. Disable this when the producer uses escapes exclusively. |
+| `skipinitialspace` | `skipInitialSpace` | Disabled. Skip ASCII spaces at the start of each field before quote recognition. |
+| `allow_bare_cr` | `allowBareCR` | Disabled. Accept a lone CR as a record terminator. |
+| `allow_utf8_bom` | `allowUtf8Bom` | Disabled. Ignore one leading UTF-8 BOM during decoding. The original-byte stream preserves it. |
+| `skip_blank_lines` | `skipBlankLines` | Disabled. Omit data records containing only a terminator. Always read the first record when a header is required. |
+| `max_field_bytes` | `maxFieldBytes` | Optional positive raw field limit including quotes, escapes and skipped spaces. Excludes separators, record terminators and the leading BOM. |
+| `null_tokens` | `nullTokens` | No tokens. Supply a sequence of strings. Only unquoted data cells match exactly, after any explicit CSV trimming. |
+| `comment` | `comment` | Disabled. A distinct ASCII marker at the very start of a record skips that physical line. Quoted and inline markers are data. |
+| `skip_rows` | `skipRows` | Skip zero or more complete non-comment records before the header or supplied-name data. Blank records count. |
+| `max_preamble_bytes` | `maxPreambleBytes` | 1 MiB for skipped input before the header. With supplied names the preamble ends after the requested skips. |
+| `skip_rows_after_header` | `skipRowsAfterHeader` | Skip zero or more non-comment records immediately after a required source header, including blanks. A short skip quota fails. |
+| `trim` | `trim` | `none` by default. Choose `left`, `right` or `both` to remove ASCII spaces and tabs from unquoted data. Quote recognition stays unchanged. |
+| `header_trim`, `header_map` | `headerTrim`, `headerMap` | Optionally strip ASCII spaces and tabs, then rename source names before alias binding. Keys must exist and results must be unique. |
+| `column_null_tokens` | `columnNullTokens` | Override the null tokens per declared field. An empty list disables matching for that field. |
+| `column_formats` | `columnFormats` | Select [explicit scalar spellings](#scalar-spellings) by declared field name. Requires conversion. |
 | `max_record_bytes` | `maxRecordBytes` | 65,536 raw bytes including quotes, delimiters and terminator, also for the header. |
 | `max_fields` | `maxFields` | 4,096 cells including empty and ignored cells. Also limits supplied names. |
 | `chunk_bytes` | `chunkBytes` | 65,536 bytes per file read or scanner window. Caller chunks can be larger. |
 | `max_rows` | `maxRows` | Normalization defaults to 1,000,000 data records. Set an explicit limit to count accepted and rejected records together. Headers never count. |
 
-Use UTF-8 without a BOM and LF or CRLF endings. The final terminator is optional. Quote a cell at its start to include delimiters or newlines. Double an internal quote. A blank record is one empty cell. With `null_tokens=("", "NA")`, an unquoted `NA` becomes null, `"NA"` stays text and `""` stays the empty string. Quoted numbers still require conversion.
+Choose distinct ASCII delimiter, quote and escape characters. CR and LF are reserved. A space cannot serve as a control when initial spaces are skipped. Use the same dialect in the downstream parser when forwarding bytes. Some consumers cannot represent every combination.
+
+After the header, count comments, requested skips and skipped blanks in that order toward `max_rows` and examined rows, preserving source indices. Track them as `comments_skipped` / `commentsSkipped`, `rows_skipped_after_header` / `rowsSkippedAfterHeader` and `blank_rows_skipped` / `blankRowsSkipped` separately from validation rejections. Whitespace, quoted empty fields and delimiters are data. Read to clean exhaustion for all counts.
+
+The defaults require UTF-8 without a BOM and LF or CRLF endings. The final terminator is optional. Quote a cell at its start to include delimiters or newlines. Double an internal quote. A blank record is one empty cell. With `null_tokens=("", "NA")`, an unquoted `NA` becomes null, `"NA"` stays text and `""` stays the empty string. Quoted numbers still require conversion.
+
+### Scalar spellings
+
+Use `coerce=True` / `coerce: true` and a mapping such as `column_formats={"price": {"decimal_point": ",", "thousands": "."}}` or `columnFormats: { price: { decimalPoint: ',', thousands: '.' } }`. Use a compatible delimiter or quote the cell. Null matching happens first. These settings belong to the reader and leave the model contract unchanged.
+
+- Custom Boolean spellings require two nonempty lists, `true_values` / `trueValues` and `false_values` / `falseValues`. Each token may contain at most 128 Unicode code points. Repeating a token within a list or using it in both lists is invalid. Matching is exact and replaces the default spellings.
+- Numeric fields accept a decimal point of period or comma, and a distinct optional `thousands` separator of period, comma, space, apostrophe or underscore. Grouping requires one to three digits followed by groups of three. At scale 2, `1.234,50` represents 123450 unscaled units and `12.34,50` fails.
+- For dates set `pattern` to `YYYY-MM-DD`, `DD/MM/YYYY` or `MM/DD/YYYY`. For timestamps append a space or `T`, then `HH:mm:ss`, optionally a period and one to nine `S` digits, and a literal `Z` for UTC. For example, `DD/MM/YYYY HH:mm:ss.SSSZ` requires exactly three fractional digits. Existing calendar, precision and range checks still apply.
 
 ## Types and conversion
 
@@ -188,8 +466,8 @@ Aliases, projections, scalar constraints and row predicates apply. Use an explic
 
 ## Handle failures
 
-- Missing, duplicate and forbidden names produce a metadata report with zero data rows. Unexpected names do too unless the model ignores them. A filter raises a schema mismatch before delivering the header. A missing cell in a short record gives `missing_field` even when nullable. A long record gives one `extra_field` for its unnamed suffix.
-- A malformed quote, invalid UTF-8, BOM, bare CR outside quotes or empty input requiring a header aborts the pass. Python exposes `CsvDocumentError.byte_offset`. Node exposes `LicaniusError` with `code === 'invalid_csv'` and `byteOffset`. Offsets count source bytes from zero. An unterminated quote at EOF points to the input length.
+- Missing, duplicate and forbidden names produce a metadata report with zero data rows. Unexpected names do too unless the model ignores them. Checked streams raise a schema mismatch before delivering any output. A missing cell in a short record gives `missing_field` even when nullable. A long record gives one `extra_field` for its unnamed suffix.
+- A malformed quote, dangling escape, invalid UTF-8 or empty input requiring a header aborts the pass. A leading BOM or bare CR outside quotes also aborts unless enabled. Python exposes `CsvDocumentError.byte_offset`. Node exposes `LicaniusError` with `code === 'invalid_csv'` and `byteOffset`. Offsets count source bytes from zero. An unterminated quote at EOF points to the input length.
 - An explicit limit raises a limit error. A producer failure stops the scan. Do not treat either case as an invalid row to skip. [Resource accounting](RESOURCES.md#csv-streams) · [Troubleshooting](TROUBLESHOOTING.md#csv)
 
 ## Use an external CSV parser

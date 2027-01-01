@@ -3,7 +3,11 @@
 ## [0.21.0](docs/releases/0.21.0.md) — Native CSV
 
 - Validate UTF-8 CSV files, chunks or in-memory bytes in [Python](docs/guide/CSV_RECORDS.md) and [Node.js](docs/guide/NODE.md#csv). Cells start as text. Enable conversion explicitly for numeric, Boolean, date, timestamp and decimal targets.
+- Configure quoting, escaping, initial spaces, UTF-8 BOM handling, CR endings, blank data lines and field size limits. Python `read_file` borrows an open binary handle.
+- Stream accepted typed records with `open_valid_rows` or `openValidCsvRows`, including headerless data with supplied names.
 - Normalize the whole input to typed rows or stream the original header and accepted records. Filtering preserves quoting and line endings. Read to EOF to get the full report and skipped count.
+- [Route accepted and rejected records](docs/guide/CSV_RECORDS.md#route-accepted-and-rejected-orders) in one pass, stream original rejections, inspect positions and progress, or consume bounded batches of accepted rows.
+- Inspect dialects and preview positional strings. Configure comments, preambles, header mapping, trimming, field-specific null tokens and scalar formats in either binding.
 - [Add the CSV adapter](docs/guide/MIGRATIONS.md#upgrade-to-021) with `licanius[csv]` or standalone `licanius.csv`. The npm package includes CSV. Existing v1 model contracts keep their format.
 
 ## [0.20.0](docs/releases/0.20.0.md) — Canonical Arrow extensions

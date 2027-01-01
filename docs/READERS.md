@@ -92,6 +92,8 @@ Inspection and open use one preparation path. Inspection never opens a file, rea
 
 | Filtered operation | Additional checks and managed scratch |
 |---|---|
+| [CSV routing](guide/CSV_RECORDS.md#route-accepted-and-rejected-orders) | Inspect `invalid_csv` for rejected bytes, `invalid_rows` for rejection details, `events` for both outcomes or `batches` for accepted batches. Match the local detail cap for events and rejections. Only byte filters need a source header. |
+| [CSV typed rows](phases/csv-reader.md#stream-accepted-typed-rows) `open_valid_rows` | Inspect with `operation="filter_rows"`. Allow supplied names. Include conversion staging and charge each owned dictionary independently. |
 | [CSV](phases/csv-reader.md#shared-streaming-validation) `open_valid_csv` | Require `header=True`. Include the bounded forwarding buffer. |
 | [NDJSON](phases/ndjson-reader.md#accepted-lines) `open_valid_lines` | Include the line buffer, JSON parser state and pending output. There is no header. |
 | [Parquet](phases/parquet-reader.md#23d--accepted-batches-and-reporting) `open_valid_batches` | Include the batch mask and selection scratch. Verify exact column selection once the footer is available. |
@@ -107,7 +109,7 @@ Inspection and open use one preparation path. Inspection never opens a file, rea
 
 ### Row limits on byte streams
 
-**CSV in 0.21 and planned NDJSON in 0.22.** Apply the [streaming limits](CONTRACT.md#csv-and-planned-ndjson-row-limits) to validation, normalization and filtering with the same row counter. Use the [normalization fallback](#default-budgets-and-output-accounting) only for normalization. At `max_rows=0` still bind a required CSV header. A supplied header consumes no input. Count quoted CSV records across physical newlines, and count recoverable NDJSON errors as one row each. Empty chunks and the terminator of a completed record add no rows.
+**CSV in 0.21 and planned NDJSON in 0.22.** Apply the [streaming limits](CONTRACT.md#csv-and-planned-ndjson-row-limits) to validation, normalization and filtering with the same row counter. Use the [normalization fallback](#default-budgets-and-output-accounting) only for normalization. At `max_rows=0` still bind a required CSV header. A supplied header consumes no input. Count skipped blank data records toward the ceiling and source positions. Resolve an explicitly allowed UTF-8 BOM before a zero-row probe with supplied names. Count quoted CSV records across physical newlines, and count recoverable NDJSON errors as one row each. Empty chunks and the terminator of a completed record add no rows.
 
 1. Finish the last permitted record, including its terminator or the EOF that completes an unterminated final record. Finish any pending CRLF decision. Propagate errors within that record normally.
 2. At capacity, check the unread portion of the current buffer first. Any next byte at a record boundary proves excess input, including whitespace, a blank line, an opening quote or invalid UTF-8. Raise `LimitExceededError` for `max_rows` immediately. Never parse, validate, count or forward the extra record. Never pull another chunk when buffered bytes already prove excess.

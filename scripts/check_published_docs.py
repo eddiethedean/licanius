@@ -188,14 +188,19 @@ def required_navigation(version, benchmark):
     if tuple(map(int, version.split("."))) >= (0, 21, 0):
         pages[QUICKSTART].add("start-with-licanius-0200")
         pages["docs/guide/INSTALL/"].add("native-csv")
-        pages["docs/guide/MIGRATIONS/"].add("upgrade-to-021")
+        pages["docs/guide/MIGRATIONS/"].update({"upgrade-to-021", "switch-csv-parsers"})
+        csv_examples = {"import-a-vendor-export", "poll-progress-and-stop-early", "budget-for-rejection-details"}
         pages["docs/guide/CSV_RECORDS/"] = {
+            *csv_examples, "choose-the-output", "inspect-a-file", "scalar-spellings",
+            "stream-typed-orders", "route-accepted-and-rejected-orders", "save-the-rejected-records",
             "check-four-orders", "dialect-and-limits", "types-and-conversion", "handle-failures",
             "use-the-accepted-records", "read-with-pandas", "stream-batches-with-pyarrow",
             "read-with-polars", "query-with-duckdb", "copy-into-postgresql-with-psycopg",
         }
         pages["docs/guide/RESOURCES/"].add("csv-streams")
         pages["docs/API/"].add("csv-reader")
+        pages["docs/guide/NODE/"].update(csv_examples | {"inspect-a-csv-prefix", "send-csv-to-a-slow-destination"})
+        pages["docs/NODE_API/"].add("inspect-csv-without-a-model")
         for page in ("docs/guide/NODE/", "docs/NODE_API/", "docs/guide/TROUBLESHOOTING/"):
             pages[page].add("csv")
         pages["docs/releases/0.21.0/"] = {"install", "csv-support", "limitations", "publication"}

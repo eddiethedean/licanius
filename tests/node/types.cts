@@ -246,3 +246,56 @@ sources.validateCsv(new Uint8Array(), { nullTokens: 'NA' });
 // @ts-expect-error bare strings are ambiguous.
 sources.validateCsv('orders.csv');
 void [csvId, csvCheck, skipped];
+const typedRows = sources.openValidCsvRows(new Uint8Array(), {
+  header: ['id'], quoteChar: null, allowBareCR: true, maxRowOutputBytes: 1024,
+});
+async function consumeCsv() {
+  for await (const row of typedRows) {
+    const id: bigint = row.id;
+    void id;
+  }
+}
+void consumeCsv;
+sources.checkSupport('csv', { operation: 'filter_rows', escapeChar: '\\' });
+// @ts-expect-error Row streams have a per-row output ceiling
+sources.openValidCsvRows(new Uint8Array(), { maxOutputBytes: 64 });
+
+const events = sources.openCsvEvents(new Uint8Array(), { maxRowErrors: 2, includeRaw: true });
+const importModel = lc.object({ id: lc.int64().alias('ID') });
+const imported = importModel.openValidCsvBatches(new Uint8Array(), { names: 'alias', batchRows: 2 });
+const located = sources.openValidCsvRows(new Uint8Array(), { includeSourcePosition: true });
+async function checkImportTypes() {
+  for await (const item of events) {
+    const offset: bigint = item.start;
+    if (item.kind === 'accepted') {
+      const id: bigint = item.row.id;
+      void id;
+    } else {
+      const n: bigint = item.errorCount;
+      // @ts-expect-error a rejection has no typed row
+      void item.row;
+      void n;
+    }
+    void offset;
+  }
+  for await (const batch of imported) {
+    const id: bigint = batch[0].ID;
+    // @ts-expect-error alias mode
+    void batch[0].id;
+    void id;
+  }
+  for await (const item of located) {
+    const label: string = item.row.label;
+    void label;
+  }
+  const strings: string[][] = (await lc.csv.preview(new Uint8Array(), { rows: 1, ...lc.csv.TSV })).rows;
+  void strings;
+}
+void checkImportTypes;
+sources.estimateWorkspace('csv', { operation: 'events', maxRowErrors: 2 });
+// @ts-expect-error batchRows is mandatory
+sources.openValidCsvBatches(new Uint8Array(), {});
+// @ts-expect-error positional reads never convert
+lc.csv.openRows(new Uint8Array(), { coerce: true });
+// @ts-expect-error raw data is opt-in on events and rejected rows only
+sources.openValidCsvRows(new Uint8Array(), { includeRaw: true });
