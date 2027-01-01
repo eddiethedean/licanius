@@ -2,7 +2,7 @@
 
 const { types } = require('node:util');
 const { configure, lexical, progress } = require('./csv-options.cjs');
-const { chunks, isPath, typedRows } = require('./csv.cjs');
+const { chunks, typedRows } = require('./csv.cjs');
 
 module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }) {
   const invalid = () => { throw new ErrorType('invalid_options', 'Invalid CSV settings', 'InvalidOptionError'); };
@@ -30,7 +30,11 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
   function strings(source, opts) {
     const { signal } = opts;
     signal?.throwIfAborted();
-    let cursor = invoke(() => new (native().CsvStrings)(opts, opts.header, isPath(source)));
+    // Snapshot the route without reading path or iterator getters. A byte
+    // view or async iterable takes precedence over incidental path metadata.
+    const view = types.isUint8Array(source);
+    const file = !view && source != null && Object.hasOwn(source, 'path') && !(Symbol.asyncIterator in Object(source));
+    let cursor = invoke(() => new (native().CsvStrings)(opts, opts.header, file));
     const state = {
       snapshot: () => progress(cursor),
       cancelled: false,
@@ -83,10 +87,10 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
     async function* windows() {
       const scratch = Buffer.alloc((opts.maxFields + 1) * 8 + opts.maxRecordBytes + opts.chunkBytes);
       const words = new Float64Array(scratch.buffer, 0, opts.maxFields + 1);
-      if (types.isUint8Array(source)) {
+      if (view) {
         if (bytes(source)[1]) yield feed(source, scratch, words);
       } else {
-        for await (const block of chunks(source, opts.chunkBytes, () => cursor.atLimit(), active, ErrorType, signal)) {
+        for await (const block of chunks(source, opts.chunkBytes, () => cursor.atLimit(), active, ErrorType, signal, file)) {
           if (!active()) return;
           if (bytes(block)[1]) yield feed(block, scratch, words);
         }

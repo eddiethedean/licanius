@@ -867,11 +867,41 @@ for (const [maxErrors, maxRowErrors] of [[0, 1], [1, 0], [100, 100], [1, 5]]) {
     };
     // The file window is live alongside the scratch copy.
     const memoryBudgetBytes = minimum({ path });
-    assert.equal(memoryBudgetBytes - minimum(Buffer.from('a\nb\n')), config.chunkBytes);
+    const bufferBudget = minimum(Buffer.from('a\nb\n'));
+    assert.equal(memoryBudgetBytes - bufferBudget, config.chunkBytes);
     assert.deepEqual(await drainImport(lc.csv.openRows({ path }, { ...config, memoryBudgetBytes })), [['a'], ['b']]);
     assert.deepEqual((await lc.csv.preview({ path }, { ...config, rows: 2, memoryBudgetBytes })).rows, [['a'], ['b']]);
     await assert.rejects(lc.csv.preview({ path }, { ...config, rows: 2, memoryBudgetBytes: memoryBudgetBytes - 1 }),
       { code: 'memory_budget' });
+
+    // A byte view or async iterable can carry path metadata without reading a file.
+    for (const source of [
+      Object.assign(Buffer.from('x\n'), { path }),
+      Object.assign(new Uint8Array([120, 10]), { path }),
+      { path, async *[Symbol.asyncIterator]() { yield Buffer.from('x\n'); } },
+    ]) {
+      const exact = { ...config, memoryBudgetBytes: bufferBudget };
+      assert.deepEqual(await drainImport(lc.csv.openRows(source, exact)), [['x']]);
+      assert.deepEqual((await lc.csv.preview(source, { ...exact, rows: 1 })).rows, [['x']]);
+      assert.throws(() => lc.csv.openRows(source, { ...config, memoryBudgetBytes: bufferBudget - 1 }),
+        { code: 'memory_budget' });
+    }
+
+    // Only acquisition may invoke source getters, including on failure.
+    for (const [key, budget] of [['path', memoryBudgetBytes], [Symbol.asyncIterator, bufferBudget]]) {
+      let reads = 0;
+      const cause = new Error('source unavailable');
+      const source = { get [key]() { reads++; throw cause; } };
+      const short = { ...config, memoryBudgetBytes: budget - 1 };
+      assert.throws(() => lc.csv.openRows(source, short), { code: 'memory_budget' });
+      await assert.rejects(lc.csv.preview(source, { ...short, rows: 1 }), { code: 'memory_budget' });
+      const rows = lc.csv.openRows(source, { ...config, memoryBudgetBytes: budget });
+      assert.equal(reads, 0);
+      const failed = error => error.code === 'producer' && error.cause === cause;
+      await assert.rejects(rows.next(), failed);
+      await assert.rejects(lc.csv.preview(source, { ...config, rows: 1, memoryBudgetBytes: budget }), failed);
+      assert.equal(reads, 2);
+    }
   } finally { await rm(dir, { recursive: true }); }
   const earlyRows = lc.csv.openRows(Buffer.from('a,b\rx\n'), { allowBareCR: true });
   assert.deepEqual((await earlyRows.next()).value, ['a', 'b']);

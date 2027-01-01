@@ -380,11 +380,7 @@ function filteredStream(iterator, signal, totals) {
   return stream;
 }
 
-function isPath(source) {
-  return Boolean(source) && !source[Symbol.asyncIterator] && Object.hasOwn(source, 'path') && typeof source.path === 'string';
-}
-
-async function* chunks(source, size, atLimit, active, ErrorType, signal) {
+async function* chunks(source, size, atLimit, active, ErrorType, signal, pathSource) {
   let file, iterator, done = false, failed = false, producerFailure;
   function producerError(cause) {
     const error = new ErrorType('producer', 'CSV source failed', 'ProducerError');
@@ -392,8 +388,11 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal) {
     return error;
   }
   try {
-    if (isPath(source)) {
-      file = await open(source.path, 'r');
+    const iterate = pathSource ? undefined : source?.[Symbol.asyncIterator];
+    const usePath = pathSource ?? (!iterate && source != null && Object.hasOwn(source, 'path'));
+    const path = usePath ? source.path : undefined;
+    if (typeof path === 'string') {
+      file = await open(path, 'r');
       const block = Buffer.alloc(size);
       while (active()) {
         const { bytesRead } = await file.read(block, 0, atLimit() ? 1 : size, null);
@@ -401,8 +400,8 @@ async function* chunks(source, size, atLimit, active, ErrorType, signal) {
         yield block.subarray(0, bytesRead);
       }
     } else {
-      if (!source?.[Symbol.asyncIterator]) throw new ErrorType('unsupported_input', 'Expected CSV bytes, path object or async iterable', 'UnsupportedInputError');
-      iterator = source[Symbol.asyncIterator]();
+      if (!iterate) throw new ErrorType('unsupported_input', 'Expected CSV bytes, path object or async iterable', 'UnsupportedInputError');
+      iterator = Reflect.apply(iterate, source, []);
       let pulls = 0, timer;
       while (active()) {
         // Resolved producer promises can keep the scan in the microtask queue.
@@ -492,4 +491,4 @@ function batches(rows, opts, ErrorType) {
   return iterator;
 }
 
-module.exports = { csv, chunks, isPath, typedRows };
+module.exports = { csv, chunks, typedRows };
