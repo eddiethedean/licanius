@@ -24,7 +24,7 @@ The first two rows need no model and perform no schema validation. For the remai
 
 Time the work your application needs. For a report, include validation and final counts. For a DataFrame, include parsing the forwarded bytes and building the frame. For a stream, measure both first delivery and the time to drain the entire input through your destination.
 
-The [local million-row benchmarks](../BENCHMARKS.md#csv-validation-and-filtering) separate these costs. For example, with 500,000 rejections, [draining rejected bytes](../phases/csv-reader.md#import-and-routing-measurements) took 136 ms in Python and 140 ms in Node. Iterating rejections with diagnostics, locations and original bytes took 1.725 s and 2.273 s respectively. These development-build measurements exclude disk writes. A [slow destination](NODE.md#send-csv-to-a-slow-destination) can change elapsed time substantially.
+In the [0.21.0 candidate measurements](../BENCHMARKS.md#routing-rejected-records), draining the original bytes of 500,000 rejected orders took 137 ms in Python and 149 ms in Node. Iterating rejections with diagnostics, locations and original bytes took 1.753 s and 2.308 s respectively. These measurements exclude disk writes. A [slow destination](NODE.md#send-csv-to-a-slow-destination) can change elapsed time substantially.
 
 ## Check four orders
 

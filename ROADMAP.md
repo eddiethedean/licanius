@@ -81,6 +81,8 @@ Install `licanius[csv]` for [`lc.csv.read`](docs/API.md#csv-reader) or use [stan
 
 The Python V6 performance targets were approved on December 21, 2026. On the matched million-row Python fixtures, require at least 2× speedups over `DictReader` plus Licanius for the primary validation and normalization cases. For pandas filtering, require at least 15% lower median peak RSS than the whole-file Arrow path at both rejection rates, with median runtime ceilings of 1.10× for sparse rejection and 0.80× at 50% rejection. [Approved workloads and baselines](docs/phases/csv-reader.md#approved-performance-targets)
 
+The maintainer approved the [six Node V6 targets](docs/phases/csv-reader.md#approved-node-targets) and designated the Apple M4 Pro Mac as the reference host for both bindings on January 2, 2027 UTC. Each matched Node workflow must reach a median paired baseline time divided by candidate time of at least 1.00.
+
 ## 0.22.0 — native NDJSON ingestion
 
 > **User story** As a pipeline maintainer, I want to validate a JSON Lines file as it arrives, keep the original bytes of accepted events and see every rejected line in the totals even when I retain only one error.

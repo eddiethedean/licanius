@@ -97,6 +97,56 @@ def test_adapter_readme_example(adapter, tmp_path):
         assert destination.read_bytes() == namespace["accepted"]
 
 
+def test_csv_benchmark_overview_matches_reference_host_samples():
+    import gzip
+    import json
+    from statistics import median
+    from xml.etree import ElementTree
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with gzip.open(docs / "benchmark-results/phase-0.21-reference.json.gz", "rt") as source:
+        evidence = json.load(source)
+    overview = (docs / "BENCHMARKS.md").read_text(encoding="utf-8").split("## CSV validation and filtering\n")[1]
+    overview = overview.split("\n## ", 1)[0]
+    python = evidence["python"]["raw"]
+    node = evidence["node"]["raw"]
+    cases = ["validate-plain-valid", "validate-quoted-sparse", "normalize-plain-valid", "normalize-quoted-valid"]
+
+    def python_samples(case):
+        return [row for i in range(3) for row in python[f"{case}-{i}"]["samples"]]
+
+    for language, workflows in (("python", cases), ("node", [*cases, "filter-stride-1009", "filter-stride-2"])):
+        for case in workflows:
+            if language == "python":
+                pairs = [(r["native"], r["records"]) for r in python_samples(case)]
+            else:
+                pairs = [
+                    (r["native"]["time"], r["control"]["time"])
+                    for run in node[case]["timings"] for r in run["samples"]
+                ]
+            assert len(pairs) == 15
+            native, control = map(median, zip(*pairs))
+            ratio = median(b / a for a, b in pairs)
+            assert f"| {native:.3f} | {control:.3f} | {ratio:.2f}× |" in overview
+            assert evidence["primary"][f"{language}-{case}"]["observed"] == ratio
+
+    chart = ElementTree.parse(docs / "benchmark-graphics/phase-021-pandas.svg")
+    labels = [n.text for n in chart.findall(".//{*}text[@class='measurement']")]
+    expected = []
+    for case in ("pandas-stride-1009", "pandas-stride-2"):
+        samples = python_samples(case)
+        assert len(samples) == 15
+        ratio = median(r["native"] / r["arrow"] for r in samples)
+        memory = python[f"rss-{case}"]
+        assert len(memory) == 3
+        peaks = {m: median(r[m]["sampled_peak_bytes"] for r in memory) for m in ("native", "arrow")}
+        for method, peak in peaks.items():
+            expected.extend([f"{1000 * median(r[method] for r in samples):.0f}", f"{peak / 2**20:.1f}"])
+        assert f"**{ratio:.3f}**" in overview
+        assert f"**{1 - peaks['native'] / peaks['arrow']:.1%}**" in overview
+    assert labels == expected
+
+
 def test_python_reader_comparison_matches_installed_wheel_samples():
     import gzip
     import json

@@ -271,7 +271,7 @@ assert.deepEqual(plan.normalizeCsv(accepted, options).output.map(row => row.orde
 | V3 | Test strict text and explicit conversion separately. Compare owned normalized rows, names, exact scalar values and nulls. Check output limits, a bad last row and a late read failure. Never expose partial normalized rows. |
 | V4 | Check workspace estimates and reservations, bounded reads, backpressure, cancellation, early return and cleanup on every exit. Account for queued bytes and retained output separately. Verify stable scratch at 100K, 1M and 5M rows with fixed settings. |
 | V5 | Install the exact npm tarball across the supported matrix. Run ESM, CommonJS and TypeScript examples, including rejection tests and operation without the Arrow peer. Record hashes, API docs and upgrade evidence alongside the Python packages. |
-| V6 | Start before opening the shared million-row file. Time validation through the final report and normalization through the completed result. For accepted bytes stop only once the consumer has drained to EOF and the final report and skipped-record count are available. Report latency to the first accepted data record separately, excluding the header and marking it unavailable when none passes. Compare against a pinned Node CSV parser plus the matching Licanius records operation where equivalent. Record parser versions, output work, raw samples, managed bytes and sampled RSS. Review the [proposed Node targets](#proposed-node-targets) before implementation. The approved Python and pandas thresholds remain specific to those workflows. |
+| V6 | Start before opening the shared million-row file. Time validation through the final report and normalization through the completed result. For accepted bytes stop only once the consumer has drained to EOF and the final report and skipped-record count are available. Report latency to the first accepted data record separately, excluding the header and marking it unavailable when none passes. Compare against a pinned Node CSV parser plus the matching Licanius records operation where equivalent. Record parser versions, output work, raw samples, managed bytes and sampled RSS. Apply the [approved Node targets](#approved-node-targets) to the six matched workflows. The approved Python and pandas thresholds remain specific to those workflows. |
 | V7 | Expose accepted bytes through a Node readable stream. Check original bytes and timing with slow consumers, a long rejected tail, all rows rejected and header-only files. Verify a late malformed row or early cancellation produces neither a completed timing sample nor a final report. Only a complete scan exposes the final report and skipped-record count. Count a rejected row once even when it has multiple errors. Keep pandas conformance on Python. |
 
 The [general Node stream proposal](node-integrations.md#streams-and-async-iterables) remains separate. Keep CSV byte preservation, backpressure, cancellation and late errors in V4 and V7.
@@ -473,7 +473,7 @@ Build the optional `licanius.csv` adapter under `licanius[csv]` using the checke
 
 Measure installed candidates on matched files. Keep validation, normalization, and pandas filtering as distinct workflows. Compare file open to report and file open to normalized rows against `csv.DictReader` plus the corresponding Licanius records operation. Compare PyArrow and Polars CSV plus `lc.arrow.read` where semantics match. For filtering, compare file open to the same final DataFrame against whole-file pandas plus Licanius Arrow and records filtering. Record parser settings, dtype and missing-value options, versions, and exact outcomes.
 
-**V6 acceptance.** Apply the approved Python targets and the reviewed Node targets separately using the [measurement protocol](../PERFORMANCE.md#measurement-protocol). Include valid, sparse and dense findings for validation and a late failure for normalization. Verify each workload against the oracle before reporting a ratio. Measure process RSS in fresh runs with baseline, sampled peak, and kernel high-water where available. Retain raw timings, spread, reservations, fixture and artifact hashes, and any gaps or regressions. Submit the exact candidate and evidence for maintainer review under U9.
+**V6 acceptance.** Apply the approved Python and Node targets separately using the [measurement protocol](../PERFORMANCE.md#measurement-protocol). Include valid, sparse and dense findings for validation and a late failure for normalization. Verify each workload against the oracle before reporting a ratio. Measure process RSS in fresh runs with baseline, sampled peak, and kernel high-water where available. Retain raw timings, spread, reservations, fixture and artifact hashes, and any gaps or regressions. Submit the exact candidate and evidence for maintainer review under U9.
 
 ### Million-row fixtures
 
@@ -505,9 +505,11 @@ These approved thresholds apply to Python. Use the same one-million-row UTF-8 fi
 
 Apply the universal regression policy to shared paths. A missed target requires investigation and an explicitly approved tradeoff before the performance gate can close.
 
-### Proposed Node targets
+<a id="proposed-node-targets"></a>
 
-The [local measurements](#local-benchmark-results) use these proposed thresholds. They still need maintainer approval before qualification. Compare with the [parser control](#node-parser-control) on each file. Require a median paired baseline time divided by candidate time of **at least 1.00** separately for validation on plain valid and quoted sparse, normalization on plain and quoted valid, and drained accepted bytes at both filter strides. Keep dense validation, late normalization failure, slow readers and cancellation as separate controls.
+### Approved Node targets
+
+On January 2, 2027 UTC, the maintainer approved all six Node thresholds and designated the Apple M4 Pro Mac with 24 GiB of memory as the V6 reference host for Python and Node. Compare with the [parser control](#node-parser-control) on each file. Require a median paired baseline time divided by candidate time of **at least 1.00** separately for validation on plain valid and quoted sparse, normalization on plain and quoted valid, and drained accepted bytes at both filter strides. Keep dense validation, late normalization failure, slow readers and cancellation as separate controls.
 
 Start before opening the file. Include parsing, validation, report assembly and all requested output work. For filters use the same bounded sink, drain through the rejected tail and wait for final counts. Verify exact outputs outside timing. Use alternating order, at least three fresh processes and five timed calls per process. Record the first correct untuned build before optimization. Recheck affected shared routes against installed 0.20.0 under the [regression policy](../PERFORMANCE.md#measurement-protocol).
 
@@ -523,9 +525,9 @@ For filtering use `info: true` and groups of up to 100 rows on the two stride fi
 
 ## Local benchmark results
 
-**All eight approved Python checks and all six proposed Node checks met their thresholds locally.** On one million rows with three million findings, the latest build completed validation in 69 ms on Python and 78 ms on Node. The [alternating comparison](#dense-validation-follow-up) shows how much the improvement depends on repeated invalid values.
+**The development builds met all eight Python and six Node thresholds locally.** On one million rows with three million findings, the latest build completed validation in 69 ms on Python and 78 ms on Node. The [alternating comparison](#dense-validation-follow-up) shows how much the improvement depends on repeated invalid values.
 
-**V6 remains open.** Repeat the CSV and shared workloads on the designated host with frozen release artifacts and obtain approval for the Node targets. The [Node slow-consumer investigation](#node-slow-consumer-investigation) reproduced large timing swings on identical binaries. Keep this control in the reference-host run. The local machine was shared and the file cache was left warm.
+See the [release record](../releases/0.21.0.md#qualification) for the reference-host checks on the frozen candidate. The [Node slow-consumer investigation](#node-slow-consumer-investigation) reproduced large timing swings on identical binaries. Keep this control in the reference-host run. The local machine was shared and the file cache was left warm.
 
 The [Python](../../benchmarks/run_phase_21.py) and [Node](../../benchmarks/run_phase_21_node.py) suites ran serially on 31 December 2026 local time (1 January 2027 UTC) on an Apple M4 Pro with 24 GiB of RAM, macOS 26.7.3 ARM64 and AC power. The rerun used the installed release-profile builds from the [focused validation run](../benchmark-results/phase-0.21-dense.json). Source and artifact hashes matched the working tree at the time of the run, on base `0f8f6d3f` with Rust 1.96.0. The measured packages carried 0.20.0 metadata.
 
@@ -589,7 +591,7 @@ In the sparse case the stream used about a quarter less peak memory at similar e
 
 ### Node checked workflows
 
-Node 26.7.0 used the [streaming control](#node-parser-control) with `csv-parse@6.1.0` and Licanius records. All six primary comparisons exceeded the proposed 1.00× threshold. The final three rows are controls. Normalization retains the typed output, which explains why its process footprint is much larger than validation's. Native normalization used 4.1 MiB less sampled peak RSS on plain input and 9.0 MiB more on quoted input than the control.
+Node 26.7.0 used the [streaming control](#node-parser-control) with `csv-parse@6.1.0` and Licanius records. All six primary comparisons exceeded the 1.00× threshold. The final three rows are controls. Normalization retains the typed output, which explains why its process footprint is much larger than validation's. Native normalization used 4.1 MiB less sampled peak RSS on plain input and 9.0 MiB more on quoted input than the control.
 
 | Workflow | Native s | Control s | Paired speedup | Peak RSS MiB |
 |---|---:|---:|---:|---:|

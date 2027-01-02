@@ -321,7 +321,7 @@ Use `reader.validate(Order, coerce=True)` to check conversion without allocating
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-[CSV benchmarks](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/#csv-validation-and-filtering) cover validation, normalization, byte filtering and pandas imports on million-row files. The measurements come from development builds and include separate checks for managed workspace and process memory.
+[CSV benchmarks](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/#csv-validation-and-filtering) cover validation, normalization, byte filtering and pandas imports on million-row files. The 0.21.0 candidate measurements report managed workspace and sampled process memory separately.
 
 [Node records and JSON comparisons](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/#nodejs-records-and-json) cover Ajv, Typia and Zod. Compare default checks and opt-in trusted reads separately.
 
