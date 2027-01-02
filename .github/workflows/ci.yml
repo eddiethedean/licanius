@@ -83,12 +83,12 @@ jobs:
       - name: Build interface and adapter wheels
         run: python scripts/build_adapter_wheels.py --out dist
       - name: Install the coordinated candidate
-        run: python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.20.0"
+        run: python -m pip install --no-index --find-links dist "licanius[arrow,json,csv]==0.21.0"
       - uses: actions/setup-node@v4
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
         with:
           node-version: '26.7.0'
-      - name: Upgrade from 0.19 and replay encoded and extension contracts on both bindings
+      - name: Upgrade from 0.20 and replay Arrow contracts and CSV on both bindings
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
         shell: bash
         run: |
@@ -99,13 +99,31 @@ jobs:
           python scripts/package_node.py --local --commit "$(git rev-parse HEAD)" --binaries "$probe/bin" --bundle "$probe/npm"
           cd "$probe"
           python -m venv env
-          env/bin/python -m pip install --only-binary=:all: 'licanius[arrow,json]==0.19.0' pyarrow==23.0.1
-          npm install --ignore-scripts --no-fund --no-audit --prefix . licanius@0.19.0
-          env/bin/python -m pip install --upgrade --no-index --find-links "$GITHUB_WORKSPACE/dist" 'licanius[arrow,json]==0.20.0'
+          env/bin/python -m pip install --only-binary=:all: 'licanius[arrow,json]==0.20.0' pyarrow==23.0.1
+          npm install --ignore-scripts --no-fund --no-audit --prefix . licanius@0.20.0
+          env/bin/python -m pip install --upgrade --no-index --find-links "$GITHUB_WORKSPACE/dist" 'licanius[arrow,json,csv]==0.21.0'
           env/bin/python -m pip check
-          npm install --offline --ignore-scripts --no-fund --no-audit --prefix . ./npm/licanius-0.20.0.tgz
+          npm install --offline --ignore-scripts --no-fund --no-audit --prefix . ./npm/licanius-0.21.0.tgz
           env/bin/python -I "$GITHUB_WORKSPACE/scripts/qualify_phase19.py"
           env/bin/python -I "$GITHUB_WORKSPACE/scripts/qualify_phase20.py"
+          env/bin/python -m pip install -r "$GITHUB_WORKSPACE/requirements-test.txt"
+          env/bin/python -m pytest -q "$GITHUB_WORKSPACE/tests/test_phase_21.py" "$GITHUB_WORKSPACE/tests/test_csv_import.py"
+          cp "$GITHUB_WORKSPACE/tests/node/csv.mjs" .
+          node --expose-gc csv.mjs
+          env/bin/python -m pip uninstall -y licanius
+          env/bin/python -m pip check
+          env/bin/python -I - <<'PY'
+          from importlib.metadata import version
+          import licanius.csv as csv_reader
+          import licanius.api as lc
+
+          class Order(lc.ValidationModel):
+              quantity: int
+
+          assert version("licanius.csv") == lc.__version__ == "0.21.0"
+          report, rows = csv_reader.read(b"quantity\n3\n").normalize(Order, coerce=True)
+          assert report.valid and rows == [{"quantity": 3}]
+          PY
       - name: Check source and installed-wheel typing
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -113,9 +131,21 @@ jobs:
           python -m mypy --strict api/licanius_api python/licanius
           python -m pyright
           python scripts/check_python_typing.py
+      - name: Install and verify the CSV pandas consumer
+        if: matrix.os == 'ubuntu-24.04' && (matrix.python == '3.11' || matrix.python == '3.14')
+        run: |
+          python -m pip install --only-binary=:all: pandas==2.3.3
+          python -c "import pandas; assert pandas.__version__ == '2.3.3'"
       - name: Python integration tests
         timeout-minutes: 15
         run: python -m pytest -q tests
+      - name: Run CSV guide examples with optional consumers and disposable PostgreSQL
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
+        env:
+          LICANIUS_TEST_POSTGRES: "1"
+        run: |
+          python -m pip install --only-binary=:all: polars==1.39.3 duckdb==2.0.1 fsspec==2026.9.0 'psycopg[binary]==3.3.11'
+          pg_virtualenv -v 16 python -m pytest -q tests/test_prepare_docs.py::test_csv_consumer_example tests/test_prepare_docs.py::test_csv_psycopg_example
       - name: Deep property tests on installed Linux wheels
         if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
         timeout-minutes: 5
@@ -225,14 +255,14 @@ jobs:
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         shell: bash
         run: |
-          for adapter in records columns json arrow; do
+          for adapter in records columns json arrow csv; do
             python -m venv "$RUNNER_TEMP/only-$adapter"
             if [[ -x "$RUNNER_TEMP/only-$adapter/Scripts/python.exe" ]]; then
               only="$RUNNER_TEMP/only-$adapter/Scripts/python.exe"
             else
               only="$RUNNER_TEMP/only-$adapter/bin/python"
             fi
-            "$only" -m pip install --no-index --find-links interface-dist --find-links dist "licanius.$adapter==0.20.0"
+            "$only" -m pip install --no-index --find-links interface-dist --find-links dist "licanius.$adapter==0.21.0"
             "$only" scripts/check_adapter_only_install.py "$adapter"
           done
       - name: Verify wheel ownership and separate import roots
@@ -243,7 +273,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install pytest==9.1.1 -r requirements-properties.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json]==0.20.0" "licanius.arrow==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json,csv]==0.21.0" "licanius.arrow==0.21.0"
           python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
           python -m pytest -q tests/test_phase_12_arrow.py tests/test_phase_12_records.py tests/test_phase_12_json.py tests/test_phase_12_checker.py tests/test_phase_06.py tests/test_phase_07_json.py
           python -m pytest -q tests/properties --ignore-glob="*arrow*.py"
@@ -252,7 +282,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json,csv]==0.21.0"
           python -m pytest -q tests
       - name: Smoke test Windows ARM64 wheels
         if: ${{ matrix.name == 'windows-arm64' }}
@@ -284,7 +314,7 @@ jobs:
         if: ${{ startsWith(matrix.name, 'macos-') }}
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json,csv]==0.21.0"
           python -m pytest -q tests
       - name: Set up CPython 3.13 for this macOS wheel
         if: ${{ startsWith(matrix.name, 'macos-') }}
@@ -296,7 +326,7 @@ jobs:
         if: ${{ startsWith(matrix.name, 'macos-') }}
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json,csv]==0.21.0"
           python -m pytest -q tests
       - name: Set up CPython 3.14 for the same wheels
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
@@ -308,7 +338,7 @@ jobs:
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json,csv]==0.21.0"
           python -m pytest -q tests
       - name: Test and stress the exact musl wheels
         if: ${{ startsWith(matrix.name, 'musllinux-') }}
@@ -320,12 +350,12 @@ jobs:
           checks='apk add --no-cache git
           export HYPOTHESIS_STORAGE_DIRECTORY=/tmp/licanius-hypothesis
           python -m pip install pytest==9.1.1 -r requirements-properties.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json]==0.20.0" "licanius.arrow==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json,csv]==0.21.0" "licanius.arrow==0.21.0"
           python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
           python -m pytest -q -p no:cacheprovider tests/test_phase_12_arrow.py tests/test_phase_12_records.py tests/test_phase_12_json.py tests/test_phase_12_checker.py tests/test_phase_06.py tests/test_phase_07_json.py
           python -m pytest -q -p no:cacheprovider tests/properties --ignore-glob="*arrow*.py"
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[arrow,json,csv]==0.21.0"
           pytest_status=0
           python -m pytest -q -p no:cacheprovider tests || pytest_status=$?
           python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
@@ -378,7 +408,7 @@ jobs:
         run: |
           artifacts="$PWD/dist"
           (cd "$RUNNER_TEMP" && python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$RUNNER_TEMP/rebuilt" "$artifacts"/*.tar.gz)
-          python -m pip install --no-index --find-links "$RUNNER_TEMP/rebuilt" "licanius[arrow,json]==0.20.0"
+          python -m pip install --no-index --find-links "$RUNNER_TEMP/rebuilt" "licanius[arrow,json,csv]==0.21.0"
           python -m pytest -q tests/test_phase_12_records.py tests/test_phase_12_arrow.py tests/test_phase_12_json.py tests/test_phase_12_checker.py
       - uses: actions/upload-artifact@v4
         with:
@@ -468,7 +498,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/phase-014-env"
           fixture_python="$RUNNER_TEMP/phase-014-env/bin/python"
           "$fixture_python" -m pip install --only-binary=:all: typing_extensions==4.15.0 pyarrow==23.0.1
-          "$fixture_python" -m pip install --no-index --only-binary=:all: --find-links "$wheels" "licanius[arrow]==0.20.0"
+          "$fixture_python" -m pip install --no-index --only-binary=:all: --find-links "$wheels" "licanius[arrow]==0.21.0"
           "$fixture_python" -m pip check
           "$fixture_python" -I scripts/archive_phase_014_fixture.py --wheel-dir "$wheels" --out "$fixture"
       - uses: actions/upload-artifact@v4

@@ -39,7 +39,7 @@ The compiler resolves inherited annotations into one ordered schema before bindi
 
 Each ancestor's annotations must resolve in their original scope, even for overridden fields. Check source-name collisions and layout compatibility on the final fields. A child can resolve a collision between bases by replacing an alias.
 
-The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. The current records, columns and JSON readers normalize in effective schema order. Selecting alias output names preserves field positions. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
+The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. The current records, columns, CSV and JSON readers normalize in effective schema order. Selecting alias output names preserves field positions. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
 
 Inheritance preserves the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. Model classes describe fixed schemas for existing data.
 
@@ -180,6 +180,12 @@ TypedDict keys must describe the keys actually present in the preserved source d
 - The 0.7 JSON APIs accept the supported fixed-schema objects and homogeneous lists, including multidimensional lists, under the same declaration used for Python and Arrow. Apply local aliases, required keys, nullability, list length and item rules. Preserve raw numeric lexemes and distinguish token kinds. Require object keys to decode to Unicode scalar values. An unpaired surrogate in a key causes a document error at its first occurrence, before lookup or duplicate comparison. Reject duplicate decoded keys at every object depth. Both checks apply inside unknown keys and wrong-shaped values whose descendants are skipped for value findings.
 - Reuse the JSON record, token and depth limits and deterministic path and diagnostic rules. Report-only checks avoid decoded Python row trees. Explicit normalization constructs canonical rows and returns a result only after the entire input validates. Immutable text and float values may share instances within one normalized JSON result. Attribute parser, traversal and output-builder scratch separately from input bytes and retained output.
 - Nested normalization accepts the optional exact bool `large_string_cache`. It selects 64 short-string cache entries instead of the default eight for a single call. Match it on `estimate_workspace(mode="json_output")`. The larger reservation counts against `memory_budget`. Validation rules and finding order are the same with either cache size. Other modes and flat schemas reject `True`.
+
+### Native CSV (0.21)
+
+[CSV](guide/CSV_RECORDS.md) treats present cells as text unless an unquoted cell matches an explicit null token. Compare tokens before conversion. Only explicit conversion enables numeric, Boolean, date, timestamp and decimal text checks. Bind supplied names before automatic acquisition and source names before processing data rows. Validate syntax even in ignored columns. Header mismatches produce zero-row metadata reports for validation and normalization. Both byte filters require a source header. Row streams accept supplied names. All streams fail before delivering output on a header mismatch. Apply [explicit import rules](guide/CSV_RECORDS.md#dialect-and-limits) before checking the model. Retain unmodified bytes for forwarding. Comments and skipped rows after the header retain source positions and consume the row limit.
+
+Normalize to owned rows only on whole-input success. Use the same row decision for accepted and rejected streams, ordered events and batches, independent of global or local diagnostic caps. [Events](guide/CSV_RECORDS.md#route-accepted-and-rejected-orders) use half-open byte spans, own their output and omit original bytes unless requested. Enforce both per-row and per-batch output ceilings. Positional reads, previews and dialect suggestions never certify a file. Publish final totals only after clean exhaustion and delivery. A fatal error leaves previously delivered bytes with the caller. [Parsing and error precedence](phases/csv-reader.md#parsing-rules) · [Inspection](READERS.md#filtered-read-preflight)
 
 ### Planned NDJSON reader (0.22)
 
@@ -420,7 +426,8 @@ Version 0.5.0 adds flat `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with bor
 - For a generic iterator/stream, when the limit is reached, make at most one additional pull to distinguish exact-limit exhaustion from excess input. If that pull observes end of input, return the complete report. If it returns an additional item, do not validate it; release any acquired Arrow batch exactly once and raise a distinct limit-exceeded exception (`LimitExceededError`). This applies even to an extra empty batch and to a zero limit. No partial validation report is returned as success. Document that the probe may consume one extra item.
 - A producer error during that probe remains a producer error. Follow the source's ownership and cleanup policy when exiting; never drain the remaining input to enforce the limit. Limits bound validated items and pull counts, not wall-clock time; an individual producer pull may block.
 
-### Planned CSV and NDJSON row limits
+<a id="planned-csv-and-ndjson-row-limits"></a>
+### CSV and planned NDJSON row limits
 
 For [CSV](phases/csv-reader.md) and [NDJSON](phases/ndjson-reader.md), apply the one-extra-item rule to **logical records**. A byte chunk can contain part of a record, several records or no bytes. Use the [byte-stream limit checks](READERS.md#row-limits-on-byte-streams) for both bindings. Count every examined data record, including rejected records, before filtering. A CSV header never consumes a data row.
 

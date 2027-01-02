@@ -1,5 +1,5 @@
 site_name: Licanius
-site_description: Validate records, JSON and Arrow in Python, JavaScript and TypeScript.
+site_description: Validate records, columns, CSV, JSON and Arrow in Python, JavaScript and TypeScript.
 site_url: !ENV READTHEDOCS_CANONICAL_URL
 repo_url: https://github.com/eddiethedean/licanius
 repo_name: eddiethedean/licanius
@@ -84,13 +84,13 @@ nav:
       - Python records: docs/guide/ROWS.md
       - Python columns: docs/guide/COLUMNS.md
       - Arrow validation: docs/guide/ARROW.md
+      - CSV validation and filtering: docs/guide/CSV_RECORDS.md
       - JSON validation: docs/guide/JSON.md
   - Guides:
       - Schemas, inheritance and constraints: docs/guide/SCHEMAS.md
       - Portable validation contracts: docs/guide/CONTRACTS.md
       - Compare fields with typed predicates: docs/guide/PREDICATES.md
       - Check ordered Arrow datasets: docs/guide/DATASETS.md
-      - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Validate a Parquet file: docs/guide/PARQUET.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
@@ -113,6 +113,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.21.0 release notes: docs/releases/0.21.0.md
       - 0.20.0 release notes: docs/releases/0.20.0.md
       - 0.19.0 release notes: docs/releases/0.19.0.md
       - 0.18.0 release notes: docs/releases/0.18.0.md

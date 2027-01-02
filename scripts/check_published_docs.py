@@ -98,6 +98,8 @@ class Homepage(HTMLParser):
 
 
 def onboarding_anchors(version):
+    if tuple(map(int, version.split("."))) >= (0, 21, 0):
+        return ONBOARDING | {"python-columns", "javascript-and-typescript", "csv"}
     if tuple(map(int, version.split("."))) >= (0, 15, 0):
         return ONBOARDING | {"python-columns", "javascript-and-typescript"}
     if tuple(map(int, version.split("."))) >= (0, 14, 0):
@@ -183,6 +185,25 @@ def required_navigation(version, benchmark):
         pages["docs/guide/ARROW/"].update({"canonical-extensions", "preflight-and-limits"})
         pages["docs/NODE_API/"].update({"canonical-extensions-020", "direct-buffers-020"})
         pages["docs/phases/0.20/"] = {"source-metadata-parser-limits", "local-verification"}
+    if tuple(map(int, version.split("."))) >= (0, 21, 0):
+        pages[QUICKSTART].add("start-with-licanius-0200")
+        pages["docs/guide/INSTALL/"].add("native-csv")
+        pages["docs/guide/MIGRATIONS/"].update({"upgrade-to-021", "switch-csv-parsers"})
+        csv_examples = {"import-a-vendor-export", "poll-progress-and-stop-early", "budget-for-rejection-details"}
+        pages["docs/guide/CSV_RECORDS/"] = {
+            *csv_examples, "choose-the-output", "inspect-a-file", "scalar-spellings",
+            "stream-typed-orders", "route-accepted-and-rejected-orders", "save-the-rejected-records",
+            "check-four-orders", "dialect-and-limits", "types-and-conversion", "handle-failures",
+            "use-the-accepted-records", "read-with-pandas", "stream-batches-with-pyarrow",
+            "read-with-polars", "query-with-duckdb", "copy-into-postgresql-with-psycopg",
+        }
+        pages["docs/guide/RESOURCES/"].add("csv-streams")
+        pages["docs/API/"].add("csv-reader")
+        pages["docs/guide/NODE/"].update(csv_examples | {"inspect-a-csv-prefix", "send-csv-to-a-slow-destination"})
+        pages["docs/NODE_API/"].add("inspect-csv-without-a-model")
+        for page in ("docs/guide/NODE/", "docs/NODE_API/", "docs/guide/TROUBLESHOOTING/"):
+            pages[page].add("csv")
+        pages["docs/releases/0.21.0/"] = {"install", "csv-support", "limitations", "publication"}
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)

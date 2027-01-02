@@ -1,5 +1,7 @@
 # One-pass CSV validation and normalization prototype
 
+**Historical experiment.** Use the [native CSV guide](../../docs/guide/CSV_RECORDS.md) for 0.21.0 and the [current scale checks](../README.md#phase-021-csv) for reproducible accepted-byte comparisons. The timings below describe only this prototype.
+
 The prototype reads a UTF-8 CSV document and runs Licanius's compiled scalar checks in the same Rust scan. It borrows ordinary field text from the input, decodes doubled quotes into reusable scratch, and returns a standard `ValidationReport`. Validation builds no Python row dictionaries or per-cell Python strings. Normalization builds the final typed rows directly. This is an isolated research wheel for the [CSV reader proposal](../../docs/phases/csv-reader.md).
 
 ```python

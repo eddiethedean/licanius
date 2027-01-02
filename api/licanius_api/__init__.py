@@ -6,12 +6,12 @@ pure Python and imports no native adapter until a reader prepares a request.
 
 from __future__ import annotations
 
-from . import arrow as arrow, columns as columns, json as json, records as records
+from . import arrow as arrow, columns as columns, csv as csv, json as json, records as records
 from ._contracts import RuntimeField, compile_schema, export_contract, load_contract
 from ._contract_limits import ContractLimits
 from ._dataset import GroupCount, GroupSum, Monotonic, SequenceStep
 from ._errors import (
-    ColumnLengthError,
+    CsvDocumentError, ColumnLengthError,
     AdapterProtocolError, CountOverflowError, InvalidOptionError, JsonDocumentError,
     LicaniusError, LimitExceededError, MemoryBudgetError, ProducerError, ReaderExhaustedError,
     ReaderStateError, SchemaError, UnsupportedInputError,
@@ -41,10 +41,10 @@ from ._types import (
     Time64, Timestamp, UInt8, UInt16, UInt32, UInt64, Url, Utf8, Uuid, extend,
 )
 
-__version__ = "0.20.0"
+__version__ = "0.21.0"
 
 __all__ = [
-    "ColumnLengthError", "columns",
+    "CsvDocumentError", "csv", "ColumnLengthError", "columns",
     "ContractLimits", "RuntimeField", "compile_schema", "export_contract", "load_contract",
     "DEFAULT_MAX_OUTPUT_BYTES", "AdapterProtocolError", "Alias", "AllOf", "AnyOf",
     "BaseReader", "BaseSettings", "Binary", "Bool", "Coefficient", "Compare",

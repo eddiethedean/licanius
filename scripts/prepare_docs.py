@@ -321,7 +321,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
         shutil.copytree(root / name, destination / name, ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
     (destination / "benchmarks").mkdir()
     for path in (root / "benchmarks").iterdir():
-        if path.name == "README.md" or path.suffix == ".py":
+        if path.name == "README.md" or path.suffix in {".py", ".cjs"}:
             shutil.copy2(path, destination / "benchmarks" / path.name)
 
     # Raw evidence directory links are valid on GitHub but a static site requires

@@ -387,3 +387,8 @@ def reject_arrow_normalization_boundary_types(reader: arrow.Reader, metadata: ob
     reader.validate(ProjectedCount, options=reader.estimate_workspace(ProjectedCount))  # error
 
 visit_limit: int = arrow.Settings().max_logical_visits  # error
+
+lc.csv.read(b"").open_valid_batches(Entry)  # error
+lc.csv.read(b"").open_invalid_rows(Entry, names="alias")  # error
+lc.csv.read(b"").open_csv_events(Entry, include_raw="yes")  # error
+lc.csv.sniff("x,y")  # error

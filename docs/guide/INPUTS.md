@@ -1,6 +1,6 @@
 # Choose a validation route
 
-For JavaScript records, columns, JSON and Arrow in Node.js, [choose a Node method](../NODE_API.md#validation-methods). The table below covers Python readers.
+For Node.js, [choose a validation method](../NODE_API.md#validation-methods) or [filter CSV](NODE.md#csv). The table below covers Python readers.
 
 Licanius checks flat and nested batches against a compiled schema. Reports give exact issue counts and a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
 
@@ -13,11 +13,14 @@ Licanius checks flat and nested batches against a compiled schema. Reports give 
 | One Python dict of equal-length lists or tuples | `lc.columns.read(data).validate` | A report with schema findings for name mismatches or row positions for cell findings. Normalize to a fresh dict of lists. |
 | One UTF-8 JSON array as exact `bytes` | `lc.json.read(data).validate` | A report across element positions, or a document exception for bad framing or syntax. |
 | Python dictionaries or JSON that need scalar conversion | `lc.records.read(rows).validate(Model, coerce=True)` or `lc.json.read(data).validate(Model, coerce=True)` | Report on coercibility. Use `lc.records.read(rows).normalize` or `lc.json.read(data).normalize` when you need normalized rows. |
-| CSV or Parquet files | [CSV tutorial](CSV_RECORDS.md) or [Parquet tutorial](PARQUET.md) | Read through the producer, then validate dictionaries or an Arrow reader. |
+| UTF-8 CSV path, bytes, byte chunks or open binary handle | [`lc.csv.read(source)`](CSV_RECORDS.md) or [`lc.csv.read_file(handle)`](CSV_RECORDS.md#stream-typed-orders) | Validate, normalize, [route records](CSV_RECORDS.md#route-accepted-and-rejected-orders), batch typed rows or forward accepted or rejected bytes. Enable conversion for numeric columns. |
+| Parquet files | [Parquet tutorial](PARQUET.md) | Read through the producer, then validate the Arrow reader. |
 
 Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-domains) for declared units, ranges, timezone labels, precision, and scale. Explicit coercion also accepts text for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python records and JSON support conversion at nested leaves. [Coercion support matrix](../phases/0.9.md#2-public-routes-and-support)
 
 ## Supported inputs and types
+
+CSV starts with text and optional explicit nulls. Use the [CSV type and conversion table](CSV_RECORDS.md#types-and-conversion) for both bindings. The table below describes sources that already distinguish types.
 
 | Schema or source shape | Arrow | Strict Python records | Strict JSON |
 |---|---|---|---|

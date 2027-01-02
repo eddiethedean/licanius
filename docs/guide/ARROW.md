@@ -423,10 +423,10 @@ For example, if the list itself uses a dictionary, its items have room for at mo
 
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
-Use the [matching Python packages](../releases/0.20.0.md#python).
+Use the [matching Python packages](../releases/0.21.0.md#python).
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius.arrow==0.20.0" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius.arrow==0.21.0" "polars==1.39.3"
 ~~~
 
 ~~~python

@@ -5,15 +5,16 @@
 <a name="start-with-licanius-0170"></a>
 <a name="start-with-licanius-0180"></a>
 <a name="start-with-licanius-0190"></a>
-# Start with Licanius 0.20.0
+<a name="start-with-licanius-0200"></a>
+# Start with Licanius 0.21.0
 
-See the [0.20.0 installation instructions](../releases/0.20.0.md#install).
+See the [0.21.0 installation instructions](../releases/0.21.0.md#install).
 
-For tagged Arrow fields, try the [Python extension example](ARROW.md#canonical-extensions) or [Node buffer example](../NODE_API.md#direct-buffers-020).
+For CSV, [validate or filter a file](#csv) in either language. For tagged Arrow fields, try the [Python extension example](ARROW.md#canonical-extensions) or [Node buffer example](../NODE_API.md#direct-buffers-020).
 
 ## JavaScript and TypeScript
 
-Start with [records](NODE.md#javascript), [TypeScript schemas](NODE.md#typescript), [columns and conversion](NODE.md#columns-and-conversion), [one-pass input](NODE.md#one-pass-records), [JSON](NODE.md#json) or [Arrow](NODE.md#arrow-tables-and-ipc). The [Node API](../NODE_API.md) validates strictly by default.
+Start with [records](NODE.md#javascript), [TypeScript schemas](NODE.md#typescript), [columns and conversion](NODE.md#columns-and-conversion), [one-pass input](NODE.md#one-pass-records), [CSV](NODE.md#csv), [JSON](NODE.md#json) or [Arrow](NODE.md#arrow-tables-and-ipc). The [Node API](../NODE_API.md) validates strictly by default.
 
 ## Python
 
@@ -21,6 +22,7 @@ Declare one model and pass it to a reader for each batch. Choose the route that 
 
 | Existing input | Start here | Install |
 |---|---|---|
+| UTF-8 CSV bytes, chunks or file path | [CSV](#csv) | `licanius[csv]` or `licanius.csv` |
 | Python columns | [Python columns](#python-columns) | `licanius` or `licanius.columns` |
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
@@ -63,7 +65,13 @@ Expected output:
 
 Use `lc.records.read_one(row).validate` for one dictionary and `lc.records.read(rows).validate` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
 
-[Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
+[Opt into conversion](COERCION.md)
+
+## CSV
+
+[Install the CSV extra](INSTALL.md#native-csv). Read a file with `lc.csv.read("orders.csv")` or pass bytes directly. For a numeric model enable `coerce=True` to check the text. Use `validate` for counts, `normalize` for typed rows or `open_valid_csv` for original accepted records. Original-byte filters require a header in the source. For headerless data, supply names and [stream typed rows](CSV_RECORDS.md#stream-typed-orders).
+
+[Check four orders in Python](CSV_RECORDS.md) · [Run the Node example](NODE.md#csv) · [Use pandas, PyArrow, Polars, DuckDB or Psycopg](CSV_RECORDS.md#use-the-accepted-records)
 
 ## Arrow tables
 

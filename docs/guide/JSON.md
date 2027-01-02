@@ -2,6 +2,8 @@
 
 Pass exact built-in `bytes` containing one UTF-8 JSON array to `lc.json.read(data).validate`. Licanius scans directly in Rust and supports both flat and nested records. Install the [JSON extra](INSTALL.md#raw-json).
 
+For JSON inside a CSV field, use [the CSV reader with an embedded format](CSV_RECORDS.md#types-and-conversion). The CSV adapter can decode these fields without installing the standalone JSON adapter.
+
 The same scan supports typed predicates across fields in a record or within one list item. JSON reports identify failed rules with `rule_id`. [Typed predicates](PREDICATES.md)
 
 ## Validate and normalize an order array

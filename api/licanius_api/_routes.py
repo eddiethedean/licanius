@@ -433,7 +433,8 @@ class Prepared:
 
     run: Callable[[object], object]
     estimate: Callable[[], WorkspaceEstimate]
-    preflight: Callable[[], None] | None = None
+    # Supplied metadata can determine the result before a pass is claimed.
+    preflight: Callable[[], ValidationReport | tuple[ValidationReport, None] | None] | None = None
 
 
 def _preflight(
@@ -668,6 +669,7 @@ class _EmbeddedJson:
 def prepare_records(
     schema: CompiledSchema, settings: object, req: Request, *, single: bool,
     adapter: AdapterName = "records",
+    single_output: Callable[[], OutputBudget | None] | None = None,
 ) -> Prepared | UnsupportedReason:
     from ._column_source import ColumnOutput, inspect_columns, reservations
 
@@ -941,7 +943,12 @@ def prepare_records(
             # The builder still checks names, flatness and the output bound
             # before using the same detachment path as unchanged conversions.
             sources = values if batch and len(root.active) == 1 else None
-        builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), sources=sources)
+        # A streaming caller can own one cumulative budget and stop projection
+        # after a rejected row while still validating the remaining records.
+        budget = single_output() if single and single_output else OutputBudget(req.max_output_bytes)
+        if budget is None:
+            return report, None
+        builder = Builder(mode, req.names, budget, sources=sources)
         if single:
             return report, builder.struct(values[0], root)
         return report, builder.records(values, root)
@@ -1012,9 +1019,10 @@ def prepare_records(
 
         return Prepared(run_columns, estimate, preflight_columns)
 
-    preflight = _preflight(
-        req, native_estimate, DICT_BASE if single else LIST_BASE, additional_workspace=parser_bytes,
-    )
+    # A streaming projection owns its budget. It can finish without ever
+    # allocating a dictionary when every input record is rejected.
+    minimum = 0 if single_output is not None else (DICT_BASE if single else LIST_BASE)
+    preflight = _preflight(req, native_estimate, minimum, additional_workspace=parser_bytes)
     return Prepared(run, estimate, preflight)
 
 

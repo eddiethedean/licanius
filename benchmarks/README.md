@@ -6,6 +6,40 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Phase 0.21 CSV
+
+Use matching installed Python wheels with the CSV extra and the npm package. From the checkout, set `node_project` to the directory containing the installed `node_modules`. The Python command generates files, an exported contract and a manifest. The Node command reads them.
+
+```bash
+python benchmarks/check_phase_21.py "$benchmark_run/csv"
+cp benchmarks/check_phase_21.cjs "$node_project/"
+node "$node_project/check_phase_21.cjs" "$benchmark_run/csv"
+```
+
+Compare accepted bytes against the [frozen hashes](../docs/phases/csv-reader.md#million-row-fixtures) and managed reservations at 100K, 1M and 5M records. These checks do not time operations or sample process RSS. See the [measurement protocol](../docs/phases/csv-reader.md#approved-performance-targets) for matched comparisons.
+
+### Reproduce the CSV performance checks
+
+Run the scale checks above first. Use an installed Python candidate with CPython 3.11, the five adapters, PyArrow 23.0.1, pandas 2.3.3, NumPy 2.4.3, Polars 1.39.3 and psutil 7.2.2. Use Node 26.7.0 with the same candidate tarball. Set `reference_python` to the Python executable with the verified 0.20.0 packages and `reference_node` to a separate directory with the installed 0.20.0 npm package. Match the interpreter and dependency versions across both installations.
+
+Set `candidate_tarball` to the absolute path of the verified candidate. Use a fresh data directory. Run the suites serially on the [designated host](../docs/phases/csv-reader.md#approved-node-targets) with Python assertions enabled. The import preparation step constructs the independent expected values, hashes and byte spans.
+
+```bash
+data="$benchmark_run/data"
+mkdir -p "$data"
+python benchmarks/run_phase_21.py "$data" prepare
+cp "$benchmark_run/csv/order.json" "$data/"
+npm install --ignore-scripts --no-audit --no-fund --save-exact --prefix "$data" "$candidate_tarball" csv-parse@6.1.0
+python benchmarks/run_phase_21_import.py "$data" "$benchmark_run/imports" prepare
+python benchmarks/run_phase_21_shared.py "$data" "$benchmark_run/shared" "$reference_python" "$reference_node"
+python benchmarks/run_phase_21.py "$data" run
+python benchmarks/run_phase_21.py "$data" summary > "$benchmark_run/python.json"
+python benchmarks/run_phase_21_node.py "$data" "$benchmark_run/node"
+python benchmarks/run_phase_21_import.py "$data" "$benchmark_run/imports" run
+```
+
+Keep the manifests, lockfiles, host and power details, raw samples and output checks with the tested commit. For the [Python targets](../docs/phases/csv-reader.md#approved-performance-targets), use the median paired records-to-native time ratio for validation and normalization. For pandas use the stream-to-Arrow time ratio and the reduction in median sampled peak RSS. For Node use the control-to-native time ratio. Report the shared-route comparisons against 0.20.0 separately under the [regression policy](../docs/PERFORMANCE.md#regression-and-gate-policy).
+
 ## Phase 0.19 encoded Arrow validation
 
 Run [the paired workload](run_phase_19.py) from a directory containing an installed npm package and a Python environment with the matching wheels and PyArrow. Set `repo` to the source checkout. Use separate installations for the baseline and development builds.

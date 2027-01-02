@@ -23,6 +23,7 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
+        ("3 1", False),  # Native CSV filter
         ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
         ("1 1 quantity", False),  # Custom records reader
         (
@@ -66,12 +67,84 @@ def test_python_package_readme_examples(capsys):
     ]
 
 
-@pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow"))
-def test_adapter_readme_example(adapter):
+@pytest.mark.parametrize("adapter", ("records", "columns", "json", "arrow", "csv"))
+def test_adapter_readme_example(adapter, tmp_path):
     root = Path(__file__).resolve().parents[1]
     readme = root / "crates" / f"licanius-{adapter}" / "README.md"
-    example, = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
+    examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
+    assert examples
+    namespace = {"__name__": "__main__"}
+    for number, example in enumerate(examples, start=1):
+        exec(compile(example, f"{readme} example {number}", "exec"), namespace)
+
+    if adapter == "csv":
+        # The standalone install runs this test without the facade or other adapters.
+        home = (root / "README.md").read_text(encoding="utf-8")
+        section = home.split('name="filter-a-csv-file"', 1)[1].split("\n## ", 1)[0]
+        example, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+        exec(compile(example, "README.md CSV example", "exec"), {"__name__": "__main__"})
+
+        source = tmp_path / "orders.csv"
+        destination = tmp_path / "accepted.csv"
+        source.write_bytes(namespace["data"])
+        assert namespace["filter_orders"](source, destination) == 2
+        assert destination.read_bytes() == namespace["accepted"]
+
+        # A malformed final record must leave the previous export intact.
+        source.write_bytes(namespace["data"] + b'\r\n5,2,100\r\n6,"unfinished')
+        with pytest.raises(namespace["lc"].CsvDocumentError):
+            namespace["filter_orders"](source, destination)
+        assert destination.read_bytes() == namespace["accepted"]
+
+
+def test_csv_benchmark_overview_matches_reference_host_samples():
+    import gzip
+    import json
+    from statistics import median
+    from xml.etree import ElementTree
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    with gzip.open(docs / "benchmark-results/phase-0.21-reference.json.gz", "rt") as source:
+        evidence = json.load(source)
+    overview = (docs / "BENCHMARKS.md").read_text(encoding="utf-8").split("## CSV validation and filtering\n")[1]
+    overview = overview.split("\n## ", 1)[0]
+    python = evidence["python"]["raw"]
+    node = evidence["node"]["raw"]
+    cases = ["validate-plain-valid", "validate-quoted-sparse", "normalize-plain-valid", "normalize-quoted-valid"]
+
+    def python_samples(case):
+        return [row for i in range(3) for row in python[f"{case}-{i}"]["samples"]]
+
+    for language, workflows in (("python", cases), ("node", [*cases, "filter-stride-1009", "filter-stride-2"])):
+        for case in workflows:
+            if language == "python":
+                pairs = [(r["native"], r["records"]) for r in python_samples(case)]
+            else:
+                pairs = [
+                    (r["native"]["time"], r["control"]["time"])
+                    for run in node[case]["timings"] for r in run["samples"]
+                ]
+            assert len(pairs) == 15
+            native, control = map(median, zip(*pairs))
+            ratio = median(b / a for a, b in pairs)
+            assert f"| {native:.3f} | {control:.3f} | {ratio:.2f}× |" in overview
+            assert evidence["primary"][f"{language}-{case}"]["observed"] == ratio
+
+    chart = ElementTree.parse(docs / "benchmark-graphics/phase-021-pandas.svg")
+    labels = [n.text for n in chart.findall(".//{*}text[@class='measurement']")]
+    expected = []
+    for case in ("pandas-stride-1009", "pandas-stride-2"):
+        samples = python_samples(case)
+        assert len(samples) == 15
+        ratio = median(r["native"] / r["arrow"] for r in samples)
+        memory = python[f"rss-{case}"]
+        assert len(memory) == 3
+        peaks = {m: median(r[m]["sampled_peak_bytes"] for r in memory) for m in ("native", "arrow")}
+        for method, peak in peaks.items():
+            expected.extend([f"{1000 * median(r[method] for r in samples):.0f}", f"{peak / 2**20:.1f}"])
+        assert f"**{ratio:.3f}**" in overview
+        assert f"**{1 - peaks['native'] / peaks['arrow']:.1%}**" in overview
+    assert labels == expected
 
 
 def test_python_reader_comparison_matches_installed_wheel_samples():
@@ -263,7 +336,7 @@ def test_readme_badges_and_hosted_guide_links():
     ("python/README.md", "licanius"),
     ("api/README.md", "licanius.api"),
     *((f"crates/licanius-{adapter}/README.md", f"licanius.{adapter}")
-      for adapter in ("records", "columns", "json", "arrow")),
+      for adapter in ("records", "columns", "json", "arrow", "csv")),
 ])
 def test_public_readme_install_uses_package_index(path, project):
     root = Path(__file__).resolve().parents[1]
@@ -290,7 +363,7 @@ def test_install_pins_match_documented_release():
         )
     package_readme = (root / "python/README.md").read_text(encoding="utf-8")
     pins = re.findall(r"licanius\[([\w,.-]+)\]==([\w.+-]+)", package_readme)
-    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "arrow,json")}
+    assert set(pins) == {(extras, version) for extras in ("json", "arrow", "csv", "arrow,json,csv")}
     rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
     assert f'licanius-core = "={version}"' in rust
     assert f"https://docs.rs/licanius-core/{version}/" in rust

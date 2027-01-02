@@ -9,6 +9,16 @@ Run `node -p "[process.version, process.platform, process.arch]"` and `npm ls li
 - **JSON fails.** Wrap records in one array. If the schema is unsupported, Node returns before parsing. Otherwise duplicate keys and malformed syntax throw `invalid_json`. For `limit_exceeded` check the [fixed input limits](../NODE_API.md#fixed-input-limits). For `type_mismatch` check integer versus fractional tokens. Use BigInt for Int64 and UInt64 in JavaScript records.
 - **No errors but the batch failed.** Inspect `status` before `errors.length`. An unsupported route has a null count. A capped invalid report can have an empty sample. See [report fields](../NODE_API.md#reports).
 
+## CSV
+
+- **Adapter missing.** Install [`licanius[csv]` or `licanius.csv`](INSTALL.md#native-csv). Importing the Python namespace alone does not establish that its native adapter is installed.
+- **All quantities fail.** CSV cells start as text. Set `coerce=True` or `coerce: true` for numeric targets. Check [null tokens and quoting](CSV_RECORDS.md#dialect-and-limits) separately.
+- **Header mismatch.** Check duplicate, missing and unexpected names. Validation and normalization report zero rows. Handle errors around the first filter read as well as creation.
+- **Header mapping fails.** If Python raises `InvalidOptionError` or Node reports `invalid_options`, check that each [header map key](CSV_RECORDS.md#handle-failures) matches a source name after trimming and before renaming.
+- **Malformed document.** Use Python `byte_offset` or Node `byteOffset` on `invalid_csv` to inspect the original bytes. A byte offset can differ from both a character index and a physical line number.
+- **Missing totals.** Drain to clean EOF. On failure or early close, discard incomplete results. For Node, handle stream errors and await the consumer. [Failure handling](CSV_RECORDS.md#handle-failures)
+- **Uneven Node throughput.** Time a full drain into a counting sink, then repeat with your destination using the same input and settings. Include the rejected tail and compare final counts and byte totals. A timer in a consumer loop can vary the drain time even on identical input. Use [writable backpressure](NODE.md#send-csv-to-a-slow-destination) to wait for capacity.
+
 ## pip reports no matching distribution
 
 Check `python --version`, `python -m pip --version`, and `python -m pip debug --verbose` in the environment that runs your application. Compare its Python implementation, architecture, and wheel tags with [tested compatibility](INSTALL.md#tested-compatibility). Try installing Licanius alone first. This distinguishes a Licanius wheel mismatch from a PyArrow wheel mismatch.
@@ -43,7 +53,7 @@ Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a su
 
 For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records.read(rows).validate` raises `UnsupportedInputError`. Use `lc.records.read_one(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
-A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report. Use `normalize` for PyArrow output only when all fields support it. [Composed encodings](ARROW.md#composed-storage) support strict validation and schema checks only. Compile a second schema without dataset rules for records, columns, JSON or explicit text conversion.
+A schema with `dataset_rules` requires strict Arrow input. Use `validate` for a report. Use `normalize` for PyArrow output only when all fields support it. [Composed encodings](ARROW.md#composed-storage) support strict validation and schema checks only. Compile a second schema without dataset rules for records, columns, CSV, JSON or explicit text conversion.
 
 ## A sequence gap went undetected
 

@@ -1,7 +1,9 @@
 """Check the split-package release inventory and local handoff boundary."""
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
+import shlex
 from zipfile import ZipFile
 
 import pytest
@@ -9,12 +11,37 @@ import pytest
 from scripts import adapter_release, apple_silicon, package_node, release_artifacts
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def node_example_pages():
+    runner = (ROOT / "tests/node/docs.mjs").read_text(encoding="utf-8")
+    pages = set(re.findall(r"""['"](README\.md|docs/[\w/.-]+\.md)['"]""", runner))
+    assert {"README.md", "docs/NODE_API.md", "docs/guide/CSV_RECORDS.md"} <= pages
+    return pages
+
+
+def test_apple_silicon_archive_includes_node_example_pages():
+    script = (ROOT / "scripts/test_apple_silicon_node.sh").read_text(encoding="utf-8")
+    command, = (line for line in script.splitlines() if line.strip().startswith("git archive "))
+    paths = shlex.split(command.split("|")[0])[3:]
+    for page in node_example_pages():
+        assert any(PurePosixPath(page).is_relative_to(path) for path in paths), page
+
+
+def test_node_candidate_triggers_on_example_pages():
+    workflow = (ROOT / ".github/workflows/node-candidate.yml").read_text(encoding="utf-8")
+    paths = workflow.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0]
+    triggers = set(re.findall(r"^      - '([^']+)'$", paths, re.MULTILINE))
+    assert node_example_pages() <= triggers
+
+
 def test_default_ci_and_release_inventories():
     matrix = Path(__file__).resolve().parents[1] / ".github/release-wheels.json"
     ci = {job["name"] for job in release_artifacts.wheel_matrix(matrix)}
     assert len(ci) == 6 and not any(name.startswith("macos-") for name in ci)
     assert adapter_release.ADAPTER_TARGETS == ci | {"macos-aarch64"}
-    assert len(apple_silicon.inventory("0.15.0")) == 8  # four wheels plus provenance
+    assert len(apple_silicon.inventory("0.15.0")) == 10  # five wheels plus provenance
     platforms = package_node.TARGETS - {"darwin-arm64"}
     package_node.check_targets(platforms, local=False, ci_only=True)
     for invalid, ci_only in ((platforms, False), (platforms - {"win32-x64"}, True),

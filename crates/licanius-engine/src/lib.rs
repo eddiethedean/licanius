@@ -40,4 +40,6 @@ pub mod text_conversion;
 
 pub mod schema;
 
+pub mod csv;
 pub mod dataset;
+pub mod stream;

@@ -2,7 +2,18 @@
 
 const { types } = require('node:util');
 
-function readers({ root, columnWorkspace, minimum, exactValue, settings, records, validateJson, support, bytes, ErrorType, immutable, freezeReport,
+// Both readers supply well-formed names. Compare Unicode scalars directly
+// to preserve UTF-8 order without encoding arbitrarily long supplied headers.
+function compareNames(a, b) {
+  for (let i = 0; i < a.length && i < b.length;) {
+    const left = a.codePointAt(i), right = b.codePointAt(i);
+    if (left !== right) return left - right;
+    i += left > 0xffff ? 2 : 1;
+  }
+  return a.length - b.length;
+}
+
+function readers({ root, columnWorkspace, metadataIssue, minimum, exactValue, settings, records, validateJson, support, bytes, ErrorType, immutable, freezeReport,
   recordDefaults, jsonDefaults }) {
   const { exactTokens } = require('./records.cjs');
   let leaf = 0;
@@ -39,9 +50,9 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
 
   // Projection runs only on checked values. The native scan decides token
   // grammar, range, representability, rule failures and diagnostic order.
-  function projector(names, remaining) {
+  function projector(names, remaining, ceiling = 'maxOutputBytes') {
     function charge(size) {
-      if (size > remaining) limit('maxOutputBytes');
+      if (size > remaining) limit(ceiling);
       remaining -= size;
     }
     const outputKey = f => names === 'alias' ? f.alias ?? f.name : f.name;
@@ -110,7 +121,42 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
       }
       return value(field.type, input);
     }
-    return { charge, object, value, fieldValue };
+    // See write_row in the Node adapter. The private buffer stores one
+    // row of tagged values, its UTF-8 bytes and one bounded input window.
+    function primitiveRows(type, opts) {
+      const keys = type.fields.map(outputKey);
+      const budget = keys.reduce((n, key) => n - 48 - Buffer.byteLength(key) - 32, remaining - 64);
+      const words = 1 + keys.length * 2;
+      const scratch = Buffer.alloc(words * 8 + opts.maxRecordBytes + opts.chunkBytes);
+      const numbers = new Float64Array(scratch.buffer, 0, words);
+      const signed = new BigInt64Array(scratch.buffer, 0, words);
+      const unsigned = new BigUint64Array(scratch.buffer, 0, words);
+      function read() {
+        if (numbers[0] > budget) limit(ceiling);
+        const row = Object.create(null);
+        let pos = words * 8;
+        for (let i = 0, j = 2; i < keys.length; i++, j += 2) {
+          let value;
+          switch (numbers[j - 1]) {
+            case 0: value = null; break;
+            case 1: value = numbers[j]; break;
+            case 2: value = signed[j]; break;
+            case 3: value = unsigned[j]; break;
+            case 4: value = Boolean(numbers[j]); break;
+            case 5: {
+              const end = pos + numbers[j];
+              value = scratch.toString('utf8', pos, end);
+              pos = end;
+              break;
+            }
+          }
+          row[keys[i]] = value;
+        }
+        return row;
+      }
+      return { scratch, read };
+    }
+    return { charge, object, value, fieldValue, primitiveRows, remaining: () => remaining };
   }
 
   // The native parser has already validated the whole document including
@@ -167,6 +213,55 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     return null;
   }
 
+  function bindColumns(keys, columns, validation, duplicates = []) {
+    const errors = [], bindings = [], known = new Set(), groups = [];
+    let count = 0n;
+    function clip(name) {
+      if (name === null) return null;
+      let end = 0, size = 0;
+      for (const c of name) {
+        size += Buffer.byteLength(c);
+        if (size > 256) break;
+        end += c.length;
+      }
+      return name.slice(0, end);
+    }
+    function issue(fieldIndex, field, code, sourceName, sourceIndex = null) {
+      count++;
+      if (errors.length < validation.maxErrors) {
+        errors.push({ ...metadataIssue(fieldIndex, code), sourceIndex, sourceName: clip(sourceName) });
+      }
+      if (validation.summarize) {
+        if (field === null && groups.at(-1)?.field === null && groups.at(-1).code === code) groups.at(-1).count++;
+        else groups.push({ fieldIndex, field: clip(field), code, count: 1n });
+      }
+    }
+    for (const [name, index] of duplicates) issue(null, null, 'duplicate_field', name, index);
+    for (const [index, field] of root.fields.entries()) {
+      const aliases = field.alias ? [field.alias, ...field.accept] : [];
+      const forbidden = field.alias && !field.allow_name;
+      if (!forbidden) aliases.push(field.name);
+      for (const key of aliases) known.add(key);
+      known.add(field.name);
+      const matches = aliases.filter(key => columns.has(key));
+      if (forbidden && columns.has(field.name)) issue(index, field.name, 'forbidden_name', field.name);
+      else if (!matches.length) issue(index, field.name, 'missing_field', null);
+      else if (matches.length > 1) issue(index, field.name, 'duplicate_field', matches[1]);
+      else bindings.push([matches[0], columns.get(matches[0])]);
+    }
+    // Physical duplicates lead the details, but their unbound summary
+    // follows declared fields and precedes extra_field in code order.
+    if (duplicates.length && validation.summarize) groups.push(groups.shift());
+    const excluded = new Map();
+    for (const field of root.excluded) {
+      for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);
+    }
+    const extras = keys.filter(key => !known.has(key) && (excluded.get(key) ?? root.extra) === 'forbid');
+    if (errors.length < validation.maxErrors) extras.sort(compareNames);
+    for (const key of extras) issue(null, null, 'extra_field', key);
+    return { errors, count, groups, bindings };
+  }
+
   function columns(input, config, normalize) {
     const { validation, names, maxOutputBytes } = optionsFor(config, recordDefaults, normalize);
     const bindingBytes = columnWorkspace();
@@ -194,49 +289,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
     }
     length ??= 0;
     if (length > validation.maxRows) limit('maxRows');
-    const errors = [], bindings = [], known = new Set(), groups = [];
-    let count = 0n;
-    function clip(name) {
-      if (name === null) return null;
-      let end = 0, size = 0;
-      for (const c of name) {
-        size += Buffer.byteLength(c);
-        if (size > 256) break;
-        end += c.length;
-      }
-      return name.slice(0, end);
-    }
-    function issue(fieldIndex, field, code, sourceName) {
-      count++;
-      if (errors.length < validation.maxErrors) {
-        const clipped = clip(field);
-        errors.push({ fieldIndex, field: clipped, scope: 'schema', code,
-          path: field === null ? [] : [clipped], pathTruncated: clipped !== field, sourceName: clip(sourceName) });
-      }
-      if (validation.summarize) {
-        if (field === null && groups.at(-1)?.field === null) groups.at(-1).count++;
-        else groups.push({ fieldIndex, field: clip(field), code, count: 1n });
-      }
-    }
-    for (const [index, field] of root.fields.entries()) {
-      const aliases = field.alias ? [field.alias, ...field.accept] : [];
-      const forbidden = field.alias && !field.allow_name;
-      if (!forbidden) aliases.push(field.name);
-      for (const key of aliases) known.add(key);
-      known.add(field.name);
-      const matches = aliases.filter(key => columns.has(key));
-      if (forbidden && columns.has(field.name)) issue(index, field.name, 'forbidden_name', field.name);
-      else if (!matches.length) issue(index, field.name, 'missing_field', null);
-      else if (matches.length > 1) issue(index, field.name, 'duplicate_field', matches[1]);
-      else bindings.push([matches[0], columns.get(matches[0])]);
-    }
-    const excluded = new Map();
-    for (const field of root.excluded) {
-      for (const key of [field.name, field.alias, ...field.accept]) excluded.set(key, field.if_present);
-    }
-    const extras = keys.filter(key => !known.has(key) && (excluded.get(key) ?? root.extra) === 'forbid');
-    extras.sort((a,b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-    for (const key of extras) issue(null, null, 'extra_field', key);
+    const { errors, count, groups, bindings } = bindColumns(keys, columns, validation);
     if (count) {
       const report = withBinding(immutable({ ...records([], validation, false), errors, stage: 'metadata', errorCount: count,
         failureSummary: validation.summarize ? groups : null }, 0, 'columns'));
@@ -360,7 +413,7 @@ function readers({ root, columnWorkspace, minimum, exactValue, settings, records
   }
 
   return {
-    readRecords, normalized,
+    readRecords, normalized, projector, root, bindColumns,
     validateColumns: (input, config) => columns(input, config, false),
     normalizeColumns: (input, config) => columns(input, config, true),
     normalizeRecord: (input, config) => normalizeRows(input, config, 'record'),

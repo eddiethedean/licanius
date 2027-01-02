@@ -19,6 +19,7 @@ licanius.api
       |
       +-- licanius.records  Exact dict traversal and fresh output containers
       +-- licanius.columns  Checked column binding and shared Python cell traversal
+      +-- licanius.csv      UTF-8 records, typed rows and accepted bytes
       +-- licanius.json     Native byte parser and optional Python output
       +-- licanius.arrow    CPU C Data and C Stream import, optional Arrow output
                 |
@@ -27,13 +28,15 @@ licanius.api
 
 licanius (npm)
   Immutable JS builders and TypeScript declarations
-      +-- licanius-node   Node-API, portable loader, IPC, records and JSON
+      +-- licanius-node   Node-API, portable loader, IPC, records, columns, CSV and JSON
       +-- Trusted reads   Optional schema-specific JavaScript checks
 
   Native scans use licanius-engine      Shared rules, checked counts and workspace
 ```
 
 The engine and core crates are Python-independent. The engine defines shared schemas, scalar rules and conversions. The core connects those rules to Arrow layouts and owns native Arrow scans. The flat Arrow executor separates partition sizing and worker lifecycle, ordered merging, borrowed layouts, dictionary caches and large-cap prefix filling. All workers join before the imported batch can be released. The nested Arrow scanner borrows each imported batch and accepts an interrupt check from the caller.
+
+The [CSV reader](guide/CSV_RECORDS.md) uses one incremental scanner in `licanius-engine`. It tracks quoting through null matching and retains the raw logical record until the row decision. The shared streaming state counts findings and rejected rows independently of sample size. Bindings manage source lifetime, output projection and delivery. A clean drain publishes the final report. Parser scratch, normalized output and consumer buffers have separate lifetimes.
 
 The PyO3 crate shares declaration translation, boundary checks and native result encoding across adapters. The Arrow adapter owns producer discovery, capsule and stream lifetimes, and GIL transitions for native scans. The records adapter traverses exact dictionaries and handles iteration and limit probing. The columns adapter binds source columns once and uses the shared Python cell traversal. The JSON adapter uses a native byte reader and prepares key and scalar lookups. Direct report-only scans avoid output allocation. The Python preparation path can stage temporary data for naming, projection or embedded formats.
 
@@ -51,6 +54,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 - IPC validation snapshots the supplied byte view into native memory, decodes stream batches and runs the Rust Arrow plan. Most table scans check producer layouts and serialize to IPC first. In 0.20, [direct table validation](releases/0.20.0.md#layout-support) handles adjacent single-chunk dictionaries through the buffer reader. It reserves descriptor space and aligned copies per batch and reports zero IPC bytes. Track encoding, copying and decoder allocations separately from managed scratch.
 - Record validation checks descriptors by default. For [trusted records](NODE_API.md#trusted-records), eligible plans can generate JavaScript checks for the schema. The scanner can count failures after the detail cap and batch requests for native diagnostics. Unsupported optimizations use checked validation.
+- CSV validation and normalization run synchronously on byte views and asynchronously on paths or async byte iterables. The filtered readable pauses input under backpressure. [CSV API](NODE_API.md#csv)
 - JSON validation reads UTF-8 bytes synchronously. Strings require a temporary encoding. The native parser checks decoded keys and numeric tokens before JavaScript number conversion.
 
 In 0.16, the Node record reader also drives synchronous iterables and column scans. The native scanner checks the input and the JavaScript layer builds fresh output. One-pass sources project a checked row before the next pull can mutate it. JSON normalization decodes checked rows while preserving large integer tokens. IPC normalization reads the validated view again to construct typed output. [Limits and ownership](NODE_API.md#estimate-before-reading)
@@ -77,6 +81,9 @@ In 0.16, the Node record reader also drives synchronous iterables and column sca
 | `crates/licanius-arrow/src/` | Arrow metadata preflight, C Data and C Stream ownership and batch acquisition |
 | `crates/licanius-records/src/` | Exact dictionary traversal, strict validation, explicit conversion and independent output containers |
 | `crates/licanius-columns/src/` | Native provider for the columns reader and shared Python cell traversal |
+| `crates/licanius-engine/src/csv.rs` and `stream.rs` | Incremental framing, field access, validation and per-pass totals |
+| `crates/licanius-csv/src/` and `api/licanius_api/csv.py` | Python CSV cursor, supplied and source header binding, file ownership and binary filter |
+| `crates/licanius-node/src/csv.rs` and `npm/licanius/csv.cjs` | Node CSV cursor, byte views, file reads, async producers and cancellation |
 | `crates/licanius-json/src/` | Flat and nested JSON reading, bounded reporting and optional normalized output |
 | `api/licanius_api/` | Declarations, compilation, settings, reader lifecycle, route preparation, reporting and output accounting |
 | `python/licanius/` | Public facade and optional adapter discovery |

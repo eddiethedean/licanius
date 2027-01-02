@@ -69,6 +69,6 @@ On the main thread of the main interpreter, Licanius checks for Python signals b
 
 Text and binary fields require exact `str` and `bytes` values. Python strings containing surrogate code points yield `invalid_unicode`. The two Arrow offset widths share the same Python-record rules. [Text and binary constraints](SCHEMAS.md#text-binary-and-membership)
 
-Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows. For a raw UTF-8 array, see [flat JSON](JSON.md).
+Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows. For raw CSV, use the [native reader](CSV_RECORDS.md). For a raw UTF-8 array, see [flat JSON](JSON.md).
 
 Use `summarize=True` for strict validation, coercibility checks, and normalization on calls without an embedded decoder. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries).

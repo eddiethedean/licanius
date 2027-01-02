@@ -24,6 +24,12 @@ pub struct RecordPlan {
     prebound_columns: bool,
 }
 
+impl RecordPlan {
+    pub fn host_schema(&self) -> &HostSchema {
+        &self.schema
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RowRequest {
     max_errors: usize,

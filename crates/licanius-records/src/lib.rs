@@ -1,5 +1,6 @@
 //! Private native extension for Python record traversal.
 mod binding;
+pub use binding::RecordPlan;
 mod columns;
 mod embedded_json;
 mod row_engine;

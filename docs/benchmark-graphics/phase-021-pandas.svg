@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="358" viewBox="0 0 880 358" role="img" aria-labelledby="title desc">
+<title id="title">Filtering one million CSV orders into pandas</title>
+<desc id="desc">The stream used less sampled peak memory on both files. Elapsed times were similar for 991 rejections. With half the orders rejected, the stream took under half the time of the whole-file Arrow path.</desc>
+<rect width="880" height="358" rx="12" fill="#f8fafc"/>
+<g font-family="system-ui,sans-serif" fill="#162d42">
+<text x="24" y="36" font-size="23" font-weight="680" fill="#162d42">Filtering one million CSV orders into pandas</text>
+<text x="24" y="61" font-size="14" font-weight="440" fill="#445e73">CPython 3.11.14   ·   pandas 2.3.3   ·   Apple M4 Pro   ·   0.21.0 candidate 76215590</text>
+<text x="24" y="101" font-size="15" font-weight="650" fill="#162d42">Rejected</text>
+<text x="165" y="101" font-size="15" font-weight="650" fill="#162d42">Import path</text>
+<text x="338" y="101" font-size="15" font-weight="650" fill="#162d42">Median time (ms)</text>
+<text x="603" y="101" font-size="15" font-weight="650" fill="#162d42">Sampled peak RSS (MiB)</text>
+<path d="M24 114H856" stroke="#c6d4df"/>
+<path d="M24 208H856" stroke="#c6d4df"/>
+<path d="M24 302H856" stroke="#c6d4df"/>
+<text x="24" y="166" font-size="18" font-weight="650" fill="#162d42">991</text>
+<text x="24" y="260" font-size="18" font-weight="650" fill="#162d42">500,000</text>
+<text x="165" y="149" font-size="15" font-weight="580" fill="#162d42">Filtered stream</text>
+<rect x="338" y="134" width="131.19" height="18" rx="3" fill="#00796b"/>
+<text x="477" y="148" class="measurement" font-size="15" font-weight="650" fill="#162d42">494</text>
+<rect x="603" y="134" width="120.40" height="18" rx="3" fill="#00796b"/>
+<text x="731" y="148" class="measurement" font-size="15" font-weight="650" fill="#162d42">207.1</text>
+<text x="165" y="185" font-size="15" font-weight="580" fill="#162d42">Whole-file Arrow</text>
+<rect x="338" y="170" width="132.47" height="18" rx="3" fill="#5e7492"/>
+<text x="478" y="184" class="measurement" font-size="15" font-weight="650" fill="#162d42">499</text>
+<rect x="603" y="170" width="165.67" height="18" rx="3" fill="#5e7492"/>
+<text x="777" y="184" class="measurement" font-size="15" font-weight="650" fill="#162d42">285.0</text>
+<text x="165" y="243" font-size="15" font-weight="580" fill="#162d42">Filtered stream</text>
+<rect x="338" y="228" width="82.44" height="18" rx="3" fill="#00796b"/>
+<text x="428" y="242" class="measurement" font-size="15" font-weight="650" fill="#162d42">310</text>
+<rect x="603" y="228" width="102.12" height="18" rx="3" fill="#00796b"/>
+<text x="713" y="242" class="measurement" font-size="15" font-weight="650" fill="#162d42">175.7</text>
+<text x="165" y="279" font-size="15" font-weight="580" fill="#162d42">Whole-file Arrow</text>
+<rect x="338" y="264" width="172.04" height="18" rx="3" fill="#5e7492"/>
+<text x="518" y="278" class="measurement" font-size="15" font-weight="650" fill="#162d42">647</text>
+<rect x="603" y="264" width="145.17" height="18" rx="3" fill="#5e7492"/>
+<text x="756" y="278" class="measurement" font-size="15" font-weight="650" fill="#162d42">249.8</text>
+<text x="24" y="335" font-size="14" font-weight="440" fill="#445e73">Times include DataFrame construction. Medians use 15 timed calls and three separate memory runs.</text>
+</g></svg>

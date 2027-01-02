@@ -53,42 +53,52 @@ jobs:
           from importlib.util import find_spec
           import os
           import licanius as lc
+          import pytest
 
           expected = os.environ["PYTHON_VERSION"]
           for package in ("licanius", "licanius.api", "licanius.records", "licanius.columns"):
               assert version(package) == expected, package
-          for module in ("licanius_arrow", "licanius_json", "pyarrow"):
+          for module in ("licanius_arrow", "licanius_json", "licanius_csv", "pyarrow"):
               assert find_spec(module) is None, module
 
           class Reading(lc.ValidationModel):
               value: int
 
           assert lc.records.read_one({"value": 1}).validate(Reading).valid
+          with pytest.raises(ImportError, match=r"licanius\.csv"):
+              lc.csv.read(b"value\n1\n").validate(Reading, coerce=True)
           PY
           "$smoke_python" -m pytest -q tests/test_prepare_docs.py::test_homepage_code_example_is_executable \
             tests/test_readme.py::test_python_package_readme_examples
+          "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
+            --only-binary=:all: "licanius[csv]==$PYTHON_VERSION"
+          "$smoke_python" -m pytest -q 'tests/test_readme.py::test_adapter_readme_example[csv]' \
+            'tests/test_prepare_docs.py::test_user_guide_examples_work_in_isolation[docs/guide/CSV_RECORDS.md]'
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
             --only-binary=:all: "licanius[json]==$PYTHON_VERSION"
           "$smoke_python" -c 'from importlib.util import find_spec; assert find_spec("pyarrow") is None; assert find_spec("licanius_arrow") is None'
           "$smoke_python" -m pytest -q tests/test_prepare_docs.py::test_dependency_free_docs
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius[arrow,json]==$PYTHON_VERSION" -r requirements-test.txt
+            --only-binary=:all: "licanius[arrow,json,csv]==$PYTHON_VERSION" -r requirements-test.txt
           "$smoke_python" -m pip check
           "$smoke_python" -m pytest -q tests/test_readme.py::test_readme_python_examples \
             tests/test_prepare_docs.py::test_user_guide_examples_work_in_isolation \
             tests/test_prepare_docs.py::test_arrow_migration_example \
             tests/test_prepare_docs.py::test_api_reference_examples \
             tests/test_prepare_docs.py::test_flat_json_guide
-      - name: Verify the standalone Columns install and README
+      - name: Verify standalone Columns and CSV installs and READMEs
         shell: bash
         run: |
-          python -m venv "$RUNNER_TEMP/licanius-public-columns"
-          columns_python="$RUNNER_TEMP/licanius-public-columns/bin/python"
-          "$columns_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius.columns==$PYTHON_VERSION" "pytest==9.1.1"
-          "$columns_python" -I -m pip check
-          "$columns_python" -I scripts/check_adapter_only_install.py columns
-          "$columns_python" -m pytest -q 'tests/test_readme.py::test_adapter_readme_example[columns]'
+          for adapter in columns csv; do
+            python -m venv "$RUNNER_TEMP/licanius-public-$adapter"
+            adapter_python="$RUNNER_TEMP/licanius-public-$adapter/bin/python"
+            "$adapter_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
+              --only-binary=:all: "licanius.$adapter==$PYTHON_VERSION" "pytest==9.1.1"
+            "$adapter_python" -I -m pip check
+            "$adapter_python" -I scripts/check_adapter_only_install.py "$adapter"
+            "$adapter_python" -m pytest -q "tests/test_readme.py::test_adapter_readme_example[$adapter]"
+          done
+
       - name: Verify the public npm tarball against the annotated tag
         if: env.NPM_VERSION == env.SITE_VERSION
         env:

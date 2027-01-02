@@ -1,11 +1,11 @@
 # Validate data in Node.js
 
-Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon. You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
+Use the same immutable builders in JavaScript and TypeScript. The npm package bundles a native addon, including the [CSV reader](#csv). You can define a schema without Python or [load one exported by Python](CONTRACTS.md#load-in-nodejs).
 
-Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. [Licanius 0.20.0](../releases/0.20.0.md#install) also accepts direct buffers. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.20.0 release notes](../releases/0.20.0.md) and [platform support](INSTALL.md#nodejs) before installing.
+Use [collection builders](../NODE_API.md#arrow-collections) with IPC for overlapping list views. Use [direct buffers](../NODE_API.md#direct-buffers-020) for layouts that IPC cannot represent. Each range counts separately toward [`maxLogicalVisits`](RESOURCES.md#logical-visits). See the [0.21.0 release notes](../releases/0.21.0.md) and [platform support](INSTALL.md#nodejs) before installing.
 
 ```sh
-npm install licanius@0.20.0
+npm install licanius@0.21.0
 ```
 
 ## JavaScript
@@ -77,6 +77,196 @@ assert.deepEqual(result.output.orderId, [9007199254740993n]);
 assert.equal(input.orderId[0], '9007199254740993');
 assert.equal(plan.validateColumns(result.output).valid, true);
 ```
+
+## CSV
+
+Use `validateCsv` for a report, `normalizeCsv` for an array of typed objects, `openValidCsvRows` for typed rows one at a time or `openValidCsv` for a binary readable. This example checks [the same four orders as Python](CSV_RECORDS.md#check-four-orders). Two records fail three checks. The one retained detail identifies the first failure.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const plan = lc.object({
+  order_id: lc.int64(),
+  quantity: lc.int64().ge(1n),
+  price_cents: lc.int64().ge(0n),
+}).compile()
+const header = 'order_id,quantity,price_cents\r\n'
+const data = Buffer.from(header + '1,"2",100\r\n2,0,-1\r\n3,1,0\r\n4,0,25')
+const options = { coerce: true, maxErrors: 1, summarize: true }
+const stream = plan.openValidCsv(data, options)
+assert.equal(stream.report, null)
+const parts = []
+for await (const chunk of stream) parts.push(chunk)
+const accepted = Buffer.concat(parts)
+assert.deepEqual(accepted, Buffer.from(header + '1,"2",100\r\n3,1,0\r\n'))
+assert.equal(stream.rowsSkipped, 2n)
+assert.equal(stream.report.rowsExamined, 4n)
+assert.equal(stream.report.errorCount, 3n)
+assert.equal(stream.report.errors[0].row, 1n)
+assert.equal(plan.normalizeCsv(data, options).output, null)
+assert.deepEqual(plan.normalizeCsv(accepted, options).output.map(row => row.order_id), [1n, 3n])
+
+const rows = plan.openValidCsvRows(data, options)
+let units = 0n
+for await (const row of rows) units += row.quantity
+assert.equal(units, 3n)
+assert.equal(rows.rowsSkipped, 2n)
+assert.equal(rows.report.errorCount, 3n)
+```
+
+For files use `await plan.validateCsv({ path: 'orders.csv' }, options)`. A bare string is invalid. Validation and normalization run synchronously on byte views and return promises for paths and async byte iterables. [Switch from csv-parse](MIGRATIONS.md#switch-csv-parsers)
+
+Use `openCsvEvents` to handle both outcomes from one upload. To collect only failed records, choose `openInvalidCsvRows` for diagnostics or `openInvalidCsv` for original CSV bytes. For a sink that takes arrays of typed objects, use `openValidCsvBatches` with a positive `batchRows`. [Choose the output](CSV_RECORDS.md#choose-the-output) · [Settings](CSV_RECORDS.md#dialect-and-limits)
+
+### Inspect a CSV prefix
+
+Give `sniff` only a byte sample of at most 64 KiB. It takes no options. Choose a delimiter explicitly for `preview` and `openRows`. Both return strings and treat the first record as data by default. Checked operations such as `validateCsv` read that record as the header by default.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const data = Buffer.from('code\tunits\n001\t2\n002\t\n')
+const suggestion = lc.csv.sniff(data.subarray(0, 65536))
+assert.equal(suggestion.delimiter, '\t')
+const first = await lc.csv.preview(data, { rows: 1, ...lc.csv.TSV })
+assert.deepEqual(first.rows, [['code', 'units']])
+
+const rows = lc.csv.openRows(data, { header: true, ...lc.csv.TSV })
+const codes = []
+for await (const fields of rows) codes.push(fields[0])
+assert.deepEqual(rows.header, ['code', 'units'])
+assert.deepEqual(codes, ['001', '002'])
+```
+
+Preview always returns a promise. This example reuses a buffer. For a one-pass stream, replay any sampled bytes and reopen or recreate the source after preview. [Discovery settings](../NODE_API.md#inspect-csv-without-a-model)
+
+### Import a vendor export
+
+Read the [same supplier file as Python](CSV_RECORDS.md#import-a-vendor-export). Trim the header before mapping names. Use declared field names for per-column settings. With `trim: 'both'`, an unquoted ` NA ` matches the null token. Quoting protects the second note.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const sale = lc.object({
+  active: lc.boolean(),
+  amount: lc.decimal(10, 2),
+  note: lc.string().nullable(),
+})
+const data = Buffer.from(
+  '# weekly sales\nactive; Total EUR ;note\nflag;EUR;text\n' +
+  'Y;1.234,50; NA \n' +
+  'N;9,00;"NA"\n'
+)
+const { report, output } = sale.normalizeCsv(data, {
+  coerce: true, delimiter: ';', comment: '#', skipRowsAfterHeader: 1,
+  headerTrim: true, headerMap: { 'Total EUR': 'amount' }, trim: 'both',
+  columnNullTokens: { note: ['NA'] },
+  columnFormats: {
+    active: { trueValues: ['Y'], falseValues: ['N'] },
+    amount: { decimalPoint: ',', thousands: '.' },
+  },
+})
+report.raiseForErrors()
+assert.equal(report.rowsExamined, 3n)
+assert.deepEqual(output.map(s => [s.active, s.amount.coefficient, s.note]), [
+  [true, 123450n, null],
+  [false, 900n, 'NA'],
+])
+```
+
+The units row counts toward the three examined records. The output contains two sales with amounts at scale 2. Each [custom Boolean token](CSV_RECORDS.md#scalar-spellings) can contain up to 128 Unicode code points and must be unique across both lists.
+
+### Poll progress and stop early
+
+`openValidCsvRows` yields typed objects by default. Set `includeSourcePosition: true` to receive each object in `event.row` with its source location. This example polls at each delivery. The bad ID is skipped, so the loop notices it when ID 3 arrives.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const orders = lc.object({ id: lc.int64() })
+const data = Buffer.from('id\n1\noops\n3\n4\n')
+const controller = new AbortController()
+const rows = orders.openValidCsvRows(data, {
+  coerce: true, includeSourcePosition: true, signal: controller.signal,
+})
+for await (const event of rows) {
+  const progress = rows.progress
+  if (progress.rowsRejected > 0n) {
+    assert.equal(event.row.id, 3n)
+    assert.equal(event.rowIndex, 2n)
+    assert.equal(progress.rowsExamined, 3n)
+    controller.abort()
+    break
+  }
+}
+assert.equal(rows.report, null)
+assert.equal(rows.rowsRejected, null)
+```
+
+Use `openCsvEvents` to react to the rejection itself. A loop break closes the iterator. An external caller can also abort via the controller. Handle `AbortError` if a pending read rejects. A progress snapshot is provisional and cannot replace the final report. [Python example](CSV_RECORDS.md#poll-progress-and-stop-early)
+
+### Budget for rejection details
+
+Keep the same `maxRowErrors` and `maxErrors` for inspection and execution. Here the rejection carries two details even though the final report retains none.
+
+```js
+import assert from 'node:assert/strict'
+import { lc } from 'licanius'
+
+const order = lc.object({ quantity: lc.int32().positive(), price: lc.int32().nonnegative() })
+const options = { coerce: true, maxRowErrors: 2, maxErrors: 0 }
+const estimate = order.estimateWorkspace('csv', { ...options, operation: 'events' })
+assert.equal(estimate.estimate, 'exact')
+const events = order.openCsvEvents(Buffer.from('quantity,price\n0,-1\n'), {
+  ...options, memoryBudgetBytes: estimate.requiredBytes,
+})
+for await (const event of events) {
+  assert.equal(event.kind, 'rejected')
+  assert.equal(event.errors.length, 2)
+}
+assert.equal(events.report.errorCount, 2n)
+assert.equal(events.report.errors.length, 0)
+assert.equal(events.report.managedBytes, estimate.requiredBytes)
+```
+
+For `openInvalidCsvRows`, inspect with `operation: 'invalid_rows'`. With embedded JSON the estimate can be unknown. Account separately for output and consumer buffers. [Python example](CSV_RECORDS.md#budget-for-rejection-details)
+
+### Send CSV to a slow destination
+
+Use `pipeline` to let the destination control how fast the reader delivers bytes. Here the writable waits for each asynchronous write to finish before acknowledging the chunk. A small buffer exercises backpressure even on this short input.
+
+```js
+import assert from 'node:assert/strict'
+import { Writable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { lc } from 'licanius'
+
+const orders = lc.object({ id: lc.int64(), quantity: lc.int64().ge(1n) })
+const input = Buffer.from('id,quantity\n1,2\n2,0\n3,0\n')
+const accepted = orders.openValidCsv(input, { coerce: true })
+let written = 0
+const destination = new Writable({
+  highWaterMark: 1,
+  write(chunk, encoding, done) {
+    setImmediate(() => {
+      written += chunk.length
+      done()
+    })
+  },
+})
+await pipeline(accepted, destination)
+assert.equal(written, Buffer.byteLength('id,quantity\n1,2\n'))
+assert.equal(accepted.rowsSkipped, 2n)
+assert.equal(accepted.report.rowsExamined, 3n)
+```
+
+For a file, replace `input` with `{ path: 'orders.csv' }` and the example destination with a file writable. Both byte filters require a source header and [retain ignored columns](CSV_RECORDS.md#use-the-accepted-records). Use `openValidCsvRows` when the destination should receive only model fields. Treat chunks as bytes and keep input buffers stable until completion. To cancel, pass the same `signal` to the reader and pipeline.
+
+The last accepted row can precede a long run of rejections. Drain the stream to get final counts, then wait for the destination to finish before publishing the output. A failed write can leave a partial file even if the reader has reached EOF. For manual writes, [wait for drain](../NODE_API.md#csv) whenever `write()` returns `false`.
 
 ## One-pass records
 

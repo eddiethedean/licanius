@@ -5,6 +5,8 @@
 mod binding;
 mod buffers;
 mod contract;
+mod csv;
+pub use csv::{CsvGuess, sniff_csv};
 mod declaration;
 mod error;
 mod extensions;
@@ -25,7 +27,10 @@ use napi::{
     bindgen_prelude::{ArrayBuffer, FnArgs, Function, Unknown},
 };
 use napi_derive::napi;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
+};
 
 use binding::Binding;
 use contract::Contract;
@@ -127,7 +132,7 @@ fn view(buffer: &[u8], offset: f64, length: f64) -> Result<&[u8]> {
 }
 
 #[napi]
-pub struct NativeContract(Contract);
+pub struct NativeContract(Arc<Contract>);
 
 #[napi]
 pub fn load_native(
@@ -143,14 +148,22 @@ pub fn load_native(
         metadata: size(options.max_metadata_bytes)?,
         workspace: size(options.max_workspace_bytes)?,
     };
-    Ok(NativeContract(contract::load(
+    Ok(NativeContract(Arc::new(contract::load(
         view(&buffer, offset, length)?,
         &limits,
-    )?))
+    )?)))
 }
 
 #[napi]
 impl NativeContract {
+    #[napi]
+    pub fn metadata_issue(&self, index: Option<u32>, code: String) -> napi::Result<report::Issue> {
+        if index.is_some_and(|i| i as usize >= self.0.bindings.fields.len()) {
+            return Err(input("invalid metadata field index").into());
+        }
+        Ok(report::Issue::new(&self.0, None, index, &code, "schema"))
+    }
+
     #[napi]
     pub fn export_contract(&self) -> napi::bindgen_prelude::Buffer {
         self.0.artifact.clone().into()

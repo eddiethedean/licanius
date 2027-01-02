@@ -45,6 +45,7 @@ const errorNames = {
   memory_budget: 'MemoryBudgetError',
   invalid_ipc: 'ArrowInputError',
   invalid_buffers: 'ArrowInputError',
+  invalid_csv: 'CsvDocumentError',
   invalid_json: 'JsonInputError',
   invalid_records: 'RecordInputError',
   unsupported_ipc_transport: 'UnsupportedInputError',
@@ -59,12 +60,19 @@ function invoke(operation) {
     return operation();
   } catch (error) {
     if (error instanceof LicaniusError) throw error;
-    const match = /^([a-z_]+):([^]*)$/.exec(error?.message ?? '');
-    if (match && Object.hasOwn(errorNames, match[1])) {
-      throw new LicaniusError(match[1], match[2], errorNames[match[1]]);
-    }
-    throw new LicaniusError('execution', 'Native validation could not complete', 'ExecutionError');
+    throw nativeFailure(error?.message ?? '');
   }
+}
+
+function nativeFailure(message) {
+  const match = /^([a-z_]+):([^]*)$/.exec(message);
+  if (match && Object.hasOwn(errorNames, match[1])) {
+    const failure = new LicaniusError(match[1], match[2], errorNames[match[1]]);
+    if (match[1] === 'invalid_csv') failure.byteOffset = Number(match[2].split(' ').at(-1));
+    if (match[1] === 'limit_exceeded') failure.limitName = match[2].split(' ')[0].replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    return failure;
+  }
+  return new LicaniusError('execution', 'Native validation could not complete', 'ExecutionError');
 }
 
 function settings(value, defaultValues) {
@@ -81,9 +89,9 @@ function settings(value, defaultValues) {
     }
     const option = property.value;
     if (option === undefined) continue;
-    if (key === 'release' || key === 'textSources') { result[key] = option; continue; }
+    if (['release', 'textSources', 'delimiter', 'quoteChar', 'escapeChar', 'nullTokens', 'header', 'signal', 'comment', 'trim', 'headerMap', 'columnFormats', 'columnNullTokens'].includes(key)) { result[key] = option; continue; }
     if (key === 'operation') {
-      if (!['validate', 'normalize', 'check_schema'].includes(option)) {
+      if (!['validate', 'normalize', 'check_schema'].includes(option) && !(['filter', 'filter_rows', 'invalid_csv', 'invalid_rows', 'events', 'batches'].includes(option) && 'header' in defaultValues)) {
         throw new LicaniusError('invalid_options', 'Unknown operation', 'InvalidOptionError');
       }
       result[key] = option;
@@ -210,6 +218,14 @@ function freezeReport(report) {
   return Object.freeze(report);
 }
 
+function immutableIssue(issue) {
+  return Object.freeze({
+    row: null, fieldIndex: null, field: null, component: null, ruleId: null,
+    sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
+    ...issue, path: Object.freeze(issue.path),
+  });
+}
+
 function immutable(report, encodedIpcBytes = 0, adapter = 'arrow', workers = 1) {
   const { simdBackends = report.execution?.simdBackends ?? [], ...fields } = report;
   report = fields;
@@ -220,11 +236,7 @@ function immutable(report, encodedIpcBytes = 0, adapter = 'arrow', workers = 1) 
     errors = expandIssues(report.errors, issueRefs);
     report = rest;
   } else {
-    errors = report.errors.map(issue => Object.freeze({
-      row: null, fieldIndex: null, field: null, component: null, ruleId: null,
-      sourceIndex: null, sourceName: null, expectedType: null, actualType: null,
-      ...issue, path: Object.freeze(issue.path),
-    }));
+    errors = report.errors.map(immutableIssue);
   }
   const groups = failureSummary?.map(entry => Object.freeze({ fieldIndex: null, field: null, ...entry }));
   const status = errorCount === null ? 'unsupported' : errorCount === 0n ? 'valid' : 'invalid';
@@ -295,7 +307,14 @@ function loadContract(input, configuration) {
     return freezeReport({ ...report, operation: 'check_schema', unsupported: report.unsupported
       && Object.freeze({ ...report.unsupported, operation: 'check_schema' }) });
   }
+  let csvAdapter;
+  function csv() {
+    return csvAdapter ??= require('./csv.cjs').csv({
+      reader, plan, invoke, nativeFailure, immutable, immutableIssue, bytes, settings, ErrorType: LicaniusError, inspect, records, recordDefaults,
+    });
+  }
   function support(route, configuration, estimate) {
+    if (route === 'csv') return csv().support(configuration, estimate);
     const record = route === 'records' || route === 'record' || route === 'columns';
     const json = route === 'json';
     if (!record && !json && route !== 'ipc' && route !== 'table' && route !== 'buffers') {
@@ -383,12 +402,21 @@ function loadContract(input, configuration) {
   function reader() {
     return extensions ??= require('./readers.cjs').readers({
       root: inspect().root, columnWorkspace,
+      metadataIssue: (index, code) => invoke(() => plan.metadataIssue(index, code)),
       minimum: options => invoke(() => plan.estimateRows(options, false)), exactValue: (index, token) => invoke(() => plan.exactValue(index, token)), settings, records, validateJson, support, bytes, ErrorType: LicaniusError,
       immutable, freezeReport, recordDefaults, jsonDefaults,
     });
   }
   return Object.freeze({
     modelName: plan.modelName,
+    validateCsv: (source, config) => csv().run(source, config, 'validate'),
+    normalizeCsv: (source, config) => csv().run(source, config, 'normalize'),
+    openInvalidCsv: (source, config) => csv().run(source, config, 'invalid_csv'),
+    openInvalidCsvRows: (source, config) => csv().run(source, config, 'invalid_rows'),
+    openCsvEvents: (source, config) => csv().run(source, config, 'events'),
+    openValidCsvBatches: (source, config) => csv().run(source, config, 'batches'),
+    openValidCsvRows: (source, config) => csv().run(source, config, 'filter_rows'),
+    openValidCsv: (source, config) => csv().run(source, config, 'filter'),
     readRecords: (source, config) => reader().readRecords(source, config),
     validateColumns: (input, config) => reader().validateColumns(input, config),
     normalizeColumns: (input, config) => reader().normalizeColumns(input, config),
@@ -481,6 +509,7 @@ function declarations(input, limits) {
 
 const lc = require('./builders.cjs').createBuilders({
   bytes, LicaniusError,
+  csv: require('./csv-strings.cjs')({ native, invoke, bytes, settings, ErrorType: LicaniusError }),
   compile(encode, configuration) {
     const options = settings(configuration, { name: 'Model', limits: contractDefaults, extra: 'forbid', family: undefined, predicates: [], datasetRules: [] });
     const limits = settings(options.limits, contractDefaults);

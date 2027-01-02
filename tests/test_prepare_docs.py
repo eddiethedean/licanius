@@ -3,6 +3,7 @@ import hashlib
 import html
 import inspect
 import json
+import os
 import re
 import sys
 import tomllib
@@ -20,7 +21,7 @@ def test_contributor_build_examples_use_the_coordinated_distributions():
     assert len(re.findall(r"^python scripts/build_adapter_wheels.py --out dist$", guide, re.M)) == 3
     assert "python scripts/build_adapter_wheels.py --sdist --out dist" in guide
     assert not re.search(r"^maturin (develop|build|sdist)\b", guide, re.M)
-    for extra in ("json", "arrow,json"):
+    for extra in ("json,csv", "arrow,json,csv"):
         assert (
             'version=$(python scripts/release_artifacts.py version)\n'
             f'python -m pip install --no-index --find-links dist "licanius[{extra}]==${{version}}"'
@@ -97,7 +98,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f"{github}/releases/tag/v{release}" in publication
         for project in ("licanius", "licanius.api", "licanius.records", "licanius.columns", "licanius.json", "licanius.arrow"):
             assert f"https://pypi.org/project/{project}/{release}/#files" in publication
-        if release in {"0.17.0", "0.18.0", "0.19.0", "0.20.0"}:
+        if tuple(map(int, release.split("."))) >= (0, 21, 0):
+            assert f"https://pypi.org/project/licanius.csv/{release}/#files" in publication
+        if release in {"0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.0"}:
             assert f"{github}/blob/main/docs/releases/{release}.md#publication" in publication
             for asset in ("manifest.json", "npm-manifest.json", "digests.sha256", "public-files.sha256"):
                 assert f"{github}/releases/download/v{release}/{asset}" in publication
@@ -157,6 +160,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
                  "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",
+                 "benchmarks/run_phase_21_import.cjs", "benchmarks/run_phase_21_shared.cjs",
                  "benchmarks/run_invalid_rows.py", "benchmarks/README.md"):
         assert (destination / path).is_file()
     assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
@@ -308,6 +312,69 @@ def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
             assert actual == expected.strip()
 
 
+def _run_csv_example(heading):
+    guide = ROOT / "docs/guide/CSV_RECORDS.md"
+    markdown = guide.read_text(encoding="utf-8")
+    setup = markdown.split("```python\n", 1)[1].split("```", 1)[0]
+    section = re.split(rf"^#{{2,3}} {re.escape(heading)}\n", markdown, maxsplit=1, flags=re.M)[1].split("\n##", 1)[0]
+    example, = re.findall(r"~~~python\n(.*?)\n~~~", section, re.S)
+    namespace = {"__name__": "__main__"}
+    exec(compile(setup + "\n" + example, f"{guide} ({heading})", "exec"), namespace)
+    return namespace
+
+
+def test_csv_typed_upload_example():
+    example = _run_csv_example("Stream typed orders")
+    assert example["upload"].closed
+
+
+def test_csv_reader_signatures_match_installed_adapter():
+    reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    section = reference.split("### CSV reader\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+    signatures = " ".join(section.split()).replace('"', "'")
+    for name in ("check_support", "estimate_workspace", "open_valid_csv", "open_invalid_csv",
+                 "open_valid_rows", "open_invalid_rows", "open_csv_events", "open_valid_batches"):
+        method = getattr(lc.csv.Reader, name)
+        parameters = [
+            p.replace(annotation=inspect.Parameter.empty)
+            for p in inspect.signature(method).parameters.values() if p.name != "self"
+        ]
+        expected = f"reader.{name}{inspect.Signature(parameters)}"
+        assert expected in signatures, name
+
+
+@pytest.mark.parametrize(("package", "heading"), [
+    ("pandas", "Read with pandas"),
+    ("pyarrow", "Stream batches with PyArrow"),
+    ("polars", "Read with Polars"),
+    ("duckdb", "Query with DuckDB"),
+])
+def test_csv_consumer_example(package, heading):
+    pytest.importorskip(package)
+    if package == "duckdb":
+        pytest.importorskip("fsspec")
+    example = _run_csv_example(heading)
+    report = example["source"].report
+    assert (report.rows_examined, report.error_count) == (4, 3)
+
+
+def test_csv_psycopg_example():
+    if os.environ.get("LICANIUS_TEST_POSTGRES") != "1":
+        pytest.skip("Set LICANIUS_TEST_POSTGRES=1 with a disposable PostgreSQL database")
+    import psycopg
+
+    example = _run_csv_example("Copy into PostgreSQL with Psycopg")
+    with psycopg.connect() as conn:
+        conn.execute("CREATE TEMP TABLE orders (order_id bigint, quantity bigint, price_cents bigint)")
+        # Both valid rows have been forwarded before the unterminated record fails.
+        with pytest.raises(lc.CsvDocumentError):
+            example["copy_orders"](conn, [example["accepted"], b'4,"unfinished'])
+        # Valid by name for Licanius, but unsafe to load by position.
+        with pytest.raises(psycopg.errors.BadCopyFileFormat):
+            example["copy_orders"](conn, b"quantity,order_id,price_cents\n2,1,100\n")
+        assert conn.execute("SELECT count(*) FROM orders").fetchone() == (0,)
+
+
 def test_flat_json_guide():
     path = ROOT / "docs/guide/JSON.md"
     examples = re.findall(r"~~~python\n(.*?)\n~~~", path.read_text(encoding="utf-8"), re.S)
@@ -408,7 +475,8 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
         active: bool | None
 
     guide = ROOT / "docs/guide/CSV_RECORDS.md"
-    example = guide.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    external = guide.read_text(encoding="utf-8").split("## Use an external CSV parser", 1)[1]
+    example = external.split("```python\n", 1)[1].split("```", 1)[0]
     recipe = {"__name__": "__main__"}
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
@@ -460,7 +528,7 @@ def test_reference_documents_all_public_names_and_report_fields():
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
 
 
-@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0"])
+@pytest.mark.parametrize("version", ["0.16.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.0"])
 def test_release_navigation(version):
     release = ROOT / f"docs/releases/{version}.md"
     assert "## Publication" in release.read_text(encoding="utf-8")

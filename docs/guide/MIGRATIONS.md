@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.20.0 to 0.21.0 | [Add native CSV and review parser differences](#upgrade-to-021). |
 | 0.19.0 to 0.20.0 | [Check extension placement and storage](#upgrade-to-020). |
 | 0.18.0 to 0.19.0 | [Check encoded layouts, stored values and visit limits](#upgrade-to-019). |
 | 0.17.0 to 0.18.0 | [Review ignored maps, logical visits and contract compatibility](#upgrade-to-018). |
@@ -25,6 +26,44 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.21
+
+Keep existing model declarations and v1 contracts. Choose [the install for your input](INSTALL.md#native-csv). Upgrade all installed Licanius distributions together. For example, if you already use JSON and Arrow and want CSV, run `python -m pip install --upgrade "licanius[arrow,json,csv]==0.21.0"`. A standalone CSV installation needs only `licanius.csv` and its dependencies. For Node, use `npm install licanius@0.21.0`.
+
+### Switch CSV parsers
+
+If your pipeline currently uses Python's `csv.reader` or `csv.DictReader`, or Node's `csv-parse`, first decide whether you need decoded strings, checked rows or the original bytes. [Choose a Licanius output](CSV_RECORDS.md#choose-the-output).
+
+| Current workflow | Python replacement | Node replacement |
+|---|---|---|
+| `csv.reader` or `csv-parse` arrays | `lc.csv.open_rows(data)` | `lc.csv.openRows(data)` |
+| Read the first record separately as names | `lc.csv.open_rows(data, header=True)` | `lc.csv.openRows(data, { header: true })` |
+| `DictReader` or `columns: true` followed by schema checks | `reader.open_valid_rows(Order, coerce=True)` | `order.openValidCsvRows(data, { coerce: true })` |
+| Inspect only rejected rows | `reader.open_invalid_rows(Order, coerce=True)` | `order.openInvalidCsvRows(data, { coerce: true })` |
+| Route good and bad rows from the same pass | `reader.open_csv_events(Order, coerce=True)` | `order.openCsvEvents(data, { coerce: true })` |
+
+Here `reader = lc.csv.read(data)`, `Order` is a Python model and `order` is a Node model or compiled plan. Supply UTF-8 bytes, a Python path or a Node `{ path }` object. Open Python streams in a `with` block and consume Node iterators with `for await`. Positional readers deliver arrays of strings. Specifying a header separates the names and leaves the remaining rows positional. Use a string field to preserve an identifier such as `001`.
+
+The valid-row iterator yields accepted typed rows. The invalid-row iterator yields only rejections. The [event iterator](CSV_RECORDS.md#route-accepted-and-rejected-orders) yields both in source order. Branch on `event.kind` before reading `event.row` or `event.errors`. All three use the same validation decisions, even with a global detail cap of zero.
+
+Compare these cases on a representative file. The parser columns below describe CPython 3.11 defaults and `csv-parse` 6.1.0 defaults, with `columns: true` where indicated. Custom parser options can change these outcomes.
+
+| Input | Python `csv` | Node `csv-parse` | Licanius |
+|---|---|---|---|
+| First record | `reader` returns it. `DictReader` takes names from it. | Arrays include it. `columns: true` takes names from it. | Positional reads include it. Model operations use it as the header unless you supply names. |
+| Duplicate header `id,id` with data `1,2` | `DictReader` keeps the last value for `id`. | `columns: true` keeps the last value for `id`. | Validation and normalization report duplicate names before data. Checked streams fail before delivery. |
+| Short record after a two-column header | `reader` returns a shorter list. `DictReader` supplies `None` for missing values. | Inconsistent field counts raise an error by default. | Positional reads preserve width. Checked reads report `missing_field` for each missing bound cell, even when nullable. |
+| Empty line between two-column records | `reader` yields an empty list. `DictReader` skips it. | The width mismatch raises an error by default. | An empty line is one empty field. Enable `skip_blank_lines` / `skipBlankLines` to skip it. |
+| `NA` and `"NA"` | Both decode to the same string. | Both decode to the same string. | Positional strings match. With a configured `NA` null token, only the unquoted value becomes null on checked reads. |
+
+Before switching production traffic, compare the following on both paths.
+
+1. Compare decoded fields and header order with [Python preview](CSV_RECORDS.md#inspect-a-file) or [Node preview](NODE.md#inspect-a-csv-prefix). Set delimiter, quoting, escapes and BOM handling explicitly. Malformed CSV aborts a pass.
+2. Compare typed values and rejected positions. Enable `coerce=True` or `coerce: true` for numeric text. Use normalization when every record must pass before you receive output.
+3. Drain through EOF and compare final counts. Count rejected records separately from findings. For byte filters, compare the original header, quotes and line endings as well. A late error leaves final totals unavailable. Stage output until completion if the destination requires an atomic file.
+
+To return to 0.20.0, remove `licanius.csv` and reinstall the matching earlier versions of all retained packages. Replace native CSV calls with your previous producer and rerun the comparison.
 
 <a name="prepare-for-020"></a>
 ## Upgrade to 0.20

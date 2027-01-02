@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INTERFACE = "licanius"
 API = "licanius-api"
 INTERFACES = (API, INTERFACE)
-ADAPTERS = ("licanius-records", "licanius-columns", "licanius-json", "licanius-arrow")
+ADAPTERS = ("licanius-records", "licanius-columns", "licanius-json", "licanius-arrow", "licanius-csv")
 CRATES = ("licanius-engine", "licanius-core", "licanius-pyo3")
 PROJECTS = (*INTERFACES, *ADAPTERS)
 # Publish dependencies first: every adapter and the facade pin licanius-api.
@@ -66,7 +66,7 @@ def check_requirements(project, metadata, version):
         require(len(requirements) == 1 and requirements[0].marker is None and pins == {f"{API}=={version}"},
                 f"{project} must depend only on {API}=={version}")
         return
-    base, extras = set(), {"json": set(), "arrow": set()}
+    base, extras = set(), {"json": set(), "arrow": set(), "csv": set()}
     for requirement in requirements:
         name = canonicalize_name(requirement.name)
         text = name + str(requirement.specifier)
@@ -77,6 +77,7 @@ def check_requirements(project, metadata, version):
             require(len(matched) == 1, f"ambiguous optional requirement {requirement}")
             extras[matched[0]].add(text)
     require(base == {f"{API}=={version}", f"licanius-records=={version}", f"licanius-columns=={version}"}, "incorrect required interface pins")
+    require(extras["csv"] == {f"licanius-csv=={version}"}, "incorrect CSV extra")
     require(extras["json"] == {f"licanius-json=={version}"}, "incorrect JSON extra")
     require(extras["arrow"] == {f"licanius-arrow=={version}", "pyarrow"}, "incorrect Arrow extra")
 

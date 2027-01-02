@@ -1,23 +1,23 @@
 # Use the Rust core
 
-`licanius-engine` implements format-independent validation. `licanius-core` connects it to Rust Arrow. Rust applications with existing Arrow Rust `RecordBatch` values can construct a `CompiledSchema`, reserve an `ArrowExecution`, and collect exact counts and bounded diagnostics. The `licanius-pyo3` crate supplies shared Python binding helpers to the native adapters. The combined `licanius-python` crate is part of the 0.11 series. Use the Python API for [ordered dataset rules](DATASETS.md), nested struct and list validation, Python producer protocols, dictionaries, and JSON.
+`licanius-engine` implements format-independent validation. `licanius-core` connects it to Rust Arrow. Rust applications with existing Arrow Rust `RecordBatch` values can construct a `CompiledSchema`, reserve an `ArrowExecution`, and collect exact counts and bounded diagnostics. The `licanius-pyo3` crate supplies shared Python binding helpers to the native adapters. The combined `licanius-python` crate is part of the 0.11 series. Use the Python API for [ordered dataset rules](DATASETS.md), nested struct and list validation, Python producer protocols, dictionaries, CSV and JSON.
 
-For the [0.20.0 Rust dependencies](../releases/0.20.0.md#rust), keep the Arrow dependencies below aligned with the core crate.
+For the [0.21.0 Rust dependencies](../releases/0.21.0.md#rust), keep the Arrow dependencies below aligned with the core crate.
 
-[licanius-core 0.20.0 on Docs.rs](https://docs.rs/licanius-core/0.20.0/licanius_core/) · [Architecture](../ARCHITECTURE.md) · [Publication record](../releases/0.20.0.md#publication)
+[licanius-core 0.21.0 on Docs.rs](https://docs.rs/licanius-core/0.21.0/licanius_core/) · [Architecture](../ARCHITECTURE.md) · [Publication record](../releases/0.21.0.md#publication)
 
 ## Validate one Arrow batch
 
-Use Rust 1.96 or newer. For a standalone project that uses 0.20.0, add these dependencies to `Cargo.toml`. The example pins matching Arrow versions so the batch types are shared with the core crate.
+Use Rust 1.96 or newer. For a standalone project that uses 0.21.0, add these dependencies to `Cargo.toml`. The example pins matching Arrow versions so the batch types are shared with the core crate.
 
 ```toml
 [dependencies]
-licanius-core = "=0.20.0"
+licanius-core = "=0.21.0"
 arrow-array = "=60.1.0"
 arrow-schema = "=60.1.0"
 ```
 
-Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.20.0/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
+Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.21.0/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
 
 Expected output:
 

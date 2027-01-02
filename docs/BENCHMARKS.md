@@ -1,8 +1,55 @@
 # Benchmark results
 
-Compare caller-to-report time for the input you already have. The [0.18.0 collection measurements](releases/0.18.0.md#local-measurements) cover overlapping ListView ranges, map uniqueness, unions and inherited validation routes. The [0.17.0 candidate measurements](releases/0.17.0.md#local-measurements) cover Arrow views, offset controls, ignored columns and typed output. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
+Compare caller-to-report time for the input you already have. For [CSV](#csv-validation-and-filtering), choose the measurement that includes the output you need.
+
+The [0.18.0 collection measurements](releases/0.18.0.md#local-measurements) cover overlapping ListView ranges, map uniqueness, unions and inherited validation routes. The [0.17.0 candidate measurements](releases/0.17.0.md#local-measurements) cover Arrow views, offset controls, ignored columns and typed output. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
 
 For encoded Arrow data, see the [0.19.0 results](releases/0.19.0.md) and the [0.20 development measurements](phases/0.20.md#local-verification). The latter use `e6ee7c44` on macOS ARM64 and include the [workload definitions](phases/0.20.md#json-and-dictionary-controls), [tensor sizing](phases/0.20.md#tensor-benchmark-limits) and [raw samples](phases/fixtures/0.20-local.json). Compare managed workspace, bytes copied, producer storage and sampled RSS separately. The [0.20.0 release measurements](releases/0.20.0.md#release-measurements) include paired repeats for five tensor cases.
+
+## CSV validation and filtering
+
+On the [0.21.0 candidate](releases/0.21.0.md#reference-host-measurements), validating one million plain orders took 75 ms in Python and 81 ms in Node.js. Returning all typed orders took 220 ms and 1.200 s respectively. Choose the row that includes the output your application needs.
+
+### Checked CSV workflows
+
+Each [synthetic file](phases/csv-reader.md#million-row-fixtures) contains one million orders. With the model prepared, timing starts before file open and includes the final report and requested result. Conversion and summaries were enabled, with at most 100 detailed findings. Each time is the median of 15 calls across three fresh processes on an Apple M4 Pro with 24 GiB of memory running macOS 26.7.3 ARM64.
+
+The Python control uses `csv.DictReader` and Licanius records. The [Node control](phases/csv-reader.md#node-parser-control) uses `csv-parse@6.1.0` and Licanius records. Compare each runtime with its own control. The ratio is the median of the 15 paired control times divided by native times. Higher is better.
+
+| Workflow | Runtime | Native (s) | Control (s) | Paired ratio |
+|---|---|---:|---:|---:|
+| Validate plain | CPython 3.11.14 | 0.075 | 0.813 | 10.96× |
+| Validate quoted, 991 findings | CPython 3.11.14 | 0.109 | 0.882 | 8.07× |
+| Normalize plain | CPython 3.11.14 | 0.220 | 2.031 | 9.23× |
+| Normalize quoted | CPython 3.11.14 | 0.263 | 2.101 | 7.95× |
+| Validate plain | Node.js 26.7.0 | 0.081 | 2.961 | 36.39× |
+| Validate quoted, 991 findings | Node.js 26.7.0 | 0.117 | 2.996 | 25.61× |
+| Normalize plain | Node.js 26.7.0 | 1.200 | 3.580 | 2.97× |
+| Normalize quoted | Node.js 26.7.0 | 1.243 | 3.675 | 2.94× |
+| Drain accepted bytes, 991 rejected | Node.js 26.7.0 | 0.139 | 3.209 | 23.06× |
+| Drain accepted bytes, 500,000 rejected | Node.js 26.7.0 | 0.142 | 3.799 | 26.75× |
+
+### Filtering into pandas
+
+Both paths produced the same pandas 2.3.3 DataFrame. The stream filtered records before pandas parsed the accepted bytes. The whole-file path loaded all rows, then selected valid rows using Licanius Arrow. Each measurement includes DataFrame construction. Here the paired time ratio is **stream divided by whole-file time**, so lower is better.
+
+![For 991 rejections, the stream and whole-file paths took 494 and 499 ms, with peaks of 207 and 285 MiB. For 500,000 rejections, they took 310 and 647 ms, with peaks of 176 and 250 MiB.](benchmark-graphics/phase-021-pandas.svg)
+
+With 991 rejections, the paired time ratio was **0.990** and median sampled peak RSS fell **27.3%**. With 500,000 rejections the ratio was **0.479** and peak RSS fell **29.7%**. Each peak is the median of three separate fresh processes sampled about every millisecond. Sampling can miss short peaks. Process RSS includes producer storage and retained output outside the [managed workspace](guide/RESOURCES.md#csv-streams).
+
+### Routing rejected records
+
+With 500,000 rejections in a million orders, the time to first delivery was under one millisecond for each output below. Total time depended on how much work the consumer requested. The table gives medians in seconds, excluding disk writes. These workflows produce different results.
+
+| Output | Python (s) | Node.js (s) |
+|---|---:|---:|
+| Original header and rejected CSV bytes | 0.137 | 0.149 |
+| Rejected rows with positions, a diagnostic and original bytes | 1.753 | 2.308 |
+| Every decision with original bytes, typed acceptances and rejection details | 2.325 | 4.553 |
+
+The byte filter’s first delivery includes the first complete rejected record. For the other workflows, first delivery ends at the first rejection or event. The [slow-consumer investigation](phases/csv-reader.md#node-slow-consumer-investigation) shows how a destination that pauses can affect elapsed time.
+
+The [reproduction commands](../benchmarks/README.md#reproduce-the-csv-performance-checks) and [raw samples](benchmark-results/phase-0.21-reference.json.gz) cover both bindings, including first delivery, complete drain, slow consumers and shared paths against 0.20.0. The [earlier development runs](phases/csv-reader.md#local-benchmark-results) and [research prototype](phases/csv-reader.md#prototype-evidence) have separate build identities and limitations.
 
 ## Node.js records and JSON
 

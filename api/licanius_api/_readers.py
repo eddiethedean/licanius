@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cas
 
 from . import _routes
 from ._errors import (
-    InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError,
+    CsvDocumentError, InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError,
 )
 from ._generated import ValidationOperation
 from ._reports import (
@@ -39,7 +39,7 @@ JsonSettingsT = DefaultTypeVar("JsonSettingsT", bound=JsonSettings, default=Json
 ArrowSettingsT = DefaultTypeVar("ArrowSettingsT", bound=ArrowSettings, default=ArrowSettings)
 _Record = dict[str, object]
 _RecordInput = Mapping[str, object]
-Operation = ValidationOperation | _routes.OperationText
+Operation = ValidationOperation | _routes.OperationText | Literal["filter"]
 
 _INSTALL = threading.Lock()
 _STATE = "_licanius_reader_state"
@@ -204,6 +204,11 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
             if manager is not None:
                 return manager.__exit__(*exc)
             return None
+        except Exception as cleanup:
+            # Custom CSV source managers follow the scanner's error precedence.
+            if self._adapter == "csv" and isinstance(exc[1], CsvDocumentError) and cleanup is not exc[1]:
+                raise exc[1] from cleanup
+            raise
         finally:
             with state.lock:
                 state.manager = None
@@ -246,7 +251,9 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
 
     def _pass(self, prepared: _routes.Prepared, defaults: BaseSettings | None = None) -> object:
         if prepared.preflight is not None:
-            prepared.preflight()
+            result = prepared.preflight()
+            if result is not None:
+                return result
         run = prepared.run
         # Only an exact factory reader with its original source hook has
         # no context manager work to perform on automatic acquisition.
@@ -331,6 +338,8 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
         try:
             self._release(state, (type(error), error, error.__traceback__), claimed=True)
         except BaseException as cleanup:
+            if cleanup is error:
+                raise
             raise cleanup from error
 
     def _pass_source(self, source: object) -> object:
@@ -370,12 +379,23 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
             return cast("tuple[ValidationReport, OutputT | None]", _routes.unsupported_result(req, prepared, self._workers()))
         return cast("tuple[ValidationReport, OutputT | None]", self._pass(prepared))
 
+    def _inspect(
+        self, model: ModelArg, operation: Operation, coerce: bool, options: ValidationOptions | None,
+    ) -> _routes.Prepared | UnsupportedReason:
+        if type(operation) is str and operation == "filter":
+            req = _routes.validation_request(coerce, options)
+            return self._prepare_filter(model, req)
+        return self._prepare(model, _routes.request(operation, coerce, options))
+
+    def _prepare_filter(self, model: ModelArg, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
+        _routes.resolve_model(model)
+        return UnsupportedReason(self._adapter, req.operation, "filter_unavailable")
+
     def check_support(
         self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> SupportResult:
-        req = _routes.request(operation, coerce, options)
-        prepared = self._prepare(model, req)
+        prepared = self._inspect(model, operation, coerce, options)
         if isinstance(prepared, UnsupportedReason):
             return SupportResult(prepared)
         return SupportResult()
@@ -384,8 +404,7 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
         self, model: ModelArg, *, operation: Operation = "validate", coerce: bool = False,
         options: ValidationOptions | None = None,
     ) -> WorkspaceEstimate | UnsupportedReason:
-        req = _routes.request(operation, coerce, options)
-        prepared = self._prepare(model, req)
+        prepared = self._inspect(model, operation, coerce, options)
         if isinstance(prepared, UnsupportedReason):
             return prepared
         return prepared.estimate()
