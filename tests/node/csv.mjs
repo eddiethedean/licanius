@@ -1,7 +1,7 @@
 // Installed ESM, including an installation without apache-arrow.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFile, mkdtemp, rm } from 'node:fs/promises';
+import fs, { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lc, loadContract } from 'licanius';
@@ -147,6 +147,63 @@ for (const method of ['validateCsv', 'normalizeCsv', 'openValidCsv']) {
   if (stream) {
     assert.equal(result.report, null);
     assert.equal(result.rowsSkipped, null);
+  }
+}
+
+// A failed iterator return must not replace the already-decided CSV error.
+for (const method of ['validateCsv', 'normalizeCsv', 'openValidCsv', 'openInvalidCsv',
+  'openValidCsvRows', 'openInvalidCsvRows', 'openCsvEvents', 'openValidCsvBatches', 'openRows', 'preview']) {
+  let pulls = 0, returns = 0;
+  const source = {
+    [Symbol.asyncIterator]() { return this; },
+    async next() { pulls++; return { value: Buffer.from('x\nok\nbad"quote\n') }; },
+    async return() { returns++; throw new Error('close failed'); },
+  };
+  const result = method === 'preview' ? lc.csv.preview(source, { rows: 5 })
+    : method === 'openRows' ? lc.csv.openRows(source)
+    : text[method](source, method === 'openValidCsvBatches' ? { batchRows: 1 } : {});
+  const streaming = method.startsWith('open');
+  await assert.rejects(streaming ? drainImport(result) : result, {
+    name: 'CsvDocumentError', code: 'invalid_csv', byteOffset: 8,
+  });
+  assert.equal(pulls, 1);
+  assert.equal(returns, 1);
+  if (streaming && method !== 'openRows') {
+    assert.equal(result.report, null);
+    assert.equal(result.rowsSkipped, null);
+  }
+}
+
+// An unclosed quote is only detected once the file reports EOF.
+for (const suffix of ['"bad', '']) {
+  const open = fs.open;
+  const cleanup = new Error('close failed');
+  let closes = 0;
+  fs.open = async () => {
+    let read = false;
+    return {
+      async read(buffer) {
+        if (read) return { bytesRead: 0 };
+        read = true;
+        return { bytesRead: buffer.write('x\nok\n' + suffix) };
+      },
+      async close() { closes++; throw cleanup; },
+    };
+  };
+  try {
+    const file = { path: 'fixture.csv' };
+    const expected = suffix ? { name: 'CsvDocumentError', byteOffset: 9, message: /unclosed_quote/ }
+      : { name: 'ProducerError', cause: cleanup };
+    await assert.rejects(text.normalizeCsv(file), expected);
+    const stream = text.openValidCsv(file);
+    await assert.rejects(collect(stream), expected);
+    assert.equal(stream.report, null);
+    assert.equal(stream.rowsSkipped, null);
+    await assert.rejects(drainImport(text.openValidCsvRows(file)), expected);
+    await assert.rejects(lc.csv.preview(file, { rows: 5 }), expected);
+    assert.equal(closes, 4);
+  } finally {
+    fs.open = open;
   }
 }
 

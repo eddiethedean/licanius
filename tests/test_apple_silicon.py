@@ -1,12 +1,39 @@
 """Check the split-package release inventory and local handoff boundary."""
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
+import shlex
 from zipfile import ZipFile
 
 import pytest
 
 from scripts import adapter_release, apple_silicon, package_node, release_artifacts
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def node_example_pages():
+    runner = (ROOT / "tests/node/docs.mjs").read_text(encoding="utf-8")
+    pages = set(re.findall(r"""['"](README\.md|docs/[\w/.-]+\.md)['"]""", runner))
+    assert {"README.md", "docs/NODE_API.md", "docs/guide/CSV_RECORDS.md"} <= pages
+    return pages
+
+
+def test_apple_silicon_archive_includes_node_example_pages():
+    script = (ROOT / "scripts/test_apple_silicon_node.sh").read_text(encoding="utf-8")
+    command, = (line for line in script.splitlines() if line.strip().startswith("git archive "))
+    paths = shlex.split(command.split("|")[0])[3:]
+    for page in node_example_pages():
+        assert any(PurePosixPath(page).is_relative_to(path) for path in paths), page
+
+
+def test_node_candidate_triggers_on_example_pages():
+    workflow = (ROOT / ".github/workflows/node-candidate.yml").read_text(encoding="utf-8")
+    paths = workflow.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0]
+    triggers = set(re.findall(r"^      - '([^']+)'$", paths, re.MULTILINE))
+    assert node_example_pages() <= triggers
 
 
 def test_default_ci_and_release_inventories():

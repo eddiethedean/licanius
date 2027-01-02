@@ -161,6 +161,8 @@ With no tokens every present cell begins as text. A matched null on a required f
 3. Invalid UTF-8, BOM, malformed quotes, a lone CR or EOF inside quotes raises `CsvDocumentError` (Python `LicaniusError` and `ValueError`). Use the absolute zero-based byte offset of the offending sequence, or the input length for an unclosed quote at EOF. Report a pending bare CR at its own offset. Propagate a failed read while waiting for more bytes as `ProducerError`. Never read beyond a decisive error to look for another one.
 4. Bind or validate only a complete record. Stop on header findings. Continue after data findings. Fatal failures discard the report and provisional output. Match error categories and offsets on Node. Omit input values from diagnostics.
 
+If closing the producer also fails, keep the CSV document error and its original byte offset as the primary failure, including errors detected at EOF. Python chains the cleanup failure. A close failure alone remains a producer failure. Release the source once and leave final totals unavailable.
+
 **V1/V4 limit cases.** Use `b'1,"x\ny"\r\n'` and a text model matching the supplied names. Repeat the scanner cases at every byte split, including between CR and LF.
 
 | Supplied header | `max_fields` | `max_record_bytes` | Expected outcome |

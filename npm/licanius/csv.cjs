@@ -3,7 +3,7 @@
 const { types } = require('node:util');
 const { lexical, configure, progress } = require('./csv-options.cjs');
 const { Readable } = require('node:stream');
-const { open } = require('node:fs/promises');
+const fs = require('node:fs/promises');
 const { setImmediate: nextTurn, setTimeout: timerTurn } = require('node:timers/promises');
 
 function csv({ reader, plan, invoke, nativeFailure, immutable, immutableIssue, bytes, settings, ErrorType, inspect, records, recordDefaults }) {
@@ -259,11 +259,9 @@ function csv({ reader, plan, invoke, nativeFailure, immutable, immutableIssue, b
       if (!metadata) {
         for await (const block of chunks(source, opts, () => atLimit, active, ErrorType, bytes)) {
           if (!active()) return;
-          for (const piece of pieces(block, false)) yield piece;
+          for (const piece of pieces(block ?? empty, block === null)) yield piece;
           if (metadata || !active()) break;
         }
-        if (!active()) return;
-        for (const piece of pieces(empty, true)) yield piece;
       }
       if (!active()) return;
       result = finish();
@@ -399,6 +397,7 @@ async function* chunks(source, { chunkBytes, signal }, atLimit, active, ErrorTyp
   }
   if (types.isUint8Array(source)) {
     yield* windows(bytes(source));
+    yield null;
     return;
   }
   let file, iterator, done = false, failed = false, producerFailure;
@@ -412,7 +411,7 @@ async function* chunks(source, { chunkBytes, signal }, atLimit, active, ErrorTyp
     const usePath = pathSource ?? (!iterate && source != null && Object.hasOwn(source, 'path'));
     const path = usePath ? source.path : undefined;
     if (typeof path === 'string') {
-      file = await open(path, 'r');
+      file = await fs.open(path, 'r');
       const block = Buffer.alloc(chunkBytes);
       while (active()) {
         const { bytesRead } = await file.read(block, 0, atLimit() ? 1 : chunkBytes, null);
@@ -451,6 +450,9 @@ async function* chunks(source, { chunkBytes, signal }, atLimit, active, ErrorTyp
         }
       }
     }
+    // Flush the scanner before closing the file so a failed close cannot
+    // mask a document error that only becomes decisive at EOF.
+    if (active()) yield null;
   } catch (error) {
     failed = true;
     if (!active() || error instanceof ErrorType) throw error;

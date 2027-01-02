@@ -5,8 +5,8 @@ from __future__ import annotations
 import io
 import os
 import sys
-from collections.abc import Generator, Iterable, Mapping, Sequence
-from contextlib import closing
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from types import MappingProxyType
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cast, overload
@@ -174,7 +174,27 @@ def _header(names: Sequence[str], schema: CompiledSchema, req: _routes.Request,
     )
 
 
+@contextmanager
+def _chunk_stream(source: _Input, cursor: Any, chunk: int) -> Iterator[Iterator[bytes]]:
+    chunks = _chunks(source, cursor, chunk)
+    failure = None
+    try:
+        yield chunks
+    except CsvDocumentError as error:
+        failure = error
+        raise
+    finally:
+        try:
+            chunks.close()
+        except ProducerError as cleanup:
+            if failure is not None:
+                raise failure from cleanup
+            raise
+
+
 def _chunks(source: _Input, cursor: Any, chunk: int) -> Generator[bytes, None, None]:
+    # Signal EOF before releasing an owned source. The scanner still needs
+    # to finish the last record, which may itself contain a document error.
     try:
         if isinstance(source, (str, os.PathLike)):
             path = os.fspath(source)
@@ -185,6 +205,7 @@ def _chunks(source: _Input, cursor: Any, chunk: int) -> Generator[bytes, None, N
                     yield block
                     # Both producer and consumer release the window before read().
                     del block
+                yield b""
         elif isinstance(source, _Handle):
             while True:
                 size = 1 if cursor.at_limit else chunk
@@ -211,6 +232,7 @@ def _chunks(source: _Input, cursor: Any, chunk: int) -> Generator[bytes, None, N
                     if block:
                         yield block
                     del block
+                yield b""
             finally:
                 close = getattr(iterator, "close", None)
                 # Binary file handles remain caller-owned even in iterable mode.
@@ -281,7 +303,7 @@ class _Execution:
         nested = _EmbeddedRows(self) if embedded else None
         bound = settings.header is not True
         try:
-            with closing(_chunks(source, cursor, settings.chunk_bytes)) as chunks:
+            with _chunk_stream(source, cursor, settings.chunk_bytes) as chunks:
                 while True:
                     block = next(chunks, b"")
                     eof = not block
@@ -1050,7 +1072,7 @@ class StringRows:
         cursor = self._tracker.cursor
         assert cursor is not None
         try:
-            with closing(_chunks(source, cursor, size)) as chunks:
+            with _chunk_stream(source, cursor, size) as chunks:
                 while True:
                     block = next(chunks, b"")
                     cursor.feed(block)

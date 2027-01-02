@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Generic, Literal, Protocol, Self, TypeVar, cas
 
 from . import _routes
 from ._errors import (
-    InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError,
+    CsvDocumentError, InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError,
 )
 from ._generated import ValidationOperation
 from ._reports import (
@@ -204,6 +204,11 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
             if manager is not None:
                 return manager.__exit__(*exc)
             return None
+        except Exception as cleanup:
+            # Custom CSV source managers follow the scanner's error precedence.
+            if self._adapter == "csv" and isinstance(exc[1], CsvDocumentError) and cleanup is not exc[1]:
+                raise exc[1] from cleanup
+            raise
         finally:
             with state.lock:
                 state.manager = None
@@ -333,6 +338,8 @@ class BaseReader(ABC, Generic[SourceT, OutputT]):
         try:
             self._release(state, (type(error), error, error.__traceback__), claimed=True)
         except BaseException as cleanup:
+            if cleanup is error:
+                raise
             raise cleanup from error
 
     def _pass_source(self, source: object) -> object:

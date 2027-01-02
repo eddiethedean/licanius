@@ -519,9 +519,82 @@ def test_multiple_file_windows_at_exact_budget(tmp_path, operation):
     assert report.workspace.managed_bytes == required
 
 
+@pytest.mark.parametrize("operation", [
+    "validate", "normalize", "open_valid_csv", "open_invalid_csv", "open_valid_rows",
+    "open_invalid_rows", "open_csv_events", "open_valid_batches", "open_rows", "preview",
+])
+@pytest.mark.parametrize("suffix,code,offset", [
+    (b'bad"quote\n', "unexpected_quote", 8),
+    (b'"bad', "unclosed_quote", 9),
+])
+def test_document_error_survives_iterator_close_failure(operation, suffix, code, offset):
+    calls = []
+    cleanup = OSError("close failed")
+
+    class Source:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            calls.append("pull")
+            if len(calls) == 1:
+                return b"x\nok\n" + suffix
+            raise StopIteration
+
+        def close(self):
+            calls.append("close")
+            raise cleanup
+
+    source = Source()
+    reader = lc.csv.read(source)
+    with pytest.raises(lc.CsvDocumentError) as caught:
+        if operation == "preview":
+            lc.csv.preview(source, rows=5)
+        elif operation in ("validate", "normalize"):
+            getattr(reader, operation)(Text)
+        else:
+            kwargs = {"batch_rows": 1} if operation == "open_valid_batches" else {}
+            stream = lc.csv.open_rows(source) if operation == "open_rows" else getattr(reader, operation)(Text, **kwargs)
+            with stream:
+                list(stream)
+    assert (caught.value.code, caught.value.byte_offset) == (code, offset)
+    assert caught.value.__cause__.__cause__ is cleanup
+    assert calls == ["pull"] * (2 if code == "unclosed_quote" else 1) + ["close"]
+    assert not reader.is_open
+    if operation.startswith("open_") and operation != "open_rows":
+        assert stream.report is stream.rows_skipped is None
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_document_error_survives_source_manager_failure(managed):
+    from contextlib import contextmanager, nullcontext
+
+    exits = []
+    cleanup = OSError("close failed")
+
+    class Reader(lc.csv.Reader):
+        @contextmanager
+        def open_source(self):
+            try:
+                yield b'x\nok\nbad"quote'
+            except lc.CsvDocumentError as error:
+                exits.append(error)
+                raise cleanup
+
+    reader = Reader()
+    with pytest.raises(lc.CsvDocumentError) as caught:
+        with reader if managed else nullcontext():
+            reader.validate(Text)
+    assert exits == [caught.value] and caught.value.byte_offset == 8
+    assert caught.value.__cause__ is cleanup
+    assert not reader.is_open
+
+
 @pytest.mark.parametrize("embedded", [False, True])
-@pytest.mark.parametrize("cleanup_failure", [False, True])
-def test_retained_exception_releases_provisional_rows(embedded, cleanup_failure, monkeypatch):
+@pytest.mark.parametrize("cleanup_failure,suffix", [
+    (False, b'"unfinished'), (True, b""), (True, b'"unfinished'), (True, b'bad"quote'),
+])
+def test_retained_exception_releases_provisional_rows(embedded, cleanup_failure, suffix, monkeypatch):
     import tracemalloc
     import licanius_api.csv as adapter
 
@@ -537,15 +610,13 @@ def test_retained_exception_releases_provisional_rows(embedded, cleanup_failure,
     row = b"a" * (16 * 1024)
     if embedded:
         row = b'"[""' + row + b'""]"'
-    data = b"x\n" + (row + b"\n") * 64
-    if not cleanup_failure:
-        data += b'"unfinished'
+    data = b"x\n" + (row + b"\n") * 64 + suffix
     monkeypatch.setattr(adapter, "open", lambda *args, **kwargs: Source(data), raising=False)
     model = Nested if embedded else Text
     settings = {"formats": {"x": lc.json.JsonFormat()}} if embedded else {}
     assert lc.csv.read(b"x\n" + row, **settings).normalize(model)[0].valid
     reader = lc.csv.read("input.csv", **settings)
-    expected = lc.ProducerError if cleanup_failure else lc.CsvDocumentError
+    expected = lc.CsvDocumentError if suffix else lc.ProducerError
 
     tracing = tracemalloc.is_tracing()
     if not tracing:

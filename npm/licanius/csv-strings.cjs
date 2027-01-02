@@ -90,9 +90,8 @@ module.exports = function helpers({ native, invoke, bytes, settings, ErrorType }
       const words = new Float64Array(scratch.buffer, 0, opts.maxFields + 1);
       for await (const block of chunks(source, opts, () => cursor.atLimit(), active, ErrorType, bytes, file)) {
         if (!active()) return;
-        yield feed(block, scratch, words);
+        yield feed(block ?? Buffer.alloc(0), scratch, words);
       }
-      if (active()) yield feed(Buffer.alloc(0), scratch, words);
     }
     return Object.defineProperties(typedRows(windows(), signal, state), {
       header: { get: () => header }, location: { get: lastLocation },
