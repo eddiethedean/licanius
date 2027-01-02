@@ -1,12 +1,27 @@
 # Benchmark results
 
-Compare caller-to-report time for the input you already have. The [0.18.0 collection measurements](releases/0.18.0.md#local-measurements) cover overlapping ListView ranges, map uniqueness, unions and inherited validation routes. The [0.17.0 candidate measurements](releases/0.17.0.md#local-measurements) cover Arrow views, offset controls, ignored columns and typed output. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
+Compare caller-to-report time for the input you already have. For [CSV](#csv-validation-and-filtering), choose the measurement that includes the output you need.
+
+The [0.18.0 collection measurements](releases/0.18.0.md#local-measurements) cover overlapping ListView ranges, map uniqueness, unions and inherited validation routes. The [0.17.0 candidate measurements](releases/0.17.0.md#local-measurements) cover Arrow views, offset controls, ignored columns and typed output. The [0.16.0 measurements](releases/0.16.0.md#local-measurements) cover validation, normalization and memory use in Python and Node.js at 100,000 to five million rows. The earlier studies below use separate fixtures and artifacts.
 
 For encoded Arrow data, see the [0.19.0 results](releases/0.19.0.md) and the [0.20 development measurements](phases/0.20.md#local-verification). The latter use `e6ee7c44` on macOS ARM64 and include the [workload definitions](phases/0.20.md#json-and-dictionary-controls), [tensor sizing](phases/0.20.md#tensor-benchmark-limits) and [raw samples](phases/fixtures/0.20-local.json). Compare managed workspace, bytes copied, producer storage and sampled RSS separately. The [0.20.0 release measurements](releases/0.20.0.md#release-measurements) include paired repeats for five tensor cases.
 
 ## CSV validation and filtering
 
-The [0.21 scale checks](../benchmarks/README.md#phase-021-csv) verify original accepted bytes and compare managed workspace at fixed settings. Check [qualification status](releases/0.21.0.md#qualification) before making a performance claim. The earlier [research prototype](phases/csv-reader.md#prototype-evidence) used different parsing rules. Its speed and RSS measurements apply only to those experiments.
+These [local measurements](phases/csv-reader.md#local-benchmark-results) used development builds based on `0f8f6d3f` with 0.20.0 package metadata. They predate the 0.21.0 release candidate. [Reference-host qualification](releases/0.21.0.md#qualification) remains open.
+
+Each file contains one million orders. Times are median seconds over 15 calls on an Apple M4 Pro running macOS ARM64, from opening the file through the final report and requested output. The schema was already prepared. The two rejection workflows read the same file and exclude disk writes.
+
+| Output | CPython 3.11.14 (s) | Node.js 26.7.0 (s) |
+|---|---:|---:|
+| Validation report for plain CSV | 0.076 | 0.078 |
+| All normalized rows for plain CSV | 0.220 | 1.190 |
+| Original CSV bytes for 500,000 rejections | 0.136 | 0.140 |
+| Diagnostics, positions and original bytes for 500,000 rejections | 1.725 | 2.273 |
+
+See the [Python](phases/csv-reader.md#python-checked-workflows) and [Node.js](phases/csv-reader.md#node-checked-workflows) controls, [filtering into pandas](phases/csv-reader.md#filtering-into-pandas) and [first delivery and total time](phases/csv-reader.md#import-and-routing-measurements). The [slow-consumer runs](phases/csv-reader.md#node-slow-consumer-investigation) show how destination delays affect elapsed time.
+
+The [0.21 scale checks](../benchmarks/README.md#phase-021-csv) verify original accepted bytes and compare managed workspace at fixed settings. Sampled process RSS also includes memory outside that budget, such as retained output. The earlier [research prototype](phases/csv-reader.md#prototype-evidence) used different parsing rules. Its measurements apply only to those experiments.
 
 ## Node.js records and JSON
 

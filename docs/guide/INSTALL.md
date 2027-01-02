@@ -1,10 +1,10 @@
 # Install Licanius
 
-Check the [0.21.0 publication status](../releases/0.21.0.md#publication). Keep all Licanius packages in an environment on the same version.
+Choose a runtime and install the packages you need for [Licanius 0.21.0](../releases/0.21.0.md#publication). Keep all Licanius packages in an environment on the same version.
 
 ## Node.js
 
-Use npm for JavaScript or TypeScript. See [tarball and binary status](../releases/0.21.0.md#publication). Only the Arrow JS table route requires the optional peer.
+Use npm for JavaScript or TypeScript. See [tarball and binary details](../releases/0.21.0.md#publication). Only the Arrow JS table route requires the optional peer.
 
 ```sh
 npm install licanius@0.21.0

@@ -71,7 +71,7 @@ for failure in report.failure_summary:
 
 Check `report.status` to distinguish `valid`, `invalid` and `unsupported`. An unsupported request has no error count. See [reports and issues](https://licanius.readthedocs.io/en/v0.21.0/docs/API/#reports-and-issues).
 
-## Read JSON and Arrow
+## Read CSV, JSON and Arrow
 
 | Input | Install with pip | Validate with the same model |
 | --- | --- | --- |

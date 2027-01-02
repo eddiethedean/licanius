@@ -69,7 +69,7 @@ Use `lc.records.read_one(row).validate` for one dictionary and `lc.records.read(
 
 ## CSV
 
-[Install the CSV extra](INSTALL.md#native-csv). Read a file with `lc.csv.read("orders.csv")` or pass bytes directly. For a numeric model enable `coerce=True` to check the text. Use `validate` for counts, `normalize` for typed rows or `open_valid_csv` for original accepted records. A filter requires a header in the source.
+[Install the CSV extra](INSTALL.md#native-csv). Read a file with `lc.csv.read("orders.csv")` or pass bytes directly. For a numeric model enable `coerce=True` to check the text. Use `validate` for counts, `normalize` for typed rows or `open_valid_csv` for original accepted records. Original-byte filters require a header in the source. For headerless data, supply names and [stream typed rows](CSV_RECORDS.md#stream-typed-orders).
 
 [Check four orders in Python](CSV_RECORDS.md) · [Run the Node example](NODE.md#csv) · [Use pandas, PyArrow, Polars, DuckDB or Psycopg](CSV_RECORDS.md#use-the-accepted-records)
 

@@ -78,6 +78,12 @@ def test_adapter_readme_example(adapter, tmp_path):
         exec(compile(example, f"{readme} example {number}", "exec"), namespace)
 
     if adapter == "csv":
+        # The standalone install runs this test without the facade or other adapters.
+        home = (root / "README.md").read_text(encoding="utf-8")
+        section = home.split('name="filter-a-csv-file"', 1)[1].split("\n## ", 1)[0]
+        example, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+        exec(compile(example, "README.md CSV example", "exec"), {"__name__": "__main__"})
+
         source = tmp_path / "orders.csv"
         destination = tmp_path / "accepted.csv"
         source.write_bytes(namespace["data"])

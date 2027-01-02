@@ -302,7 +302,7 @@ lc.csv.preview(source, *, rows, max_output_bytes=268435456, **lexical_settings) 
 
 `lc.csv.sniff` takes only an exact `bytes` sample of at most 65,536 bytes. [`open_rows` and `preview`](guide/CSV_RECORDS.md#inspect-a-file) take a source and lexical settings. They default to `header=False` and keep the first record in the data. Set `header=True` to separate it.
 
-`validate` and `normalize` report header mismatches at the metadata stage. Each original-byte filter requires `header=True` and raises `UnsupportedOperationError` for unsupported plans before opening the source. It returns a forward-only binary stream. Read inside a context manager to handle `SchemaMismatchError` before the first output and `CsvDocumentError` even after earlier bytes were delivered.
+`validate` and `normalize` report model and header mismatches at the metadata stage. A [missing header map key](#csv-diagnostics) raises `InvalidOptionError` during header processing. Each original-byte filter requires `header=True` and raises `UnsupportedOperationError` for unsupported plans before opening the source. It returns a forward-only binary stream. Read inside a context manager to handle `SchemaMismatchError` before the first output and `CsvDocumentError` even after earlier bytes were delivered.
 
 ```python
 source = lc.csv.read(b"value\n2\n0\n")
@@ -313,7 +313,9 @@ with source.open_valid_csv(Reading, coerce=True) as stream:
     assert stream.report.operation == "validate"
 ```
 
-Use `read(size)` or `readinto(buffer)` for bounded consumption. Reads may split a record or UTF-8 sequence. Both byte filters preserve the header and the original bytes of the selected records. Only clean EOF after draining publishes `report`, `rows_accepted` and `rows_rejected`. They stay `None` after early close or failure. On either byte filter, `rows_skipped` counts validation rejections, including when those records are the ones delivered. [Complete example](guide/CSV_RECORDS.md#check-four-orders)
+Use `read(size)` or `readinto(buffer)` for bounded consumption. Reads may split a record or UTF-8 sequence. Both byte filters preserve the header and the original bytes of the selected records, including [ignored columns](guide/CSV_RECORDS.md#use-the-accepted-records).
+
+Only clean EOF after draining publishes `report`, `rows_accepted` and `rows_rejected`. They stay `None` after early close or failure. On either byte filter, `rows_skipped` counts validation rejections, including when those records are the ones delivered. [Complete example](guide/CSV_RECORDS.md#check-four-orders)
 
 ### Column inputs
 
@@ -578,7 +580,7 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | Validation code | Condition |
 |---|---|
 | `invalid_row` | Record is not an exact dictionary (no field checks) |
-| `missing_field` | Declared key absent, including a nullable key |
+| `missing_field` | Declared key or bound CSV cell absent, even when nullable |
 | `forbidden_name` | An aliased field was supplied under its Python name without `allow_name=True` |
 | `duplicate_key` | A key repeats within an Arrow map declared with `unique_keys=True` |
 | `duplicate_field` | Multiple accepted keys resolve to the same declared field |
@@ -600,7 +602,7 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `dataset_null` | A nullable dataset operand is null under the fail policy |
 | `group_key_order` | A group key decreases |
 | `group_count_bounds`, `group_sum_bounds` | A closed group's count or exact sum falls outside its bounds |
-| `extra_field` | Unexpected exact string key |
+| `extra_field` | Unexpected string key or one finding for all cells beyond the [CSV header width](#csv-diagnostics) |
 | `invalid_key` | Key is not an exact string; no user-derived key representation |
 | `invalid_unicode` | A Python string or declared JSON text value contains an unpaired surrogate |
 | `min_length`, `max_length` | Text code-point count, binary octet count, or list item count is outside its bounds |
@@ -630,6 +632,29 @@ The table's name and order codes apply to top-level fields. Below a top-level fi
 Arrow metadata issues appear in the table’s order. Duplicates and extras follow source order. Missing fields, order mismatches, and type mismatches follow declaration order within each code. Reports may contain independent issues for the same field.
 
 Columns report at most one name issue per active field, in model order. A forbidden Python spelling takes precedence over duplicate or missing names. Extra names follow in Unicode code point order. Column-name issues have `row=None` and `source_index=None`. [Column name handling](guide/COLUMNS.md#input-shape-and-names)
+
+### CSV diagnostics
+
+A header mismatch produces a metadata report with zero examined rows. A checked stream raises `SchemaMismatchError` with that report before delivery. A missing source key in `header_map` raises `InvalidOptionError` before the reader binds the header to the model. For example, `header_map={"ID": "id"}` requires an `ID` column after any header trimming.
+
+After binding, each missing model cell produces `missing_field`. Any number of unnamed trailing cells produces one `extra_field` at row scope, after the field findings. Its path is empty and both `field` and `source_name` are `None`.
+
+```python
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    id: int
+    note: str | None
+
+
+report = lc.csv.read(b"id,note\n1\n2,ok,x,y\n").validate(Order, coerce=True)
+assert report.error_count == 2
+missing, extra = report.errors
+assert (missing.row, missing.code, missing.path) == (0, "missing_field", ("note",))
+assert (extra.row, extra.code, extra.scope, extra.path) == (1, "extra_field", "row", ())
+assert extra.field is None and extra.source_name is None
+```
 
 ## Exceptions
 

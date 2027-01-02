@@ -78,7 +78,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-064 | planning direction | Give NDJSON its own phase after CSV and move Parquet, SQLAlchemy and Spark to 0.23–0.25. |
 | ADR-065 | planning direction | Count logical records across byte chunks and define NDJSON error precedence. |
 | ADR-066 | implemented in 0.21 | Keep original CSV bytes and quote information through the row decision. |
-| ADR-067 | accepted | Separate CSV discovery from validation and expose both row outcomes through one ordered iterator. |
+| ADR-067 | implemented in 0.21 | Separate CSV discovery from validation and expose both row outcomes through one ordered iterator. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
@@ -90,7 +90,7 @@ Use [one ordered CSV event iterator](phases/csv-reader.md#importing-and-routing-
 
 Allow bounded dialect suggestions from an explicit sample. Keep preview, positional parsing and checked scans separate so a partial read never certifies the whole input. Conversion still requires an explicit target and opt-in. Preserve the original source spans under ADR-066.
 
-The CSV maintainers own the [additional V1–V7 evidence](phases/csv-reader.md#qualification-for-the-planned-additions). Local development builds implement both bindings. Release measurements and qualification remain open.
+The CSV maintainers own the [additional V1–V7 evidence](phases/csv-reader.md#import-and-routing-qualification) for Python and Node. See the [0.21.0 qualification record](releases/0.21.0.md#qualification).
 
 ### ADR-066 — 2026-12-31 — CSV field and record boundaries
 

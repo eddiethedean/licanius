@@ -19,9 +19,9 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Check the [0.21.0 publication status](../releases/0.21.0.md#publication) for the seven Python distributions, npm package and Rust crates.
+Use the [0.21.0 release files](../releases/0.21.0.md#publication) for the seven Python distributions, npm package and Rust crates. Check the [maintained record](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md#publication) for verification results.
 
-See the [0.20.0 publication status](../releases/0.20.0.md#publication) before upgrading. Check [0.19.0 publication and verification status](../releases/0.19.0.md#publication) before installing. [0.18.0 publication record](../releases/0.18.0.md#publication)
+Earlier publication records cover [0.20.0](../releases/0.20.0.md#publication), [0.19.0](../releases/0.19.0.md#publication) and [0.18.0](../releases/0.18.0.md#publication).
 
 See the [0.17.0 publication record](../releases/0.17.0.md#publication) and [0.16.0 publication record](../releases/0.16.0.md#publication) for verified Python wheels, Rust crates and the Node tarball. For earlier versions, see the [0.15.0 publication record](../releases/0.15.0.md#publication), the [0.14.0 publication record](../releases/0.14.0.md#publication), [0.13.0 publication record](../releases/0.13.0.md#publication), [0.12.2 publication status](../releases/0.12.2.md#publication), [0.12.1 release files and checksums](../releases/0.12.1.md#publication), [partial 0.12.0 publication](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 

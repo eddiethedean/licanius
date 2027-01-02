@@ -79,7 +79,7 @@ Keep the [0.12.2 conversion grammar](https://github.com/eddiethedean/licanius/bl
 
 ### Filtered read preflight
 
-**CSV in 0.21.** The remaining filtered readers in the table are planned. Use `operation="filter"` on the two inspection methods to plan an accepted-row stream. Pass the same model, settings, conversion flag and validation options as the corresponding open call.
+**CSV in 0.21.** Use `operation="filter"` to inspect the accepted byte stream and `operation="filter_rows"` for accepted typed rows. Pass the same model, settings, conversion flag and validation options as the corresponding open call. The NDJSON, Parquet and SQL readers in the table are planned.
 
 ```python
 reader = lc.csv.read("orders.csv")
@@ -159,9 +159,9 @@ def failed_schema_check(report: lc.ValidationReport) -> bool:
 
 **Comparisons.** Use `report.stage == "metadata"` for a string comparison or `report.stage is lc.ValidationStage.METADATA` for an exact member check. Stage describes the whole operation and scope describes one finding. The [distinct values](#equality-across-report-enums) also work with Python value patterns.
 
-**Operation arguments.** For `check_support()` and `estimate_workspace()`, accept `ValidationOperation | Literal["validate", "normalize", "check_schema"]` as the type of `operation=`. Keep `"validate"` as the default. Callers can pass `operation="normalize"`, `operation=lc.ValidationOperation.NORMALIZE` or `operation=report.operation`. Check for the expected enum or an exact string before resolving the member once during preparation. Reject other enums and unknown spellings as invalid options before access to the source. A recognized operation still needs a capability check. Use `lc.ValidationOperation(text)` for a dynamically supplied string.
+**Operation arguments in 0.13.** For `check_support()` and `estimate_workspace()`, accept `ValidationOperation | Literal["validate", "normalize", "check_schema"]` as the type of `operation=`. Keep `"validate"` as the default. Callers can pass `operation="normalize"`, `operation=lc.ValidationOperation.NORMALIZE` or `operation=report.operation`. Check for the expected enum or an exact string before resolving the member once during preparation. Reject other enums and unknown spellings as invalid options before access to the source. A recognized operation still needs a capability check. Use `lc.ValidationOperation(text)` for a dynamically supplied string.
 
-**Planned inspection extension.** From 0.21, widen the inspection argument type with `Literal["filter"]` for [filtered reads](#filtered-read-preflight). Keep this selector outside the generated report enum and outcome matrix. Filtered reads use `ValidationOperation.VALIDATE` for completed reports, metadata errors and unsupported reasons. Carry the filter selection through preparation so a cached validation plan cannot bypass its checks or buffer reservations.
+**Stream inspection in 0.21.** Both inspection methods also accept the literal `"filter"` for [filtered reads](#filtered-read-preflight). CSV readers additionally accept `"filter_rows"`, `"invalid_csv"`, `"invalid_rows"`, `"events"` and `"batches"`. These strings select the checks and buffer reservations for each stream. They stay outside the report enum. Filtered reads use `ValidationOperation.VALIDATE` for completed reports, metadata errors and unsupported reasons.
 
 **Other strings.** Keep input-only choices as `Literal`, including `names=` (`"python"`, `"alias"`), `extra=` and explicit `if_present=` (`"forbid"`, `"ignore"`). Keep adapter identifiers, unsupported feature codes, backend names, workspace categories, interval components and type labels as strings in 0.13. These can vary by implementation or describe a specialized part of a finding. Keep boolean flags such as `valid` and `reusable` unchanged.
 

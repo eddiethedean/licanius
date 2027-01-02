@@ -264,7 +264,7 @@ assert.equal(accepted.rowsSkipped, 2n)
 assert.equal(accepted.report.rowsExamined, 3n)
 ```
 
-For a file, replace `input` with `{ path: 'orders.csv' }` and the example destination with a file writable. Both byte filters require a source header. Treat chunks as bytes and keep input buffers stable until completion. To cancel, pass the same `signal` to the reader and pipeline.
+For a file, replace `input` with `{ path: 'orders.csv' }` and the example destination with a file writable. Both byte filters require a source header and [retain ignored columns](CSV_RECORDS.md#use-the-accepted-records). Use `openValidCsvRows` when the destination should receive only model fields. Treat chunks as bytes and keep input buffers stable until completion. To cancel, pass the same `signal` to the reader and pipeline.
 
 The last accepted row can precede a long run of rejections. Drain the stream to get final counts, then wait for the destination to finish before publishing the output. A failed write can leave a partial file even if the reader has reached EOF. For manual writes, [wait for drain](../NODE_API.md#csv) whenever `write()` returns `false`.
 

@@ -4,7 +4,7 @@ Define a model in JavaScript or TypeScript and share it with Python. Version 0.2
 
 ## Install
 
-Check [0.21.0 publication status](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md#publication) and [upgrade notes](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/MIGRATIONS/#upgrade-to-021) before installing.
+Check the [0.21.0 release files and checksums](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md#publication) and [upgrade notes](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/MIGRATIONS/#upgrade-to-021) before installing.
 
 ```sh
 npm install licanius@0.21.0
@@ -86,7 +86,9 @@ assert.equal(Buffer.concat(parts).toString(), 'quantity\n"2"\n');
 assert.equal(stream.rowsSkipped, 1n);
 ```
 
-Only a clean end publishes `stream.report` and `stream.rowsSkipped`. Keep byte views stable through consumption. For large files, [pipe the stream to a destination](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#csv).
+Only a clean end publishes `stream.report` and `stream.rowsSkipped`. Keep byte views stable through consumption. For large files, [pipe the stream to a destination](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#send-csv-to-a-slow-destination).
+
+Both byte filters preserve every column, including ignored fields. Use `openValidCsvRows` to send only the model’s active fields. Use `openInvalidCsvRows` for rejection details or [`openCsvEvents`](https://licanius.readthedocs.io/en/v0.21.0/docs/NODE_API/#csv) to route both outcomes in one pass.
 
 ## Choose an input
 

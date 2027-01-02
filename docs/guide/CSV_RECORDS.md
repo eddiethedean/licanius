@@ -1,7 +1,7 @@
 <a id="validate-records-from-csv"></a>
 # Validate and filter CSV
 
-[Install the CSV extra](INSTALL.md#native-csv) for `import licanius as lc`. For a [standalone install](INSTALL.md#standalone-adapters), import `licanius.api as lc` and `licanius.csv as csv_reader` and call `csv_reader.read`. The [Node.js example](NODE.md#csv) uses the same input and checks.
+[Install the CSV extra](INSTALL.md#native-csv) for `import licanius as lc`. With [standalone `licanius.csv`](INSTALL.md#standalone-adapters), use `import licanius.api as lc` in the native CSV examples. The same `lc.csv` calls work with either installation. The [Node.js example](NODE.md#csv) uses the same input and checks.
 
 ## Choose the output
 
@@ -24,7 +24,7 @@ The first two rows need no model and perform no schema validation. For the remai
 
 Time the work your application needs. For a report, include validation and final counts. For a DataFrame, include parsing the forwarded bytes and building the frame. For a stream, measure both first delivery and the time to drain the entire input through your destination.
 
-The [local million-row benchmarks](../phases/csv-reader.md#local-benchmark-results) separate these costs. For example, with 500,000 rejections, [draining rejected bytes](../phases/csv-reader.md#import-and-routing-measurements) took 136 ms in Python and 140 ms in Node. Iterating rejections with diagnostics, locations and original bytes took 1.725 s and 2.273 s respectively. These development-build measurements exclude disk writes. A [slow destination](NODE.md#send-csv-to-a-slow-destination) can change elapsed time substantially.
+The [local million-row benchmarks](../BENCHMARKS.md#csv-validation-and-filtering) separate these costs. For example, with 500,000 rejections, [draining rejected bytes](../phases/csv-reader.md#import-and-routing-measurements) took 136 ms in Python and 140 ms in Node. Iterating rejections with diagnostics, locations and original bytes took 1.725 s and 2.273 s respectively. These development-build measurements exclude disk writes. A [slow destination](NODE.md#send-csv-to-a-slow-destination) can change elapsed time substantially.
 
 ## Check four orders
 
@@ -302,6 +302,24 @@ for await (const batch of item.openValidCsvBatches(input, { coerce: true, batchR
 
 ## Use the accepted records
 
+**Byte filters preserve ignored columns.** In this example, the accepted CSV still contains the private note. The rejected byte stream and optional raw event bytes also preserve complete records. To export a subset of fields, use [typed rows](#stream-typed-orders) and write only the fields the destination needs.
+
+```python
+import licanius as lc
+
+
+class PublicOrder(lc.ValidationModel, extra="ignore"):
+    id: str
+
+
+source = lc.csv.read(b"id,note\n1,private\n")
+with source.open_valid_csv(PublicOrder) as stream:
+    assert stream.read() == b"id,note\n1,private\n"
+
+with source.open_valid_rows(PublicOrder) as rows:
+    assert list(rows) == [{"id": "1"}]
+```
+
 Run [Check four orders](#check-four-orders) first to define `Order` and `data`. Each example opens a fresh stream and reads orders 1 and 3. Install only the consumer you need.
 
 | Goal | Consumer | Install |
@@ -437,7 +455,7 @@ The two rejected orders never reach PostgreSQL. If a later record has malformed 
 
 Choose distinct ASCII delimiter, quote and escape characters. CR and LF are reserved. A space cannot serve as a control when initial spaces are skipped. Use the same dialect in the downstream parser when forwarding bytes. Some consumers cannot represent every combination.
 
-After the header, count comments, requested skips and skipped blanks in that order toward `max_rows` and examined rows, preserving source indices. Track them as `comments_skipped` / `commentsSkipped`, `rows_skipped_after_header` / `rowsSkippedAfterHeader` and `blank_rows_skipped` / `blankRowsSkipped` separately from validation rejections. Whitespace, quoted empty fields and delimiters are data. Read to clean exhaustion for all counts.
+After the header, count comments, requested skips and skipped blanks in that order toward `max_rows` and examined rows, preserving source indices. On checked streams, track them as `comments_skipped` / `commentsSkipped`, `rows_skipped_after_header` / `rowsSkippedAfterHeader` and `blank_rows_skipped` / `blankRowsSkipped` separately from validation rejections. Whitespace, quoted empty fields and delimiters are data. Read to clean exhaustion for all counts.
 
 The defaults require UTF-8 without a BOM and LF or CRLF endings. The final terminator is optional. Quote a cell at its start to include delimiters or newlines. Double an internal quote. A blank record is one empty cell. With `null_tokens=("", "NA")`, an unquoted `NA` becomes null, `"NA"` stays text and `""` stays the empty string. Quoted numbers still require conversion.
 
@@ -466,7 +484,9 @@ Aliases, projections, scalar constraints and row predicates apply. Use an explic
 
 ## Handle failures
 
-- Missing, duplicate and forbidden names produce a metadata report with zero data rows. Unexpected names do too unless the model ignores them. Checked streams raise a schema mismatch before delivering any output. A missing cell in a short record gives `missing_field` even when nullable. A long record gives one `extra_field` for its unnamed suffix.
+- Missing, duplicate and forbidden names produce a metadata report with zero data rows. Unexpected names do too unless the model ignores them. Checked streams raise a schema mismatch before delivering any output.
+- A missing key in `header_map` / `headerMap` is a configuration error. For example, mapping `ID` to `id` requires a source column named `ID` after any header trimming. If the file already uses `id`, Python raises `InvalidOptionError` and Node throws `invalid_options` when reading the header. Check the spelling or remove the mapping.
+- A short record gives `missing_field` for each absent **bound** cell, even when nullable. A long record gives one row-level `extra_field` for its entire unnamed suffix, even when the model ignores extra named columns. [Diagnostic examples](../API.md#csv-diagnostics)
 - A malformed quote, dangling escape, invalid UTF-8 or empty input requiring a header aborts the pass. A leading BOM or bare CR outside quotes also aborts unless enabled. Python exposes `CsvDocumentError.byte_offset`. Node exposes `LicaniusError` with `code === 'invalid_csv'` and `byteOffset`. Offsets count source bytes from zero. An unterminated quote at EOF points to the input length.
 - An explicit limit raises a limit error. A producer failure stops the scan. Do not treat either case as an invalid row to skip. [Resource accounting](RESOURCES.md#csv-streams) · [Troubleshooting](TROUBLESHOOTING.md#csv)
 

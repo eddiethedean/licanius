@@ -94,7 +94,7 @@ Use `operation="filter"` with `estimate_workspace` or `operation: 'filter'` with
 
 ## Output limits
 
-`normalize` takes `max_output_bytes`, 256 MiB by default. Arrow output charges the whole returned table: the table and batch nodes, every array node, field names, and every buffer the result keeps alive, including shared source buffers and validity bitmaps. Strict normalization charges each batch before retaining it, and text conversion also checks converted values as it goes. Records, columns, CSV and JSON output count the accounted size of the returned Python values. Strict records normalization charges each record as it arrives. Coercing records normalization from a one-pass source charges each record's least possible output before the next pull, then charges the converted result exactly. JSON normalization checks the output it builds against the limit as it goes. Columns charge the output dict and names, one list per column, list slots and each normalized cell. A validation finding takes precedence over the output limit: a list or in-memory table is validated in full, and a one-pass source stops at the record or batch that crossed the limit, so only findings up to that point are reported. If the threshold is exceeded, the call raises `LimitExceededError` and returns no partial output. Account for the result separately from managed workspace. [Output charge formula](../READERS.md#default-budgets-and-output-accounting)
+`normalize` takes `max_output_bytes`, 256 MiB by default. Arrow output charges the whole returned table: the table and batch nodes, every array node, field names, and every buffer the result keeps alive, including shared source buffers and validity bitmaps. Strict normalization charges each batch before retaining it, and text conversion also checks converted values as it goes. Records, columns, CSV and JSON output count the accounted size of the returned Python values. Strict records normalization charges each record as it arrives. Coercing records normalization from a one-pass source charges each record's least possible output before the next pull, then charges the converted result exactly. JSON normalization checks the output it builds against the limit as it goes. Columns charge the output dict and names, one list per column, list slots and each normalized cell. A list or in-memory Arrow table is validated in full, so a validation finding takes precedence over the output limit. A one-pass source can stop at the record or batch that crosses the limit. CSV checks each record before charging its output, even for in-memory bytes. An invalid record discards provisional rows and the scan continues for the report. If an earlier valid row exceeds the budget, the call raises immediately and later records are never checked. If the threshold is exceeded, the call raises `LimitExceededError` and returns no partial output. Account for the result separately from managed workspace. [Output charge formula](../READERS.md#default-budgets-and-output-accounting)
 
 ```python
 import licanius as lc
@@ -124,7 +124,7 @@ For nested issues, `path` contains Python field names and zero-based list indice
 
 Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postal_code")` means the declared field is missing and its `source_name` is `None`. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
-Arrow schema mismatches and columns name failures return an invalid report at the `metadata` stage. A capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
+Arrow schema mismatches, CSV header mismatches and column name failures return an invalid report at the `metadata` stage. A capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
 
 ## Exact failure summaries
 
@@ -152,6 +152,8 @@ Before using the sample indices to classify records, check `report.truncated`. A
 Pass the same `options=lc.ValidationOptions(summarize=True)` to the workspace estimate and the matching validation call. For Arrow, use the same reader so the worker ceiling matches. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
 
 ## Identify every invalid row
+
+For CSV, use [`open_invalid_rows` or `openInvalidCsvRows`](CSV_RECORDS.md#route-accepted-and-rejected-orders) to get each rejection with its source index and exact finding count. Set the per-rejection detail cap independently of the report cap. Use [the rejected byte stream](CSV_RECORDS.md#save-the-rejected-records) to save the original records.
 
 For Python records, check each record's `valid` flag. An error cap of zero preserves the decision and keeps no detail objects. Reuse the compiled schema.
 

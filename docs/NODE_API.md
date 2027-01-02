@@ -250,7 +250,13 @@ for await (const bytes of stream) {
 console.error(stream.rowsSkipped, stream.report.errorCount)
 ```
 
-The stream forwards original bytes even with conversion enabled. Header mismatches surface through the stream before output. A malformed document produces a `LicaniusError` with `name === 'CsvDocumentError'`, `code === 'invalid_csv'` and a zero-based `byteOffset`. Handle errors around consumption as well as creation. An error cannot recall bytes already delivered. Only clean `end` publishes `report` and `rowsSkipped` (BigInt). Both remain null on failure, cancellation or early destruction.
+The stream forwards original bytes even with conversion enabled. Both byte filters retain ignored columns. Use `openValidCsvRows` for accepted objects containing only the model’s active fields. Only clean `end` publishes `report` and `rowsSkipped` (BigInt). Both remain null on failure, cancellation or early destruction.
+
+Handle errors around consumption as well as creation. Earlier bytes may already have reached the destination when an error occurs.
+
+- A key in `headerMap` must match a source name after any trimming. A missing key throws `invalid_options`. A mismatch between the resulting names and the model produces a metadata report for validation or normalization and a stream error before output for checked streams.
+- A short record produces `missing_field` for each missing bound cell. Extra cells beyond the header produce one row-level `extra_field` with an empty path and null `field` and `sourceName`.
+- A malformed document produces a `LicaniusError` with `name === 'CsvDocumentError'`, `code === 'invalid_csv'` and a zero-based `byteOffset`. [CSV failure handling](guide/CSV_RECORDS.md#handle-failures)
 
 Set `maxRowErrors` on rejections and events (default 1), including when [estimating workspace](guide/NODE.md#budget-for-rejection-details). This per-rejection cap is independent of `maxErrors` on the final report. Request `includeRaw: true` on either of those iterators to copy original bytes into `rawBytes`. All checked streams count skipped blanks separately in `blankRowsSkipped`. Final counts describe the entire pass, including rejections after the last accepted record. [Pipeline example](guide/NODE.md#send-csv-to-a-slow-destination)
 

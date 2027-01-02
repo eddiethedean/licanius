@@ -21,6 +21,12 @@ For [CSV](RESOURCES.md#csv-streams), count logical records, including rejected r
 
 Set wall-clock deadlines on any reader or callback that can block. The validation limits count input items. Arrow checks signals between batches. Nested Arrow and nested JSON scans also check periodically during native traversal. With a flat JSON schema, pending signals are handled on return to Python. Python record validation checks signals on the main interpreter thread between groups of records. A blocked producer pull can delay those checks. [Arrow execution and signals](ARROW.md#native-partitions) · [Python record behavior](ROWS.md#shape-and-ordering)
 
+## Route CSV rejections
+
+Use [`open_invalid_rows`](CSV_RECORDS.md#route-accepted-and-rejected-orders) to inspect every rejected record, even when the final report keeps no details. To process accepted and rejected records from the same upload, use `open_csv_events` and branch on `event.kind`. In Node use [`openInvalidCsvRows` or `openCsvEvents`](../NODE_API.md#csv). Record the source row index and issue count for each rejection. Read through the rejected tail before reconciling totals.
+
+[Byte filters](CSV_RECORDS.md#use-the-accepted-records) preserve every original column, including ignored fields. Treat quarantine files and raw event bytes as sensitive input. When the destination should receive only selected fields, serialize them from accepted typed rows.
+
 ## Own input buffers for the whole call
 
 Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Keep Python records and columns stable for the full call. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
@@ -31,7 +37,7 @@ Strict Arrow normalization can share the source storage, as can unmapped columns
 
 Record row and issue counts, `truncated`, duration, managed bytes, and known diagnostic codes. For grouped diagnostics, prefer declaration indices and counts when source names can contain sensitive information. Validation reports omit cell payload values. For a failed call, log the exception class in routine logs. The outer `ProducerError` message and any chained exception can contain upstream text. Reserve exception messages, tracebacks, and sensitive field names for restricted diagnostics.
 
-For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. Treat a group bounds failure as a group-level decision. Its row number marks the group's end. For individual field failures, use [complete row classification](RESOURCES.md#identify-every-invalid-row).
+For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. Treat a group bounds failure as a group-level decision. Its row number marks the group's end. For CSV, [route rejections during the scan](#route-csv-rejections). For other inputs, use [complete row classification](RESOURCES.md#identify-every-invalid-row).
 
 ## Validate a bounded JSON file
 

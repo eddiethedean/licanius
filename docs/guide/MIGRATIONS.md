@@ -40,9 +40,12 @@ If your pipeline currently uses Python's `csv.reader` or `csv.DictReader`, or No
 | `csv.reader` or `csv-parse` arrays | `lc.csv.open_rows(data)` | `lc.csv.openRows(data)` |
 | Read the first record separately as names | `lc.csv.open_rows(data, header=True)` | `lc.csv.openRows(data, { header: true })` |
 | `DictReader` or `columns: true` followed by schema checks | `reader.open_valid_rows(Order, coerce=True)` | `order.openValidCsvRows(data, { coerce: true })` |
+| Inspect only rejected rows | `reader.open_invalid_rows(Order, coerce=True)` | `order.openInvalidCsvRows(data, { coerce: true })` |
 | Route good and bad rows from the same pass | `reader.open_csv_events(Order, coerce=True)` | `order.openCsvEvents(data, { coerce: true })` |
 
-Here `reader = lc.csv.read(data)`, `Order` is a Python model and `order` is a Node model or compiled plan. Supply UTF-8 bytes, a Python path or a Node `{ path }` object. Open Python streams in a `with` block and consume Node iterators with `for await`. Positional readers deliver arrays of strings. Specifying a header separates the names and leaves the remaining rows positional. Checked iterators bind names to the model and skip rejected rows. Use a string field to preserve an identifier such as `001`.
+Here `reader = lc.csv.read(data)`, `Order` is a Python model and `order` is a Node model or compiled plan. Supply UTF-8 bytes, a Python path or a Node `{ path }` object. Open Python streams in a `with` block and consume Node iterators with `for await`. Positional readers deliver arrays of strings. Specifying a header separates the names and leaves the remaining rows positional. Use a string field to preserve an identifier such as `001`.
+
+The valid-row iterator yields accepted typed rows. The invalid-row iterator yields only rejections. The [event iterator](CSV_RECORDS.md#route-accepted-and-rejected-orders) yields both in source order. Branch on `event.kind` before reading `event.row` or `event.errors`. All three use the same validation decisions, even with a global detail cap of zero.
 
 Compare these cases on a representative file. The parser columns below describe CPython 3.11 defaults and `csv-parse` 6.1.0 defaults, with `columns: true` where indicated. Custom parser options can change these outcomes.
 

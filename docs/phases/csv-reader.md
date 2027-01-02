@@ -15,7 +15,7 @@ Python and Node use the same Rust scanner for UTF-8 bytes, chunks and files. Val
 
 **Extended 0.21 interface.** The [CSV options and streams](#csv-options-and-streams) section extends the baseline signatures and defaults below. It covers dialect settings, bounded reads from open binary sources and a stream of accepted typed rows. See the [current signatures](../API.md#csv-reader) and [additional qualification cases](#additional-acceptance-cases).
 
-**Import and routing in development builds.** [Importing and routing CSV](#importing-and-routing-csv) covers rejected rows, source locations, import settings, preview, dialect suggestions and batches. See the [usage guide](../guide/CSV_RECORDS.md#route-accepted-and-rejected-orders). The [full rerun](#local-benchmark-results) includes separate [import and routing measurements](#import-and-routing-measurements).
+**Import and routing in 0.21.** [Importing and routing CSV](#importing-and-routing-csv) covers rejected rows, source locations, import settings, preview, dialect suggestions and batches. See the [usage guide](../guide/CSV_RECORDS.md#route-accepted-and-rejected-orders). The [full rerun](#local-benchmark-results) includes separate [import and routing measurements](#import-and-routing-measurements).
 
 ## First workflow
 
@@ -78,7 +78,7 @@ Both bindings use the settings below. Snapshot settings before opening a source.
 | Setting | Boundary |
 |---|---|
 | `header` | `True` by default. Alternatively supply a nonempty sequence of exact strings. Reject a bare string, `False` or invalid Unicode. Bind supplied names before acquiring input. |
-| `delimiter` | One ASCII character except CR, LF or double quote. Default comma. |
+| `delimiter` | One ASCII character distinct from CR, LF and the active quote, escape and comment characters. Default comma. |
 | `null_tokens` | A sequence of exact Unicode strings in Python or an array of strings in Node, empty by default. Reject a bare string before acquisition on both bindings. Compare only unquoted data cells. |
 | `max_record_bytes` | 65,536 raw bytes per logical record, including delimiters, quotes, embedded newlines and any final LF or CRLF. Apply to the source header too. |
 | `max_fields` | 4,096 cells per record including empty and ignored cells. Check supplied names against this count as well. A trailing delimiter adds one cell. |
@@ -177,7 +177,7 @@ With a source header, `b'a,b\n1,"x"z\n'` gives a document error at byte 9, even 
 
 ## Header and arity
 
-- Decode names as text, including quoted names. Never apply null tokens, trimming or case folding. Empty input with `header=True` raises a document error at offset zero. With valid supplied names, empty input is a completed data scan of zero rows. A valid header alone also succeeds and the filter returns exactly that header.
+- Decode names as text, including quoted names. Preserve whitespace by default. Apply explicit `header_trim` and then `header_map` before model binding. Never apply data null tokens or case folding. Empty input with `header=True` raises a document error at offset zero. With valid supplied names, empty input is a completed data scan of zero rows. A valid header alone also succeeds and the filter returns exactly that header.
 - In source order emit one unbound schema `duplicate_field` per repeated occurrence of an identical decoded name, including ignored columns. Then apply [columns name precedence](columns-reader.md#api) to distinct names. Check active fields in model order, then forbidden extras in Unicode order. For example, with required `id` and `qty`, the header `id,"id",z` under the default extra policy gives unbound duplicate, missing `qty`, then unbound extra. Compare full names before bounding diagnostic text.
 - Any name finding gives an invalid metadata report with zero rows. Normalization returns no output. Filtering raises `SchemaMismatchError` with that report before emitting bytes. Never inspect a malformed data suffix after a bad header.
 - Bind by name regardless of order. Count logical data records from zero. A short record gives `missing_field` for each absent bound cell, even if nullable. Check present cells independently. A long record adds one unbound row `extra_field` for the entire unnamed suffix. Keep [predicate order](../CONTRACT.md#typed-row-predicates-010), then model field order, then the extra finding. Ignored named cells never appear in normalized rows. Accepted records retain every original cell.
@@ -340,7 +340,7 @@ Run these cases alongside the [baseline milestones](#implementation-milestones) 
 
 ## Importing and routing CSV
 
-**Implemented locally for 0.21. Release qualification remains open.** A pipeline can inspect a vendor export, choose explicit settings, send good orders to a database and save the original rejected records for review, even when an upload can only be read once. Follow [ADR-067](../DECISIONS.md#adr-067--2026-12-31--csv-import-and-rejected-records). The settings are opt-in on Python and Node. They preserve existing defaults, portable model bytes and strict parser behavior.
+A pipeline can inspect a vendor export, choose explicit settings, send good orders to a database and save the original rejected records for review, even when an upload can only be read once. Follow [ADR-067](../DECISIONS.md#adr-067--2026-12-31--csv-import-and-rejected-records). The settings are opt-in on Python and Node. They preserve existing defaults, portable model bytes and strict parser behavior.
 
 ### 1. Route accepted and rejected records in one pass
 
@@ -387,7 +387,7 @@ Keep discovery separate from model execution. Expose these helpers from the Pyth
 | `lc.csv.preview(source, rows=N)` | `lc.csv.preview(source, { rows: N })` | Return up to N owned positional string rows with locations under a total output ceiling. Stop at N without an excess probe. Report whether EOF was observed. |
 | `lc.csv.open_rows(source, …)` | `lc.csv.openRows(source, options)` | Stream owned arrays of decoded strings without a model. Preserve column order, empty cells and uneven widths. Use the same positional semantics as preview. |
 
-Offer immutable `csv` and `tsv` presets with the current defaults and comma or tab respectively. For sniffing, cap the sample at 64 KiB and compare comma, tab, semicolon and pipe with explicitly supported quote and escape candidates. Rank by consistent multi-field widths across at least two complete records. Treat indistinguishable quoting rules as unknown, ignore an incomplete trailing record and give no automatic header decision. Return suggestions for the caller to select explicitly. Never consume a one-pass source to sniff it.
+Both bindings expose immutable `lc.csv.CSV` and `lc.csv.TSV` presets with the current defaults and comma or tab respectively. For sniffing, cap the sample at 64 KiB and compare comma, tab, semicolon and pipe with explicitly supported quote and escape candidates. Rank by consistent multi-field widths across at least two complete records. Treat indistinguishable quoting rules as unknown, ignore an incomplete trailing record and give no automatic header decision. Return suggestions for the caller to select explicitly. Never consume a one-pass source to sniff it.
 
 Positional operations include the first record by default and can explicitly separate the source header. Support lexical settings only. Reject model options, null conversion and header mapping on these operations. Preview consumes its source, possibly including buffered lookahead. Document reopening or replaying the original input. A preview has no validation report. Preserve the independent hard `max_rows` limit and its excess probe on full scans. Reject a preview request larger than an explicit row ceiling.
 
@@ -397,9 +397,11 @@ Add `reader.open_valid_batches(model, batch_rows=N, …)` and `plan.openValidCsv
 
 Expose an immutable, pollable `progress` snapshot on streams with source bytes processed through the last complete record and logical record counts. Keep provisional counts distinct from final totals. Avoid per-row callbacks and read-ahead for progress. Apply demand-driven delivery, Node backpressure and abort, Python context-manager cleanup, and exactly-once producer release to all new streams. Only clean exhaustion after pending output drains publishes final reports. Previously delivered output stays usable.
 
-### Qualification for the planned additions
+<a id="qualification-for-the-planned-additions"></a>
 
-The following checks ran on local macOS ARM64 development artifacts (CPython 3.11 and Node 26). They extend the [earlier results](#local-qualification). All release gates below remain open.
+### Import and routing qualification
+
+The following checks ran on local macOS ARM64 development artifacts (CPython 3.11 and Node 26). They extend the [earlier results](#local-qualification). See the [qualification record](../releases/0.21.0.md#qualification) for release evidence.
 
 - [Python import tests](https://github.com/eddiethedean/licanius/blob/main/tests/test_csv_import.py) and [Node CSV tests](https://github.com/eddiethedean/licanius/blob/main/tests/node/csv.mjs) check every split of the four orders and a vendor file, independent caps, offsets, exact conversion, gzip, limits and early termination.
 - Run `python benchmarks/check_phase_21.py DIR`, then run `check_phase_21.cjs DIR` beside the installed npm package. The latter reads the Python-exported model and manifest. Each binding drained the 100K, 1M and 5M scale files and both million-row filter strides. Reports and rejection counts matched across operations. Rejected records and the rejection byte stream reproduced the independent CSV writer's digest. The checks also drained positional rows and polled event progress every 4,096 records.
@@ -429,7 +431,7 @@ Use caller-owned decompression and transcoding streams and the [external parser 
 
 ## Implementation milestones
 
-The following criteria, [additional acceptance cases](#additional-acceptance-cases) and [planned import and routing checks](#qualification-for-the-planned-additions) define V1–V7. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) to the same candidate. Track outcomes in the [release record](../releases/0.21.0.md#qualification).
+The following criteria, [additional acceptance cases](#additional-acceptance-cases) and [import and routing checks](#import-and-routing-qualification) define V1–V7. Apply [N1–N4](node-parity.md#required-checks-for-each-phase) and [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) to the same candidate. Track outcomes in the [release record](../releases/0.21.0.md#qualification).
 
 ### 1. Parser and input sources
 

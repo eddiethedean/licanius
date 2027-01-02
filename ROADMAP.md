@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-**Current interface · [0.21.0](docs/releases/0.21.0.md)** adds [CSV in Python](docs/guide/CSV_RECORDS.md) and [Node.js](docs/guide/NODE.md#csv). Validate a file, normalize typed rows or forward original accepted bytes. [Publication status](docs/releases/0.21.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
+**[Licanius 0.21.0](docs/releases/0.21.0.md)** adds [CSV in Python](docs/guide/CSV_RECORDS.md) and [Node.js](docs/guide/NODE.md#csv). Validate a file, normalize typed rows or route accepted and rejected records in one pass. [Release files](docs/releases/0.21.0.md#publication) · [Python API](docs/API.md) · [Node.js API](docs/NODE_API.md) · [Release history](docs/releases/index.md)
 
 [Release sequence](#release-sequence) · [Shared reader example](#one-order-feed-across-five-readers) · [Evidence and benchmarks](#planning-and-evidence-for-remaining-phases) · [Path to 1.0](#full-arrow-type-coverage-before-10) · [Unscheduled proposals](#reader-api-follow-ups) · [Earlier plans](#earlier-phase-plans)
 
@@ -17,7 +17,7 @@ Versions from 0.22 onward describe planned scope. Implementation and publication
 
 | Release and gates | What a developer can do | Evidence or next decision |
 |---|---|---|
-| [0.21 · V1–V7](#0210--native-csv-ingestion) | Validate CSV, normalize typed rows or stream accepted bytes. Choose a dialect and iterate accepted typed rows. | [CSV contract](docs/phases/csv-reader.md#parsing-rules) · [CSV options and streams](docs/phases/csv-reader.md#csv-options-and-streams) · [Release evidence](docs/releases/0.21.0.md#qualification) |
+| [0.21 · V1–V7](#0210--native-csv-ingestion) | Inspect a CSV sample, validate records, normalize typed rows or stream either outcome. | [CSV contract](docs/phases/csv-reader.md#parsing-rules) · [CSV options and streams](docs/phases/csv-reader.md#csv-options-and-streams) · [Release evidence](docs/releases/0.21.0.md#qualification) |
 | [0.22 · J1–J7](#0220--native-ndjson-ingestion) | Recover after a malformed JSON line and keep the original bytes of accepted lines. | Freeze [error precedence](docs/phases/ndjson-reader.md#error-precedence), byte limits and stream cancellation behavior across bindings. |
 | [0.23 · 23A–E](#0230--parquet-reader) | Check a Parquet footer, consume accepted batches and validate all three Variant forms. | Establish [exact column selection](docs/phases/parquet-reader.md#23c--footer-and-batch-input) and independent fixtures for each Variant form. |
 | [0.24 · 24A–C](#0240--sqlalchemy-reader) | Validate a query once and read accepted rows with a complete report. | Pin [driver types and cursor ownership](docs/phases/sql-reader.md#24c--installed-evidence-and-handoff) for SQLAlchemy and Node. |
@@ -27,7 +27,7 @@ Versions from 0.22 onward describe planned scope. Implementation and publication
 
 ## Next work
 
-The next planned reader is [NDJSON](#0220--native-ndjson-ingestion). Reuse the [CSV orders](docs/guide/CSV_RECORDS.md#check-four-orders), filter preflight and byte-stream limit cases. Specify which malformed lines permit recovery before implementation. The [0.21 qualification record](docs/releases/0.21.0.md#qualification) tracks outstanding evidence separately.
+The next planned reader is [NDJSON](#0220--native-ndjson-ingestion). Reuse the [CSV orders](docs/guide/CSV_RECORDS.md#check-four-orders), filter preflight and byte-stream limit cases. Specify which malformed lines permit recovery before implementation. The [0.21 qualification record](docs/releases/0.21.0.md#qualification) tracks the evidence for CSV.
 
 ### Earlier planning controls for 0.20
 
@@ -71,11 +71,11 @@ Keep rejection decisions independent of sampled errors. [Filtered preflight](doc
 
 > **User story** As a pipeline maintainer, I want to validate a CSV as it arrives in Python or Node.js and choose between a report, typed rows and a stream of accepted records.
 
-Use [`lc.csv.read`](docs/API.md#csv-reader) with `licanius[csv]` or standalone `licanius.csv`. The [npm package](docs/NODE_API.md#csv) includes CSV. Both bindings provide strict validation, explicit conversion, atomic normalization and original accepted bytes. The consumer controls DataFrame construction and inference.
+Install `licanius[csv]` for [`lc.csv.read`](docs/API.md#csv-reader) or use [standalone `licanius.csv`](docs/guide/INSTALL.md#standalone-adapters). The [npm package](docs/NODE_API.md#csv) includes CSV. Both bindings support strict validation, explicit conversion and atomic normalization. The consumer controls DataFrame construction and inference.
 
-**The 0.21 reader** supports [explicit dialects and file handling](docs/phases/csv-reader.md#dialects-and-record-boundaries), bounded reads from open binary sources and [accepted typed rows](docs/phases/csv-reader.md#stream-accepted-typed-rows). A pipeline can consume one validated order at a time, including from a headerless feed with supplied names. Keep current defaults and qualify the [additional cases under V1–V7](docs/phases/csv-reader.md#additional-acceptance-cases) on installed Python and Node.js packages. Release qualification remains open.
+[Inspect a sample](docs/guide/CSV_RECORDS.md#inspect-a-file) to compare dialects and preview positional strings. Configure [vendor-specific headers, nulls and scalar spellings](docs/guide/CSV_RECORDS.md#import-a-vendor-export) explicitly. Python can also read bounded chunks from a caller-owned binary handle.
 
-**The 0.21 development builds** also support [one-pass routing and rejected records](docs/phases/csv-reader.md#importing-and-routing-csv), source positions, explicit import settings, bounded dialect suggestions, preview, positional rows, typed batches and progress on both bindings. Release review still needs [separate evidence under V1–V7](docs/phases/csv-reader.md#qualification-for-the-planned-additions). Retain the current benchmark workloads as regression controls.
+[Route accepted and rejected records](docs/guide/CSV_RECORDS.md#route-accepted-and-rejected-orders) with source positions in one pass. Stream accepted typed rows individually or in batches, including from headerless files with supplied names. Both byte filters preserve the original header and all columns of each selected record. [Poll progress](docs/guide/CSV_RECORDS.md#poll-progress-and-stop-early) during a pass and read through EOF for final counts.
 
 [CSV acceptance gates V1–V7](docs/phases/csv-reader.md#implementation-milestones) cover the shared scanner, portability, pandas integration and cancellation. Carry the [streaming state](docs/phases/csv-reader.md#shared-streaming-validation), [filtered read preflight](docs/READERS.md#filtered-read-preflight) and [logical row limits](docs/READERS.md#row-limits-on-byte-streams) into later reader reviews. [Enhancement #86](https://github.com/eddiethedean/licanius/issues/86)
 
@@ -157,7 +157,7 @@ Require strict validation and deterministic reports on both bindings. Use immuta
 | Phase | Installed workflow | Fixture handoff | Primary benchmark case |
 |---|---|---|---|
 | 0.20 | Check canonical extension metadata and values, including variable-shape tensors. | Valid and malformed extension metadata, shapes and encoded storage for 0.23 and qualification. | [1M rank-two tensors](docs/phases/0.20.md#tensor-benchmark-limits) at widths 2, 8 and 32, valid and 1,000 inconsistent shapes. |
-| 0.21 | Validate, normalize or stream accepted CSV bytes or typed rows. Add import controls and route both outcomes in one pass on Python and Node.js. | Independent dialect and source fixtures, matching reports, typed batches, source spans, accepted and rejected bytes and Python pandas integration. | 1M rows from file open through each result. Measure first delivery and drain, slow consumers and Python DataFrame construction. Measure preview and sniffing separately on fixed prefixes. |
+| 0.21 | Validate, normalize or stream accepted CSV bytes or typed rows. Configure imports and route both outcomes in one pass on Python and Node.js. | Independent dialect and source fixtures, matching reports, typed batches, source spans, accepted and rejected bytes and Python pandas integration. | 1M rows from file open through each result. Measure first delivery and drain, slow consumers and Python DataFrame construction. Measure preview and sniffing separately on fixed prefixes. |
 | 0.22 | Stream NDJSON to a report, normalized rows or accepted lines in both bindings. | Shared orders, malformed lines and byte-exact outputs for reader regressions. | [1M lines](docs/phases/ndjson-reader.md#measurements) from file open to completion. Include a slow consumer and a rejected tail. |
 | 0.23 | Drain accepted Parquet batches and validate three Variant forms. | CSV orders split across row groups for SQL and Spark. Independent Variant paths and counts for Arrow qualification. | 1M rows from a wide file to drained output and report. Measure mixed Variant storage separately against single-form controls. |
 | 0.24 | Drain a SQLAlchemy result and a Node cursor with rejected rows across fetch boundaries. | Ordered CSV cases, typed values, accepted positions and exact reports for Spark. | 1M ordered rows from query execution through exhaustion. Record first accepted row latency and driver buffering. |

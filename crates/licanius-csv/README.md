@@ -107,6 +107,8 @@ Call `filter_orders("orders.csv", "accepted.csv")` with distinct paths. A header
 
 ## Use the stream with other packages
 
+**Both byte filters preserve ignored columns.** If a file contains private notes and the model ignores them, those notes still reach the CSV consumer. Use `reader.open_valid_rows(Order, coerce=True)` to stream dictionaries containing only the model’s active fields.
+
 Pass the open stream directly to a CSV consumer inside the `with` block. Each consumer parses the accepted bytes and chooses its own types. The linked examples use the same four orders.
 
 | Task | Example |

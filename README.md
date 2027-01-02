@@ -18,7 +18,7 @@ Define a schema once and validate records, columns, UTF-8 CSV, JSON or CPU Arrow
 
 ## Install
 
-[Publication status](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md#publication) · [Upgrade from 0.20](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/MIGRATIONS/#upgrade-to-021)
+[Release files and checksums](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.21.0.md#publication) · [Upgrade from 0.20](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/MIGRATIONS/#upgrade-to-021)
 
 ```sh
 npm install licanius@0.21.0
@@ -36,10 +36,16 @@ Use standard CPython 3.11–3.14. The base install includes the native records a
 
 Give your CSV consumer a stream that checks each record against your schema as it reads. Licanius forwards the original header and every passing record, so you can skip invalid rows without building a DataFrame or writing an intermediate file.
 
-Run `python -m pip install "licanius[csv]==0.21.0"` for this example. For CSV alone, install the [standalone `licanius.csv` adapter](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#standalone-adapters). [Node.js](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#csv) includes CSV support.
+The example runs unchanged with either Python installation. [Node.js](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/NODE/#csv) includes CSV support.
+
+| Python installation | Command |
+|---|---|
+| Records, columns and CSV | `python -m pip install "licanius[csv]==0.21.0"` |
+| [Standalone CSV](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/INSTALL/#standalone-adapters) | `python -m pip install "licanius.csv==0.21.0"` |
 
 ```python
-import licanius as lc
+import licanius.api as lc
+import licanius.csv as csv_reader
 
 
 class Order(lc.ValidationModel):
@@ -47,7 +53,7 @@ class Order(lc.ValidationModel):
     quantity: lc.PositiveInt
 
 
-orders = lc.csv.read(b'order_id,quantity\n1,"2"\n2,0\n3,5\n')
+orders = csv_reader.read(b'order_id,quantity\n1,"2"\n2,0\n3,5\n')
 with orders.open_valid_csv(Order, coerce=True) as accepted:
     filtered = accepted.read()
     print(accepted.report.rows_examined, accepted.rows_skipped)  # 3 1
@@ -61,9 +67,13 @@ CSV cells start as text. With `coerce=True`, Licanius checks `"2"` as an integer
 |---|---|---|
 | Count failures and inspect a sample | `validate` | `validateCsv` |
 | Get typed rows only if every row passes | `normalize` | `normalizeCsv` |
+| Stream accepted model fields as typed rows | `open_valid_rows` | `openValidCsvRows` |
+| Handle accepted and rejected records in one pass | `open_csv_events` | `openCsvEvents` |
 | Stream the original bytes of accepted rows | `open_valid_csv` | `openValidCsv` |
 
-For a UTF-8 file, use `lc.csv.read("orders.csv")` and pass `accepted` directly to a consumer inside the `with` block. Read to the end before checking totals. A malformed record can interrupt the stream after earlier bytes have reached the consumer.
+For a UTF-8 file, use `csv_reader.read("orders.csv")`. With the facade you can also use `import licanius as lc` and `lc.csv.read("orders.csv")`. Pass `accepted` directly to a consumer inside the `with` block. Read to the end before checking totals. A malformed record can interrupt the stream after earlier bytes have reached the consumer.
+
+**Byte filters keep every column**, including columns the model ignores. To omit sensitive columns, [stream typed rows](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#stream-typed-orders) and write only the fields the destination needs.
 
 [Read with pandas](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#read-with-pandas) · [Stream PyArrow batches](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#stream-batches-with-pyarrow) · [Read with Polars](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#read-with-polars) · [Query with DuckDB](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#query-with-duckdb) · [Load PostgreSQL with Psycopg](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#copy-into-postgresql-with-psycopg) · [CSV settings and limits](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/CSV_RECORDS/#dialect-and-limits)
 
@@ -310,6 +320,8 @@ Use `reader.validate(Order, coerce=True)` to check conversion without allocating
 - [Bound workspace, rows and output](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/RESOURCES/), and keep exact counts with capped detail. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.21.0/docs/guide/RESOURCES/)
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
+
+[CSV benchmarks](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/#csv-validation-and-filtering) cover validation, normalization, byte filtering and pandas imports on million-row files. The measurements come from development builds and include separate checks for managed workspace and process memory.
 
 [Node records and JSON comparisons](https://licanius.readthedocs.io/en/v0.21.0/docs/BENCHMARKS/#nodejs-records-and-json) cover Ajv, Typia and Zod. Compare default checks and opt-in trusted reads separately.
 

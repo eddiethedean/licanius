@@ -100,7 +100,7 @@ Gates 9A–9C apply the shared scalar grammars to borrowed Arrow offsets, values
 
 ## Research beyond the prototype
 
-The [coercion cache](https://github.com/eddiethedean/licanius/issues/87), [native CSV](https://github.com/eddiethedean/licanius/issues/86), [FastAPI adapter](https://github.com/eddiethedean/licanius/issues/89) and [fused HTTP JSON routes](https://github.com/eddiethedean/licanius/issues/90) are tracked as issues. The [research ledger](RESEARCH.md) preserves the prototype measurements and their limits. Other research includes trusted immutable dataset/Parquet proof-based skipping, an additional NumPy/PEP 3118 adapter, free-threaded Python object parallelism, worker autotuning, prefetch, GPU and other devices.
+For native CSV in 0.21, see [validation and filtering measurements](BENCHMARKS.md#csv-validation-and-filtering). The [coercion cache](https://github.com/eddiethedean/licanius/issues/87), [FastAPI adapter](https://github.com/eddiethedean/licanius/issues/89) and [fused HTTP JSON routes](https://github.com/eddiethedean/licanius/issues/90) are tracked as issues. The [research ledger](RESEARCH.md) preserves the prototype measurements and their limits. Other research includes trusted immutable dataset/Parquet proof-based skipping, an additional NumPy/PEP 3118 adapter, free-threaded Python object parallelism, worker autotuning, prefetch, GPU and other devices.
 
 ## Source crosswalk
 
