@@ -1,6 +1,6 @@
 # Releasing Licanius
 
-Licanius uses the coordinated Python and Rust release procedure. From 0.14 onward, apply the [dotted package release gates](#dotted-python-packages-from-014). For 0.15, CI combines Linux and Windows artifacts with the [local Apple Silicon build](#local-apple-silicon-build-for-015) before rehearsing the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
+Licanius uses the coordinated Python and Rust release procedure. From 0.14 onward, apply the [dotted package release gates](#dotted-python-packages-from-014). From 0.15 onward, CI combines Linux and Windows artifacts with the [local Apple Silicon build](#local-apple-silicon-build) before rehearsing the complete distribution set. The maintainer authorizes a specific commit and manifest before a protected tag and coordinated publication. The single-package tag workflow applies to 0.11 and earlier.
 
 ## Release steps for 0.11 and earlier
 
@@ -109,9 +109,20 @@ Apply the [14E matrix](phases/0.14.md#installed-acceptance-matrix) under U7–U9
 - For 0.17–0.20 and 0.23, exercise new Python Arrow layouts through standalone `licanius.arrow` and the facade extra on the same candidate. Compare reports with the independent oracle and installed Node route.
 - For 0.21 and every future Python adapter, add `licanius.<adapter>` to the direct installation, import, typing, ownership, migration and removal checks. A new reader inside an existing adapter uses its parent distribution. Verify its public factory from the standalone module and the facade.
 
-### Local Apple Silicon build for 0.15
+<a id="local-apple-silicon-build-for-015"></a>
 
-Routine CI and Node candidate runs require Linux and Windows. The manual `hosted_macos` input adds optional hosted Apple Silicon checks. Both modes produce test artifacts named `ci-distributions` and `node-ci-candidate`. Use `--ci-only` with the respective bundle verifiers for Linux and Windows alone. These runs do not produce the release artifacts consumed below.
+### Local Apple Silicon build
+
+Routine CI and Node candidate runs require Linux and Windows. The manual `hosted_macos` input adds optional hosted Apple Silicon checks. Both modes produce test artifacts named `ci-distributions` and `node-ci-candidate`. For a Linux and Windows run, download these directories from the two successful workflows for the same commit. Check out that commit and run the following commands.
+
+```sh
+commit=$(git rev-parse HEAD)
+python3 scripts/adapter_release.py check ci-distributions --ci-only --expected-commit "$commit"
+(cd ci-distributions && shasum -a 256 -c digests.sha256)
+python3 scripts/package_node.py --bundle node-ci-candidate --ci-only --commit "$commit"
+```
+
+For hosted Mac runs, omit `--ci-only`. Only runs with the verified local handoff produce the release artifacts consumed below. Keep the CI digests separate from the approved release digests.
 
 Build locally from a clean checkout of the proposed commit. Use native Apple Silicon with macOS 15 or later, Xcode Command Line Tools, the pinned Rust toolchain, uv, standard CPython 3.11–3.14, a supported Node.js and npm. Install the Python build requirements in a virtual environment. Keep the output outside the checkout.
 
@@ -136,7 +147,14 @@ for workflow in ci.yml node-candidate.yml; do
 done
 ```
 
-Use these commands on `main` at the reviewed commit. The draft download alone requires write access. The read-only assembly jobs check the archive, reports, commit, tree, wheel metadata, license files and provenance. They reject mixing a local handoff and hosted Mac jobs. Require both successful runs. Download `release-distributions` from CI, plus `node-release-candidate` and `node-conformance-fixtures` from Node candidate. Verify the 39 Python and Rust artifacts (28 native wheels, two pure wheels, six source archives and three crates) and the four-binary npm tarball. Use the pinned ARM64 Node distributions unpacked as `node-v<version>-darwin-arm64` under `$runtimes`.
+Use these commands on `main` at the reviewed commit. The draft download alone requires write access. The read-only assembly jobs check the archive, reports, commit, tree, wheel metadata, license files and provenance. They reject mixing a local handoff and hosted Mac jobs. Require both successful runs. Download `release-distributions` from CI, plus `node-release-candidate` and `node-conformance-fixtures` from Node candidate. Check the inventory for the release under review. The npm tarball contains four binaries and is counted separately.
+
+| Version | Native wheels | Pure wheels | Source archives | Rust crates | Python and Rust total |
+|---|---:|---:|---:|---:|---:|
+| 0.15–0.20 | 28 | 2 | 6 | 3 | 39 |
+| 0.21 | 35 | 2 | 7 | 3 | 47 |
+
+For 0.21, the six Linux and Windows targets account for 30 native wheels. The Apple Silicon handoff adds five, including `licanius.csv`. Check that the release manifest lists all [seven targets](#python-wheel-targets). Use the pinned ARM64 Node distributions unpacked as `node-v<version>-darwin-arm64` under `$runtimes`.
 
 ```sh
 python3 scripts/adapter_release.py check release-distributions --expected-commit "$commit"
@@ -315,7 +333,7 @@ For PowerShell, use the environment's `Scripts\python.exe` and `Get-FileHash -Al
 
 ## Manual Apple Silicon wheel handoff
 
-This single-wheel fallback applies through 0.11. For 0.15 use the [split-package handoff](#local-apple-silicon-build-for-015).
+This single-wheel fallback applies through 0.11. From 0.15 onward use the [split-package handoff](#local-apple-silicon-build).
 
 Use this fallback when the hosted Apple Silicon job cannot run. A release maintainer approves the exact commit on `main` and the archive digest. The fallback keeps the normal Linux and Windows checks, source rebuild, package verification, and publishing preflight. It also keeps the Intel job if `RELEASE_MACOS_INTEL=true`.
 
@@ -374,7 +392,7 @@ The workflows for `v0.15.0` through `v0.18.0` also lack the automated npm tarbal
 
 ## Python wheel targets
 
-Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The 0.15 coordinated bundle requires the following seven targets. The 0.14 release also shipped Intel Mac wheels.
+Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The coordinated bundles from 0.15 through 0.21 require the following seven targets. The 0.14 release also shipped Intel Mac wheels.
 
 | Target | Rust target | Runner | Compatibility |
 |---|---|---|---|
